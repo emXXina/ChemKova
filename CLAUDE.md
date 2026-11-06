@@ -22,6 +22,11 @@ Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teil
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
 - **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
 - **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
+- **Drawing style:** use the American Chemical Society (ACS) style for chemical structures. These starting values are the widely used ACS Document 1996 settings, noted from memory, so verify them against an authoritative source before implementing: bond length 14.4 pt, line width 0.6 pt, bold width 2 pt, bond spacing 18% of bond length, hash spacing 2.5 pt, margin width 1.6 pt, chain angle 120°, and Arial or Helvetica labels at 10 pt.
+
+## Code style
+
+- **Comments:** don't write comments for obvious things. Assume the reader can read code, and only explain what it can't show, such as a non-obvious reason, a format quirk, or a chemistry rule.
 
 ## Business model
 
