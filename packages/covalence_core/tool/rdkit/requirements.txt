@@ -1,0 +1,2 @@
+# Development-only: RDKit must never ship with the app.
+rdkit

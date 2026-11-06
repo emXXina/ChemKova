@@ -4,9 +4,32 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Pre-code: the repository contains only this file and Claude Code settings. No Flutter project has been scaffolded, so there are no build, lint, or test commands yet. Add them here, along with an architecture section, once they exist.
+Early development: the chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. No Flutter project has been scaffolded.
+
+When the editor exists, it should warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES.
 
 Keep this file up to date as decisions are made and the project changes.
+
+## Commands
+
+Run these from `packages/covalence_core`. `PUB_CACHE` and the Python environment stay inside this folder, so first run `export PUB_CACHE="$PWD/.pub-cache"`.
+
+- Install Dart packages: `dart pub get`
+- Analyze: `dart analyze`
+- Run tests: `dart test`
+- Set up RDKit: `python3 -m venv .venv`, then `.venv/bin/pip install -r tool/rdkit/requirements.txt`
+- Regenerate the RDKit reference molecules: `.venv/bin/python tool/rdkit/generate_fixtures.py`
+- Check output against RDKit: `dart run tool/export_conformance.dart | .venv/bin/python tool/rdkit/verify.py`
+- Stress-test stereo: `.venv/bin/python tool/rdkit/generate_fixtures.py "$TMPDIR/stress.json" 100`, then `dart run tool/export_conformance.dart "$TMPDIR/stress.json" | .venv/bin/python tool/rdkit/verify.py`
+
+## Architecture
+
+`packages/covalence_core` is a pure Dart package with no Flutter dependency:
+
+- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`).
+- `lib/src/formats/`: conversion to and from outside data (`molfile.dart`, `smiles.dart`). New file formats go here.
+- `test/`: mirrors the `lib/src/` layout.
+- `tool/rdkit/`: development-only checks against RDKit.
 
 ## What Covalence is
 

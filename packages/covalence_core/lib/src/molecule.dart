@@ -1,0 +1,225 @@
+import 'chemical_element.dart';
+import 'valence.dart';
+
+final class Point2 {
+  const Point2(this.x, this.y);
+
+  final double x;
+  final double y;
+
+  @override
+  String toString() => '($x, $y)';
+}
+
+enum Radical {
+  none(0),
+  singlet(2),
+  doublet(1),
+  triplet(2);
+
+  const Radical(this.electrons);
+
+  /// The electrons that are not available for bonding.
+  final int electrons;
+}
+
+final class Atom {
+  const Atom(
+    this.element, {
+    this.position = const Point2(0, 0),
+    this.charge = 0,
+    this.isotope,
+    this.radical = Radical.none,
+    this.explicitHydrogens,
+  });
+
+  final ChemicalElement element;
+  final Point2 position;
+  final int charge;
+
+  /// The mass number, or null for the natural isotope mixture.
+  final int? isotope;
+  final Radical radical;
+
+  /// A fixed hydrogen count, or null to work it out from the atom's valence.
+  final int? explicitHydrogens;
+}
+
+enum BondOrder {
+  single(1),
+  double(2),
+  triple(3);
+
+  const BondOrder(this.value);
+
+  final int value;
+}
+
+/// Wedge, hash and wavy bonds point from [Bond.begin] to [Bond.end].
+enum BondStereo { none, wedge, hash, wavy, crossed }
+
+final class Bond {
+  const Bond(
+    this.begin,
+    this.end, {
+    this.order = BondOrder.single,
+    this.stereo = BondStereo.none,
+  });
+
+  final int begin;
+  final int end;
+  final BondOrder order;
+  final BondStereo stereo;
+
+  int otherAtom(int atomId) => atomId == begin ? end : begin;
+}
+
+/// Immutable, so an editor can implement undo by keeping earlier versions.
+/// Atom and bond ids are never reused within an edit history, so they stay
+/// valid references across versions.
+final class Molecule {
+  /// Throws an [ArgumentError] if a bond refers to a missing atom, connects an
+  /// atom to itself or duplicates another bond between the same two atoms.
+  Molecule({
+    Map<int, Atom> atoms = const {},
+    Map<int, Bond> bonds = const {},
+  }) : this._(atoms, bonds, null, null);
+
+  Molecule._(
+    Map<int, Atom> atoms,
+    Map<int, Bond> bonds,
+    int? nextAtomId,
+    int? nextBondId,
+  ) : atoms = Map.unmodifiable(atoms),
+      bonds = Map.unmodifiable(bonds),
+      _nextAtomId = nextAtomId ?? _nextId(atoms.keys),
+      _nextBondId = nextBondId ?? _nextId(bonds.keys),
+      _bondIdsByAtom = _buildAdjacency(atoms, bonds);
+
+  final Map<int, Atom> atoms;
+  final Map<int, Bond> bonds;
+  final int _nextAtomId;
+  final int _nextBondId;
+  final Map<int, List<int>> _bondIdsByAtom;
+
+  static int _nextId(Iterable<int> ids) =>
+      ids.fold(-1, (highest, id) => id > highest ? id : highest) + 1;
+
+  static Map<int, List<int>> _buildAdjacency(
+    Map<int, Atom> atoms,
+    Map<int, Bond> bonds,
+  ) {
+    final adjacency = <int, List<int>>{for (final id in atoms.keys) id: []};
+    final seenPairs = <(int, int)>{};
+
+    bonds.forEach((bondId, bond) {
+      final begin = adjacency[bond.begin];
+      final end = adjacency[bond.end];
+      if (begin == null || end == null) {
+        throw ArgumentError('Bond $bondId refers to a missing atom');
+      }
+      if (bond.begin == bond.end) {
+        throw ArgumentError('Bond $bondId connects an atom to itself');
+      }
+      final pair = bond.begin < bond.end
+          ? (bond.begin, bond.end)
+          : (bond.end, bond.begin);
+      if (!seenPairs.add(pair)) {
+        throw ArgumentError('Bond $bondId duplicates an existing bond');
+      }
+      begin.add(bondId);
+      end.add(bondId);
+    });
+
+    adjacency.forEach((atomId, bondIds) {
+      bondIds.sort(
+        (a, b) =>
+            bonds[a]!.otherAtom(atomId).compareTo(bonds[b]!.otherAtom(atomId)),
+      );
+    });
+    return adjacency;
+  }
+
+  /// Ordered by neighbouring atom id, which keeps SMILES output repeatable.
+  List<int> bondIdsOf(int atomId) => List.unmodifiable(_requireBonds(atomId));
+
+  List<int> _requireBonds(int atomId) =>
+      _bondIdsByAtom[atomId] ??
+      (throw ArgumentError.value(atomId, 'atomId', 'No such atom'));
+
+  int bondOrderSum(int atomId) => _requireBonds(
+    atomId,
+  ).fold(0, (sum, bondId) => sum + bonds[bondId]!.order.value);
+
+  /// Excludes hydrogens drawn as separate atoms.
+  int hydrogenCount(int atomId) {
+    final atom = atoms[atomId]!;
+    return atom.explicitHydrogens ??
+        implicitHydrogenCount(
+          atom.element,
+          bondOrderSum: bondOrderSum(atomId),
+          charge: atom.charge,
+          radicalElectrons: atom.radical.electrons,
+        );
+  }
+
+  /// An editor should show this as a warning, not block it, because chemists
+  /// sometimes draw unusual structures on purpose.
+  bool hasValenceProblem(int atomId) {
+    final atom = atoms[atomId]!;
+    final maximum = maximumValence(atom.element, atom.charge);
+    if (maximum == null) return false;
+    final used =
+        bondOrderSum(atomId) + hydrogenCount(atomId) + atom.radical.electrons;
+    return used > maximum;
+  }
+
+  (Molecule, int) addAtom(Atom atom) {
+    final id = _nextAtomId;
+    return (_copy(atoms: {...atoms, id: atom}, nextAtomId: id + 1), id);
+  }
+
+  (Molecule, int) addBond(Bond bond) {
+    final id = _nextBondId;
+    return (_copy(bonds: {...bonds, id: bond}, nextBondId: id + 1), id);
+  }
+
+  Molecule replaceAtom(int id, Atom atom) {
+    _requireBonds(id);
+    return _copy(atoms: {...atoms, id: atom});
+  }
+
+  Molecule replaceBond(int id, Bond bond) {
+    if (!bonds.containsKey(id)) {
+      throw ArgumentError.value(id, 'id', 'No such bond');
+    }
+    return _copy(bonds: {...bonds, id: bond});
+  }
+
+  Molecule removeAtom(int id) {
+    final removedBonds = _requireBonds(id).toSet();
+    return _copy(
+      atoms: {...atoms}..remove(id),
+      bonds: {...bonds}..removeWhere((bondId, _) => removedBonds.contains(bondId)),
+    );
+  }
+
+  Molecule removeBond(int id) {
+    if (!bonds.containsKey(id)) {
+      throw ArgumentError.value(id, 'id', 'No such bond');
+    }
+    return _copy(bonds: {...bonds}..remove(id));
+  }
+
+  Molecule _copy({
+    Map<int, Atom>? atoms,
+    Map<int, Bond>? bonds,
+    int? nextAtomId,
+    int? nextBondId,
+  }) => Molecule._(
+    atoms ?? this.atoms,
+    bonds ?? this.bonds,
+    nextAtomId ?? _nextAtomId,
+    nextBondId ?? _nextBondId,
+  );
+}

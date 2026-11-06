@@ -1,0 +1,140 @@
+import 'package:covalence_core/covalence_core.dart';
+import 'package:test/test.dart';
+
+final carbon = Atom(ChemicalElement.parse('C'));
+
+void main() {
+  group('validation', () {
+    test('rejects a bond to a missing atom', () {
+      expect(
+        () => Molecule(atoms: {0: carbon}, bonds: {0: const Bond(0, 1)}),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects a bond from an atom to itself', () {
+      expect(
+        () => Molecule(atoms: {0: carbon}, bonds: {0: const Bond(0, 0)}),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects a duplicate bond, even when reversed', () {
+      expect(
+        () => Molecule(
+          atoms: {0: carbon, 1: carbon},
+          bonds: {0: const Bond(0, 1), 1: const Bond(1, 0)},
+        ),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('editing', () {
+    test('returns a new molecule and leaves the original unchanged', () {
+      final original = Molecule();
+      final (edited, id) = original.addAtom(carbon);
+
+      expect(original.atoms, isEmpty);
+      expect(edited.atoms.keys, [id]);
+    });
+
+    test('removing an atom also removes its bonds', () {
+      final molecule = Molecule(
+        atoms: {0: carbon, 1: carbon, 2: carbon},
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+
+      final edited = molecule.removeAtom(1);
+
+      expect(edited.atoms.keys, unorderedEquals([0, 2]));
+      expect(edited.bonds, isEmpty);
+      expect(edited.bondIdsOf(0), isEmpty);
+    });
+
+    test('does not reuse an id after the newest atom is removed', () {
+      final (withAtom, firstId) = Molecule().addAtom(carbon);
+      final (reAdded, secondId) = withAtom.removeAtom(firstId).addAtom(carbon);
+
+      expect(secondId, isNot(firstId));
+      expect(reAdded.atoms.keys, [secondId]);
+    });
+
+    test('does not reuse a bond id after the newest bond is removed', () {
+      final molecule = Molecule(atoms: {0: carbon, 1: carbon});
+      final (withBond, firstId) = molecule.addBond(const Bond(0, 1));
+      final (_, secondId) = withBond
+          .removeBond(firstId)
+          .addBond(const Bond(0, 1));
+
+      expect(secondId, isNot(firstId));
+    });
+
+    test('replacing a missing atom or bond is an error', () {
+      expect(() => Molecule().replaceAtom(0, carbon), throwsArgumentError);
+      expect(
+        () => Molecule().replaceBond(0, const Bond(0, 1)),
+        throwsArgumentError,
+      );
+    });
+  });
+
+  group('hydrogens', () {
+    test('are recalculated when bonds change', () {
+      final molecule = Molecule(atoms: {0: carbon, 1: carbon});
+      expect(molecule.hydrogenCount(0), 4);
+
+      final (bonded, _) = molecule.addBond(
+        const Bond(0, 1, order: BondOrder.double),
+      );
+      expect(bonded.hydrogenCount(0), 2);
+    });
+
+    test('a fixed count overrides the valence model', () {
+      final molecule = Molecule(
+        atoms: {0: Atom(ChemicalElement.parse('C'), explicitHydrogens: 1)},
+      );
+      expect(molecule.hydrogenCount(0), 1);
+    });
+  });
+
+  group('valence problems', () {
+    test('flags a carbon with five bonds', () {
+      final molecule = Molecule(
+        atoms: {for (var i = 0; i < 6; i++) i: carbon},
+        bonds: {for (var i = 1; i < 6; i++) i: Bond(0, i)},
+      );
+      expect(molecule.hasValenceProblem(0), isTrue);
+      expect(molecule.hasValenceProblem(1), isFalse);
+    });
+
+    test('allows hypervalent sulfur and chlorine', () {
+      final oxygen = Atom(ChemicalElement.parse('O'));
+      for (final (symbol, charge) in [('S', 0), ('Cl', 0)]) {
+        final molecule = Molecule(
+          atoms: {
+            0: Atom(ChemicalElement.parse(symbol), charge: charge),
+            1: oxygen,
+            2: oxygen,
+          },
+          bonds: {
+            0: const Bond(0, 1, order: BondOrder.double),
+            1: const Bond(0, 2, order: BondOrder.double),
+          },
+        );
+        expect(molecule.hasValenceProblem(0), isFalse, reason: symbol);
+      }
+    });
+
+    test('never flags metals', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(ChemicalElement.parse('Fe')),
+          for (var i = 1; i < 8; i++) i: carbon,
+        },
+        bonds: {for (var i = 1; i < 8; i++) i: Bond(0, i)},
+      );
+      expect(molecule.hasValenceProblem(0), isFalse);
+    });
+  });
+}
