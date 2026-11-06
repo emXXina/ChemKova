@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Pre-code: the repository has no commits and contains only `ideas.txt`, the original project brief. No Flutter project has been scaffolded, so there are no build, lint, or test commands yet. Add them here, along with an architecture section, once they exist.
+Pre-code: the repository contains only this file and Claude Code settings. No Flutter project has been scaffolded, so there are no build, lint, or test commands yet. Add them here, along with an architecture section, once they exist.
+
+Keep this file up to date as decisions are made and the project changes.
 
 ## What Covalence is
 
@@ -18,8 +20,20 @@ Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teil
 - **Workflow first:** keep most of ChemSketch's features, but prioritise a seamless, easy-to-use workflow. Users should be able to start drawing right away.
 - **Keyboard shortcuts:** these speed up the workflow but stay optional, so everything must also work without them.
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
-- **Platforms:** all devices, using a single Flutter (Dart) codebase.
+- **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
+- **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
 
 ## Business model
 
-The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing. No license has been chosen yet. Check with the user before adding dependencies or accepting outside code that could limit dual licensing.
+Covalence is a personal project, and the user owns the code. The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing. No license has been chosen yet.
+
+## Dependency and licensing rules
+
+- **Shipped dependencies:** MIT, BSD, and Apache 2.0 packages can be added without asking. Confirm the license first, including for packages they depend on, and list each one under "Approved dependencies" below.
+- **Any other license:** check with the user first, including LGPL, MPL, GPL, AGPL, and unclear or missing licenses.
+- **Development-only tools:** tools that don't ship with the app, such as RDKit for tests, don't count as shipped dependencies. Keep them out of the app and its distributed builds.
+- **Outside code:** check with the user before accepting any, because dual licensing requires the right to relicense all of the code.
+
+### Approved dependencies
+
+None yet.
