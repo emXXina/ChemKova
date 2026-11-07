@@ -1,0 +1,116 @@
+import 'dart:math' as math;
+
+import 'package:covalence_core/covalence_core.dart';
+
+import 'acs_style.dart';
+import 'coordinates.dart';
+import 'drawing.dart';
+import 'geometry.dart';
+
+/// Roughly half a capital letter's height plus the ACS margin, so bonds stop
+/// short of atom labels.
+const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
+
+List<DrawOp> renderMolecule(Molecule molecule) {
+  final positions = {
+    for (final MapEntry(:key, :value) in molecule.atoms.entries)
+      key: modelToPage(value.position),
+  };
+  final labelled = {
+    for (final id in molecule.atoms.keys)
+      if (_needsLabel(molecule, id)) id,
+  };
+  return [
+    for (final bond in molecule.bonds.values)
+      ..._bondLines(molecule, bond, positions, labelled),
+    for (final id in labelled) atomLabel(molecule, id)!,
+    for (final id in molecule.atoms.keys)
+      if (molecule.hasValenceProblem(id)) ValenceWarningOp(positions[id]!),
+  ];
+}
+
+/// Null for atoms drawn without a label, such as carbons with bonds.
+LabelOp? atomLabel(Molecule molecule, int atomId) =>
+    _needsLabel(molecule, atomId)
+    ? LabelOp(
+        modelToPage(molecule.atoms[atomId]!.position),
+        _labelSpans(molecule, atomId),
+      )
+    : null;
+
+bool _needsLabel(Molecule molecule, int atomId) =>
+    molecule.atoms[atomId]!.element.symbol != 'C' ||
+    molecule.bondIdsOf(atomId).isEmpty;
+
+List<LabelSpan> _labelSpans(Molecule molecule, int atomId) {
+  final hydrogens = molecule.hydrogenCount(atomId);
+  return [
+    LabelSpan(molecule.atoms[atomId]!.element.symbol),
+    if (hydrogens > 0) const LabelSpan('H'),
+    if (hydrogens > 1) LabelSpan('$hydrogens', subscript: true),
+  ];
+}
+
+List<LineOp> _bondLines(
+  Molecule molecule,
+  Bond bond,
+  Map<int, Point2> positions,
+  Set<int> labelled,
+) {
+  var from = positions[bond.begin]!;
+  var to = positions[bond.end]!;
+  if (from.distanceTo(to) == 0) return const [];
+
+  final direction = (to - from).unit;
+  final normal = direction.perpendicular;
+  final beginLabelled = labelled.contains(bond.begin);
+  final endLabelled = labelled.contains(bond.end);
+  if (beginLabelled) from = from + direction * _labelClearance;
+  if (endLabelled) to = to - direction * _labelClearance;
+
+  LineOp shifted(double distance, {double inset = 0}) => LineOp(
+    from + normal * distance + direction * inset,
+    to + normal * distance - direction * inset,
+  );
+
+  const spacing = AcsStyle.bondSpacing;
+  switch (bond.order) {
+    case BondOrder.single:
+      return [LineOp(from, to)];
+    case BondOrder.triple:
+      return [LineOp(from, to), shifted(-spacing), shifted(spacing)];
+    case BondOrder.double:
+      final side = beginLabelled || endLabelled
+          ? 0
+          : _doubleBondSide(molecule, bond, positions);
+      if (side == 0) return [shifted(-spacing / 2), shifted(spacing / 2)];
+      // Shortened so its ends meet the bisectors of 120° angles, as in a ring.
+      return [
+        LineOp(from, to),
+        shifted(side * spacing, inset: spacing / math.sqrt(3)),
+      ];
+  }
+}
+
+/// Puts the second line on the side with more neighbouring atoms, which is
+/// inside the ring for ring bonds. Returns 0 to centre the bond only when it
+/// has no neighbours off its axis. On a tie, as in fused rings, it still picks
+/// a side, because a centred bond leaves its neighbours meeting it between the
+/// lines.
+int _doubleBondSide(Molecule molecule, Bond bond, Map<int, Point2> positions) {
+  final from = positions[bond.begin]!;
+  final direction = positions[bond.end]! - from;
+  var balance = 0;
+  var offAxis = 0;
+  for (final atomId in [bond.begin, bond.end]) {
+    for (final bondId in molecule.bondIdsOf(atomId)) {
+      final neighbour = molecule.bonds[bondId]!.otherAtom(atomId);
+      if (neighbour == bond.begin || neighbour == bond.end) continue;
+      final side = direction.cross(positions[neighbour]! - from).sign.toInt();
+      balance += side;
+      offAxis += side.abs();
+    }
+  }
+  if (balance != 0) return balance.sign;
+  return offAxis == 0 ? 0 : 1;
+}

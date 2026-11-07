@@ -1,5 +1,10 @@
 {
   "permissions": {
+    "ask": [
+      "Bash(dart pub get:*)",
+      "Bash(dart pub add:*)",
+      "Bash(pip install:*)"
+    ],
     "blockReadsOutsideWorkingDirectories": true,
     "blockWritesOutsideWorkingDirectories": true
   },
@@ -8,8 +13,13 @@
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
     "filesystem": {
-      "denyRead": ["~/", "/mnt/c"],
-      "allowRead": ["."]
+      "denyRead": [
+        "~/",
+        "/mnt/c"
+      ],
+      "allowRead": [
+        "."
+      ]
     }
   }
 }

@@ -1,0 +1,176 @@
+import 'package:covalence/src/editor/acs_style.dart';
+import 'package:covalence/src/editor/coordinates.dart';
+import 'package:covalence/src/editor/drawing.dart';
+import 'package:covalence/src/editor/geometry.dart';
+import 'package:covalence/src/editor/renderer.dart';
+import 'package:covalence_core/covalence_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = ChemicalElement.parse('C');
+
+Molecule chain(List<Point2> positions, List<BondOrder> orders) => Molecule(
+  atoms: {
+    for (var i = 0; i < positions.length; i++)
+      i: Atom(carbon, position: positions[i]),
+  },
+  bonds: {
+    for (var i = 0; i < orders.length; i++) i: Bond(i, i + 1, order: orders[i]),
+  },
+);
+
+double lengthOf(LineOp line) => line.from.distanceTo(line.to);
+
+double offsetFromAxis(LineOp line) => (line.from.y + line.to.y) / 2;
+
+void main() {
+  test('draws a bond at the ACS length and width', () {
+    final drawing = renderMolecule(
+      chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.single],
+      ),
+    );
+
+    final line = drawing.cast<LineOp>().single;
+    expect(lengthOf(line), closeTo(AcsStyle.bondLength, 1e-9));
+    expect(line.width, AcsStyle.lineWidth);
+  });
+
+  test('centres a double bond that has no neighbours', () {
+    final drawing = renderMolecule(
+      chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.double],
+      ),
+    );
+
+    final lines = drawing.cast<LineOp>();
+    expect(lines.map(offsetFromAxis), [
+      closeTo(-AcsStyle.bondSpacing / 2, 1e-9),
+      closeTo(AcsStyle.bondSpacing / 2, 1e-9),
+    ]);
+  });
+
+  test(
+    'puts the second line of a double bond on the side of its neighbour',
+    () {
+      const end = Point2(modelBondLength, 0);
+      final above = end + unitAt(1.0472) * modelBondLength;
+      final drawing = renderMolecule(
+        chain(
+          [const Point2(0, 0), end, above],
+          [BondOrder.double, BondOrder.single],
+        ),
+      );
+
+      final lines = drawing.cast<LineOp>().toList();
+      final (outer, inner) = (lines[0], lines[1]);
+      expect(offsetFromAxis(outer), closeTo(0, 1e-9));
+      // Page y points down, so the neighbour above sits at negative y.
+      expect(offsetFromAxis(inner), closeTo(-AcsStyle.bondSpacing, 1e-9));
+      expect(lengthOf(inner), lessThan(lengthOf(outer)));
+    },
+  );
+
+  test('offsets a double bond with neighbours on both sides', () {
+    const begin = Point2(0, 0);
+    const end = Point2(modelBondLength, 0);
+    final drawing = renderMolecule(
+      chain(
+        [
+          begin + unitAt(2.0944) * modelBondLength,
+          begin,
+          end,
+          end + unitAt(-1.0472) * modelBondLength,
+        ],
+        [BondOrder.single, BondOrder.double, BondOrder.single],
+      ),
+    );
+
+    final lines = drawing.cast<LineOp>().toList();
+    expect(offsetFromAxis(lines[1]), closeTo(0, 1e-9));
+    expect(offsetFromAxis(lines[2]).abs(), closeTo(AcsStyle.bondSpacing, 1e-9));
+  });
+
+  test('warns about a carbon with too many bonds', () {
+    final molecule = Molecule(
+      atoms: {
+        for (var i = 0; i <= 5; i++)
+          i: Atom(
+            carbon,
+            position: i == 0 ? const Point2(0, 0) : unitAt(i.toDouble()),
+          ),
+      },
+      bonds: {for (var i = 1; i <= 5; i++) i: Bond(0, i)},
+    );
+
+    final warning = renderMolecule(molecule).whereType<ValenceWarningOp>();
+
+    expect(warning, hasLength(1));
+    expectPointNear(warning.single.centre, const Point2(0, 0));
+  });
+
+  test('does not warn about a carbon with four bonds', () {
+    final molecule = Molecule(
+      atoms: {
+        for (var i = 0; i <= 4; i++)
+          i: Atom(
+            carbon,
+            position: i == 0 ? const Point2(0, 0) : unitAt(i.toDouble()),
+          ),
+      },
+      bonds: {for (var i = 1; i <= 4; i++) i: Bond(0, i)},
+    );
+
+    expect(renderMolecule(molecule).whereType<ValenceWarningOp>(), isEmpty);
+  });
+
+  test('draws a triple bond as three parallel lines', () {
+    final drawing = renderMolecule(
+      chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.triple],
+      ),
+    );
+
+    expect(drawing.cast<LineOp>().map(offsetFromAxis), [
+      closeTo(0, 1e-9),
+      closeTo(-AcsStyle.bondSpacing, 1e-9),
+      closeTo(AcsStyle.bondSpacing, 1e-9),
+    ]);
+  });
+
+  test('labels heteroatoms with their hydrogens and keeps bonds clear', () {
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon),
+        1: Atom(
+          ChemicalElement.parse('O'),
+          position: const Point2(modelBondLength, 0),
+        ),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    final drawing = renderMolecule(molecule);
+
+    final label = drawing.whereType<LabelOp>().single;
+    expect(label.spans.map((span) => span.text), ['O', 'H']);
+    final bond = drawing.whereType<LineOp>().single;
+    expect(bond.to.x, lessThan(AcsStyle.bondLength - AcsStyle.marginWidth));
+  });
+
+  test('converts between model and page coordinates', () {
+    const model = Point2(1.5, 3);
+
+    final page = modelToPage(model);
+
+    expectPointNear(page, const Point2(AcsStyle.bondLength, -28.8));
+    expectPointNear(pageToModel(page), model);
+  });
+}
+
+void expectPointNear(Point2 actual, Point2 expected) {
+  expect(actual.x, closeTo(expected.x, 1e-9));
+  expect(actual.y, closeTo(expected.y, 1e-9));
+}

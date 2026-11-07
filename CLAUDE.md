@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Early development: the chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. No Flutter project has been scaffolded.
+Early development: the chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The Flutter app in `apps/covalence` draws carbon skeletons: click to place atoms or extend chains, drag for bonds snapped to 30° steps, and click a bond to cycle its order. Atoms with more bonds than their valence allows get a red warning circle, shown on screen only. Element labels, undo, and export come next.
 
 When the editor exists, it should warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES.
 
@@ -13,6 +13,19 @@ Keep this file up to date as decisions are made and the project changes.
 ## Commands
 
 Run Claude Code for this project from WSL, not native Windows. `.claude/settings.json` requires a working sandbox (`failIfUnavailable`), and native Windows Claude Code has none yet, so it exits on startup.
+
+Windows and WSL share one checkout but use different path formats. Run the commands for each package on the side it belongs to, and never run `pub get` for a package on the other side, or it rewrites `.dart_tool/package_config.json` with paths the first side can't read.
+
+### App (`apps/covalence`, Windows PowerShell)
+
+Flutter is only installed on Windows, so Claude Code edits the app and the user runs these:
+
+- Install packages: `flutter pub get`
+- Run: `flutter run -d windows`
+- Analyze: `flutter analyze`
+- Run tests: `flutter test`
+
+### Core (`packages/covalence_core`, WSL)
 
 Run these from `packages/covalence_core`. `PUB_CACHE` and the Python environment stay inside this folder, so first run `export PUB_CACHE="$PWD/.pub-cache"`.
 
@@ -25,6 +38,15 @@ Run these from `packages/covalence_core`. `PUB_CACHE` and the Python environment
 - Stress-test stereo: `.venv/bin/python tool/rdkit/generate_fixtures.py "$TMPDIR/stress.json" 100`, then `dart run tool/export_conformance.dart "$TMPDIR/stress.json" | .venv/bin/python tool/rdkit/verify.py`
 
 ## Architecture
+
+`apps/covalence` is the Flutter app. It depends on `covalence_core` by path:
+
+- `lib/src/editor/`: editing logic, ACS style, and the drawing list. No Flutter imports, so tools stay independent of the input device and the drawing list can feed both the screen and exports.
+- `lib/src/ui/`: Flutter widgets that turn pointer events into editor calls and paint the drawing list.
+
+`Molecule` positions use molfile coordinates (bond length 1.5, y up), which molfiles and the wedge-based stereo analysis rely on. Drawings use page coordinates in points (y down, as in SVG and PDF); `lib/src/editor/coordinates.dart` converts between them.
+
+Because `lib/src/editor/` has no Flutter imports, Claude Code can check it in WSL: copy it and its tests into a scratch package that depends on `covalence_core` by path, swap `flutter_test` for `test`, then run `dart pub get --offline` with `PUB_CACHE` pointing at `packages/covalence_core/.pub-cache`, and `dart test`.
 
 `packages/covalence_core` is a pure Dart package with no Flutter dependency:
 
@@ -47,7 +69,7 @@ Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teil
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
 - **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
 - **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
-- **Drawing style:** use the American Chemical Society (ACS) style for chemical structures. These starting values are the widely used ACS Document 1996 settings, noted from memory, so verify them against an authoritative source before implementing: bond length 14.4 pt, line width 0.6 pt, bold width 2 pt, bond spacing 18% of bond length, hash spacing 2.5 pt, margin width 1.6 pt, chain angle 120°, and Arial or Helvetica labels at 10 pt.
+- **Drawing style:** use the American Chemical Society (ACS) style for chemical structures. Use the ACS Document 1996 settings, checked against Wikipedia's chemistry structure drawing guide, Revvity (ChemDraw) support and ChemAxon's documentation: bond length 14.4 pt, line width 0.6 pt, bold width 2 pt, bond spacing 18% of bond length, hash spacing 2.5 pt, margin width 1.6 pt, chain angle 120°, and Arial or Helvetica labels at 10 pt.
 
 ## Code style
 
@@ -56,6 +78,10 @@ Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teil
 ## Business model
 
 Covalence is a personal project, and the user owns the code. The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing. No license has been chosen yet.
+
+## Internet access
+
+Don't search or fetch the web; ask the user for outside information instead. Ask before any command that downloads (`pub get` with new packages, `pip install`, …) and name the package, so a hallucinated name can't pull in malware.
 
 ## Dependency and licensing rules
 
@@ -66,4 +92,4 @@ Covalence is a personal project, and the user owns the code. The potential reven
 
 ### Approved dependencies
 
-None yet.
+- **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.

@@ -1,0 +1,251 @@
+import 'dart:math' as math;
+
+import 'package:covalence_core/covalence_core.dart';
+
+import 'acs_style.dart';
+import 'coordinates.dart';
+import 'drawing.dart';
+import 'geometry.dart';
+import 'renderer.dart';
+
+/// Draws atoms and bonds from press, move and release events, so mouse, pen
+/// and touch all work the same way. Event positions are page coordinates.
+final class Editor {
+  static const _atomHitRadius = 0.3 * modelBondLength;
+  static const _bondHitDistance = 0.2 * modelBondLength;
+  static const _dragThreshold = 0.25 * modelBondLength;
+  static const _angleStep = math.pi / 6;
+  static final _carbon = ChemicalElement.parse('C');
+
+  Molecule get molecule => _molecule;
+  var _molecule = Molecule();
+  _Gesture? _gesture;
+
+  List<DrawOp> get drawing => renderMolecule(_pendingMolecule());
+
+  void press(Point2 pagePosition) {
+    final position = pageToModel(pagePosition);
+    final atomId = _atomAt(position);
+    _gesture = _Gesture(
+      position,
+      atomId,
+      atomId == null ? _bondAt(position) : null,
+    );
+  }
+
+  void move(Point2 pagePosition) {
+    final gesture = _gesture;
+    if (gesture == null) return;
+    final position = pageToModel(pagePosition);
+    if (gesture.end == null &&
+        position.distanceTo(gesture.pressedAt) < _dragThreshold) {
+      return;
+    }
+    if (gesture.bondId != null) {
+      _gesture = null;
+      return;
+    }
+
+    final targetId = _atomAt(position, excluding: gesture.atomId);
+    if (targetId != null) {
+      gesture
+        ..end = _molecule.atoms[targetId]!.position
+        ..endAtomId = targetId;
+      return;
+    }
+    final start = _startOf(gesture);
+    final angle = ((position - start).angle / _angleStep).round() * _angleStep;
+    final end = start + unitAt(angle) * modelBondLength;
+    final snappedId = _atomAt(end, excluding: gesture.atomId);
+    gesture
+      ..end = snappedId == null ? end : _molecule.atoms[snappedId]!.position
+      ..endAtomId = snappedId;
+  }
+
+  void release(Point2 pagePosition) {
+    move(pagePosition);
+    final gesture = _gesture;
+    _gesture = null;
+    if (gesture == null) return;
+
+    final end = gesture.end;
+    final atomId = gesture.atomId;
+    final bondId = gesture.bondId;
+    if (end != null) {
+      _molecule = _withBond(gesture, end);
+    } else if (atomId != null) {
+      _extendFrom(atomId);
+    } else if (bondId != null) {
+      _cycleOrder(bondId);
+    } else {
+      _molecule = _molecule.addAtom(_newCarbon(gesture.pressedAt)).$1;
+    }
+  }
+
+  void cancel() => _gesture = null;
+
+  Molecule _pendingMolecule() {
+    final gesture = _gesture;
+    final end = gesture?.end;
+    return gesture == null || end == null ? _molecule : _withBond(gesture, end);
+  }
+
+  Point2 _startOf(_Gesture gesture) => switch (gesture.atomId) {
+    final id? => _molecule.atoms[id]!.position,
+    null => gesture.pressedAt,
+  };
+
+  Molecule _withBond(_Gesture gesture, Point2 end) {
+    final (withBegin, beginId) = _atomFor(
+      _molecule,
+      gesture.atomId,
+      gesture.pressedAt,
+    );
+    final (withEnd, endId) = _atomFor(withBegin, gesture.endAtomId, end);
+    return _connect(withEnd, beginId, endId);
+  }
+
+  void _extendFrom(int atomId) {
+    final end =
+        _molecule.atoms[atomId]!.position +
+        _freeDirection(atomId) * modelBondLength;
+    final existing = _atomAt(end, excluding: atomId);
+    final (withEnd, endId) = _atomFor(_molecule, existing, end);
+    _molecule = _connect(withEnd, atomId, endId);
+  }
+
+  void _cycleOrder(int bondId) {
+    final bond = _molecule.bonds[bondId]!;
+    const orders = BondOrder.values;
+    final next = orders[(bond.order.index + 1) % orders.length];
+    _molecule = _molecule.replaceBond(
+      bondId,
+      Bond(bond.begin, bond.end, order: next, stereo: bond.stereo),
+    );
+  }
+
+  /// Up and to the right from a lone atom, a zigzag from a chain end, and the
+  /// middle of the widest gap between bonds otherwise.
+  Point2 _freeDirection(int atomId) {
+    final centre = _molecule.atoms[atomId]!.position;
+    final neighbours = _neighbours(atomId);
+    if (neighbours.isEmpty) return unitAt(_angleStep);
+
+    if (neighbours.length == 1) {
+      final neighbourId = neighbours.single;
+      final back = (_molecule.atoms[neighbourId]!.position - centre).angle;
+      final a = unitAt(back + 2 * math.pi / 3);
+      final b = unitAt(back - 2 * math.pi / 3);
+      final previous = _incomingDirection(neighbourId, atomId);
+      if (previous != null) return a.dot(previous) >= b.dot(previous) ? a : b;
+      if ((a.x - b.x).abs() > 1e-9) return a.x > b.x ? a : b;
+      return a.y > b.y ? a : b;
+    }
+
+    final angles = [
+      for (final id in neighbours)
+        (_molecule.atoms[id]!.position - centre).angle,
+    ]..sort();
+    var gapStart = angles.last;
+    var widestGap = angles.first + 2 * math.pi - angles.last;
+    for (var i = 1; i < angles.length; i++) {
+      final gap = angles[i] - angles[i - 1];
+      if (gap > widestGap) {
+        widestGap = gap;
+        gapStart = angles[i - 1];
+      }
+    }
+    return unitAt(gapStart + widestGap / 2);
+  }
+
+  /// The direction of a bond leading into [atomId] from somewhere other than
+  /// [excluding]. A new bond parallel to it continues a zigzag.
+  Point2? _incomingDirection(int atomId, int excluding) {
+    for (final other in _neighbours(atomId)) {
+      if (other == excluding) continue;
+      return _molecule.atoms[atomId]!.position -
+          _molecule.atoms[other]!.position;
+    }
+    return null;
+  }
+
+  List<int> _neighbours(int atomId) => [
+    for (final bondId in _molecule.bondIdsOf(atomId))
+      _molecule.bonds[bondId]!.otherAtom(atomId),
+  ];
+
+  /// Hits an atom near its centre or anywhere on its label, so a click on the
+  /// "H₄" of "CH₄" doesn't place a second atom on top of it.
+  int? _atomAt(Point2 position, {int? excluding}) {
+    final pagePosition = modelToPage(position);
+    int? nearest;
+    var nearestDistance = double.infinity;
+    for (final MapEntry(key: id, value: atom) in _molecule.atoms.entries) {
+      if (id == excluding) continue;
+      final distance = atom.position.distanceTo(position);
+      final hit = distance <= _atomHitRadius || _isOnLabel(id, pagePosition);
+      if (hit && distance < nearestDistance) {
+        nearest = id;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  bool _isOnLabel(int atomId, Point2 pagePosition) {
+    final label = atomLabel(_molecule, atomId);
+    if (label == null) return false;
+    final (topLeft, bottomRight) = estimateLabelBounds(label);
+    const margin = AcsStyle.marginWidth;
+    return pagePosition.x >= topLeft.x - margin &&
+        pagePosition.x <= bottomRight.x + margin &&
+        pagePosition.y >= topLeft.y - margin &&
+        pagePosition.y <= bottomRight.y + margin;
+  }
+
+  int? _bondAt(Point2 position) {
+    int? nearest;
+    var nearestDistance = _bondHitDistance;
+    for (final MapEntry(key: id, value: bond) in _molecule.bonds.entries) {
+      final distance = distanceToSegment(
+        position,
+        _molecule.atoms[bond.begin]!.position,
+        _molecule.atoms[bond.end]!.position,
+      );
+      if (distance <= nearestDistance) {
+        nearest = id;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  static Atom _newCarbon(Point2 position) => Atom(_carbon, position: position);
+
+  static (Molecule, int) _atomFor(
+    Molecule molecule,
+    int? existing,
+    Point2 position,
+  ) => existing != null
+      ? (molecule, existing)
+      : molecule.addAtom(_newCarbon(position));
+
+  static Molecule _connect(Molecule molecule, int a, int b) {
+    final bonded = molecule
+        .bondIdsOf(a)
+        .any((id) => molecule.bonds[id]!.otherAtom(a) == b);
+    return a == b || bonded ? molecule : molecule.addBond(Bond(a, b)).$1;
+  }
+}
+
+final class _Gesture {
+  _Gesture(this.pressedAt, this.atomId, this.bondId);
+
+  final Point2 pressedAt;
+  final int? atomId;
+  final int? bondId;
+
+  /// Set once the pointer has moved far enough to draw a bond.
+  Point2? end;
+  int? endAtomId;
+}

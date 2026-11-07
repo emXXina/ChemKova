@@ -1,0 +1,198 @@
+import 'dart:math' as math;
+
+import 'package:covalence/src/editor/coordinates.dart';
+import 'package:covalence/src/editor/drawing.dart';
+import 'package:covalence/src/editor/editor.dart';
+import 'package:covalence/src/editor/geometry.dart';
+import 'package:covalence_core/covalence_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void click(Editor editor, Point2 model) {
+  final page = modelToPage(model);
+  editor
+    ..press(page)
+    ..release(page);
+}
+
+void drag(Editor editor, Point2 from, Point2 to) {
+  editor
+    ..press(modelToPage(from))
+    ..move(modelToPage(to))
+    ..release(modelToPage(to));
+}
+
+void expectPoint(Point2 actual, Point2 expected) {
+  expect(actual.x, closeTo(expected.x, 1e-9));
+  expect(actual.y, closeTo(expected.y, 1e-9));
+}
+
+Point2 positionOf(Editor editor, int atomId) =>
+    editor.molecule.atoms[atomId]!.position;
+
+const origin = Point2(0, 0);
+
+void main() {
+  test('clicking empty space places a methane carbon', () {
+    final editor = Editor();
+
+    click(editor, origin);
+
+    expect(editor.molecule.atoms, hasLength(1));
+    expect(editor.molecule.atoms[0]!.element.symbol, 'C');
+    final label = editor.drawing.whereType<LabelOp>().single;
+    expect(label.spans.map((span) => span.text), ['C', 'H', '4']);
+    expect(label.spans.last.subscript, isTrue);
+  });
+
+  test('clicking an atom adds a bond up and to the right', () {
+    final editor = Editor();
+
+    click(editor, origin);
+    click(editor, origin);
+
+    expect(editor.molecule.bonds, hasLength(1));
+    expectPoint(positionOf(editor, 1), unitAt(math.pi / 6) * modelBondLength);
+  });
+
+  test('clicking the end of a chain continues a zigzag', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, origin);
+
+    click(editor, positionOf(editor, 1));
+    click(editor, positionOf(editor, 2));
+
+    final down = unitAt(-math.pi / 6) * modelBondLength;
+    final up = unitAt(math.pi / 6) * modelBondLength;
+    expectPoint(positionOf(editor, 2), positionOf(editor, 1) + down);
+    expectPoint(positionOf(editor, 3), positionOf(editor, 2) + up);
+  });
+
+  test('clicking a middle atom branches into the widest gap', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, origin);
+    click(editor, positionOf(editor, 1));
+
+    click(editor, positionOf(editor, 1));
+
+    expectPoint(
+      positionOf(editor, 3),
+      positionOf(editor, 1) + const Point2(0, modelBondLength),
+    );
+  });
+
+  test('drags snap to 30° steps at the standard bond length', () {
+    final editor = Editor();
+
+    drag(editor, origin, const Point2(2, 0.3));
+
+    expect(editor.molecule.bonds, hasLength(1));
+    expectPoint(positionOf(editor, 0), origin);
+    expectPoint(positionOf(editor, 1), const Point2(modelBondLength, 0));
+  });
+
+  test('a short drag counts as a click', () {
+    final editor = Editor();
+
+    drag(editor, origin, const Point2(0.05, 0));
+
+    expect(editor.molecule.atoms, hasLength(1));
+    expect(editor.molecule.bonds, isEmpty);
+  });
+
+  test('clicking the hydrogens of a label extends that atom', () {
+    final editor = Editor();
+    click(editor, origin);
+    final onHydrogens = pageToModel(const Point2(10, 2));
+    expect(onHydrogens.distanceTo(origin), greaterThan(0.45));
+
+    click(editor, onHydrogens);
+
+    expect(editor.molecule.atoms, hasLength(2));
+    expect(editor.molecule.bonds.values.single.otherAtom(0), 1);
+  });
+
+  test('clicking just past a label places a new atom', () {
+    final editor = Editor();
+    click(editor, origin);
+
+    click(editor, pageToModel(const Point2(25, 0)));
+
+    expect(editor.molecule.atoms, hasLength(2));
+    expect(editor.molecule.bonds, isEmpty);
+  });
+
+  test('dragging onto a label bonds to its atom', () {
+    final editor = Editor();
+    click(editor, origin);
+    final farAway = pageToModel(const Point2(-40, 0));
+    click(editor, farAway);
+
+    drag(editor, farAway, pageToModel(const Point2(10, 2)));
+
+    expect(editor.molecule.atoms, hasLength(2));
+    expect(editor.molecule.bonds.values.single.otherAtom(1), 0);
+  });
+
+  test('dragging onto an atom bonds to it', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, const Point2(3, 0));
+
+    drag(editor, origin, const Point2(2.9, 0.1));
+
+    expect(editor.molecule.atoms, hasLength(2));
+    expect(editor.molecule.bonds.values.single.otherAtom(0), 1);
+  });
+
+  test('clicking a bond cycles single, double and triple', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, origin);
+    final middle = positionOf(editor, 1) * 0.5;
+
+    final orders = <BondOrder>[];
+    for (var i = 0; i < 3; i++) {
+      click(editor, middle);
+      orders.add(editor.molecule.bonds[0]!.order);
+    }
+
+    expect(orders, [BondOrder.double, BondOrder.triple, BondOrder.single]);
+  });
+
+  test('dragging away from a bond leaves it unchanged', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, origin);
+
+    drag(editor, positionOf(editor, 1) * 0.5, const Point2(0, -3));
+
+    expect(editor.molecule.atoms, hasLength(2));
+    expect(editor.molecule.bonds[0]!.order, BondOrder.single);
+  });
+
+  test('shows the bond being dragged before it is added', () {
+    final editor = Editor();
+
+    editor
+      ..press(modelToPage(origin))
+      ..move(modelToPage(const Point2(modelBondLength, 0)));
+
+    expect(editor.molecule.atoms, isEmpty);
+    expect(editor.drawing.whereType<LineOp>(), hasLength(1));
+    expect(editor.drawing.whereType<LabelOp>(), isEmpty);
+  });
+
+  test('cancelling drops the bond being dragged', () {
+    final editor = Editor();
+
+    editor
+      ..press(modelToPage(origin))
+      ..move(modelToPage(const Point2(modelBondLength, 0)))
+      ..cancel();
+
+    expect(editor.molecule.atoms, isEmpty);
+    expect(editor.drawing, isEmpty);
+  });
+}
