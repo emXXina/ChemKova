@@ -4,7 +4,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Now
 
-- [ ] PowerShell script that runs `flutter analyze`, `flutter test` and `flutter run -d windows` in `apps/covalence` and makes the output available to Claude, for example by writing it to a log file in the project that Claude can read from WSL, instead of copying it by hand
 - [ ] Element labels: select an atom and choose an element from a toolbar, with keyboard shortcuts as an optional extra
 - [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 
@@ -69,4 +68,5 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [x] Draw carbon skeletons: place atoms, extend chains, drag bonds in 30° steps, cycle bond orders
 - [x] Clicking anywhere on a label hits its atom
 - [x] Red warning circle on atoms with too many bonds
+- [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
 - [x] File menu: open and save Covalence drawings (`.covalence`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts

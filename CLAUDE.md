@@ -22,6 +22,7 @@ Windows and WSL share one checkout but use different path formats. Run the comma
 
 Flutter is only installed on Windows, so Claude Code edits the app and the user runs these. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links:
 
+- Check everything: `.\tool\check.ps1` runs analyze and test, then starts the app if both pass (`-NoRun` skips starting it). It writes all output to `apps/covalence/build/check.log`, so read that log instead of asking the user to paste output.
 - Install packages: `flutter pub get`
 - Run: `flutter run -d windows`
 - Analyze: `flutter analyze`
