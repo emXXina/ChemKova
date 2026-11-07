@@ -84,6 +84,12 @@ final class Editor {
 
   void cancel() => _gesture = null;
 
+  /// Replaces the drawing, for example with an opened file.
+  void load(Molecule molecule) {
+    _molecule = molecule;
+    _gesture = null;
+  }
+
   Molecule _pendingMolecule() {
     final gesture = _gesture;
     final end = gesture?.end;

@@ -1,0 +1,31 @@
+import 'package:covalence/src/editor/file_format.dart';
+import 'package:covalence_core/covalence_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('picks the format from the extension, ignoring case', () {
+    expect(FileFormat.forPath(r'C:\a\benzene.covalence'), FileFormat.covalence);
+    expect(FileFormat.forPath('/a/benzene.MOL'), FileFormat.molfile);
+    expect(FileFormat.forPath('benzene.sk2'), isNull);
+    expect(FileFormat.forPath('benzene'), isNull);
+  });
+
+  for (final format in FileFormat.values) {
+    test('${format.name} files keep the structure', () {
+      final carbon = ChemicalElement.parse('C');
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(1.5, 0)),
+        },
+        bonds: {0: const Bond(0, 1, order: BondOrder.double)},
+      );
+
+      final read = format.read(format.write(molecule));
+
+      expect(read.atoms, hasLength(2));
+      expect(read.atoms[1]!.position.x, closeTo(1.5, 1e-4));
+      expect(read.bonds.values.single.order, BondOrder.double);
+    });
+  }
+}

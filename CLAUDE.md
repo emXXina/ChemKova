@@ -20,7 +20,7 @@ Windows and WSL share one checkout but use different path formats. Run the comma
 
 ### App (`apps/covalence`, Windows PowerShell)
 
-Flutter is only installed on Windows, so Claude Code edits the app and the user runs these:
+Flutter is only installed on Windows, so Claude Code edits the app and the user runs these. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links:
 
 - Install packages: `flutter pub get`
 - Run: `flutter run -d windows`
@@ -53,7 +53,11 @@ Because `lib/src/editor/` has no Flutter imports, Claude Code can check it in WS
 `packages/covalence_core` is a pure Dart package with no Flutter dependency:
 
 - `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`).
-- `lib/src/formats/`: conversion to and from outside data (`molfile.dart`, `smiles.dart`). New file formats go here.
+- `lib/src/formats/`: conversion to and from outside data (`covalence_file.dart`, `molfile.dart`, `smiles.dart`). New file formats go here.
+
+`.covalence` is Covalence's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout). Readers must keep accepting every earlier version, and the test with a fixed version 1 file guards that. Molfiles, and CDXML later, are for exchange with other programs.
+
+In the app, only `.covalence` is *saved*: Save and Save As write nothing else. Every other format is an *export* that may lose information, chosen in the File → Export As popup (Ctrl+E) before the file dialog opens, so the dialog never asks for a file type. An export leaves the drawing's file and unsaved changes untouched. Opening a molfile gives an unsaved drawing, so Save never writes back into a lossy format.
 - `test/`: mirrors the `lib/src/` layout.
 - `tool/rdkit/`: development-only checks against RDKit.
 
@@ -68,6 +72,9 @@ Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teil
 
 - **Workflow first:** keep most of ChemSketch's features, but prioritise a seamless, easy-to-use workflow. Users should be able to start drawing right away.
 - **Keyboard shortcuts:** these speed up the workflow but stay optional, so everything must also work without them.
+- **Quiet interface:** no messages or popups confirming that something worked. Show them only for errors or when the user has to decide something, such as discarding unsaved changes.
+- **Text labels:** commands show their names as text, for example in menus. Icons alone aren't enough, and hover tooltips don't count as an explanation.
+- **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
 - **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
 - **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
@@ -94,4 +101,7 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 
 ### Approved dependencies
 
+- **`file_selector`**, with `file_selector_windows`, `file_selector_ios`, `file_selector_linux`, `file_selector_macos`, `file_selector_web`, `file_selector_platform_interface` and `cross_file`: BSD-3-Clause, checked by the user on pub.dev.
+- **`file_selector_android`**: Apache-2.0 and BSD-3-Clause, checked by the user on pub.dev.
+- **`plugin_platform_interface`, `http`, `http_parser`, `typed_data`, `web`** (pulled in by `file_selector`): BSD-3-Clause, checked by the user on pub.dev.
 - **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.

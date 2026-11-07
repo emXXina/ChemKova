@@ -184,6 +184,19 @@ void main() {
     expect(editor.drawing.whereType<LabelOp>(), isEmpty);
   });
 
+  test('loading replaces the drawing and drops the bond being dragged', () {
+    final editor = Editor();
+    final loaded = Molecule(atoms: {0: Atom(ChemicalElement.parse('O'))});
+    editor
+      ..press(modelToPage(const Point2(5, 5)))
+      ..move(modelToPage(const Point2(5 + modelBondLength, 5)));
+
+    editor.load(loaded);
+
+    expect(editor.molecule, same(loaded));
+    expect(editor.drawing.whereType<LineOp>(), isEmpty);
+  });
+
   test('cancelling drops the bond being dragged', () {
     final editor = Editor();
 
