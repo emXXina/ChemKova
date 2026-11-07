@@ -10,6 +10,8 @@ When the editor exists, it should warn when a drawn wedge or hash can't be read 
 
 Keep this file up to date as decisions are made and the project changes.
 
+Planned features live in `ROADMAP.md`. Keep it up to date too: tick items off when they're done, and add features and known limitations as they come up.
+
 ## Commands
 
 Run Claude Code for this project from WSL, not native Windows. `.claude/settings.json` requires a working sandbox (`failIfUnavailable`), and native Windows Claude Code has none yet, so it exits on startup.
