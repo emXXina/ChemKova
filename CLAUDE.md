@@ -12,6 +12,8 @@ Keep this file up to date as decisions are made and the project changes.
 
 ## Commands
 
+Run Claude Code for this project from WSL, not native Windows. `.claude/settings.json` requires a working sandbox (`failIfUnavailable`), and native Windows Claude Code has none yet, so it exits on startup.
+
 Run these from `packages/covalence_core`. `PUB_CACHE` and the Python environment stay inside this folder, so first run `export PUB_CACHE="$PWD/.pub-cache"`.
 
 - Install Dart packages: `dart pub get`
