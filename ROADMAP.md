@@ -4,10 +4,10 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Now
 
-- [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 
 ## Next
 
+- [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
 - [ ] Undo and redo
 - [ ] Ask to save changes when the window is closed
