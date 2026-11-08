@@ -1,5 +1,6 @@
 import 'package:covalence/main.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
+import 'package:covalence/src/ui/window_title.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,11 +13,27 @@ Future<void> click(WidgetTester tester, Offset position) async {
   await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
 }
 
+/// The last title the app gave the window.
+String? windowTitle;
+
+const savedTitle = 'Untitled.covalence - Covalence';
+const unsavedTitle = '*Untitled.covalence - Covalence';
+
 void main() {
+  setUp(() {
+    windowTitle = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowChannel, (call) async {
+          if (call.method == 'setTitle') windowTitle = call.arguments as String;
+          return null;
+        });
+  });
+
   testWidgets('opens straight onto the drawing canvas', (tester) async {
     await tester.pumpWidget(const CovalenceApp());
 
     expect(find.byType(DrawingCanvas), findsOneWidget);
+    expect(windowTitle, savedTitle);
   });
 
   testWidgets('the File menu lists its commands with their shortcuts', (
@@ -31,6 +48,17 @@ void main() {
       expect(find.text(command), findsOneWidget);
     }
     expect(find.text('Ctrl+Shift+S'), findsOneWidget);
+  });
+
+  testWidgets('the undo and redo arrows line up with the menus', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const CovalenceApp());
+
+    final menu = tester.getCenter(find.text('File')).dy;
+    for (final icon in [Icons.undo, Icons.redo]) {
+      expect(tester.getCenter(find.byIcon(icon)).dy, closeTo(menu, 1));
+    }
   });
 
   testWidgets('Export As in the File menu asks for the file type', (
@@ -256,6 +284,76 @@ void main() {
       expect(fieldController(tester).text, 'CH4');
     });
 
+    Future<void> pressCtrl(
+      WidgetTester tester,
+      LogicalKeyboardKey key, {
+      bool shift = false,
+    }) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(key);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo', (
+      tester,
+    ) async {
+      await placeAtom(tester);
+      expect(windowTitle, unsavedTitle);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ);
+      // Back at the saved drawing, so nothing is unsaved.
+      expect(windowTitle, savedTitle);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyY);
+      expect(windowTitle, unsavedTitle);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ);
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ, shift: true);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('the arrow buttons undo and redo', (tester) async {
+      await placeAtom(tester);
+      IconButton button(IconData icon) =>
+          tester.widget<IconButton>(find.widgetWithIcon(IconButton, icon));
+
+      await tester.tap(find.byIcon(Icons.undo));
+      await tester.pump();
+      expect(windowTitle, savedTitle);
+      expect(button(Icons.undo).onPressed, isNull);
+
+      await tester.tap(find.byIcon(Icons.redo));
+      await tester.pump();
+      expect(windowTitle, unsavedTitle);
+      expect(button(Icons.redo).onPressed, isNull);
+    });
+
+    testWidgets('Ctrl+Z in a label leaves the drawing alone', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ);
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('the undo button closes the label of a removed atom', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.tap(find.byIcon(Icons.undo));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(windowTitle, savedTitle);
+    });
+
     testWidgets('a short click still extends the atom', (tester) async {
       final atom = await placeAtom(tester);
 
@@ -263,7 +361,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Untitled.covalence •'), findsOneWidget);
+      expect(windowTitle, unsavedTitle);
     });
   });
 
@@ -294,11 +392,11 @@ void main() {
     await click(tester, centre);
     await tester.pumpAndSettle();
     expect(find.text('New'), findsNothing);
-    expect(find.text('Untitled.covalence •'), findsNothing);
+    expect(windowTitle, savedTitle);
 
     await click(tester, centre);
     await tester.pump();
-    expect(find.text('Untitled.covalence •'), findsOneWidget);
+    expect(windowTitle, unsavedTitle);
   });
 
   testWidgets('the click that activates the window draws nothing', (
@@ -315,7 +413,7 @@ void main() {
     await click(tester, centre);
     await tester.pump();
 
-    expect(find.text('Untitled.covalence •'), findsNothing);
+    expect(windowTitle, savedTitle);
   });
 
   testWidgets('a lost mouse release does not block drawing', (tester) async {
@@ -352,6 +450,6 @@ void main() {
     );
     await tester.pump(kDoubleTapTimeout);
 
-    expect(find.text('Untitled.covalence •'), findsOneWidget);
+    expect(windowTitle, unsavedTitle);
   });
 }

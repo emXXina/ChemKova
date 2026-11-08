@@ -9,32 +9,35 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
-- [ ] Undo and redo
 - [ ] Ask to save changes when the window is closed
 - [ ] Delete atoms and bonds
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
+- [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
+- [ ] Open the last opened file when Covalence starts
+- [ ] Export As → PDF
+- [ ] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter
+- [ ] Positive and negative charges on atoms
+- [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
+- [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 
 ## Later
 
 ### Drawing
 
 - [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
-- [ ] Wedge, hash and wavy bonds
 - [ ] Warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES
-- [ ] Charges, isotopes and radicals in labels
+- [ ] Isotopes and radicals in labels
 - [ ] Select, move and rotate parts of a drawing
 - [ ] Zoom and pan
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 
 ### Files and export
 
-- [ ] Export As → PDF
 - [ ] Export As → PNG and JPG
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
 - [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
-- [ ] Show the file name in the window title
-- [ ] Open the last opened file when Covalence starts
+- [ ] Autosave, so changes aren't lost if Covalence crashes
 
 ### Chemistry core
 
@@ -61,6 +64,9 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
+- [x] File name in the window title, such as "*Untitled.covalence - Covalence", with * for unsaved changes
+- [x] Warn about hydrogens with more than one bond
 - [x] Format `packages/covalence_core` with the current Dart formatter
 - [x] Hovering over an unlabelled carbon shows its label with the hydrogens it implies, such as CH₂
 - [x] Holding on or double-clicking an atom makes its label editable, with the text selected so typing replaces it (for example C → O)

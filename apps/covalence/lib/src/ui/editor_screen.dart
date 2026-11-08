@@ -10,6 +10,7 @@ import '../editor/file_format.dart';
 import '../editor/warnings.dart';
 import 'drawing_canvas.dart';
 import 'theme.dart';
+import 'window_title.dart';
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key});
@@ -58,7 +59,23 @@ class _EditorScreenState extends State<EditorScreen> {
     _saveShortcut: _save,
     _saveAsShortcut: _saveAs,
     _exportShortcut: _exportAs,
+    _undoShortcut: _undo,
+    _redoShortcut: _redo,
+    _redoAlternativeShortcut: _redo,
   };
+
+  /// Left to a text field being typed in, such as an atom label, so they undo
+  /// the typing there instead of the drawing.
+  static final _textEditingShortcuts = <ShortcutActivator>{
+    _undoShortcut,
+    _redoShortcut,
+    _redoAlternativeShortcut,
+  };
+
+  static bool get _isTyping =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
 
   @override
   void initState() {
@@ -80,6 +97,7 @@ class _EditorScreenState extends State<EditorScreen> {
     // Dialogs on top, such as "Discard unsaved changes?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     for (final MapEntry(key: activator, value: action) in _shortcuts.entries) {
+      if (_textEditingShortcuts.contains(activator) && _isTyping) continue;
       if (activator.accepts(event, HardwareKeyboard.instance)) {
         action();
         return true;
@@ -87,6 +105,10 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     return false;
   }
+
+  void _undo() => setState(_editor.undo);
+
+  void _redo() => setState(_editor.redo);
 
   void _setWarningDisplay(WarningDisplay display) {
     setState(() {
@@ -252,40 +274,44 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: LayoutBuilder(
-        builder: (context, constraints) => Column(
-          children: [
-            _FileMenuBar(
-              fileName: _fileName,
-              hasUnsavedChanges: _hasUnsavedChanges,
-              onNew: _new,
-              onOpen: _open,
-              onSave: _save,
-              onSaveAs: _saveAs,
-              onExportAs: _exportAs,
-              warningsOn: _warningDisplay != WarningDisplay.off,
-              onWarningsChanged: (on) => _setWarningDisplay(
-                on ? WarningDisplay.compact : WarningDisplay.off,
+    final unsaved = _hasUnsavedChanges ? '*' : '';
+    return WindowTitle(
+      title: '$unsaved$_fileName - Covalence',
+      child: Scaffold(
+        body: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            children: [
+              _AppMenuBar(
+                onNew: _new,
+                onOpen: _open,
+                onSave: _save,
+                onSaveAs: _saveAs,
+                onExportAs: _exportAs,
+                onUndo: _editor.canUndo ? _undo : null,
+                onRedo: _editor.canRedo ? _redo : null,
+                warningsOn: _warningDisplay != WarningDisplay.off,
+                onWarningsChanged: (on) => _setWarningDisplay(
+                  on ? WarningDisplay.compact : WarningDisplay.off,
+                ),
+                onOpenChanged: (open) => _menuOpen = open,
               ),
-              onOpenChanged: (open) => _menuOpen = open,
-            ),
-            const Divider(height: 1),
-            Expanded(
-              child: DrawingCanvas(
-                editor: _editor,
-                onChanged: () => setState(() {}),
-                isInputBlocked: () => _menuOpen,
+              const Divider(height: 1),
+              Expanded(
+                child: DrawingCanvas(
+                  editor: _editor,
+                  onChanged: () => setState(() {}),
+                  isInputBlocked: () => _menuOpen,
+                ),
               ),
-            ),
-            // A very short window has no room for it next to the menu.
-            if (constraints.maxHeight >= _minimumHeightForWarnings)
-              _WarningPanel(
-                warnings: _editor.warnings,
-                display: _warningDisplay,
-                onDisplayChanged: _setWarningDisplay,
-              ),
-          ],
+              // A very short window has no room for it next to the menu.
+              if (constraints.maxHeight >= _minimumHeightForWarnings)
+                _WarningPanel(
+                  warnings: _editor.warnings,
+                  display: _warningDisplay,
+                  onDisplayChanged: _setWarningDisplay,
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -294,7 +320,7 @@ class _EditorScreenState extends State<EditorScreen> {
   static const _minimumHeightForWarnings = 200.0;
 }
 
-// The menu only displays these; EditorScreen._onKey handles them.
+// The menu and tooltips only display these; EditorScreen._onKey handles them.
 const _newShortcut = SingleActivator(LogicalKeyboardKey.keyN, control: true);
 const _openShortcut = SingleActivator(LogicalKeyboardKey.keyO, control: true);
 const _saveShortcut = SingleActivator(LogicalKeyboardKey.keyS, control: true);
@@ -304,28 +330,37 @@ const _saveAsShortcut = SingleActivator(
   control: true,
   shift: true,
 );
+const _undoShortcut = SingleActivator(LogicalKeyboardKey.keyZ, control: true);
+const _redoShortcut = SingleActivator(LogicalKeyboardKey.keyY, control: true);
+const _redoAlternativeShortcut = SingleActivator(
+  LogicalKeyboardKey.keyZ,
+  control: true,
+  shift: true,
+);
 
-class _FileMenuBar extends StatelessWidget {
-  const _FileMenuBar({
-    required this.fileName,
-    required this.hasUnsavedChanges,
+class _AppMenuBar extends StatelessWidget {
+  const _AppMenuBar({
     required this.onNew,
     required this.onOpen,
     required this.onSave,
     required this.onSaveAs,
     required this.onExportAs,
+    required this.onUndo,
+    required this.onRedo,
     required this.warningsOn,
     required this.onWarningsChanged,
     required this.onOpenChanged,
   });
 
-  final String fileName;
-  final bool hasUnsavedChanges;
   final VoidCallback onNew;
   final VoidCallback onOpen;
   final VoidCallback onSave;
   final VoidCallback onSaveAs;
   final VoidCallback onExportAs;
+
+  /// Null while there is nothing to undo, which disables the command.
+  final VoidCallback? onUndo;
+  final VoidCallback? onRedo;
   final bool warningsOn;
   final ValueChanged<bool> onWarningsChanged;
   final ValueChanged<bool> onOpenChanged;
@@ -390,10 +425,21 @@ class _FileMenuBar extends StatelessWidget {
             ],
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(hasUnsavedChanges ? '$fileName •' : fileName),
+        // Arrows alone, as an exception to always naming commands in text:
+        // everyone knows them and looks for them.
+        IconButton(
+          onPressed: onUndo,
+          tooltip: 'Undo (Ctrl+Z)',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.undo),
         ),
+        IconButton(
+          onPressed: onRedo,
+          tooltip: 'Redo (Ctrl+Y)',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.redo),
+        ),
+        const SizedBox(width: 8),
       ],
     );
   }

@@ -139,7 +139,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       // The first click already extended the atom with a bond; a double
       // click means the label, so that bond goes again.
       if (lastClick.before.atoms.containsKey(atomId)) {
-        _editor.load(lastClick.before);
+        _editor.revertTo(lastClick.before);
       }
       _startEditing(atomId);
       return;
@@ -226,6 +226,10 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 
   @override
   Widget build(BuildContext context) {
+    // The undo button can remove the atom whose label is open.
+    if (!_editor.molecule.atoms.containsKey(_editedAtomId)) {
+      _editedAtomId = null;
+    }
     final editedAtomId = _editedAtomId;
     return Stack(
       children: [

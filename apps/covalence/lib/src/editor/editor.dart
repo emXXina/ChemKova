@@ -24,6 +24,50 @@ final class Editor {
   _Gesture? _gesture;
   int? _hoveredAtomId;
 
+  /// Earlier drawings, most recent last. Molecules are immutable, so keeping
+  /// them is cheap and needs no undo code for each kind of edit.
+  final _undoStack = <Molecule>[];
+  final _redoStack = <Molecule>[];
+
+  bool get canUndo => _undoStack.isNotEmpty;
+
+  bool get canRedo => _redoStack.isNotEmpty;
+
+  /// Also drops the bond being dragged, if any.
+  void undo() {
+    if (_undoStack.isEmpty) return;
+    _redoStack.add(_molecule);
+    _restore(_undoStack.removeLast());
+  }
+
+  void redo() {
+    if (_redoStack.isEmpty) return;
+    _undoStack.add(_molecule);
+    _restore(_redoStack.removeLast());
+  }
+
+  /// Takes back the last change without offering it for redo, as if it never
+  /// happened, but only if it was made to [before]. Returns whether it did.
+  bool revertTo(Molecule before) {
+    if (_undoStack.isEmpty || !identical(_undoStack.last, before)) {
+      return false;
+    }
+    _restore(_undoStack.removeLast());
+    return true;
+  }
+
+  void _restore(Molecule molecule) {
+    _molecule = molecule;
+    _gesture = null;
+    _hoveredAtomId = null;
+  }
+
+  void _recordChangeFrom(Molecule before) {
+    if (identical(before, _molecule)) return;
+    _undoStack.add(before);
+    _redoStack.clear();
+  }
+
   /// When false, [drawing] leaves out the red warning circles.
   bool showWarnings = true;
 
@@ -89,6 +133,13 @@ final class Editor {
   /// keeps its element for exports. Returns false, changing nothing, for
   /// empty text.
   bool setAtomLabel(int atomId, String text) {
+    final before = _molecule;
+    final applied = _applyLabel(atomId, text);
+    _recordChangeFrom(before);
+    return applied;
+  }
+
+  bool _applyLabel(int atomId, String text) {
     final atom = _molecule.atoms[atomId];
     final trimmed = text.trim();
     if (atom == null || trimmed.isEmpty) return false;
@@ -193,6 +244,7 @@ final class Editor {
     _gesture = null;
     if (gesture == null) return;
 
+    final before = _molecule;
     final end = gesture.end;
     final atomId = gesture.atomId;
     final bondId = gesture.bondId;
@@ -205,15 +257,17 @@ final class Editor {
     } else {
       _molecule = _molecule.addAtom(_newCarbon(gesture.pressedAt)).$1;
     }
+    _recordChangeFrom(before);
   }
 
   void cancel() => _gesture = null;
 
-  /// Replaces the drawing, for example with an opened file.
+  /// Replaces the drawing, for example with an opened file, and starts a new
+  /// undo history.
   void load(Molecule molecule) {
-    _molecule = molecule;
-    _gesture = null;
-    _hoveredAtomId = null;
+    _restore(molecule);
+    _undoStack.clear();
+    _redoStack.clear();
   }
 
   Molecule _pendingMolecule() {

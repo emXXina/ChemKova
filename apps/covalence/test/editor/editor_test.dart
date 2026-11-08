@@ -383,4 +383,107 @@ void main() {
     expect(editor.molecule.atoms, isEmpty);
     expect(editor.drawing, isEmpty);
   });
+
+  group('undo and redo', () {
+    test('step back and forward through each change', () {
+      final editor = Editor();
+      final empty = editor.molecule;
+      click(editor, origin);
+      final methane = editor.molecule;
+      click(editor, origin);
+      final ethane = editor.molecule;
+
+      editor.undo();
+      expect(editor.molecule, same(methane));
+      editor.undo();
+      expect(editor.molecule, same(empty));
+      expect(editor.canUndo, isFalse);
+
+      editor.redo();
+      editor.redo();
+      expect(editor.molecule, same(ethane));
+      expect(editor.canRedo, isFalse);
+    });
+
+    test('a new change drops what could be redone', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+
+      editor.undo();
+      click(editor, const Point2(10, 10));
+
+      expect(editor.canRedo, isFalse);
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.molecule.bonds, isEmpty);
+    });
+
+    test('label changes are undone, unchanged labels add no step', () {
+      final editor = Editor();
+      click(editor, origin);
+      final methane = editor.molecule;
+
+      editor.setAtomLabel(0, 'CH4');
+      expect(editor.canUndo, isTrue);
+      editor.undo();
+      expect(editor.canUndo, isFalse);
+
+      editor
+        ..redo()
+        ..setAtomLabel(0, 'O')
+        ..undo();
+      expect(editor.molecule, same(methane));
+    });
+
+    test('a drag that adds nothing adds no step', () {
+      final editor = Editor();
+      click(editor, origin);
+      final methane = editor.molecule;
+      click(editor, origin);
+
+      // Dragging along an existing bond adds nothing.
+      drag(editor, origin, positionOf(editor, 1));
+      editor.undo();
+
+      expect(editor.molecule, same(methane));
+    });
+
+    test('undo drops the bond being dragged and the hover label', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, const Point2(5, 5));
+      editor
+        ..hover(modelToPage(origin))
+        ..press(modelToPage(origin))
+        ..move(modelToPage(const Point2(modelBondLength, 0)))
+        ..undo();
+
+      expect(editor.hasPress, isFalse);
+      expect(editor.drawing.whereType<LineOp>(), isEmpty);
+      expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
+    });
+
+    test('reverting takes back the last change without redo', () {
+      final editor = Editor();
+      click(editor, origin);
+      final methane = editor.molecule;
+      click(editor, origin);
+
+      expect(editor.revertTo(methane), isTrue);
+      expect(editor.molecule, same(methane));
+      expect(editor.canRedo, isFalse);
+      expect(editor.revertTo(methane), isFalse);
+    });
+
+    test('loading starts a new history', () {
+      final editor = Editor();
+      click(editor, origin);
+      editor.undo();
+
+      editor.load(Molecule());
+
+      expect(editor.canUndo, isFalse);
+      expect(editor.canRedo, isFalse);
+    });
+  });
 }
