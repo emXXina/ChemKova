@@ -17,7 +17,10 @@ void main() {
   });
 
   test('writes a chain', () {
-    final ethanol = build(['C', 'C', 'O'], [const Bond(0, 1), const Bond(1, 2)]);
+    final ethanol = build(
+      ['C', 'C', 'O'],
+      [const Bond(0, 1), const Bond(1, 2)],
+    );
     expect(writeSmiles(ethanol), 'CCO');
   });
 
@@ -44,11 +47,7 @@ void main() {
   test('writes a double bond inside a branch', () {
     final acetone = build(
       ['C', 'C', 'O', 'C'],
-      [
-        const Bond(0, 1),
-        const Bond(1, 2, order: double_),
-        const Bond(1, 3),
-      ],
+      [const Bond(0, 1), const Bond(1, 2, order: double_), const Bond(1, 3)],
     );
     expect(writeSmiles(acetone), 'CC(=O)C');
   });

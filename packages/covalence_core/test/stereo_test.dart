@@ -211,11 +211,7 @@ void main() {
       final cyclohexene = Molecule(
         atoms: {
           for (var i = 0; i < 6; i++)
-            i: atom(
-              'C',
-              math.cos(i * math.pi / 3),
-              math.sin(i * math.pi / 3),
-            ),
+            i: atom('C', math.cos(i * math.pi / 3), math.sin(i * math.pi / 3)),
         },
         bonds: {
           0: const Bond(0, 1, order: BondOrder.double),

@@ -86,10 +86,8 @@ final class Bond {
 final class Molecule {
   /// Throws an [ArgumentError] if a bond refers to a missing atom, connects an
   /// atom to itself or duplicates another bond between the same two atoms.
-  Molecule({
-    Map<int, Atom> atoms = const {},
-    Map<int, Bond> bonds = const {},
-  }) : this._(atoms, bonds, null, null);
+  Molecule({Map<int, Atom> atoms = const {}, Map<int, Bond> bonds = const {}})
+    : this._(atoms, bonds, null, null);
 
   Molecule._(
     Map<int, Atom> atoms,
@@ -225,7 +223,8 @@ final class Molecule {
     final removedBonds = _requireBonds(id).toSet();
     return _copy(
       atoms: {...atoms}..remove(id),
-      bonds: {...bonds}..removeWhere((bondId, _) => removedBonds.contains(bondId)),
+      bonds: {...bonds}
+        ..removeWhere((bondId, _) => removedBonds.contains(bondId)),
     );
   }
 

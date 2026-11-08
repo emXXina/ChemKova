@@ -9,8 +9,7 @@ void main(List<String> arguments) {
   final path = arguments.isEmpty
       ? 'test/fixtures/conformance.json'
       : arguments.first;
-  final fixtures =
-      jsonDecode(File(path).readAsStringSync()) as List<dynamic>;
+  final fixtures = jsonDecode(File(path).readAsStringSync()) as List<dynamic>;
 
   final results = [
     for (final fixture in fixtures.cast<Map<String, dynamic>>())

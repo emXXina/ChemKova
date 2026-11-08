@@ -28,7 +28,11 @@ Molecule readMolfile(String text) {
 
   final bonds = <int, Bond>{};
   for (var i = 0; i < bondCount; i++) {
-    bonds[i] = _readBond(lines[4 + atomCount + i], 5 + atomCount + i, atomCount);
+    bonds[i] = _readBond(
+      lines[4 + atomCount + i],
+      5 + atomCount + i,
+      atomCount,
+    );
   }
 
   _readProperties(lines, 4 + atomCount + bondCount, drafts);
@@ -61,9 +65,7 @@ String writeMolfile(Molecule molecule, {String name = ''}) {
     throw StateError('V2000 molfiles allow at most 999 atoms and 999 bonds');
   }
 
-  final indexOf = {
-    for (var i = 0; i < atomIds.length; i++) atomIds[i]: i + 1,
-  };
+  final indexOf = {for (var i = 0; i < atomIds.length; i++) atomIds[i]: i + 1};
   final output = StringBuffer()
     ..writeln(name.split('\n').first)
     ..writeln('  Covalence')
@@ -296,11 +298,7 @@ int _valenceField(Molecule molecule, int atomId) {
   final withoutExplicit = Molecule(
     atoms: {
       ...molecule.atoms,
-      atomId: Atom(
-        atom.element,
-        charge: atom.charge,
-        radical: atom.radical,
-      ),
+      atomId: Atom(atom.element, charge: atom.charge, radical: atom.radical),
     },
     bonds: molecule.bonds,
   );
@@ -345,16 +343,13 @@ String _field(String line, int start, int length) {
   return line.substring(start, end > line.length ? line.length : end);
 }
 
-int _intField(
-  String line,
-  int start,
-  int length, {
-  required int lineNumber,
-}) {
+int _intField(String line, int start, int length, {required int lineNumber}) {
   final text = _field(line, start, length).trim();
   if (text.isEmpty) return 0;
   return int.tryParse(text) ??
-      (throw FormatException('Line $lineNumber: expected a number, got "$text"'));
+      (throw FormatException(
+        'Line $lineNumber: expected a number, got "$text"',
+      ));
 }
 
 double _doubleField(
@@ -365,5 +360,7 @@ double _doubleField(
 }) {
   final text = _field(line, start, length).trim();
   return double.tryParse(text) ??
-      (throw FormatException('Line $lineNumber: expected a number, got "$text"'));
+      (throw FormatException(
+        'Line $lineNumber: expected a number, got "$text"',
+      ));
 }

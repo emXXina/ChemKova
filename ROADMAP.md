@@ -4,7 +4,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Now
 
-- [ ] Format `packages/covalence_core` once with the current Dart formatter, in a commit of its own, so later changes don't rewrap unrelated lines
 - [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 
 ## Next
@@ -62,6 +61,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] Format `packages/covalence_core` with the current Dart formatter
 - [x] Hovering over an unlabelled carbon shows its label with the hydrogens it implies, such as CH₂
 - [x] Holding on or double-clicking an atom makes its label editable, with the text selected so typing replaces it (for example C → O)
 - [x] Explain each warning in a panel at the bottom of the window, for users who don't see the problem at once or are new to chemistry

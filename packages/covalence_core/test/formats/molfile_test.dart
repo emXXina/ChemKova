@@ -150,17 +150,12 @@ void main() {
 
     test('aromatic and query bond types', () {
       expectRejected(
-        molfile(
-          atoms: [atomLine('C'), atomLine('C')],
-          bonds: ['  1  2  4  0'],
-        ),
+        molfile(atoms: [atomLine('C'), atomLine('C')], bonds: ['  1  2  4  0']),
       );
     });
 
     test('a bond to a missing atom', () {
-      expectRejected(
-        molfile(atoms: [atomLine('C')], bonds: ['  1  2  1  0']),
-      );
+      expectRejected(molfile(atoms: [atomLine('C')], bonds: ['  1  2  1  0']));
     });
 
     test('duplicate bonds', () {
@@ -200,7 +195,10 @@ void main() {
     test('writes the fixed V2000 layout', () {
       final molecule = Molecule(
         atoms: {
-          0: Atom(ChemicalElement.parse('C'), position: const Point2(1.5, -2.25)),
+          0: Atom(
+            ChemicalElement.parse('C'),
+            position: const Point2(1.5, -2.25),
+          ),
           1: Atom(ChemicalElement.parse('Cl')),
         },
         bonds: {0: const Bond(0, 1, stereo: BondStereo.hash)},
@@ -244,7 +242,9 @@ void main() {
 
     test('refuses more atoms than the format allows', () {
       final molecule = Molecule(
-        atoms: {for (var i = 0; i < 1000; i++) i: Atom(ChemicalElement.parse('C'))},
+        atoms: {
+          for (var i = 0; i < 1000; i++) i: Atom(ChemicalElement.parse('C')),
+        },
       );
       expect(() => writeMolfile(molecule), throwsStateError);
     });

@@ -172,7 +172,9 @@ final class _SmilesWriter {
     ];
 
     var isEvenPermutation = true;
-    final positions = [for (final n in writtenOrder) centre.neighbours.indexOf(n)];
+    final positions = [
+      for (final n in writtenOrder) centre.neighbours.indexOf(n),
+    ];
     for (var i = 0; i < positions.length; i++) {
       for (var j = i + 1; j < positions.length; j++) {
         if (positions[i] > positions[j]) isEvenPermutation = !isEvenPermutation;

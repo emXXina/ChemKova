@@ -128,10 +128,7 @@ final class _StereoAnalyzer {
     final vectors = <List<double>>[];
     for (final bond in bonds) {
       final other = bond.otherAtom(atomId);
-      final direction = _unitVector(
-        centre,
-        _molecule.atoms[other]!.position,
-      );
+      final direction = _unitVector(centre, _molecule.atoms[other]!.position);
       if (direction == null) return null;
       final depth = !startsHere(bond)
           ? 0.0
@@ -171,7 +168,9 @@ final class _StereoAnalyzer {
   bool _contradictsTetrahedron(List<List<double>> vectors) {
     double angle(List<double> v) => math.atan2(v[1], v[0]);
     final depths = [
-      for (final v in [...vectors]..sort((a, b) => angle(a).compareTo(angle(b))))
+      for (final v in [
+        ...vectors,
+      ]..sort((a, b) => angle(a).compareTo(angle(b))))
         v[2],
     ];
 
