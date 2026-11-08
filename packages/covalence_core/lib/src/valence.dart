@@ -45,6 +45,9 @@ int implicitHydrogenCount(
 /// hydrogens and double bonds twice, smallest first. Empty if the element has
 /// no valence model.
 List<int> typicalValences(ChemicalElement element, int charge) {
+  // Hydrogen has no fill valences, so a drawn H never gains hydrogens, but it
+  // still forms only one bond. H+ and H- form none.
+  if (element.atomicNumber == 1) return charge == 0 ? const [1] : const [0];
   final fill = _hydrogenFillValences(element, charge);
   // Hypervalent halogens such as perchlorate are valid, but hydrogens never
   // fill those higher states, so they are not listed in the fill table.

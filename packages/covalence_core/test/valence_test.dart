@@ -21,6 +21,8 @@ void main() {
     expect(valences('S'), [2, 4, 6]);
     expect(valences('F'), [1]);
     expect(valences('Cl'), [1, 3, 5, 7]);
+    expect(valences('H'), [1]);
+    expect(valences('H', charge: 1), [0]);
     expect(valences('Fe'), isEmpty);
   });
 

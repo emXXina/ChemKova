@@ -126,6 +126,16 @@ void main() {
       }
     });
 
+    test('flags a hydrogen with two bonds', () {
+      final molecule = Molecule(
+        atoms: {0: Atom(ChemicalElement.parse('H')), 1: carbon, 2: carbon},
+        bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
+      );
+      expect(molecule.hasValenceProblem(0), isTrue);
+      expect(molecule.hasValenceProblem(1), isFalse);
+      expect(molecule.hydrogenCount(0), 0);
+    });
+
     test('never flags metals', () {
       final molecule = Molecule(
         atoms: {
