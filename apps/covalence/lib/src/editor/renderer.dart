@@ -6,6 +6,7 @@ import 'acs_style.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'warnings.dart';
 
 /// Roughly half a capital letter's height plus the ACS margin, so bonds stop
 /// short of atom labels.
@@ -21,28 +22,59 @@ List<DrawOp> renderMolecule(Molecule molecule) {
       if (_needsLabel(molecule, id)) id,
   };
   return [
+    for (final warning in findWarnings(molecule))
+      _warningFrame(molecule, warning.atomId, positions[warning.atomId]!),
     for (final bond in molecule.bonds.values)
       ..._bondLines(molecule, bond, positions, labelled),
     for (final id in labelled) atomLabel(molecule, id)!,
-    for (final id in molecule.atoms.keys)
-      if (molecule.hasValenceProblem(id)) ValenceWarningOp(positions[id]!),
   ];
+}
+
+/// Leaves a little room around the label, so the frame doesn't touch it.
+const _warningPadding = 1.5;
+
+/// Half the side of the square around an unlabelled atom.
+const _unlabelledWarningSize = 5.0;
+
+ValenceWarningOp _warningFrame(Molecule molecule, int atomId, Point2 position) {
+  final label = atomLabel(molecule, atomId);
+  if (label == null) {
+    const half = Point2(_unlabelledWarningSize, _unlabelledWarningSize);
+    return ValenceWarningOp(position - half, position + half);
+  }
+  final (topLeft, bottomRight) = estimateLabelBounds(label);
+  const padding = Point2(_warningPadding, _warningPadding);
+  return ValenceWarningOp(topLeft - padding, bottomRight + padding);
 }
 
 /// Null for atoms drawn without a label, such as carbons with bonds.
 LabelOp? atomLabel(Molecule molecule, int atomId) =>
-    _needsLabel(molecule, atomId)
-    ? LabelOp(
-        modelToPage(molecule.atoms[atomId]!.position),
-        _labelSpans(molecule, atomId),
-      )
-    : null;
+    _needsLabel(molecule, atomId) ? fullLabel(molecule, atomId) : null;
 
-bool _needsLabel(Molecule molecule, int atomId) =>
-    molecule.atoms[atomId]!.element.symbol != 'C' ||
-    molecule.bondIdsOf(atomId).isEmpty;
+/// The label of any atom, including carbons that are normally drawn without
+/// one, with the hydrogens it implies.
+LabelOp fullLabel(Molecule molecule, int atomId) => LabelOp(
+  modelToPage(molecule.atoms[atomId]!.position),
+  _labelSpans(molecule, atomId),
+);
+
+/// Carbons with bonds go unlabelled unless something about them differs from
+/// a plain carbon, so whatever the user set stays visible.
+bool _needsLabel(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  return atom.alias != null ||
+      atom.element.symbol != 'C' ||
+      molecule.bondIdsOf(atomId).isEmpty ||
+      atom.explicitHydrogens != null ||
+      atom.charge != 0 ||
+      atom.isotope != null ||
+      atom.radical != Radical.none;
+}
 
 List<LabelSpan> _labelSpans(Molecule molecule, int atomId) {
+  if (molecule.atoms[atomId]!.alias case final alias?) {
+    return _aliasSpans(alias);
+  }
   final hydrogens = molecule.hydrogenCount(atomId);
   return [
     LabelSpan(molecule.atoms[atomId]!.element.symbol),
@@ -50,6 +82,15 @@ List<LabelSpan> _labelSpans(Molecule molecule, int atomId) {
     if (hydrogens > 1) LabelSpan('$hydrogens', subscript: true),
   ];
 }
+
+final _digitsOrNot = RegExp(r'\d+|\D+');
+
+/// Digits in free text are almost always counts, as in CF3 or (CH2)2, so
+/// they're drawn as subscripts.
+List<LabelSpan> _aliasSpans(String alias) => [
+  for (final match in _digitsOrNot.allMatches(alias))
+    LabelSpan(match[0]!, subscript: match[0]!.startsWith(RegExp(r'\d'))),
+];
 
 List<LineOp> _bondLines(
   Molecule molecule,

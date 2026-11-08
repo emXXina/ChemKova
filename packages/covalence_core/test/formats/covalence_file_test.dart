@@ -24,6 +24,7 @@ void main() {
           isotope: 15,
           radical: Radical.doublet,
           explicitHydrogens: 2,
+          alias: 'NR2',
         ),
       },
       bonds: {
@@ -40,6 +41,7 @@ void main() {
     expect(nitrogenAtom.isotope, 15);
     expect(nitrogenAtom.radical, Radical.doublet);
     expect(nitrogenAtom.explicitHydrogens, 2);
+    expect(nitrogenAtom.alias, 'NR2');
     expect(read.atoms[3]!.position.x, 1.5);
     expect(read.atoms[3]!.position.y, -0.25);
     final bond = read.bonds[5]!;

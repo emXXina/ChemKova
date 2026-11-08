@@ -1,0 +1,36 @@
+import 'package:covalence/src/editor/atom_label.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  void expectLabel(String text, String symbol, int? hydrogens) {
+    final label = parseAtomLabel(text);
+    expect(label?.element.symbol, symbol, reason: text);
+    expect(label?.hydrogens, hydrogens, reason: text);
+  }
+
+  test('reads element symbols', () {
+    expectLabel('O', 'O', null);
+    expectLabel('Cl', 'Cl', null);
+    expectLabel('H', 'H', null);
+    expectLabel(' Br ', 'Br', null);
+  });
+
+  test('reads hydrogens after the symbol', () {
+    expectLabel('OH', 'O', 1);
+    expectLabel('NH2', 'N', 2);
+    expectLabel('CH3', 'C', 3);
+    expectLabel('CH0', 'C', 0);
+  });
+
+  test('accepts a lower-case first letter', () {
+    expectLabel('o', 'O', null);
+    expectLabel('cl', 'Cl', null);
+    expectLabel('nH2', 'N', 2);
+  });
+
+  test('rejects text that is not a single atom label', () {
+    for (final text in ['', 'Xx', 'CO', 'OH-', '2H', 'C H', 'NH2O']) {
+      expect(parseAtomLabel(text), isNull, reason: text);
+    }
+  });
+}

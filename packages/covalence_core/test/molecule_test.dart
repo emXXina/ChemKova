@@ -137,4 +137,73 @@ void main() {
       expect(molecule.hasValenceProblem(0), isFalse);
     });
   });
+
+  group('aliases', () {
+    final aliased = Molecule(
+      atoms: {
+        0: carbon,
+        1: Atom(ChemicalElement.parse('C'), alias: 'COOH'),
+        for (var i = 2; i < 6; i++) i: carbon,
+      },
+      bonds: {0: const Bond(0, 1), for (var i = 2; i < 6; i++) i: Bond(1, i)},
+    );
+
+    test('get no implicit hydrogens', () {
+      expect(aliased.hydrogenCount(1), 0);
+    });
+
+    test('are never flagged for their bonds', () {
+      expect(aliased.hasValenceProblem(1), isFalse);
+      expect(aliased.hasUnfilledValence(1), isFalse);
+    });
+  });
+
+  group('unfilled valence', () {
+    Molecule withEnd(Atom end) =>
+        Molecule(atoms: {0: carbon, 1: end}, bonds: {0: const Bond(0, 1)});
+
+    test('flags a chain end with too few fixed hydrogens', () {
+      final molecule = withEnd(
+        Atom(ChemicalElement.parse('C'), explicitHydrogens: 2),
+      );
+      expect(molecule.usedValence(1), 3);
+      expect(molecule.hasUnfilledValence(1), isTrue);
+      expect(molecule.hasValenceProblem(1), isFalse);
+    });
+
+    test('accepts fixed hydrogens that fill the atom', () {
+      final molecule = withEnd(
+        Atom(ChemicalElement.parse('C'), explicitHydrogens: 3),
+      );
+      expect(molecule.hasUnfilledValence(1), isFalse);
+    });
+
+    test('never flags implicit hydrogens', () {
+      expect(withEnd(carbon).hasUnfilledValence(1), isFalse);
+    });
+
+    test('accepts any typical valence of sulfur but not those between', () {
+      final sulfur = ChemicalElement.parse('S');
+      expect(
+        withEnd(Atom(sulfur, explicitHydrogens: 1)).hasUnfilledValence(1),
+        isFalse,
+      );
+      expect(
+        withEnd(Atom(sulfur, explicitHydrogens: 2)).hasUnfilledValence(1),
+        isTrue,
+      );
+      expect(
+        withEnd(Atom(sulfur, explicitHydrogens: 3)).hasUnfilledValence(1),
+        isFalse,
+      );
+    });
+
+    test('leaves too many bonds to hasValenceProblem', () {
+      final molecule = withEnd(
+        Atom(ChemicalElement.parse('C'), explicitHydrogens: 4),
+      );
+      expect(molecule.hasUnfilledValence(1), isFalse);
+      expect(molecule.hasValenceProblem(1), isTrue);
+    });
+  });
 }

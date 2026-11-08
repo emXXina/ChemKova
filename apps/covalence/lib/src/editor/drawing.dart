@@ -25,12 +25,23 @@ final class LabelOp extends DrawOp {
   final List<LabelSpan> spans;
 }
 
-/// Marks an atom with more bonds than its valence allows. Shown on screen
-/// only; exports leave it out.
+/// Highlights an atom that has a warning: behind its label, or a small square
+/// behind an unlabelled atom. Comes first in a drawing, so bonds and labels
+/// are drawn over it. Shown on screen only; exports leave it out.
 final class ValenceWarningOp extends DrawOp {
-  const ValenceWarningOp(this.centre);
+  const ValenceWarningOp(this.topLeft, this.bottomRight);
 
-  final Point2 centre;
+  final Point2 topLeft;
+  final Point2 bottomRight;
+}
+
+/// Previews the label of an atom normally drawn without one, such as a
+/// carbon in a chain, while the pointer is over it. Shown on screen only;
+/// exports leave it out.
+final class HoverLabelOp extends DrawOp {
+  const HoverLabelOp(this.label);
+
+  final LabelOp label;
 }
 
 final class LabelSpan {
@@ -65,11 +76,11 @@ abstract final class LabelLayout {
   final left = label.anchor.x - widthOf(label.spans.first) / 2;
   final width = label.spans.fold(0.0, (sum, span) => sum + widthOf(span));
   final halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
+  final drop = label.spans.any((span) => span.subscript)
+      ? LabelLayout.subscriptDrop * AcsStyle.fontSize
+      : 0.0;
   return (
     Point2(left, label.anchor.y - halfCap),
-    Point2(
-      left + width,
-      label.anchor.y + halfCap + LabelLayout.subscriptDrop * AcsStyle.fontSize,
-    ),
+    Point2(left + width, label.anchor.y + halfCap + drop),
   );
 }

@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'package:covalence_core/covalence_core.dart';
 
 import 'acs_style.dart';
+import 'atom_label.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'renderer.dart';
+import 'warnings.dart';
 
 /// Draws atoms and bonds from press, move and release events, so mouse, pen
 /// and touch all work the same way. Event positions are page coordinates.
@@ -20,10 +22,133 @@ final class Editor {
   Molecule get molecule => _molecule;
   var _molecule = Molecule();
   _Gesture? _gesture;
+  int? _hoveredAtomId;
 
-  List<DrawOp> get drawing => renderMolecule(_pendingMolecule());
+  /// When false, [drawing] leaves out the red warning circles.
+  bool showWarnings = true;
+
+  List<DrawOp> get drawing {
+    final ops = [
+      for (final op in renderMolecule(_pendingMolecule()))
+        if (showWarnings || op is! ValenceWarningOp) op,
+    ];
+    final hovered = _hoveredAtomId;
+    if (hovered == null || atomLabel(_molecule, hovered) != null) return ops;
+    return [...ops, HoverLabelOp(fullLabel(_molecule, hovered))];
+  }
+
+  /// Includes problems caused by the bond being drawn, matching [drawing].
+  List<AtomWarning> get warnings => findWarnings(_pendingMolecule());
+
+  bool get hasPress => _gesture != null;
+
+  bool get isDragging => _gesture?.end != null;
+
+  /// The atom under the current press, until the press turns into a drag.
+  int? get pressedAtomId {
+    final gesture = _gesture;
+    return gesture == null || gesture.end != null ? null : gesture.atomId;
+  }
+
+  /// Tracks the atom under a pointer that isn't pressed, or none for null.
+  /// Returns whether the drawing changed.
+  bool hover(Point2? pagePosition) {
+    final atomId = pagePosition == null || _gesture != null
+        ? null
+        : _atomAt(pageToModel(pagePosition));
+    if (atomId == _hoveredAtomId) return false;
+    _hoveredAtomId = atomId;
+    return true;
+  }
+
+  Point2 pagePositionOf(int atomId) =>
+      modelToPage(_molecule.atoms[atomId]!.position);
+
+  /// The part of the label centred on the atom: the element symbol, or the
+  /// first run of letters of free text, such as "COOH" or "CF" of "CF3".
+  String labelLead(int atomId) => fullLabel(_molecule, atomId).spans.first.text;
+
+  /// The label as typed text, such as "CH2", even for atoms drawn without one.
+  /// Hydrogens fixed at zero read "H0", although the drawing leaves them out,
+  /// so editing shows that they're fixed.
+  String labelText(int atomId) {
+    final text = fullLabel(
+      _molecule,
+      atomId,
+    ).spans.map((span) => span.text).join();
+    final atom = _molecule.atoms[atomId]!;
+    return atom.explicitHydrogens == 0 && atom.alias == null
+        ? '${text}H0'
+        : text;
+  }
+
+  /// Changes an atom to match a typed label. An element, optionally with
+  /// hydrogens, such as "O" or "NH2", replaces the element; hydrogens that
+  /// match what it implies stay implicit, so they adjust when bonds change
+  /// later. Any other text, such as "COOH", becomes the atom's alias and
+  /// keeps its element for exports. Returns false, changing nothing, for
+  /// empty text.
+  bool setAtomLabel(int atomId, String text) {
+    final atom = _molecule.atoms[atomId];
+    final trimmed = text.trim();
+    if (atom == null || trimmed.isEmpty) return false;
+
+    final label = parseAtomLabel(trimmed);
+    if (label == null) {
+      if (atom.alias != trimmed) {
+        _molecule = _molecule.replaceAtom(
+          atomId,
+          Atom(
+            atom.element,
+            position: atom.position,
+            charge: atom.charge,
+            isotope: atom.isotope,
+            radical: atom.radical,
+            alias: trimmed,
+          ),
+        );
+      }
+      return true;
+    }
+
+    final implicit = _molecule.replaceAtom(
+      atomId,
+      Atom(
+        label.element,
+        position: atom.position,
+        charge: atom.charge,
+        isotope: label.element == atom.element ? atom.isotope : null,
+        radical: atom.radical,
+      ),
+    );
+    final hydrogens = label.hydrogens;
+    final explicitHydrogens =
+        hydrogens == null || hydrogens == implicit.hydrogenCount(atomId)
+        ? null
+        : hydrogens;
+    if (label.element == atom.element &&
+        explicitHydrogens == atom.explicitHydrogens &&
+        atom.alias == null) {
+      return true;
+    }
+    _molecule = explicitHydrogens == null
+        ? implicit
+        : implicit.replaceAtom(
+            atomId,
+            Atom(
+              label.element,
+              position: atom.position,
+              charge: atom.charge,
+              isotope: implicit.atoms[atomId]!.isotope,
+              radical: atom.radical,
+              explicitHydrogens: explicitHydrogens,
+            ),
+          );
+    return true;
+  }
 
   void press(Point2 pagePosition) {
+    _hoveredAtomId = null;
     final position = pageToModel(pagePosition);
     final atomId = _atomAt(position);
     _gesture = _Gesture(
@@ -88,6 +213,7 @@ final class Editor {
   void load(Molecule molecule) {
     _molecule = molecule;
     _gesture = null;
+    _hoveredAtomId = null;
   }
 
   Molecule _pendingMolecule() {

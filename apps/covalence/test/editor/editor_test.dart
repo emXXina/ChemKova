@@ -161,6 +161,181 @@ void main() {
     expect(orders, [BondOrder.double, BondOrder.triple, BondOrder.single]);
   });
 
+  group('hovering', () {
+    Editor chainOfThree() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, positionOf(editor, 1));
+      return editor;
+    }
+
+    test('shows the hidden hydrogens of a chain carbon', () {
+      final editor = chainOfThree();
+
+      expect(editor.hover(modelToPage(positionOf(editor, 1))), isTrue);
+
+      final preview = editor.drawing.whereType<HoverLabelOp>().single;
+      expect(preview.label.spans.map((span) => span.text), ['C', 'H', '2']);
+    });
+
+    test('adds nothing over an atom that already has a label', () {
+      final editor = Editor();
+      click(editor, origin);
+
+      editor.hover(modelToPage(origin));
+
+      expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
+    });
+
+    test('ends when the pointer leaves or presses', () {
+      final editor = chainOfThree();
+      final atom = modelToPage(positionOf(editor, 1));
+
+      editor.hover(atom);
+      expect(editor.hover(null), isTrue);
+      expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
+
+      editor
+        ..hover(atom)
+        ..press(atom);
+      expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
+    });
+
+    test('reports no change while over the same atom', () {
+      final editor = chainOfThree();
+      final atom = positionOf(editor, 1);
+
+      editor.hover(modelToPage(atom));
+
+      expect(editor.hover(modelToPage(atom + const Point2(0.05, 0))), isFalse);
+    });
+  });
+
+  test('knows the pressed atom until the press becomes a drag', () {
+    final editor = Editor();
+    click(editor, origin);
+
+    editor.press(modelToPage(origin));
+    expect(editor.pressedAtomId, 0);
+    editor.move(modelToPage(const Point2(modelBondLength, 0)));
+    expect(editor.pressedAtomId, isNull);
+  });
+
+  group('editing labels', () {
+    Editor chainEnd() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      return editor;
+    }
+
+    test('gives the label as text, even for unlabelled carbons', () {
+      final editor = chainEnd();
+
+      expect(editor.labelText(1), 'CH3');
+    });
+
+    test('shows hydrogens fixed at zero as H0', () {
+      final editor = chainEnd()..setAtomLabel(1, 'CH0');
+
+      expect(editor.labelText(1), 'CH0');
+      final label = editor.drawing.whereType<LabelOp>().single;
+      expect(label.spans.map((span) => span.text), ['C']);
+    });
+
+    test('changes the element and keeps hydrogens implicit', () {
+      final editor = chainEnd();
+
+      expect(editor.setAtomLabel(1, 'o'), isTrue);
+
+      final atom = editor.molecule.atoms[1]!;
+      expect(atom.element.symbol, 'O');
+      expect(atom.explicitHydrogens, isNull);
+      expect(editor.labelText(1), 'OH');
+    });
+
+    test('keeps typed hydrogens that match the element implicit', () {
+      final editor = chainEnd();
+
+      editor.setAtomLabel(1, 'NH2');
+
+      expect(editor.molecule.atoms[1]!.explicitHydrogens, isNull);
+    });
+
+    test('fixes typed hydrogens that differ from the element', () {
+      final editor = chainEnd();
+
+      editor.setAtomLabel(1, 'CH2');
+
+      expect(editor.molecule.atoms[1]!.explicitHydrogens, 2);
+      expect(editor.labelText(1), 'CH2');
+    });
+
+    test('keeps a carbon with typed hydrogens labelled and warns', () {
+      final editor = chainEnd();
+
+      editor.setAtomLabel(1, 'CH2');
+
+      final label = editor.drawing.whereType<LabelOp>().single;
+      expect(label.spans.map((span) => span.text), ['C', 'H', '2']);
+      expect(editor.drawing.whereType<ValenceWarningOp>(), hasLength(1));
+      expect(editor.warnings.single.atomId, 1);
+    });
+
+    test('hides warning circles when warnings are off', () {
+      final editor = chainEnd()..setAtomLabel(1, 'CH2');
+
+      editor.showWarnings = false;
+
+      expect(editor.drawing.whereType<ValenceWarningOp>(), isEmpty);
+      expect(editor.warnings, hasLength(1));
+    });
+
+    test('leaves the drawing untouched for an unchanged label', () {
+      final editor = chainEnd();
+      final before = editor.molecule;
+
+      expect(editor.setAtomLabel(1, 'CH3'), isTrue);
+
+      expect(editor.molecule, same(before));
+    });
+
+    test('rejects empty text', () {
+      final editor = chainEnd();
+      final before = editor.molecule;
+
+      expect(editor.setAtomLabel(1, '  '), isFalse);
+
+      expect(editor.molecule, same(before));
+    });
+
+    test('keeps other text as an alias and warns about it', () {
+      final editor = chainEnd();
+
+      expect(editor.setAtomLabel(1, 'COOH'), isTrue);
+
+      final atom = editor.molecule.atoms[1]!;
+      expect(atom.alias, 'COOH');
+      expect(atom.element.symbol, 'C');
+      expect(editor.labelText(1), 'COOH');
+      expect(editor.labelLead(1), 'COOH');
+      final label = editor.drawing.whereType<LabelOp>().single;
+      expect(label.spans.map((span) => span.text), ['COOH']);
+      expect(editor.warnings.single.atomId, 1);
+    });
+
+    test('an element replaces an alias again', () {
+      final editor = chainEnd()..setAtomLabel(1, 'COOH');
+
+      editor.setAtomLabel(1, 'O');
+
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+      expect(editor.labelText(1), 'OH');
+      expect(editor.warnings, isEmpty);
+    });
+  });
+
   test('dragging away from a bond leaves it unchanged', () {
     final editor = Editor();
     click(editor, origin);

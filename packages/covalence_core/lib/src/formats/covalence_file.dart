@@ -26,6 +26,7 @@ String writeCovalenceFile(Molecule molecule) {
             'isotope': ?atom.isotope,
             if (atom.radical != Radical.none) 'radical': atom.radical.name,
             'hydrogens': ?atom.explicitHydrogens,
+            'alias': ?atom.alias,
           },
       ],
       'bonds': [
@@ -108,6 +109,7 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
         ? Radical.none
         : _byName(Radical.values, radical, where, 'radical'),
     explicitHydrogens: _field<int?>(atom, 'hydrogens', where),
+    alias: _field<String?>(atom, 'alias', where),
   );
 }
 

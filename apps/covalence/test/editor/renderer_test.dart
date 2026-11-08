@@ -107,7 +107,8 @@ void main() {
     final warning = renderMolecule(molecule).whereType<ValenceWarningOp>();
 
     expect(warning, hasLength(1));
-    expectPointNear(warning.single.centre, const Point2(0, 0));
+    expectPointNear(warning.single.topLeft, const Point2(-5, -5));
+    expectPointNear(warning.single.bottomRight, const Point2(5, 5));
   });
 
   test('does not warn about a carbon with four bonds', () {
@@ -158,6 +159,63 @@ void main() {
     expect(label.spans.map((span) => span.text), ['O', 'H']);
     final bond = drawing.whereType<LineOp>().single;
     expect(bond.to.x, lessThan(AcsStyle.bondLength - AcsStyle.marginWidth));
+  });
+
+  test('frames the whole label of an atom with a warning', () {
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COOH')});
+
+    final drawing = renderMolecule(molecule);
+
+    final label = drawing.whereType<LabelOp>().single;
+    final (labelTopLeft, labelBottomRight) = estimateLabelBounds(label);
+    final frame = drawing.whereType<ValenceWarningOp>().single;
+    expect(frame.topLeft.x, lessThan(labelTopLeft.x));
+    expect(frame.topLeft.y, lessThan(labelTopLeft.y));
+    expect(frame.bottomRight.x, greaterThan(labelBottomRight.x));
+    expect(frame.bottomRight.y, greaterThan(labelBottomRight.y));
+  });
+
+  test('leaves room below a label only for subscripts', () {
+    const anchor = Point2(0, 0);
+    final (_, plainBottom) = estimateLabelBounds(
+      const LabelOp(anchor, [LabelSpan('O'), LabelSpan('H')]),
+    );
+    final (_, subscriptBottom) = estimateLabelBounds(
+      const LabelOp(anchor, [
+        LabelSpan('C'),
+        LabelSpan('H'),
+        LabelSpan('2', subscript: true),
+      ]),
+    );
+
+    expect(
+      plainBottom.y,
+      closeTo(LabelLayout.capHeight * AcsStyle.fontSize / 2, 1e-9),
+    );
+    expect(subscriptBottom.y, greaterThan(plainBottom.y));
+  });
+
+  test('draws warning highlights before bonds and labels', () {
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon, alias: 'COOH'),
+        1: Atom(carbon),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    expect(renderMolecule(molecule).first, isA<ValenceWarningOp>());
+  });
+
+  test('draws digits in free text as subscripts', () {
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'CF3')});
+
+    final spans = renderMolecule(molecule).whereType<LabelOp>().single.spans;
+
+    expect(spans.map((span) => (span.text, span.subscript)), [
+      ('CF', false),
+      ('3', true),
+    ]);
   });
 
   test('converts between model and page coordinates', () {

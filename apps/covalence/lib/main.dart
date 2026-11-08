@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'src/ui/editor_screen.dart';
+import 'src/ui/theme.dart';
 
 void main() {
   runApp(const CovalenceApp());
@@ -11,10 +12,11 @@ class CovalenceApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       title: 'Covalence',
       debugShowCheckedModeBanner: false,
-      home: EditorScreen(),
+      theme: covalenceTheme,
+      home: const EditorScreen(),
     );
   }
 }

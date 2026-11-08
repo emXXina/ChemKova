@@ -31,6 +31,7 @@ final class Atom {
     this.isotope,
     this.radical = Radical.none,
     this.explicitHydrogens,
+    this.alias,
   });
 
   final ChemicalElement element;
@@ -43,6 +44,11 @@ final class Atom {
 
   /// A fixed hydrogen count, or null to work it out from the atom's valence.
   final int? explicitHydrogens;
+
+  /// Free text shown instead of the element, such as "COOH" or "R". The atom
+  /// gets no implicit hydrogens and no valence checks, but formats without
+  /// aliases, such as SMILES, still write [element].
+  final String? alias;
 }
 
 enum BondOrder {
@@ -154,6 +160,7 @@ final class Molecule {
   /// Excludes hydrogens drawn as separate atoms.
   int hydrogenCount(int atomId) {
     final atom = atoms[atomId]!;
+    if (atom.alias != null) return atom.explicitHydrogens ?? 0;
     return atom.explicitHydrogens ??
         implicitHydrogenCount(
           atom.element,
@@ -163,15 +170,33 @@ final class Molecule {
         );
   }
 
+  /// Bonds, hydrogens and radical electrons, with double bonds counted twice.
+  int usedValence(int atomId) =>
+      bondOrderSum(atomId) +
+      hydrogenCount(atomId) +
+      atoms[atomId]!.radical.electrons;
+
   /// An editor should show this as a warning, not block it, because chemists
   /// sometimes draw unusual structures on purpose.
   bool hasValenceProblem(int atomId) {
     final atom = atoms[atomId]!;
+    if (atom.alias != null) return false;
     final maximum = maximumValence(atom.element, atom.charge);
-    if (maximum == null) return false;
-    final used =
-        bondOrderSum(atomId) + hydrogenCount(atomId) + atom.radical.electrons;
-    return used > maximum;
+    return maximum != null && usedValence(atomId) > maximum;
+  }
+
+  /// Whether an atom has fewer bonds than its element typically forms, such
+  /// as a carbon with one bond and two fixed hydrogens. Only fixed hydrogen
+  /// counts can cause this, because implicit hydrogens always fill an atom up
+  /// to a typical valence. A warning, like [hasValenceProblem].
+  bool hasUnfilledValence(int atomId) {
+    final atom = atoms[atomId]!;
+    if (atom.explicitHydrogens == null || atom.alias != null) return false;
+    final valences = typicalValences(atom.element, atom.charge);
+    final used = usedValence(atomId);
+    return valences.isNotEmpty &&
+        used < valences.last &&
+        !valences.contains(used);
   }
 
   (Molecule, int) addAtom(Atom atom) {

@@ -41,12 +41,21 @@ int implicitHydrogenCount(
   return 0;
 }
 
-/// Null if the element has no valence model.
-int? maximumValence(ChemicalElement element, int charge) {
+/// The numbers of bonds an element usually forms with this charge, counting
+/// hydrogens and double bonds twice, smallest first. Empty if the element has
+/// no valence model.
+List<int> typicalValences(ChemicalElement element, int charge) {
   final fill = _hydrogenFillValences(element, charge);
-  if (fill.isEmpty) return null;
   // Hypervalent halogens such as perchlorate are valid, but hydrogens never
   // fill those higher states, so they are not listed in the fill table.
-  if (fill.last == 1 && element.atomicNumber > 10) return 7;
-  return fill.last;
+  if (fill.length == 1 && fill.single == 1 && element.atomicNumber > 10) {
+    return const [1, 3, 5, 7];
+  }
+  return fill;
+}
+
+/// Null if the element has no valence model.
+int? maximumValence(ChemicalElement element, int charge) {
+  final valences = typicalValences(element, charge);
+  return valences.isEmpty ? null : valences.last;
 }

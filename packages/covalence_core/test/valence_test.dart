@@ -10,6 +10,20 @@ int hydrogens(String symbol, int bonds, {int charge = 0, int radical = 0}) =>
     );
 
 void main() {
+  test('lists the typical valences of an element', () {
+    List<int> valences(String symbol, {int charge = 0}) =>
+        typicalValences(ChemicalElement.parse(symbol), charge);
+
+    expect(valences('C'), [4]);
+    expect(valences('N'), [3]);
+    expect(valences('N', charge: 1), [4]);
+    expect(valences('P'), [3, 5]);
+    expect(valences('S'), [2, 4, 6]);
+    expect(valences('F'), [1]);
+    expect(valences('Cl'), [1, 3, 5, 7]);
+    expect(valences('Fe'), isEmpty);
+  });
+
   test('neutral atoms fill their normal valence', () {
     expect(hydrogens('C', 0), 4);
     expect(hydrogens('C', 3), 1);

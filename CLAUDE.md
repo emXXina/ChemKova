@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Early development: the chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The Flutter app in `apps/covalence` draws carbon skeletons: click to place atoms or extend chains, drag for bonds snapped to 30° steps, and click a bond to cycle its order. Atoms with more bonds than their valence allows get a red warning circle, shown on screen only. Element labels, undo, and export come next.
+Early development: the chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The Flutter app in `apps/covalence` draws carbon skeletons: click to place atoms or extend chains, drag for bonds snapped to 30° steps, and click a bond to cycle its order. Atoms with more bonds than their valence allows, or fewer because of typed hydrogens, get a light red highlight behind the atom or its label, shown on screen only, and a plain-language explanation in a panel below the canvas. Hovering over a carbon previews its label with implied hydrogens, and holding or double-clicking an atom opens its label for typing another element or free text, which is kept as an alias with a warning. Undo and further exports come next.
 
 When the editor exists, it should warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES.
 

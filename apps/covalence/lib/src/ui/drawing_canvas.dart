@@ -1,8 +1,17 @@
-import 'package:covalence_core/covalence_core.dart' show Point2;
-import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, kPrimaryMouseButton;
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:covalence_core/covalence_core.dart' show Molecule, Point2;
+import 'package:flutter/gestures.dart'
+    show
+        PointerDeviceKind,
+        kDoubleTapTimeout,
+        kLongPressTimeout,
+        kPrimaryMouseButton;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../editor/acs_style.dart';
+import '../editor/drawing.dart';
 import '../editor/editor.dart';
 import 'drawing_painter.dart';
 
@@ -16,6 +25,7 @@ class DrawingCanvas extends StatefulWidget {
     super.key,
     required this.editor,
     required this.onChanged,
+    required this.isInputBlocked,
   });
 
   final Editor editor;
@@ -24,70 +34,320 @@ class DrawingCanvas extends StatefulWidget {
   /// and notice changes to the drawing.
   final VoidCallback onChanged;
 
+  /// When true, a press only dismisses whatever blocks input, such as an
+  /// open menu, and draws nothing.
+  final bool Function() isInputBlocked;
+
   @override
   State<DrawingCanvas> createState() => _DrawingCanvasState();
 }
 
 class _DrawingCanvasState extends State<DrawingCanvas> {
+  static const _labelStyle = TextStyle(
+    color: Colors.black,
+    fontFamily: AcsStyle.fontFamily,
+    fontSize: AcsStyle.fontSize * _pixelsPerPoint,
+    height: 1,
+  );
+
+  /// How long after the window becomes active a press still counts as the
+  /// click that activated it. Windows passes that click on to the app, and it
+  /// can arrive just before or just after the activation.
+  static const _activationGrace = Duration(milliseconds: 300);
+
   /// Touches from other fingers are ignored while one is drawing.
   int? _activePointer;
   int? _activeDevice;
 
+  /// Opens the label field when a press on an atom is held.
+  Timer? _longPress;
+
+  /// The last click, while a second one would still make it a double click.
+  _Click? _lastClick;
+  Timer? _doubleClickWindow;
+
+  /// How far apart, in logical pixels, the two clicks of a double click may
+  /// be.
+  static const _doubleClickSlop = 12.0;
+
+  int? _editedAtomId;
+  final _labelController = _LabelEditingController();
+  String? _labelError;
+
+  late final AppLifecycleListener _lifecycle;
+  DateTime? _activatedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _activatedAt = DateTime.now(),
+    );
+  }
+
+  bool get _isActivationClick {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return true;
+    final activatedAt = _activatedAt;
+    return activatedAt != null &&
+        DateTime.now().difference(activatedAt) < _activationGrace;
+  }
+
+  Editor get _editor => widget.editor;
+
   Point2 _toPage(Offset position) =>
       Point2(position.dx / _pixelsPerPoint, position.dy / _pixelsPerPoint);
+
+  void _onHover(PointerHoverEvent event) {
+    if (_editedAtomId == null && _editor.hover(_toPage(event.localPosition))) {
+      widget.onChanged();
+    }
+  }
+
+  void _onExit(PointerExitEvent event) {
+    if (_editor.hover(null)) widget.onChanged();
+  }
 
   void _onDown(PointerDownEvent event) {
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons != kPrimaryMouseButton) {
       return;
     }
+    if (_isActivationClick || widget.isInputBlocked()) return;
+    if (_editedAtomId != null) {
+      _stopEditing();
+      return;
+    }
     if (_activePointer != null) {
       if (event.device != _activeDevice) return;
       // A device can't press twice without releasing, so the release was
       // lost, for example to a file dialog that closed on a double-click.
-      widget.editor.cancel();
+      _longPress?.cancel();
+      _editor.cancel();
     }
     _activePointer = event.pointer;
     _activeDevice = event.device;
-    widget.editor.press(_toPage(event.localPosition));
+    _editor.press(_toPage(event.localPosition));
+    final atomId = _editor.pressedAtomId;
+    final lastClick = _lastClick;
+    _lastClick = null;
+    _doubleClickWindow?.cancel();
+    if (atomId != null &&
+        lastClick != null &&
+        lastClick.isFollowedBy(atomId, event.localPosition)) {
+      _editor.cancel();
+      // The first click already extended the atom with a bond; a double
+      // click means the label, so that bond goes again.
+      if (lastClick.before.atoms.containsKey(atomId)) {
+        _editor.load(lastClick.before);
+      }
+      _startEditing(atomId);
+      return;
+    }
+    if (atomId != null) {
+      _longPress = Timer(kLongPressTimeout, () {
+        // Dragging away from the atom ends the chance of a long press.
+        if (_editor.pressedAtomId != atomId) return;
+        _editor.cancel();
+        _startEditing(atomId);
+      });
+    }
     widget.onChanged();
   }
 
   void _onMove(PointerMoveEvent event) {
     if (event.pointer != _activePointer) return;
-    widget.editor.move(_toPage(event.localPosition));
+    _editor.move(_toPage(event.localPosition));
     widget.onChanged();
   }
 
   void _onUp(PointerUpEvent event) {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
-    widget.editor.release(_toPage(event.localPosition));
+    _longPress?.cancel();
+    final before = _editor.molecule;
+    final clickedAtomId = _editor.isDragging ? null : _editor.pressedAtomId;
+    final wasClick = !_editor.isDragging && _editor.hasPress;
+    _editor.release(_toPage(event.localPosition));
+    if (wasClick) _rememberClick(event.localPosition, clickedAtomId, before);
     widget.onChanged();
+  }
+
+  void _rememberClick(Offset position, int? atomId, Molecule before) {
+    _lastClick = _Click(position, atomId, before);
+    _doubleClickWindow?.cancel();
+    _doubleClickWindow = Timer(kDoubleTapTimeout, () => _lastClick = null);
   }
 
   void _onCancel(PointerCancelEvent event) {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
-    widget.editor.cancel();
+    _longPress?.cancel();
+    _editor.cancel();
+    widget.onChanged();
+  }
+
+  void _startEditing(int atomId) {
+    if (!mounted) return;
+    _editor.hover(null);
+    final text = _editor.labelText(atomId);
+    _labelController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+    );
+    setState(() {
+      _editedAtomId = atomId;
+      _labelError = null;
+    });
+    widget.onChanged();
+  }
+
+  void _stopEditing() => setState(() => _editedAtomId = null);
+
+  void _applyLabel(String text) {
+    final atomId = _editedAtomId;
+    if (atomId == null) return;
+    if (!_editor.setAtomLabel(atomId, text)) {
+      setState(() => _labelError = 'Enter a label');
+      return;
+    }
+    _stopEditing();
     widget.onChanged();
   }
 
   @override
+  void dispose() {
+    _lifecycle.dispose();
+    _longPress?.cancel();
+    _doubleClickWindow?.cancel();
+    _labelController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: _onDown,
-      onPointerMove: _onMove,
-      onPointerUp: _onUp,
-      onPointerCancel: _onCancel,
-      child: ColoredBox(
-        color: Colors.white,
-        child: CustomPaint(
-          painter: DrawingPainter(widget.editor.drawing, _pixelsPerPoint),
-          child: const SizedBox.expand(),
+    final editedAtomId = _editedAtomId;
+    return Stack(
+      children: [
+        MouseRegion(
+          onExit: _onExit,
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerHover: _onHover,
+            onPointerDown: _onDown,
+            onPointerMove: _onMove,
+            onPointerUp: _onUp,
+            onPointerCancel: _onCancel,
+            child: ColoredBox(
+              color: Colors.white,
+              child: CustomPaint(
+                painter: DrawingPainter(_editor.drawing, _pixelsPerPoint),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        ),
+        if (editedAtomId != null) _labelField(editedAtomId),
+      ],
+    );
+  }
+
+  /// Sits where the label is drawn, in the same font and size, with the
+  /// same part of it centred on the atom.
+  Widget _labelField(int atomId) {
+    final position = _editor.pagePositionOf(atomId);
+    final symbol = TextPainter(
+      text: TextSpan(text: _editor.labelLead(atomId), style: _labelStyle),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final symbolWidth = symbol.width;
+    symbol.dispose();
+
+    return Positioned(
+      left: position.x * _pixelsPerPoint - symbolWidth / 2,
+      top: position.y * _pixelsPerPoint,
+      child: FractionalTranslation(
+        translation: const Offset(0, -0.5),
+        child: Focus(
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent &&
+                event.logicalKey == LogicalKeyboardKey.escape) {
+              _stopEditing();
+              return KeyEventResult.handled;
+            }
+            return KeyEventResult.ignored;
+          },
+          child: IntrinsicWidth(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: symbolWidth),
+              child: TextField(
+                key: ValueKey(atomId),
+                controller: _labelController,
+                autofocus: true,
+                style: _labelStyle,
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  filled: true,
+                  fillColor: Colors.white,
+                  errorText: _labelError,
+                ),
+                onSubmitted: _applyLabel,
+              ),
+            ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+final class _Click {
+  const _Click(this.position, this.atomId, this.before);
+
+  final Offset position;
+
+  /// The atom clicked, or null for a click on empty space.
+  final int? atomId;
+
+  /// The drawing before the click changed it.
+  final Molecule before;
+
+  /// Whether a press on [pressedAtomId] at [pressedAt] makes this click a
+  /// double click: on the same atom, or on the atom this click placed.
+  bool isFollowedBy(int pressedAtomId, Offset pressedAt) {
+    final sameAtom = atomId == null
+        ? !before.atoms.containsKey(pressedAtomId)
+        : atomId == pressedAtomId;
+    return sameAtom &&
+        (pressedAt - position).distance <= _DrawingCanvasState._doubleClickSlop;
+  }
+}
+
+/// Draws hydrogen counts smaller, as in the label itself. A text field can't
+/// lower them below the line, so they stay on it.
+class _LabelEditingController extends TextEditingController {
+  static final _digitsOrNot = RegExp(r'\d+|\D+');
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final fontSize = style?.fontSize ?? AcsStyle.fontSize;
+    final subscript = style?.copyWith(
+      fontSize: fontSize * LabelLayout.subscriptScale,
+    );
+    return TextSpan(
+      style: style,
+      children: [
+        for (final match in _digitsOrNot.allMatches(text))
+          TextSpan(
+            text: match[0],
+            style: match[0]!.startsWith(RegExp(r'\d')) ? subscript : null,
+          ),
+      ],
     );
   }
 }

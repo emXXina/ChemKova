@@ -4,11 +4,12 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Now
 
-- [ ] Element labels: select an atom and choose an element from a toolbar, with keyboard shortcuts as an optional extra
+- [ ] Format `packages/covalence_core` once with the current Dart formatter, in a commit of its own, so later changes don't rewrap unrelated lines
 - [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 
 ## Next
 
+- [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
 - [ ] Undo and redo
 - [ ] Ask to save changes when the window is closed
 - [ ] Delete atoms and bonds
@@ -25,18 +26,16 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Charges, isotopes and radicals in labels
 - [ ] Select, move and rotate parts of a drawing
 - [ ] Zoom and pan
-
-### Warnings
-
-- [ ] Show or hide warnings, such as the red circle on atoms with too many bonds
-- [ ] Explain what caused a warning, for users who don't see it at once or are new to chemistry (for example: "Carbon can form at most 4 bonds; this one has 5")
+- [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 
 ### Files and export
 
 - [ ] Export As → PDF
 - [ ] Export As → PNG and JPG
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
+- [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
 - [ ] Show the file name in the window title
+- [ ] Open the last opened file when Covalence starts
 
 ### Chemistry core
 
@@ -63,10 +62,16 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] Hovering over an unlabelled carbon shows its label with the hydrogens it implies, such as CH₂
+- [x] Holding on or double-clicking an atom makes its label editable, with the text selected so typing replaces it (for example C → O)
+- [x] Explain each warning in a panel at the bottom of the window, for users who don't see the problem at once or are new to chemistry
+- [x] Warn about too few bonds as well as too many, such as CH₂ typed on a chain end
+- [x] Warning bar at the bottom: the first or all warnings, or "Warnings are deactivated." (no red highlights); also View → Show Warnings
+- [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
 - [x] Chemistry core: molecules, valence, SMILES with tetrahedral and double-bond stereochemistry, and molfiles
 - [x] App shell that opens straight onto a blank canvas
 - [x] Draw carbon skeletons: place atoms, extend chains, drag bonds in 30° steps, cycle bond orders
 - [x] Clicking anywhere on a label hits its atom
-- [x] Red warning circle on atoms with too many bonds
+- [x] Light red highlight on atoms with too many bonds
 - [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
 - [x] File menu: open and save Covalence drawings (`.covalence`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts

@@ -1,7 +1,9 @@
+import 'package:covalence_core/covalence_core.dart' show Point2;
 import 'package:flutter/material.dart';
 
 import '../editor/acs_style.dart';
 import '../editor/drawing.dart';
+import 'theme.dart';
 
 class DrawingPainter extends CustomPainter {
   DrawingPainter(this.ops, this.pixelsPerPoint);
@@ -9,11 +11,10 @@ class DrawingPainter extends CustomPainter {
   final List<DrawOp> ops;
   final double pixelsPerPoint;
 
-  static const _warningRadius = 5.0;
-  static final _warningStroke = Paint()
-    ..color = Colors.red
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 0.8;
+  static const _warningCornerRadius = Radius.circular(1.5);
+  static final _warningFill = Paint()..color = warningBackground;
+  static const _previewColor = covalenceGreen;
+  static final _previewBackground = Paint()..color = Colors.white;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -32,19 +33,30 @@ class DrawingPainter extends CustomPainter {
             stroke..strokeWidth = width,
           );
         case LabelOp():
-          _paintLabel(canvas, op);
-        case ValenceWarningOp(:final centre):
-          canvas.drawCircle(
-            Offset(centre.x, centre.y),
-            _warningRadius,
-            _warningStroke,
+          _paintLabel(canvas, op, Colors.black);
+        case HoverLabelOp(:final label):
+          final (topLeft, bottomRight) = estimateLabelBounds(label);
+          canvas.drawRect(
+            Rect.fromPoints(_offset(topLeft), _offset(bottomRight)).inflate(1),
+            _previewBackground,
+          );
+          _paintLabel(canvas, label, _previewColor);
+        case ValenceWarningOp(:final topLeft, :final bottomRight):
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromPoints(_offset(topLeft), _offset(bottomRight)),
+              _warningCornerRadius,
+            ),
+            _warningFill,
           );
       }
     }
     canvas.restore();
   }
 
-  void _paintLabel(Canvas canvas, LabelOp label) {
+  static Offset _offset(Point2 point) => Offset(point.x, point.y);
+
+  void _paintLabel(Canvas canvas, LabelOp label, Color color) {
     final baseline =
         label.anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2;
     double? x;
@@ -53,7 +65,7 @@ class DrawingPainter extends CustomPainter {
         text: TextSpan(
           text: span.text,
           style: TextStyle(
-            color: Colors.black,
+            color: color,
             fontFamily: AcsStyle.fontFamily,
             fontSize: span.subscript
                 ? AcsStyle.fontSize * LabelLayout.subscriptScale

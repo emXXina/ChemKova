@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
+import '../editor/warnings.dart';
 import 'drawing_canvas.dart';
+import 'theme.dart';
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key});
@@ -43,6 +45,55 @@ class _EditorScreenState extends State<EditorScreen> {
   /// doesn't save, such as a molfile.
   String? _importedFrom;
   late Molecule _savedMolecule = _editor.molecule;
+
+  var _warningDisplay = WarningDisplay.compact;
+
+  /// The canvas receives a click on it before an open menu closes, so it
+  /// checks this to keep that click from drawing.
+  var _menuOpen = false;
+
+  late final Map<ShortcutActivator, VoidCallback> _shortcuts = {
+    _newShortcut: _new,
+    _openShortcut: _open,
+    _saveShortcut: _save,
+    _saveAsShortcut: _saveAs,
+    _exportShortcut: _exportAs,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  /// Handles shortcuts wherever keyboard focus is, because clicks on the
+  /// canvas and closed menus or text fields can leave nothing focused, and
+  /// shortcut widgets only see keys while something below them has focus.
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    // Dialogs on top, such as "Discard unsaved changes?", pause shortcuts.
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    for (final MapEntry(key: activator, value: action) in _shortcuts.entries) {
+      if (activator.accepts(event, HardwareKeyboard.instance)) {
+        action();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _setWarningDisplay(WarningDisplay display) {
+    setState(() {
+      _warningDisplay = display;
+      _editor.showWarnings = display != WarningDisplay.off;
+    });
+  }
 
   /// Every edit creates a new immutable molecule, so any change since the last
   /// save shows up as a different object.
@@ -201,44 +252,49 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return CallbackShortcuts(
-      bindings: {
-        _newShortcut: _new,
-        _openShortcut: _open,
-        _saveShortcut: _save,
-        _saveAsShortcut: _saveAs,
-        _exportShortcut: _exportAs,
-      },
-      child: Focus(
-        autofocus: true,
-        child: Scaffold(
-          body: Column(
-            children: [
-              _FileMenuBar(
-                fileName: _fileName,
-                hasUnsavedChanges: _hasUnsavedChanges,
-                onNew: _new,
-                onOpen: _open,
-                onSave: _save,
-                onSaveAs: _saveAs,
-                onExportAs: _exportAs,
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          children: [
+            _FileMenuBar(
+              fileName: _fileName,
+              hasUnsavedChanges: _hasUnsavedChanges,
+              onNew: _new,
+              onOpen: _open,
+              onSave: _save,
+              onSaveAs: _saveAs,
+              onExportAs: _exportAs,
+              warningsOn: _warningDisplay != WarningDisplay.off,
+              onWarningsChanged: (on) => _setWarningDisplay(
+                on ? WarningDisplay.compact : WarningDisplay.off,
               ),
-              const Divider(height: 1),
-              Expanded(
-                child: DrawingCanvas(
-                  editor: _editor,
-                  onChanged: () => setState(() {}),
-                ),
+              onOpenChanged: (open) => _menuOpen = open,
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: DrawingCanvas(
+                editor: _editor,
+                onChanged: () => setState(() {}),
+                isInputBlocked: () => _menuOpen,
               ),
-            ],
-          ),
+            ),
+            // A very short window has no room for it next to the menu.
+            if (constraints.maxHeight >= _minimumHeightForWarnings)
+              _WarningPanel(
+                warnings: _editor.warnings,
+                display: _warningDisplay,
+                onDisplayChanged: _setWarningDisplay,
+              ),
+          ],
         ),
       ),
     );
   }
+
+  static const _minimumHeightForWarnings = 200.0;
 }
 
-// The menu only displays these; CallbackShortcuts in EditorScreen handles them.
+// The menu only displays these; EditorScreen._onKey handles them.
 const _newShortcut = SingleActivator(LogicalKeyboardKey.keyN, control: true);
 const _openShortcut = SingleActivator(LogicalKeyboardKey.keyO, control: true);
 const _saveShortcut = SingleActivator(LogicalKeyboardKey.keyS, control: true);
@@ -258,6 +314,9 @@ class _FileMenuBar extends StatelessWidget {
     required this.onSave,
     required this.onSaveAs,
     required this.onExportAs,
+    required this.warningsOn,
+    required this.onWarningsChanged,
+    required this.onOpenChanged,
   });
 
   final String fileName;
@@ -267,6 +326,9 @@ class _FileMenuBar extends StatelessWidget {
   final VoidCallback onSave;
   final VoidCallback onSaveAs;
   final VoidCallback onExportAs;
+  final bool warningsOn;
+  final ValueChanged<bool> onWarningsChanged;
+  final ValueChanged<bool> onOpenChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -280,6 +342,8 @@ class _FileMenuBar extends StatelessWidget {
             ),
             children: [
               SubmenuButton(
+                onOpen: () => onOpenChanged(true),
+                onClose: () => onOpenChanged(false),
                 menuChildren: [
                   MenuItemButton(
                     shortcut: _newShortcut,
@@ -311,6 +375,18 @@ class _FileMenuBar extends StatelessWidget {
                 ],
                 child: const Text('File'),
               ),
+              SubmenuButton(
+                onOpen: () => onOpenChanged(true),
+                onClose: () => onOpenChanged(false),
+                menuChildren: [
+                  CheckboxMenuButton(
+                    value: warningsOn,
+                    onChanged: (on) => onWarningsChanged(on ?? false),
+                    child: const Text('Show Warnings'),
+                  ),
+                ],
+                child: const Text('View'),
+              ),
             ],
           ),
         ),
@@ -321,6 +397,117 @@ class _FileMenuBar extends StatelessWidget {
       ],
     );
   }
+}
+
+enum WarningDisplay {
+  /// The first warning only, so problems stay visible without taking space.
+  compact,
+  full,
+
+  /// No explanations and no red circles, only a reminder that they're off.
+  off,
+}
+
+/// A slim status bar below the canvas, tinted red while it shows warnings.
+/// In [WarningDisplay.full], the list of warnings opens above it.
+class _WarningPanel extends StatelessWidget {
+  const _WarningPanel({
+    required this.warnings,
+    required this.display,
+    required this.onDisplayChanged,
+  });
+
+  final List<AtomWarning> warnings;
+  final WarningDisplay display;
+  final ValueChanged<WarningDisplay> onDisplayChanged;
+
+  static const _offBackground = Color(0xFFF3F3F3);
+  static const _textColor = Color(0xFF222222);
+
+  @override
+  Widget build(BuildContext context) {
+    final off = display == WarningDisplay.off;
+    if (!off && warnings.isEmpty) return const SizedBox.shrink();
+    final full = display == WarningDisplay.full && warnings.length > 1;
+
+    return Material(
+      color: off ? _offBackground : warningBackground,
+      child: DefaultTextStyle(
+        style: const TextStyle(fontSize: 13, color: _textColor),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Divider(height: 1),
+            if (full)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 160),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final warning in warnings) _line(warning.message),
+                    ],
+                  ),
+                ),
+              ),
+            SizedBox(
+              height: 30,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12, right: 4),
+                child: Row(children: off ? _offRow() : _warningRow(full)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Right-aligned, so "Turn on" takes the place of "Turn off".
+  List<Widget> _offRow() => [
+    const Spacer(),
+    const Text(
+      'Warnings are deactivated.',
+      style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+    ),
+    const SizedBox(width: 4),
+    _action('Turn on', WarningDisplay.compact),
+  ];
+
+  List<Widget> _warningRow(bool full) => [
+    Expanded(
+      child: full
+          ? Text('${warnings.length} warnings')
+          : _line(warnings.first.message),
+    ),
+    if (full)
+      _action('Show less', WarningDisplay.compact)
+    else if (warnings.length > 1)
+      _action('Show all ${warnings.length}', WarningDisplay.full),
+    _action('Turn off', WarningDisplay.off),
+  ];
+
+  Widget _line(String message) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Text(message, maxLines: 1, overflow: TextOverflow.ellipsis),
+  );
+
+  /// Underlined like a link, so it reads as clickable without a colour.
+  Widget _action(String label, WarningDisplay target) => TextButton(
+    onPressed: () => onDisplayChanged(target),
+    style: TextButton.styleFrom(
+      foregroundColor: _textColor,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: const TextStyle(
+        fontSize: 13,
+        decoration: TextDecoration.underline,
+      ),
+    ),
+    child: Text(label),
+  );
 }
 
 String _nameOf(String path) => path.split(RegExp(r'[\\/]')).last;
