@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:covalence/main.dart';
 import 'package:covalence/src/editor/session.dart';
 import 'package:covalence/src/editor/warnings.dart';
@@ -24,8 +26,20 @@ String? windowTitle;
 final class MemorySessionStore implements SessionStore {
   final saved = <Session>[];
 
+  /// While true, saving fails as on a disk that refuses the file.
+  var failing = false;
+
   @override
-  Future<void> save(Session session) async => saved.add(session);
+  Future<void> save(Session session) async {
+    if (failing) {
+      throw const FileSystemException(
+        'Cannot rename file',
+        'session.json',
+        OSError('Access is denied.', 5),
+      );
+    }
+    saved.add(session);
+  }
 }
 
 const savedTitle = 'Untitled.covalence - Covalence';
@@ -642,6 +656,29 @@ void main() {
       expect(session.historyIndex, 1);
       expect(session.savedIndex, 0);
       expect(session.history[1].atoms, hasLength(1));
+    });
+
+    testWidgets('says when it can\'t be saved, until it can again', (
+      tester,
+    ) async {
+      final store = MemorySessionStore()..failing = true;
+      await tester.pumpWidget(CovalenceApp(sessionStore: store));
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.textContaining('can\'t save the current session'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(': Access is denied.'), findsOneWidget);
+
+      store.failing = false;
+      await tester.pump(const Duration(seconds: 5));
+      expect(
+        find.textContaining('can\'t save the current session'),
+        findsNothing,
+      );
+      expect(store.saved.single.history, hasLength(2));
     });
 
     testWidgets('reopens with its file, unsaved changes and history', (

@@ -9,7 +9,8 @@ import 'src/ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = FileSessionStore.forCurrentUser();
+  final folder = FileSessionStore.folderForCurrentUser();
+  final store = folder == null ? null : await FileSessionStore.claim(folder);
   Session? session;
   String? restoreError;
   try {

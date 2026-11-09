@@ -141,6 +141,10 @@ class _EditorScreenState extends State<EditorScreen> {
   Timer? _sessionTimer;
   Object? _savedSessionKey;
 
+  /// Why the session couldn't be saved the last time, or null if it could.
+  /// Shown below the canvas, because unsaved changes then wouldn't come back.
+  String? _sessionError;
+
   /// Changes whenever something the session holds does. Molecules compare by
   /// identity, and every edit creates a new one.
   Object get _sessionKey => (
@@ -166,6 +170,10 @@ class _EditorScreenState extends State<EditorScreen> {
 
   static const _sessionSaveDelay = Duration(milliseconds: 300);
 
+  /// A failed save is tried again after this even without changes, because
+  /// problems such as a file briefly locked by a virus scanner go away.
+  static const _sessionRetryDelay = Duration(seconds: 5);
+
   Future<void> _saveSession() async {
     _sessionTimer?.cancel();
     _sessionTimer = null;
@@ -177,17 +185,28 @@ class _EditorScreenState extends State<EditorScreen> {
       (molecule) => identical(molecule, _savedMolecule),
     );
     _savedSessionKey = key;
-    await store.save(
-      Session(
-        history: history,
-        historyIndex: _editor.historyIndex,
-        savedIndex: saved < 0 ? null : saved,
-        path: _path,
-        importedFrom: _importedFrom,
-        baseName: _baseName,
-        warningDisplay: _warningDisplay,
-      ),
-    );
+    String? error;
+    try {
+      await store.save(
+        Session(
+          history: history,
+          historyIndex: _editor.historyIndex,
+          savedIndex: saved < 0 ? null : saved,
+          path: _path,
+          importedFrom: _importedFrom,
+          baseName: _baseName,
+          warningDisplay: _warningDisplay,
+        ),
+      );
+    } on FileSystemException catch (exception) {
+      error = (exception.osError?.message ?? exception.message).trim();
+      if (mounted && _sessionTimer == null) {
+        _sessionTimer = Timer(_sessionRetryDelay, _saveSession);
+      }
+    }
+    if (mounted && error != _sessionError) {
+      setState(() => _sessionError = error);
+    }
   }
 
   /// Saves a change still waiting for its pause before the window closes.
@@ -415,6 +434,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
               // A very short window has no room for it next to the menu.
+              if (_sessionError case final error?) _SessionErrorBar(error),
               if (constraints.maxHeight >= _minimumHeightForWarnings)
                 _WarningPanel(
                   warnings: _editor.warnings,
@@ -658,6 +678,46 @@ class _WarningPanel extends StatelessWidget {
     ),
     child: Text(label),
   );
+}
+
+/// Shown even with warnings turned off, because it's about losing the
+/// drawing, not about its chemistry.
+class _SessionErrorBar extends StatelessWidget {
+  const _SessionErrorBar(this.reason);
+
+  /// As the operating system words it, in its own language, which may not be
+  /// Covalence's. It's labelled as coming from there, so the mix reads as
+  /// intended, and it helps when looking up the problem.
+  final String reason;
+
+  static final _system = Platform.isWindows ? 'Windows' : 'the system';
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: warningBackground,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Text(
+              'Covalence can\'t save the current session, so unsaved changes '
+              'will be lost on closing the window or during a crash. Save '
+              'your changes regularly to be safe. '
+              '(Reason given by $_system: $reason)',
+              style: const TextStyle(
+                fontSize: 13,
+                color: Colors.red,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 String _nameOf(String path) => path.split(RegExp(r'[\\/]')).last;

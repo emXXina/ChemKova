@@ -41,6 +41,14 @@ final class Session {
   final String baseName;
   final WarningDisplay warningDisplay;
 
+  /// An empty drawing with no file and nothing to undo or redo, as in a
+  /// newly started Covalence, so there is nothing worth reopening.
+  bool get isBlank =>
+      history.length == 1 &&
+      history.single.atoms.isEmpty &&
+      path == null &&
+      importedFrom == null;
+
   // The names of WarningDisplay values are written into the session, so
   // renaming them resets the setting once.
   String encode() => jsonEncode({

@@ -9,7 +9,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
 - [ ] Ask to save changes when the window is closed, but only if the session couldn't be saved, because otherwise Covalence reopens with them
-- [ ] Setting to always ask to save changes on closing, for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
+- [ ] Setting to always ask to save changes on closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
@@ -26,12 +26,17 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Free-text labels on the side away from the bonds, such as COOH drawn as HOOC
 - [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
 - [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
+- [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES
 - [ ] Isotopes and radicals in labels
 - [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
 - [ ] Zoom and pan
 - [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
+
+### Interface
+
+- [ ] Selectable warning texts, so users can copy them somewhere else, for example to look them up
 
 ### Files and export
 
@@ -63,11 +68,14 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics.
 - While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".
 - The session is saved 0.3 s after each change, so a crash in that moment loses the last change. On platforms other than Windows, macOS and Linux it isn't saved at all, because finding the folder for it needs a plugin there.
+- After closing several Covalence windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 
 ## Done
 
+- [x] Say below the canvas when the session can't be saved, so unsaved changes would be lost on closing or in a crash
+- [x] Each running Covalence has a session of its own, so several windows don't overwrite each other's drawings
 - [x] Reopen as Covalence was closed: the drawing with unsaved changes and undo history, its file, the warnings setting, and the window's position, size and maximized state
 
 - [x] Hydrogens on the side of the label away from the bonds (HO vs OH, H₃C vs CH₃); typed labels can put them first too, such as HO or H2N
