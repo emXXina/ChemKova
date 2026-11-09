@@ -58,7 +58,7 @@ Because `lib/src/editor/` has no Flutter imports, Claude Code can check it in WS
 
 `.covalence` is Covalence's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout). Readers must keep accepting every earlier version, and the test with a fixed version 1 file guards that. The session file embeds molecules in the same JSON (`covalenceMoleculeToJson`), so its version goes up whenever theirs does. Molfiles, and CDXML later, are for exchange with other programs.
 
-In the app, only `.covalence` is *saved*: Save and Save As write nothing else. Every other format is an *export* that may lose information, chosen in the File → Export As popup (Ctrl+E) before the file dialog opens, so the dialog never asks for a file type. An export leaves the drawing's file and unsaved changes untouched. Opening a molfile gives an unsaved drawing, so Save never writes back into a lossy format.
+In the app, only `.covalence` is *saved*: Save and Save As write nothing else. Every other format is an *export* that may lose information, chosen in the File → Export As popup (Ctrl+E) before the file dialog opens, so the dialog never asks for a file type. An export leaves the drawing's file and unsaved changes untouched. SMILES in that popup copies to the clipboard instead of opening a file dialog, with no message; free-text labels go in as their element, which their warning already says. Opening a molfile gives an unsaved drawing, so Save never writes back into a lossy format.
 - `test/`: mirrors the `lib/src/` layout.
 - `tool/rdkit/`: development-only checks against RDKit.
 

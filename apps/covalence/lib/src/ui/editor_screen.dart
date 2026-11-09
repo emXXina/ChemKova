@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:covalence_core/covalence_core.dart' show Molecule;
+import 'package:covalence_core/covalence_core.dart'
+    show Molecule, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -489,20 +490,35 @@ class _EditorScreenState extends State<EditorScreen> {
   ];
 
   Future<void> _exportAs() async {
-    final format = await showDialog<FileFormat>(
+    final export = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) => SimpleDialog(
         title: const Text('Export As'),
         children: [
           for (final format in _exportFormats)
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, format),
+              onPressed: () => Navigator.pop(context, () => _export(format)),
               child: Text('${format.label} (.${format.extension})'),
             ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, _copySmiles),
+            child: const Text('SMILES (copy to clipboard)'),
+          ),
         ],
       ),
     );
-    if (format != null) await _export(format);
+    await export?.call();
+  }
+
+  /// Free-text labels go in as their element, as the warnings explain.
+  Future<void> _copySmiles() async {
+    try {
+      await Clipboard.setData(
+        ClipboardData(text: writeSmiles(_editor.molecule)),
+      );
+    } on PlatformException catch (error) {
+      _showMessage('Couldn\'t copy SMILES: ${error.message}');
+    }
   }
 
   Future<void> _export(FileFormat format) async {

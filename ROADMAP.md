@@ -7,7 +7,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
 - [ ] Export As → PDF
@@ -40,6 +39,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - [ ] Export As → PNG and JPG
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
+- [ ] Expand common abbreviations such as COOH, OMe or Ph into atoms in exports such as SMILES, which currently write the atom's element instead
 - [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
 
 ### Chemistry core
@@ -69,9 +69,11 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - After closing several Covalence windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
+- SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
 
+- [x] Export As → SMILES (copy to clipboard), for use from Python
 - [x] Change elements with the keyboard: hover over an atom and press C, H, N, O, S, P, F or I, or B for Br and L for Cl
 - [x] File → Ask About Unsaved Changes When Closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [x] A session file that can't be written, such as a read-only one, moves to a new file, and out-of-date sessions are never reopened

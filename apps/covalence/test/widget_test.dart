@@ -10,7 +10,7 @@ import 'package:covalence/src/ui/settings_store.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
-    show Atom, BondOrder, ChemicalElement, Molecule;
+    show Atom, BondOrder, ChemicalElement, Molecule, writeSmiles;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -132,6 +132,73 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Molfile (.mol)'), findsOneWidget);
+  });
+
+  group('SMILES export', () {
+    /// What was put on the clipboard, or null for nothing.
+    String? copied;
+
+    setUp(() {
+      copied = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          });
+    });
+
+    tearDown(
+      () => TestDefaultBinaryMessengerBinding
+          .instance
+          .defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    /// Ethane, drawn by placing an atom and clicking it.
+    Future<void> drawEthane(WidgetTester tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await click(tester, centre);
+      await tester.pump();
+    }
+
+    Future<void> exportAsSmiles(WidgetTester tester) async {
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('SMILES (copy to clipboard)'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Export As copies the drawing as SMILES', (tester) async {
+      await drawEthane(tester);
+
+      await exportAsSmiles(tester);
+
+      expect(copied, 'CC');
+      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('free-text labels go in as their element', (tester) async {
+      await drawEthane(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      editor.setAtomLabel(1, 'COOH');
+      await tester.pump();
+
+      await exportAsSmiles(tester);
+
+      expect(copied, writeSmiles(editor.molecule));
+      expect(copied, isNot(contains('COOH')));
+      expect(find.byType(SnackBar), findsNothing);
+    });
   });
 
   group('holding an atom', () {
