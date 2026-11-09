@@ -1,6 +1,7 @@
 import 'package:covalence/main.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/window_title.dart';
+import 'package:covalence_core/covalence_core.dart' show BondOrder, Molecule;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -88,6 +89,10 @@ void main() {
   });
 
   group('holding an atom', () {
+    /// From an atom to the chain end that a click on it adds, one bond length
+    /// (38.4 pixels) away at 30°.
+    const toEnd = Offset(33.26, -19.2);
+
     /// Places a methane carbon at the canvas centre and returns its position.
     Future<Offset> placeAtom(WidgetTester tester) async {
       await tester.pumpWidget(const CovalenceApp());
@@ -234,7 +239,6 @@ void main() {
       tester,
     ) async {
       // Two separate chains whose ends get impossible hydrogen counts.
-      const toEnd = Offset(33.26, -19.2);
       final first = await placeAtom(tester);
       final second = first + const Offset(0, 120);
       await click(tester, first);
@@ -352,6 +356,152 @@ void main() {
 
       expect(find.byType(TextField), findsNothing);
       expect(windowTitle, savedTitle);
+    });
+
+    Molecule drawnMolecule(WidgetTester tester) => tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor
+        .molecule;
+
+    testWidgets('the label popup deletes its atom', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(drawnMolecule(tester).atoms, isEmpty);
+    });
+
+    testWidgets('holding a bond offers its orders and Delete', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+
+      await holdOn(tester, atom + toEnd / 2);
+      for (final action in ['Single', 'Double', 'Triple']) {
+        expect(find.text(action), findsOneWidget);
+      }
+      expect(find.byTooltip('Delete'), findsOneWidget);
+      await tester.tap(find.text('Triple'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Triple'), findsNothing);
+      expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.triple);
+    });
+
+    testWidgets('double-clicking a bond opens its popup unchanged', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+
+      await tester.tapAt(atom + toEnd / 2);
+      await tester.tapAt(atom + toEnd / 2);
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Delete'), findsOneWidget);
+      expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.single);
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      // Both ends went with the bond, as lone carbons.
+      expect(drawnMolecule(tester).atoms, isEmpty);
+    });
+
+    Future<void> rightClick(WidgetTester tester, Offset position) async {
+      await tester.tapAt(
+        position,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('right-clicking opens the atom and bond popups', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await click(tester, atom + toEnd);
+      await tester.pump();
+      final before = drawnMolecule(tester);
+      // The label field opens to the right of its atom, so the first bond
+      // stays clear of the far end's field. Tests draw every letter as a
+      // square, which makes the field wider than in the app.
+      final farEnd = atom + Offset(2 * toEnd.dx, 0);
+
+      await rightClick(tester, farEnd);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byTooltip('Delete'), findsOneWidget);
+
+      await rightClick(tester, atom + toEnd / 2);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Double'), findsOneWidget);
+
+      await rightClick(tester, atom + const Offset(-150, 100));
+      expect(find.byTooltip('Delete'), findsNothing);
+      expect(drawnMolecule(tester), same(before));
+    });
+
+    testWidgets('Esc closes the bond popup', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      await holdOn(tester, atom + toEnd / 2);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Delete'), findsNothing);
+    });
+
+    Future<void> hoverOver(WidgetTester tester, Offset position) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(position);
+      await tester.pump();
+    }
+
+    testWidgets('Delete deletes the bond the pointer is over', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await click(tester, atom + toEnd);
+      await tester.pump();
+
+      await hoverOver(tester, atom + toEnd / 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+
+      // The bond's lone end went too, the other end is still bonded.
+      expect(drawnMolecule(tester).atoms, hasLength(2));
+      expect(drawnMolecule(tester).bonds, hasLength(1));
+    });
+
+    testWidgets('Backspace deletes the atom the pointer is over', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+
+      await hoverOver(tester, atom);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+
+      expect(drawnMolecule(tester).atoms, isEmpty);
+    });
+
+    testWidgets('Backspace in a label only deletes text', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(drawnMolecule(tester).atoms, hasLength(1));
     });
 
     testWidgets('a short click still extends the atom', (tester) async {

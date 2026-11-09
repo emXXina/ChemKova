@@ -14,7 +14,11 @@ class DrawingPainter extends CustomPainter {
   static const _warningCornerRadius = Radius.circular(1.5);
   static final _warningFill = Paint()..color = warningBackground;
   static const _previewColor = covalenceGreen;
-  static final _previewBackground = Paint()..color = Colors.white;
+  static final _highlightFill = Paint()..color = hoverHighlight;
+  static final _bondHighlight = Paint()
+    ..color = hoverHighlight
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -38,16 +42,18 @@ class DrawingPainter extends CustomPainter {
           final (topLeft, bottomRight) = estimateLabelBounds(label);
           canvas.drawRect(
             Rect.fromPoints(_offset(topLeft), _offset(bottomRight)).inflate(1),
-            _previewBackground,
+            _highlightFill,
           );
           _paintLabel(canvas, label, _previewColor);
         case ValenceWarningOp(:final topLeft, :final bottomRight):
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromPoints(_offset(topLeft), _offset(bottomRight)),
-              _warningCornerRadius,
-            ),
-            _warningFill,
+          _paintFrame(canvas, topLeft, bottomRight, _warningFill);
+        case AtomHighlightOp(:final topLeft, :final bottomRight):
+          _paintFrame(canvas, topLeft, bottomRight, _highlightFill);
+        case BondHighlightOp(:final from, :final to, :final width):
+          canvas.drawLine(
+            _offset(from),
+            _offset(to),
+            _bondHighlight..strokeWidth = width,
           );
       }
     }
@@ -55,6 +61,19 @@ class DrawingPainter extends CustomPainter {
   }
 
   static Offset _offset(Point2 point) => Offset(point.x, point.y);
+
+  static void _paintFrame(
+    Canvas canvas,
+    Point2 topLeft,
+    Point2 bottomRight,
+    Paint fill,
+  ) => canvas.drawRRect(
+    RRect.fromRectAndRadius(
+      Rect.fromPoints(_offset(topLeft), _offset(bottomRight)),
+      _warningCornerRadius,
+    ),
+    fill,
+  );
 
   void _paintLabel(Canvas canvas, LabelOp label, Color color) {
     final baseline =

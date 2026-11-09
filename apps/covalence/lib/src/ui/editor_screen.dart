@@ -62,14 +62,18 @@ class _EditorScreenState extends State<EditorScreen> {
     _undoShortcut: _undo,
     _redoShortcut: _redo,
     _redoAlternativeShortcut: _redo,
+    _deleteShortcut: _deleteHovered,
+    _backspaceShortcut: _deleteHovered,
   };
 
-  /// Left to a text field being typed in, such as an atom label, so they undo
-  /// the typing there instead of the drawing.
+  /// Left to a text field being typed in, such as an atom label, so they act
+  /// on the typing there instead of the drawing.
   static final _textEditingShortcuts = <ShortcutActivator>{
     _undoShortcut,
     _redoShortcut,
     _redoAlternativeShortcut,
+    _deleteShortcut,
+    _backspaceShortcut,
   };
 
   static bool get _isTyping =>
@@ -109,6 +113,10 @@ class _EditorScreenState extends State<EditorScreen> {
   void _undo() => setState(_editor.undo);
 
   void _redo() => setState(_editor.redo);
+
+  void _deleteHovered() {
+    if (_editor.deleteHovered()) setState(() {});
+  }
 
   void _setWarningDisplay(WarningDisplay display) {
     setState(() {
@@ -332,6 +340,8 @@ const _saveAsShortcut = SingleActivator(
 );
 const _undoShortcut = SingleActivator(LogicalKeyboardKey.keyZ, control: true);
 const _redoShortcut = SingleActivator(LogicalKeyboardKey.keyY, control: true);
+const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
+const _backspaceShortcut = SingleActivator(LogicalKeyboardKey.backspace);
 const _redoAlternativeShortcut = SingleActivator(
   LogicalKeyboardKey.keyZ,
   control: true,

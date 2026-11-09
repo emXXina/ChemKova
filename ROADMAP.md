@@ -10,7 +10,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
 - [ ] Ask to save changes when the window is closed
-- [ ] Delete atoms and bonds
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
@@ -28,7 +27,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
 - [ ] Warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES
 - [ ] Isotopes and radicals in labels
-- [ ] Select, move and rotate parts of a drawing
+- [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
 - [ ] Zoom and pan
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 
@@ -64,6 +63,8 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] Light yellow highlight behind the atom or bond under the pointer
+- [x] Delete atoms and bonds: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens; bonds' popups also offer Single, Double and Triple
 - [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
 - [x] File name in the window title, such as "*Untitled.covalence - Covalence", with * for unsaved changes
 - [x] Warn about hydrogens with more than one bond

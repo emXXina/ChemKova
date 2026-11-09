@@ -37,14 +37,46 @@ const _warningPadding = 1.5;
 const _unlabelledWarningSize = 5.0;
 
 ValenceWarningOp _warningFrame(Molecule molecule, int atomId, Point2 position) {
+  final (topLeft, bottomRight) = _atomFrame(molecule, atomId, position);
+  return ValenceWarningOp(topLeft, bottomRight);
+}
+
+(Point2, Point2) _atomFrame(Molecule molecule, int atomId, Point2 position) {
   final label = atomLabel(molecule, atomId);
   if (label == null) {
     const half = Point2(_unlabelledWarningSize, _unlabelledWarningSize);
-    return ValenceWarningOp(position - half, position + half);
+    return (position - half, position + half);
   }
   final (topLeft, bottomRight) = estimateLabelBounds(label);
   const padding = Point2(_warningPadding, _warningPadding);
-  return ValenceWarningOp(topLeft - padding, bottomRight + padding);
+  return (topLeft - padding, bottomRight + padding);
+}
+
+/// The same frame as a warning's, so both mark an atom alike.
+AtomHighlightOp atomHighlight(Molecule molecule, int atomId) {
+  final (topLeft, bottomRight) = _atomFrame(
+    molecule,
+    atomId,
+    modelToPage(molecule.atoms[atomId]!.position),
+  );
+  return AtomHighlightOp(topLeft, bottomRight);
+}
+
+/// Wide enough to cover all lines of a triple bond with some room. Its round
+/// ends stay clear of labels.
+const _bondHighlightWidth = 2 * AcsStyle.bondSpacing + 2 * _warningPadding;
+
+BondHighlightOp bondHighlight(Molecule molecule, int bondId) {
+  final bond = molecule.bonds[bondId]!;
+  var from = modelToPage(molecule.atoms[bond.begin]!.position);
+  var to = modelToPage(molecule.atoms[bond.end]!.position);
+  if (from.distanceTo(to) > 0) {
+    final direction = (to - from).unit;
+    const clearance = _labelClearance + _bondHighlightWidth / 2;
+    if (_needsLabel(molecule, bond.begin)) from = from + direction * clearance;
+    if (_needsLabel(molecule, bond.end)) to = to - direction * clearance;
+  }
+  return BondHighlightOp(from, to, _bondHighlightWidth);
 }
 
 /// Null for atoms drawn without a label, such as carbons with bonds.

@@ -35,6 +35,25 @@ final class ValenceWarningOp extends DrawOp {
   final Point2 bottomRight;
 }
 
+/// Highlights the atom under the pointer behind its label, so it's clear
+/// that it can be clicked. Shown on screen only; exports leave it out.
+final class AtomHighlightOp extends DrawOp {
+  const AtomHighlightOp(this.topLeft, this.bottomRight);
+
+  final Point2 topLeft;
+  final Point2 bottomRight;
+}
+
+/// Highlights the bond under the pointer as a band [width] wide behind its
+/// lines. Shown on screen only; exports leave it out.
+final class BondHighlightOp extends DrawOp {
+  const BondHighlightOp(this.from, this.to, this.width);
+
+  final Point2 from;
+  final Point2 to;
+  final double width;
+}
+
 /// Previews the label of an atom normally drawn without one, such as a
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.

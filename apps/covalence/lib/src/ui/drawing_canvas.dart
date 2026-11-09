@@ -1,12 +1,14 @@
 import 'dart:async';
 
-import 'package:covalence_core/covalence_core.dart' show Molecule, Point2;
+import 'package:covalence_core/covalence_core.dart'
+    show BondOrder, Molecule, Point2;
 import 'package:flutter/gestures.dart'
     show
         PointerDeviceKind,
         kDoubleTapTimeout,
         kLongPressTimeout,
-        kPrimaryMouseButton;
+        kPrimaryMouseButton,
+        kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -71,6 +73,9 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
   static const _doubleClickSlop = 12.0;
 
   int? _editedAtomId;
+
+  /// The bond whose popup is open, offering its orders and Delete.
+  int? _editedBondId;
   final _labelController = _LabelEditingController();
   String? _labelError;
 
@@ -99,7 +104,9 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       Point2(position.dx / _pixelsPerPoint, position.dy / _pixelsPerPoint);
 
   void _onHover(PointerHoverEvent event) {
-    if (_editedAtomId == null && _editor.hover(_toPage(event.localPosition))) {
+    if (_editedAtomId == null &&
+        _editedBondId == null &&
+        _editor.hover(_toPage(event.localPosition))) {
       widget.onChanged();
     }
   }
@@ -110,11 +117,16 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onDown(PointerDownEvent event) {
     if (event.kind == PointerDeviceKind.mouse &&
+        event.buttons == kSecondaryMouseButton) {
+      _onRightClick(event);
+      return;
+    }
+    if (event.kind == PointerDeviceKind.mouse &&
         event.buttons != kPrimaryMouseButton) {
       return;
     }
     if (_isActivationClick || widget.isInputBlocked()) return;
-    if (_editedAtomId != null) {
+    if (_editedAtomId != null || _editedBondId != null) {
       _stopEditing();
       return;
     }
@@ -129,30 +141,62 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     _activeDevice = event.device;
     _editor.press(_toPage(event.localPosition));
     final atomId = _editor.pressedAtomId;
+    final bondId = _editor.pressedBondId;
     final lastClick = _lastClick;
     _lastClick = null;
     _doubleClickWindow?.cancel();
-    if (atomId != null &&
-        lastClick != null &&
-        lastClick.isFollowedBy(atomId, event.localPosition)) {
+    if (lastClick != null &&
+        lastClick.isFollowedBy(atomId, bondId, event.localPosition)) {
       _editor.cancel();
+      if (bondId != null) {
+        // The first click already changed the bond's order; a double click
+        // means the popup, so that change goes again.
+        _editor.revertTo(lastClick.before);
+        _startEditingBond(bondId);
+        return;
+      }
       // The first click already extended the atom with a bond; a double
       // click means the label, so that bond goes again.
       if (lastClick.before.atoms.containsKey(atomId)) {
         _editor.revertTo(lastClick.before);
       }
-      _startEditing(atomId);
+      _startEditing(atomId!);
       return;
     }
-    if (atomId != null) {
+    if (atomId != null || bondId != null) {
       _longPress = Timer(kLongPressTimeout, () {
-        // Dragging away from the atom ends the chance of a long press.
-        if (_editor.pressedAtomId != atomId) return;
+        // Dragging away ends the chance of a long press.
+        if (_editor.pressedAtomId != atomId ||
+            _editor.pressedBondId != bondId) {
+          return;
+        }
         _editor.cancel();
-        _startEditing(atomId);
+        if (atomId != null) {
+          _startEditing(atomId);
+        } else {
+          _startEditingBond(bondId!);
+        }
       });
     }
     widget.onChanged();
+  }
+
+  /// Opens the same popup as holding or double-clicking, as a shortcut for
+  /// mouse users. Elsewhere it only closes an open popup.
+  void _onRightClick(PointerDownEvent event) {
+    if (_isActivationClick || widget.isInputBlocked()) return;
+    if (_activePointer != null) return;
+    _lastClick = null;
+    final wasEditing = _editedAtomId != null || _editedBondId != null;
+    if (wasEditing) _stopEditing();
+    final (:atomId, :bondId) = _editor.itemAt(_toPage(event.localPosition));
+    if (atomId != null) {
+      _startEditing(atomId);
+    } else if (bondId != null) {
+      _startEditingBond(bondId);
+    } else if (wasEditing) {
+      widget.onChanged();
+    }
   }
 
   void _onMove(PointerMoveEvent event) {
@@ -167,14 +211,22 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     _longPress?.cancel();
     final before = _editor.molecule;
     final clickedAtomId = _editor.isDragging ? null : _editor.pressedAtomId;
+    final clickedBondId = _editor.pressedBondId;
     final wasClick = !_editor.isDragging && _editor.hasPress;
     _editor.release(_toPage(event.localPosition));
-    if (wasClick) _rememberClick(event.localPosition, clickedAtomId, before);
+    if (wasClick) {
+      _rememberClick(event.localPosition, clickedAtomId, clickedBondId, before);
+    }
     widget.onChanged();
   }
 
-  void _rememberClick(Offset position, int? atomId, Molecule before) {
-    _lastClick = _Click(position, atomId, before);
+  void _rememberClick(
+    Offset position,
+    int? atomId,
+    int? bondId,
+    Molecule before,
+  ) {
+    _lastClick = _Click(position, atomId, bondId, before);
     _doubleClickWindow?.cancel();
     _doubleClickWindow = Timer(kDoubleTapTimeout, () => _lastClick = null);
   }
@@ -202,7 +254,35 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _stopEditing() => setState(() => _editedAtomId = null);
+  void _startEditingBond(int bondId) {
+    if (!mounted) return;
+    _editor.hover(null);
+    setState(() => _editedBondId = bondId);
+    widget.onChanged();
+  }
+
+  void _stopEditing() => setState(() {
+    _editedAtomId = null;
+    _editedBondId = null;
+  });
+
+  void _deleteAtom(int atomId) {
+    _editor.deleteAtom(atomId);
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  void _setBondOrder(int bondId, BondOrder order) {
+    _editor.setBondOrder(bondId, order);
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  void _deleteBond(int bondId) {
+    _editor.deleteBond(bondId);
+    _stopEditing();
+    widget.onChanged();
+  }
 
   void _applyLabel(String text) {
     final atomId = _editedAtomId;
@@ -226,11 +306,15 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 
   @override
   Widget build(BuildContext context) {
-    // The undo button can remove the atom whose label is open.
+    // The undo button can remove the atom or bond whose popup is open.
     if (!_editor.molecule.atoms.containsKey(_editedAtomId)) {
       _editedAtomId = null;
     }
+    if (!_editor.molecule.bonds.containsKey(_editedBondId)) {
+      _editedBondId = null;
+    }
     final editedAtomId = _editedAtomId;
+    final editedBondId = _editedBondId;
     return Stack(
       children: [
         MouseRegion(
@@ -251,10 +335,112 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
             ),
           ),
         ),
-        if (editedAtomId != null) _labelField(editedAtomId),
+        if (editedAtomId != null) ...[
+          _labelField(editedAtomId),
+          _atomActions(editedAtomId),
+        ],
+        if (editedBondId != null) _bondActions(editedBondId),
       ],
     );
   }
+
+  /// Centred below the atom, clear of its label field.
+  Widget _atomActions(int atomId) {
+    final position = _editor.pagePositionOf(atomId);
+    return _actionBar(
+      Offset(position.x, position.y) * _pixelsPerPoint +
+          const Offset(0, 0.75 * AcsStyle.fontSize * _pixelsPerPoint),
+      [_deleteAction(() => _deleteAtom(atomId))],
+    );
+  }
+
+  /// Centred below the middle of the bond. Esc closes it, like the label.
+  Widget _bondActions(int bondId) {
+    final middle = _editor.pageMidpointOf(bondId);
+    final order = _editor.molecule.bonds[bondId]!.order;
+    return _actionBar(
+      Offset(middle.x, middle.y) * _pixelsPerPoint + const Offset(0, 12),
+      [
+        for (final (option, name) in [
+          (BondOrder.single, 'Single'),
+          (BondOrder.double, 'Double'),
+          (BondOrder.triple, 'Triple'),
+        ])
+          _action(
+            name,
+            () => _setBondOrder(bondId, option),
+            selected: option == order,
+          ),
+        _deleteAction(() => _deleteBond(bondId)),
+      ],
+      takesFocus: true,
+    );
+  }
+
+  KeyEventResult _closeOnEscape(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _stopEditing();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// [anchor] is the middle of the bar's top edge, in logical pixels. With
+  /// [takesFocus], the bar has keyboard focus so Esc closes it; the atom's
+  /// bar leaves focus to the label field.
+  Widget _actionBar(
+    Offset anchor,
+    List<Widget> actions, {
+    bool takesFocus = false,
+  }) => Positioned(
+    left: anchor.dx,
+    top: anchor.dy,
+    child: FractionalTranslation(
+      translation: const Offset(-0.5, 0),
+      child: Focus(
+        autofocus: takesFocus,
+        canRequestFocus: takesFocus,
+        skipTraversal: !takesFocus,
+        onKeyEvent: _closeOnEscape,
+        child: Material(
+          color: Colors.white,
+          elevation: 2,
+          borderRadius: BorderRadius.circular(4),
+          child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+        ),
+      ),
+    ),
+  );
+
+  static const _selectedActionBackground = Color(0xFFE4E4E4);
+
+  Widget _action(
+    String label,
+    VoidCallback onPressed, {
+    bool selected = false,
+  }) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      foregroundColor: Colors.black,
+      backgroundColor: selected ? _selectedActionBackground : null,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      textStyle: const TextStyle(fontSize: 13),
+    ),
+    child: Text(label),
+  );
+
+  /// A red trash can instead of text, as an exception like the undo arrows:
+  /// everyone recognises it.
+  Widget _deleteAction(VoidCallback onPressed) => IconButton(
+    onPressed: onPressed,
+    tooltip: 'Delete',
+    color: Colors.red,
+    iconSize: 18,
+    visualDensity: VisualDensity.compact,
+    icon: const Icon(Icons.delete_outline),
+  );
 
   /// Sits where the label is drawn, in the same font and size, with the
   /// same part of it centred on the atom.
@@ -273,14 +459,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       child: FractionalTranslation(
         translation: const Offset(0, -0.5),
         child: Focus(
-          onKeyEvent: (node, event) {
-            if (event is KeyDownEvent &&
-                event.logicalKey == LogicalKeyboardKey.escape) {
-              _stopEditing();
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
+          onKeyEvent: _closeOnEscape,
           child: IntrinsicWidth(
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: symbolWidth),
@@ -307,24 +486,30 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 }
 
 final class _Click {
-  const _Click(this.position, this.atomId, this.before);
+  const _Click(this.position, this.atomId, this.bondId, this.before);
 
   final Offset position;
 
-  /// The atom clicked, or null for a click on empty space.
+  /// The atom or bond clicked; both are null for a click on empty space.
   final int? atomId;
+  final int? bondId;
 
   /// The drawing before the click changed it.
   final Molecule before;
 
-  /// Whether a press on [pressedAtomId] at [pressedAt] makes this click a
-  /// double click: on the same atom, or on the atom this click placed.
-  bool isFollowedBy(int pressedAtomId, Offset pressedAt) {
-    final sameAtom = atomId == null
+  /// Whether a press on [pressedAtomId] or [pressedBondId] at [pressedAt]
+  /// makes this click a double click: on the same atom or bond, or on the
+  /// atom this click placed.
+  bool isFollowedBy(int? pressedAtomId, int? pressedBondId, Offset pressedAt) {
+    if ((pressedAt - position).distance >
+        _DrawingCanvasState._doubleClickSlop) {
+      return false;
+    }
+    if (pressedBondId != null) return bondId == pressedBondId;
+    if (pressedAtomId == null) return false;
+    return atomId == null && bondId == null
         ? !before.atoms.containsKey(pressedAtomId)
         : atomId == pressedAtomId;
-    return sameAtom &&
-        (pressedAt - position).distance <= _DrawingCanvasState._doubleClickSlop;
   }
 }
 

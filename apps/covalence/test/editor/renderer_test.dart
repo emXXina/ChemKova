@@ -226,6 +226,54 @@ void main() {
     expectPointNear(page, const Point2(AcsStyle.bondLength, -28.8));
     expectPointNear(pageToModel(page), model);
   });
+
+  group('hover highlights', () {
+    test('a bond band runs between unlabelled atoms', () {
+      final molecule = chain(
+        [
+          const Point2(0, 0),
+          const Point2(modelBondLength, 0),
+          const Point2(2 * modelBondLength, 0),
+        ],
+        [BondOrder.single, BondOrder.single],
+      );
+
+      final band = bondHighlight(molecule, 1);
+
+      expect(band.from.distanceTo(band.to), closeTo(AcsStyle.bondLength, 1e-9));
+      expect(band.width, greaterThan(2 * AcsStyle.bondSpacing));
+    });
+
+    test('a bond band stops short of a label', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(
+            ChemicalElement.parse('O'),
+            position: const Point2(modelBondLength, 0),
+          ),
+        },
+        bonds: {0: const Bond(0, 1)},
+      );
+
+      final band = bondHighlight(molecule, 0);
+      final line = renderMolecule(molecule).whereType<LineOp>().single;
+
+      expect(band.to.x, lessThan(line.to.x));
+    });
+
+    test('an atom frame matches its warning frame', () {
+      final molecule = Molecule(atoms: {0: Atom(carbon, explicitHydrogens: 5)});
+
+      final frame = atomHighlight(molecule, 0);
+      final warning = renderMolecule(molecule)
+          .whereType<ValenceWarningOp>()
+          .single;
+
+      expect(frame.topLeft.x, warning.topLeft.x);
+      expect(frame.bottomRight.y, warning.bottomRight.y);
+    });
+  });
 }
 
 void expectPointNear(Point2 actual, Point2 expected) {

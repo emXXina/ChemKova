@@ -23,6 +23,7 @@ final class Editor {
   var _molecule = Molecule();
   _Gesture? _gesture;
   int? _hoveredAtomId;
+  int? _hoveredBondId;
 
   /// Earlier drawings, most recent last. Molecules are immutable, so keeping
   /// them is cheap and needs no undo code for each kind of edit.
@@ -59,7 +60,12 @@ final class Editor {
   void _restore(Molecule molecule) {
     _molecule = molecule;
     _gesture = null;
+    _clearHover();
+  }
+
+  void _clearHover() {
     _hoveredAtomId = null;
+    _hoveredBondId = null;
   }
 
   void _recordChangeFrom(Molecule before) {
@@ -71,14 +77,22 @@ final class Editor {
   /// When false, [drawing] leaves out the red warning circles.
   bool showWarnings = true;
 
+  /// The atom or bond under the pointer is highlighted behind everything
+  /// else. An atom drawn without a label shows its label instead, on the
+  /// same highlight.
   List<DrawOp> get drawing {
-    final ops = [
+    final hoveredAtom = _hoveredAtomId;
+    final hoveredBond = _hoveredBondId;
+    final preview =
+        hoveredAtom != null && atomLabel(_molecule, hoveredAtom) == null;
+    return [
+      if (hoveredAtom != null && !preview)
+        atomHighlight(_molecule, hoveredAtom),
+      if (hoveredBond != null) bondHighlight(_molecule, hoveredBond),
       for (final op in renderMolecule(_pendingMolecule()))
         if (showWarnings || op is! ValenceWarningOp) op,
+      if (preview) HoverLabelOp(fullLabel(_molecule, hoveredAtom)),
     ];
-    final hovered = _hoveredAtomId;
-    if (hovered == null || atomLabel(_molecule, hovered) != null) return ops;
-    return [...ops, HoverLabelOp(fullLabel(_molecule, hovered))];
   }
 
   /// Includes problems caused by the bond being drawn, matching [drawing].
@@ -94,15 +108,87 @@ final class Editor {
     return gesture == null || gesture.end != null ? null : gesture.atomId;
   }
 
-  /// Tracks the atom under a pointer that isn't pressed, or none for null.
-  /// Returns whether the drawing changed.
+  /// The bond under the current press. Moving away from it ends the press.
+  int? get pressedBondId => _gesture?.bondId;
+
+  /// Tracks the atom or bond under a pointer that isn't pressed, or none for
+  /// null. Returns whether that changed.
   bool hover(Point2? pagePosition) {
-    final atomId = pagePosition == null || _gesture != null
-        ? null
-        : _atomAt(pageToModel(pagePosition));
-    if (atomId == _hoveredAtomId) return false;
+    int? atomId;
+    int? bondId;
+    if (pagePosition != null && _gesture == null) {
+      final position = pageToModel(pagePosition);
+      atomId = _atomAt(position);
+      bondId = atomId == null ? _bondAt(position) : null;
+    }
+    if (atomId == _hoveredAtomId && bondId == _hoveredBondId) return false;
     _hoveredAtomId = atomId;
+    _hoveredBondId = bondId;
     return true;
+  }
+
+  /// The atom or bond at a point on the page, preferring atoms; both null
+  /// for empty space.
+  ({int? atomId, int? bondId}) itemAt(Point2 pagePosition) {
+    final position = pageToModel(pagePosition);
+    final atomId = _atomAt(position);
+    return (atomId: atomId, bondId: atomId == null ? _bondAt(position) : null);
+  }
+
+  /// Deletes the atom or bond under the pointer. Returns whether there was
+  /// one.
+  bool deleteHovered() {
+    if (_hoveredAtomId case final atomId?) {
+      deleteAtom(atomId);
+      return true;
+    }
+    if (_hoveredBondId case final bondId?) {
+      deleteBond(bondId);
+      return true;
+    }
+    return false;
+  }
+
+  /// Deletes an atom with its bonds. Neighbours left without bonds stay, for
+  /// example as CH4, because they may be what the user wants to keep.
+  void deleteAtom(int atomId) {
+    if (!_molecule.atoms.containsKey(atomId)) return;
+    final before = _molecule;
+    _molecule = _molecule.removeAtom(atomId);
+    _clearHover();
+    _recordChangeFrom(before);
+  }
+
+  /// Deletes a bond. An end left as a lone unlabelled carbon goes too, so no
+  /// stray CH4 appears where the bond was.
+  void deleteBond(int bondId) {
+    final bond = _molecule.bonds[bondId];
+    if (bond == null) return;
+    final before = _molecule;
+    var molecule = _molecule.removeBond(bondId);
+    for (final atomId in [bond.begin, bond.end]) {
+      if (molecule.bondIdsOf(atomId).isEmpty &&
+          _isPlainCarbon(molecule.atoms[atomId]!)) {
+        molecule = molecule.removeAtom(atomId);
+      }
+    }
+    _molecule = molecule;
+    _clearHover();
+    _recordChangeFrom(before);
+  }
+
+  void setBondOrder(int bondId, BondOrder order) {
+    if (!_molecule.bonds.containsKey(bondId)) return;
+    final before = _molecule;
+    _molecule = _withOrder(_molecule, bondId, order);
+    _recordChangeFrom(before);
+  }
+
+  Point2 pageMidpointOf(int bondId) {
+    final bond = _molecule.bonds[bondId]!;
+    final begin = _molecule.atoms[bond.begin]!.position;
+    final end = _molecule.atoms[bond.end]!.position;
+    return modelToPage(Point2((begin.x + end.x) / 2, (begin.y + end.y) / 2));
   }
 
   Point2 pagePositionOf(int atomId) =>
@@ -199,7 +285,7 @@ final class Editor {
   }
 
   void press(Point2 pagePosition) {
-    _hoveredAtomId = null;
+    _clearHover();
     final position = pageToModel(pagePosition);
     final atomId = _atomAt(position);
     _gesture = _Gesture(
@@ -301,14 +387,31 @@ final class Editor {
   }
 
   void _cycleOrder(int bondId) {
-    final bond = _molecule.bonds[bondId]!;
     const orders = BondOrder.values;
-    final next = orders[(bond.order.index + 1) % orders.length];
-    _molecule = _molecule.replaceBond(
+    final current = _molecule.bonds[bondId]!.order;
+    _molecule = _withOrder(
+      _molecule,
       bondId,
-      Bond(bond.begin, bond.end, order: next, stereo: bond.stereo),
+      orders[(current.index + 1) % orders.length],
     );
   }
+
+  static Molecule _withOrder(Molecule molecule, int bondId, BondOrder order) {
+    final bond = molecule.bonds[bondId]!;
+    if (bond.order == order) return molecule;
+    return molecule.replaceBond(
+      bondId,
+      Bond(bond.begin, bond.end, order: order, stereo: bond.stereo),
+    );
+  }
+
+  static bool _isPlainCarbon(Atom atom) =>
+      atom.element.atomicNumber == 6 &&
+      atom.charge == 0 &&
+      atom.isotope == null &&
+      atom.radical == Radical.none &&
+      atom.explicitHydrogens == null &&
+      atom.alias == null;
 
   /// Up and to the right from a lone atom, a zigzag from a chain end, and the
   /// middle of the widest gap between bonds otherwise.

@@ -202,6 +202,40 @@ void main() {
       expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
     });
 
+    test('highlights a labelled atom behind everything', () {
+      final editor = Editor();
+      click(editor, origin);
+
+      editor.hover(modelToPage(origin));
+
+      expect(editor.drawing.first, isA<AtomHighlightOp>());
+    });
+
+    test('shows a hidden label instead of a separate highlight', () {
+      final editor = chainOfThree()..hover(modelToPage(origin));
+
+      editor.hover(modelToPage(positionOf(editor, 1)));
+
+      expect(editor.drawing.whereType<AtomHighlightOp>(), isEmpty);
+      expect(editor.drawing.whereType<HoverLabelOp>(), hasLength(1));
+    });
+
+    test('highlights a bond behind everything', () {
+      final editor = chainOfThree();
+      final a = positionOf(editor, 0);
+      final b = positionOf(editor, 1);
+
+      expect(
+        editor.hover(modelToPage(Point2((a.x + b.x) / 2, (a.y + b.y) / 2))),
+        isTrue,
+      );
+
+      expect(editor.drawing.first, isA<BondHighlightOp>());
+      expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
+      expect(editor.hover(null), isTrue);
+      expect(editor.drawing.whereType<BondHighlightOp>(), isEmpty);
+    });
+
     test('reports no change while over the same atom', () {
       final editor = chainOfThree();
       final atom = positionOf(editor, 1);
@@ -485,5 +519,138 @@ void main() {
       expect(editor.canUndo, isFalse);
       expect(editor.canRedo, isFalse);
     });
+  });
+
+  group('deleting', () {
+    /// Three carbons in a chain: atoms 0, 1 and 2, bonds 0 (0–1) and 1 (1–2).
+    Editor propane() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, positionOf(editor, 1));
+      return editor;
+    }
+
+    Point2 middleOf(Editor editor, int bondId) {
+      final bond = editor.molecule.bonds[bondId]!;
+      final a = positionOf(editor, bond.begin);
+      final b = positionOf(editor, bond.end);
+      return Point2((a.x + b.x) / 2, (a.y + b.y) / 2);
+    }
+
+    test('an atom goes with its bonds, its neighbours stay', () {
+      final editor = propane()..deleteAtom(1);
+
+      expect(editor.molecule.atoms.keys, unorderedEquals([0, 2]));
+      expect(editor.molecule.bonds, isEmpty);
+    });
+
+    test('a bond goes with ends left as lone carbons', () {
+      final editor = propane()..deleteBond(0);
+
+      expect(editor.molecule.atoms.keys, unorderedEquals([1, 2]));
+      expect(editor.molecule.bonds.keys, [1]);
+    });
+
+    test('a bond leaves labelled ends in place', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      editor
+        ..setAtomLabel(1, 'O')
+        ..deleteBond(0);
+
+      expect(editor.molecule.atoms.keys, [1]);
+    });
+
+    test('the hovered atom or bond is deleted', () {
+      final editor = propane();
+
+      editor.hover(modelToPage(middleOf(editor, 1)));
+      expect(editor.deleteHovered(), isTrue);
+      expect(editor.molecule.bonds.keys, [0]);
+
+      editor.hover(modelToPage(origin));
+      expect(editor.deleteHovered(), isTrue);
+      expect(editor.molecule.atoms.keys, [1]);
+
+      expect(editor.deleteHovered(), isFalse);
+    });
+
+    test('nothing is deleted away from the drawing', () {
+      final editor = propane();
+      final before = editor.molecule;
+
+      editor.hover(modelToPage(const Point2(20, 20)));
+
+      expect(editor.deleteHovered(), isFalse);
+      expect(editor.molecule, same(before));
+    });
+
+    test('a deletion is one undo step', () {
+      final editor = propane();
+      final before = editor.molecule;
+
+      editor
+        ..deleteBond(0)
+        ..undo();
+
+      expect(editor.molecule, same(before));
+    });
+  });
+
+  test('finds the atom or bond at a point', () {
+    final editor = Editor();
+    click(editor, origin);
+    drag(editor, origin, const Point2(modelBondLength, 0));
+
+    expect(editor.itemAt(modelToPage(origin)), (atomId: 0, bondId: null));
+    expect(editor.itemAt(modelToPage(const Point2(modelBondLength / 2, 0))), (
+      atomId: null,
+      bondId: 0,
+    ));
+    expect(editor.itemAt(modelToPage(const Point2(0, 5))), (
+      atomId: null,
+      bondId: null,
+    ));
+  });
+
+  group('bond order', () {
+    test('can be set directly and undone', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      final single = editor.molecule;
+
+      editor.setBondOrder(0, BondOrder.triple);
+      expect(editor.molecule.bonds[0]!.order, BondOrder.triple);
+
+      editor.undo();
+      expect(editor.molecule, same(single));
+    });
+
+    test('adds no step when it stays the same', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      final single = editor.molecule;
+
+      editor.setBondOrder(0, BondOrder.single);
+
+      expect(editor.molecule, same(single));
+      editor.undo();
+      expect(editor.molecule.bonds, isEmpty);
+    });
+  });
+
+  test('gives the middle of a bond on the page', () {
+    final editor = Editor();
+    click(editor, origin);
+    drag(editor, origin, const Point2(modelBondLength, 0));
+
+    expectPoint(
+      editor.pageMidpointOf(0),
+      modelToPage(const Point2(modelBondLength / 2, 0)),
+    );
   });
 }
