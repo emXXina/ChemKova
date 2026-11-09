@@ -80,9 +80,96 @@ void main() {
     // one test process don't keep each other out there.
   }, testOn: 'windows');
 
-  test('a failed save throws', () async {
+  test('a session that can\'t be written moves to a new file', () async {
     final store = await claim();
-    await Directory(store.file.path).create();
+    final blocked = store.file.path;
+    await Directory(blocked).create();
+
+    await store.save(session([Molecule(), methane]));
+
+    expect(store.file.path, isNot(blocked));
+    expect((await store.load())!.history, hasLength(2));
+  });
+
+  test('a read-only session is marked out of date and not reopened', () async {
+    final store = await claim();
+    await store.save(session([Molecule(), methane]));
+    final readOnly = store.file.path;
+    await Process.run('attrib', ['+R', readOnly]);
+    addTearDown(() => Process.run('attrib', ['-R', readOnly]));
+
+    await store.save(session([Molecule(), methane, Molecule()]));
+    await store.close();
+    stores.remove(store);
+    final next = await claim();
+
+    expect(next.file.path, isNot(readOnly));
+    expect((await next.load())!.history, hasLength(3));
+  }, testOn: 'windows');
+
+  test(
+    'a session that can\'t be saved isn\'t reopened after closing',
+    () async {
+      final store = await claim();
+      await store.save(session([Molecule(), methane]));
+      final outOfDate = store.file;
+      final user = Platform.environment['USERNAME']!;
+      Future<void> allowWriting() async {
+        await Process.run('icacls', [folder.path, '/remove:d', user]);
+      }
+
+      // As with a folder whose permissions changed while Covalence runs.
+      final deny = await Process.run('icacls', [
+        folder.path,
+        '/deny',
+        '$user:(OI)(CI)(W,D)',
+      ]);
+      addTearDown(allowWriting);
+      expect(deny.exitCode, 0, reason: '${deny.stdout}${deny.stderr}');
+
+      await expectLater(
+        store.save(session([Molecule(), methane, Molecule()])),
+        throwsA(isA<FileSystemException>()),
+      );
+      await store.markOutOfDate();
+
+      await allowWriting();
+      await store.close();
+      stores.remove(store);
+      final next = await claim();
+
+      expect(next.file.path, isNot(outOfDate.path));
+      expect(await next.load(), isNull);
+    },
+    testOn: 'windows',
+  );
+
+  test('a session marked out of date is deleted instead of reopened', () async {
+    final outOfDate = File(inFolder('outdated.json'));
+    await outOfDate.writeAsString(session([Molecule(), methane]).encode());
+    await File(inFolder('outdated.lock')).writeAsString('out of date');
+
+    final store = await claim();
+
+    expect(store.file.path, isNot(outOfDate.path));
+    expect(await store.load(), isNull);
+    expect(await outOfDate.exists(), isFalse);
+  });
+
+  test('marking out of date deletes the session', () async {
+    final store = await claim();
+    await store.save(session([Molecule(), methane]));
+
+    await store.markOutOfDate();
+
+    expect(await store.file.exists(), isFalse);
+  });
+
+  test('a save throws when no session file can be written', () async {
+    final notAFolder = File(inFolder('not-a-folder'));
+    await notAFolder.writeAsString('');
+    final store = await FileSessionStore.claim(Directory(notAFolder.path));
+    stores.add(store);
 
     await expectLater(
       store.save(session([Molecule(), methane])),

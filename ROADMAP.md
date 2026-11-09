@@ -8,7 +8,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ## Next
 
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
-- [ ] Ask to save changes when the window is closed, but only if the session couldn't be saved, because otherwise Covalence reopens with them
 - [ ] Setting to always ask to save changes on closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
@@ -74,6 +73,8 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] A session file that can't be written, such as a read-only one, moves to a new file, and out-of-date sessions are never reopened
+- [x] Ask to save changes when the window is closed, but only if the session couldn't be saved or isn't kept on this platform, because otherwise Covalence reopens with them
 - [x] Say below the canvas when the session can't be saved, so unsaved changes would be lost on closing or in a crash
 - [x] Each running Covalence has a session of its own, so several windows don't overwrite each other's drawings
 - [x] Reopen as Covalence was closed: the drawing with unsaved changes and undo history, its file, the warnings setting, and the window's position, size and maximized state

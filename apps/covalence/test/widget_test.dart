@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence/main.dart';
 import 'package:covalence/src/editor/session.dart';
@@ -40,6 +41,11 @@ final class MemorySessionStore implements SessionStore {
     }
     saved.add(session);
   }
+
+  var markedOutOfDate = false;
+
+  @override
+  Future<void> markOutOfDate() async => markedOutOfDate = true;
 }
 
 const savedTitle = 'Untitled.covalence - Covalence';
@@ -679,6 +685,83 @@ void main() {
         findsNothing,
       );
       expect(store.saved.single.history, hasLength(2));
+    });
+
+    /// Closes the window as its close button would, and returns whether it
+    /// closed, after answering the question it asks with [answer], if any.
+    Future<bool> closeWindow(WidgetTester tester, {String? answer}) async {
+      final response = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      if (answer != null) {
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+      }
+      return await response == AppExitResponse.exit;
+    }
+
+    const question = 'Save changes before closing?';
+
+    testWidgets('closes without asking while it keeps unsaved changes', (
+      tester,
+    ) async {
+      final store = MemorySessionStore();
+      await tester.pumpWidget(CovalenceApp(sessionStore: store));
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+      expect(await closeWindow(tester), isTrue);
+      expect(find.text(question), findsNothing);
+      expect(store.saved.last.history, hasLength(2));
+      expect(store.markedOutOfDate, isFalse);
+    });
+
+    testWidgets('closes without asking when nothing is unsaved', (
+      tester,
+    ) async {
+      final store = MemorySessionStore()..failing = true;
+      await tester.pumpWidget(CovalenceApp(sessionStore: store));
+
+      expect(await closeWindow(tester), isTrue);
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('asks to save on closing when it can\'t be saved', (
+      tester,
+    ) async {
+      final store = MemorySessionStore()..failing = true;
+      await tester.pumpWidget(CovalenceApp(sessionStore: store));
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await closeWindow(tester, answer: 'Cancel'), isFalse);
+      expect(find.text(question), findsNothing);
+      expect(windowTitle, unsavedTitle);
+
+      expect(store.markedOutOfDate, isFalse);
+
+      expect(await closeWindow(tester, answer: 'Don\'t Save'), isTrue);
+      expect(store.markedOutOfDate, isTrue);
+    });
+
+    testWidgets('asks to save on closing without a session store', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+      final response = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsOneWidget);
+      expect(find.textContaining('doesn\'t keep sessions'), findsOneWidget);
+
+      // Closing again while it asks doesn't ask twice.
+      final again = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsOneWidget);
+
+      await tester.tap(find.text('Don\'t Save'));
+      await tester.pumpAndSettle();
+      expect(await response, AppExitResponse.exit);
+      expect(await again, AppExitResponse.exit);
     });
 
     testWidgets('reopens with its file, unsaved changes and history', (

@@ -106,9 +106,7 @@ class _EditorScreenState extends State<EditorScreen> {
     HardwareKeyboard.instance.addHandler(_onKey);
     if (widget.session case final session?) _restore(session);
     _savedSessionKey = _sessionKey;
-    if (widget.sessionStore != null) {
-      _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
-    }
+    _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     if (widget.restoreError case final error?) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
     }
@@ -117,7 +115,7 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
-    _lifecycle?.dispose();
+    _lifecycle.dispose();
     _sessionTimer?.cancel();
     super.dispose();
   }
@@ -137,7 +135,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _editor.showWarnings = _warningDisplay != WarningDisplay.off;
   }
 
-  AppLifecycleListener? _lifecycle;
+  late final AppLifecycleListener _lifecycle;
   Timer? _sessionTimer;
   Object? _savedSessionKey;
 
@@ -209,10 +207,67 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  /// Saves a change still waiting for its pause before the window closes.
-  Future<AppExitResponse> _onExitRequested() async {
+  /// Set while closing is being decided, so closing the window again in the
+  /// meantime doesn't ask twice.
+  Future<AppExitResponse>? _exitRequest;
+
+  Future<AppExitResponse> _onExitRequested() =>
+      _exitRequest ??= _decideExit().whenComplete(() => _exitRequest = null);
+
+  /// Covalence normally closes without asking, because it reopens with the
+  /// unsaved changes. It only asks when the session couldn't keep them.
+  Future<AppExitResponse> _decideExit() async {
+    // Saves a change still waiting for its pause, and retries a failed save.
     if (_sessionTimer != null) await _saveSession();
+    if (!mounted) return AppExitResponse.exit;
+    final sessionKept = widget.sessionStore != null && _sessionError == null;
+    if (!sessionKept && _hasUnsavedChanges && !await _askToSaveOnClosing()) {
+      return AppExitResponse.cancel;
+    }
+    if (widget.sessionStore case final store? when _sessionError != null) {
+      // Saving the drawing changed the session, so it gets one more try.
+      await _saveSession();
+      if (_sessionError != null) await store.markOutOfDate();
+    }
     return AppExitResponse.exit;
+  }
+
+  /// Whether to go on closing: the drawing was saved, or the user chose not
+  /// to save it. Cancelling the file dialog or failing to write keeps the
+  /// window open.
+  Future<bool> _askToSaveOnClosing() async {
+    final reason = widget.sessionStore == null
+        ? 'it doesn\'t keep sessions on this system'
+        : 'it couldn\'t save the current session';
+    final choice = await showDialog<_CloseChoice>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save changes before closing?'),
+        content: Text(
+          '$_fileName has changes that haven\'t been saved. Covalence can\'t '
+          'reopen with them, because $reason.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, _CloseChoice.cancel),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, _CloseChoice.discard),
+            child: const Text('Don\'t Save'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, _CloseChoice.save),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    return switch (choice) {
+      _CloseChoice.discard => true,
+      _CloseChoice.save => await _save(),
+      _CloseChoice.cancel || null => false,
+    };
   }
 
   /// Handles shortcuts wherever keyboard focus is, because clicks on the
@@ -299,26 +354,29 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _save() async {
+  /// Whether the drawing was saved, rather than cancelled or failed.
+  Future<bool> _save() async {
     final path = _path;
     if (path == null) return _saveAs();
-    await _saveTo(path);
+    return _saveTo(path);
   }
 
-  Future<void> _saveAs() async {
+  Future<bool> _saveAs() async {
     final path = await _askForPath(FileFormat.covalence, 'Save');
-    if (path != null) await _saveTo(path);
+    return path != null && await _saveTo(path);
   }
 
-  Future<void> _saveTo(String path) async {
+  Future<bool> _saveTo(String path) async {
     final molecule = _editor.molecule;
-    if (!await _write(path, FileFormat.covalence, molecule)) return;
+    if (!await _write(path, FileFormat.covalence, molecule)) return false;
+    if (!mounted) return true;
     setState(() {
       _path = path;
       _importedFrom = null;
       _baseName = _withoutExtension(_nameOf(path));
       _savedMolecule = molecule;
     });
+    return true;
   }
 
   /// Writes a copy in another format. The drawing keeps its own file and
@@ -398,8 +456,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -470,6 +529,8 @@ const _redoAlternativeShortcut = SingleActivator(
   control: true,
   shift: true,
 );
+
+enum _CloseChoice { save, discard, cancel }
 
 class _AppMenuBar extends StatelessWidget {
   const _AppMenuBar({
