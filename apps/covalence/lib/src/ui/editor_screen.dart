@@ -374,6 +374,18 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
+    final keyboard = HardwareKeyboard.instance;
+    if (_elementKeys[event.logicalKey] case final symbol?
+        when !_isTyping &&
+            !_menuOpen &&
+            !keyboard.isControlPressed &&
+            !keyboard.isAltPressed &&
+            !keyboard.isMetaPressed) {
+      if (_editor.setHoveredElement(symbol)) {
+        setState(() {});
+        return true;
+      }
+    }
     return false;
   }
 
@@ -624,6 +636,22 @@ const _redoAlternativeShortcut = SingleActivator(
   control: true,
   shift: true,
 );
+
+/// Pressed over an atom, with or without Shift, these change its element.
+/// Only elements with an obvious key are here: B is bromine and L chlorine,
+/// because they're drawn far more often than boron, and C is carbon.
+final _elementKeys = {
+  LogicalKeyboardKey.keyC: 'C',
+  LogicalKeyboardKey.keyH: 'H',
+  LogicalKeyboardKey.keyN: 'N',
+  LogicalKeyboardKey.keyO: 'O',
+  LogicalKeyboardKey.keyS: 'S',
+  LogicalKeyboardKey.keyP: 'P',
+  LogicalKeyboardKey.keyF: 'F',
+  LogicalKeyboardKey.keyI: 'I',
+  LogicalKeyboardKey.keyB: 'Br',
+  LogicalKeyboardKey.keyL: 'Cl',
+};
 
 enum _CloseChoice { save, discard, cancel }
 

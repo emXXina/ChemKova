@@ -539,6 +539,40 @@ void main() {
       expect(drawnMolecule(tester).atoms, isEmpty);
     });
 
+    testWidgets('a letter changes the element of the atom the pointer is over', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await hoverOver(tester, atom);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump();
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'O');
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+      await tester.pump();
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
+    });
+
+    testWidgets('a letter typed in a label doesn\'t change the atom', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'C');
+    });
+
     testWidgets('Backspace in a label only deletes text', (tester) async {
       final atom = await placeAtom(tester);
       await holdOn(tester, atom);

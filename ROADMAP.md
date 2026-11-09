@@ -7,7 +7,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
@@ -42,7 +41,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Export As → PNG and JPG
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
 - [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
-- [ ] Autosave, so changes aren't lost if Covalence crashes
 
 ### Chemistry core
 
@@ -74,6 +72,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] Change elements with the keyboard: hover over an atom and press C, H, N, O, S, P, F or I, or B for Br and L for Cl
 - [x] File → Ask About Unsaved Changes When Closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [x] A session file that can't be written, such as a read-only one, moves to a new file, and out-of-date sessions are never reopened
 - [x] Ask to save changes when the window is closed, but only if the session couldn't be saved or isn't kept on this platform, because otherwise Covalence reopens with them

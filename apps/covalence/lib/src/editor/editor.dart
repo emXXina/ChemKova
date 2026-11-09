@@ -192,6 +192,15 @@ final class Editor {
     return false;
   }
 
+  /// Changes the atom under the pointer to the element [symbol], as typing it
+  /// as the atom's label would. Returns whether there was an atom.
+  bool setHoveredElement(String symbol) {
+    final atomId = _hoveredAtomId;
+    if (atomId == null) return false;
+    setAtomLabel(atomId, symbol);
+    return true;
+  }
+
   /// Deletes an atom with its bonds. Neighbours left without bonds stay, for
   /// example as CH4, because they may be what the user wants to keep.
   void deleteAtom(int atomId) {

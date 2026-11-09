@@ -679,6 +679,62 @@ void main() {
     });
   });
 
+  group('changing the hovered element', () {
+    test('changes the atom under the pointer as its label would', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+
+      editor.hover(modelToPage(origin));
+      expect(editor.setHoveredElement('O'), isTrue);
+
+      expect(editor.molecule.atoms[0]!.element.symbol, 'O');
+      expect(editor.molecule.atoms[0]!.explicitHydrogens, isNull);
+      expect(editor.molecule.hydrogenCount(0), 1);
+    });
+
+    test('turns free text back into a plain element', () {
+      final editor = Editor();
+      click(editor, origin);
+      editor
+        ..setAtomLabel(0, 'COOH')
+        ..hover(modelToPage(origin))
+        ..setHoveredElement('Cl');
+
+      expect(editor.molecule.atoms[0]!.element.symbol, 'Cl');
+      expect(editor.molecule.atoms[0]!.alias, isNull);
+    });
+
+    test('is one undo step, and none if nothing changes', () {
+      final editor = Editor();
+      click(editor, origin);
+      final carbon = editor.molecule;
+      editor.hover(modelToPage(origin));
+
+      editor.setHoveredElement('C');
+      expect(editor.molecule, same(carbon));
+
+      editor
+        ..setHoveredElement('N')
+        ..undo();
+      expect(editor.molecule, same(carbon));
+    });
+
+    test('does nothing away from atoms', () {
+      final editor = Editor();
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      final before = editor.molecule;
+
+      editor.hover(modelToPage(const Point2(modelBondLength / 2, 0)));
+      expect(editor.setHoveredElement('N'), isFalse);
+      editor.hover(modelToPage(const Point2(20, 20)));
+      expect(editor.setHoveredElement('N'), isFalse);
+
+      expect(editor.molecule, same(before));
+    });
+  });
+
   test('finds the atom or bond at a point', () {
     final editor = Editor();
     click(editor, origin);
