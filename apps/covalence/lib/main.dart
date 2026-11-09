@@ -3,28 +3,48 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'src/editor/session.dart';
+import 'src/editor/settings.dart';
+import 'src/ui/app_folder.dart';
 import 'src/ui/editor_screen.dart';
 import 'src/ui/session_store.dart';
+import 'src/ui/settings_store.dart';
 import 'src/ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final folder = FileSessionStore.folderForCurrentUser();
-  final store = folder == null ? null : await FileSessionStore.claim(folder);
+  final appFolder = appFolderForCurrentUser();
+  final sessionStore = appFolder == null
+      ? null
+      : await FileSessionStore.claim(
+          Directory('${appFolder.path}${Platform.pathSeparator}sessions'),
+        );
   Session? session;
   String? restoreError;
   try {
-    session = await store?.load();
+    session = await sessionStore?.load();
   } on FormatException catch (error) {
     restoreError = 'Couldn\'t reopen the last drawing: ${error.message}';
   } on FileSystemException catch (error) {
     restoreError = 'Couldn\'t reopen the last drawing: ${error.message}';
   }
+  final settingsStore = appFolder == null ? null : FileSettingsStore(appFolder);
+  var settings = const Settings();
+  String? settingsError;
+  try {
+    settings = await settingsStore?.load() ?? settings;
+  } on FormatException catch (error) {
+    settingsError = 'Couldn\'t read the settings: ${error.message}';
+  } on FileSystemException catch (error) {
+    settingsError = 'Couldn\'t read the settings: ${error.message}';
+  }
   runApp(
     CovalenceApp(
       session: session,
-      sessionStore: store,
+      sessionStore: sessionStore,
       restoreError: restoreError,
+      settings: settings,
+      settingsError: settingsError,
+      settingsStore: settingsStore,
     ),
   );
 }
@@ -35,11 +55,17 @@ class CovalenceApp extends StatelessWidget {
     this.session,
     this.sessionStore,
     this.restoreError,
+    this.settings = const Settings(),
+    this.settingsError,
+    this.settingsStore,
   });
 
   final Session? session;
   final SessionStore? sessionStore;
   final String? restoreError;
+  final Settings settings;
+  final String? settingsError;
+  final SettingsStore? settingsStore;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +77,9 @@ class CovalenceApp extends StatelessWidget {
         session: session,
         sessionStore: sessionStore,
         restoreError: restoreError,
+        settings: settings,
+        settingsError: settingsError,
+        settingsStore: settingsStore,
       ),
     );
   }

@@ -3,8 +3,10 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence/main.dart';
 import 'package:covalence/src/editor/session.dart';
+import 'package:covalence/src/editor/settings.dart';
 import 'package:covalence/src/editor/warnings.dart';
 import 'package:covalence/src/ui/session_store.dart';
+import 'package:covalence/src/ui/settings_store.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
@@ -46,6 +48,19 @@ final class MemorySessionStore implements SessionStore {
 
   @override
   Future<void> markOutOfDate() async => markedOutOfDate = true;
+}
+
+final class MemorySettingsStore implements SettingsStore {
+  MemorySettingsStore([this.settings = const Settings()]);
+
+  /// As last saved, by this window or another one.
+  Settings settings;
+
+  @override
+  Future<Settings> load() async => settings;
+
+  @override
+  Future<void> save(Settings settings) async => this.settings = settings;
 }
 
 const savedTitle = 'Untitled.covalence - Covalence';
@@ -762,6 +777,112 @@ void main() {
       await tester.pumpAndSettle();
       expect(await response, AppExitResponse.exit);
       expect(await again, AppExitResponse.exit);
+    });
+
+    group('with Ask About Unsaved Changes When Closing', () {
+      const askOnClosing = Settings(askAboutUnsavedChangesWhenClosing: true);
+
+      testWidgets('the File menu turns it on and saves it', (tester) async {
+        final settings = MemorySettingsStore();
+        await tester.pumpWidget(CovalenceApp(settingsStore: settings));
+
+        await tester.tap(find.text('File'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ask About Unsaved Changes When Closing'));
+        await tester.pumpAndSettle();
+
+        expect(settings.settings, askOnClosing);
+      });
+
+      testWidgets('asks although the session keeps the changes', (
+        tester,
+      ) async {
+        final store = MemorySessionStore();
+        await tester.pumpWidget(
+          CovalenceApp(sessionStore: store, settings: askOnClosing),
+        );
+        await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+        final response = tester.binding.handleRequestAppExit();
+        await tester.pumpAndSettle();
+        expect(find.text(question), findsOneWidget);
+        expect(find.textContaining('can\'t reopen'), findsNothing);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(await response, AppExitResponse.cancel);
+        expect(store.markedOutOfDate, isFalse);
+      });
+
+      testWidgets('Don\'t Save reopens the drawing as last saved', (
+        tester,
+      ) async {
+        final store = MemorySessionStore();
+        await tester.pumpWidget(
+          CovalenceApp(
+            session: methaneFile(historyIndex: 1),
+            sessionStore: store,
+            settings: askOnClosing,
+          ),
+        );
+        await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+        expect(await closeWindow(tester, answer: 'Don\'t Save'), isTrue);
+        final session = store.saved.last;
+        expect(session.history, hasLength(2));
+        expect(session.history.last, same(methane));
+        expect(session.historyIndex, 1);
+        expect(session.savedIndex, 1);
+        expect(session.path, r'C:\drawings\methane.covalence');
+        expect(store.markedOutOfDate, isFalse);
+      });
+
+      testWidgets('closes without asking when nothing is unsaved', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          CovalenceApp(
+            sessionStore: MemorySessionStore(),
+            settings: askOnClosing,
+          ),
+        );
+
+        expect(await closeWindow(tester), isTrue);
+        expect(find.text(question), findsNothing);
+      });
+
+      testWidgets('counts when another window turned it on', (tester) async {
+        final settings = MemorySettingsStore();
+        await tester.pumpWidget(
+          CovalenceApp(
+            sessionStore: MemorySessionStore(),
+            settingsStore: settings,
+          ),
+        );
+        await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+        settings.settings = askOnClosing;
+
+        expect(await closeWindow(tester, answer: 'Cancel'), isFalse);
+      });
+
+      testWidgets('the File menu shows a change from another window', (
+        tester,
+      ) async {
+        final settings = MemorySettingsStore();
+        await tester.pumpWidget(CovalenceApp(settingsStore: settings));
+        settings.settings = askOnClosing;
+
+        await tester.tap(find.text('File'));
+        await tester.pumpAndSettle();
+
+        final checkbox = tester.widget<CheckboxMenuButton>(
+          find.widgetWithText(
+            CheckboxMenuButton,
+            'Ask About Unsaved Changes When Closing',
+          ),
+        );
+        expect(checkbox.value, isTrue);
+      });
     });
 
     testWidgets('reopens with its file, unsaved changes and history', (

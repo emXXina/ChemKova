@@ -8,7 +8,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ## Next
 
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
-- [ ] Setting to always ask to save changes on closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
@@ -35,6 +34,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ### Interface
 
+- [ ] A new drawing shouldn't be called "Untitled.covalence" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
 - [ ] Selectable warning texts, so users can copy them somewhere else, for example to look them up
 
 ### Files and export
@@ -59,6 +59,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Touch support
 - [ ] Platforms beyond Windows
 - [ ] Windows installer
+- [ ] Machine-wide default for Ask About Unsaved Changes When Closing (registry under `HKEY_LOCAL_MACHINE\Software\Covalence`), so IT can turn it on for lab PCs that wipe the user's profile, and with it the per-user setting, at logout
 - [ ] Review the licenses of the third-party libraries in Flutter's engine before the first release
 - [ ] Choose a license for Covalence
 
@@ -73,6 +74,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] File → Ask About Unsaved Changes When Closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [x] A session file that can't be written, such as a read-only one, moves to a new file, and out-of-date sessions are never reopened
 - [x] Ask to save changes when the window is closed, but only if the session couldn't be saved or isn't kept on this platform, because otherwise Covalence reopens with them
 - [x] Say below the canvas when the session can't be saved, so unsaved changes would be lost on closing or in a crash

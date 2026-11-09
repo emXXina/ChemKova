@@ -10,9 +10,11 @@ import 'package:flutter/services.dart';
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/session.dart';
+import '../editor/settings.dart';
 import '../editor/warnings.dart';
 import 'drawing_canvas.dart';
 import 'session_store.dart';
+import 'settings_store.dart';
 import 'theme.dart';
 import 'window_title.dart';
 
@@ -22,6 +24,9 @@ class EditorScreen extends StatefulWidget {
     this.session,
     this.sessionStore,
     this.restoreError,
+    this.settings = const Settings(),
+    this.settingsError,
+    this.settingsStore,
   });
 
   /// The session to reopen, as Covalence was when it was last closed.
@@ -33,6 +38,15 @@ class EditorScreen extends StatefulWidget {
 
   /// Why the last session couldn't be reopened, shown once on starting.
   final String? restoreError;
+
+  /// As last saved by any Covalence window.
+  final Settings settings;
+
+  /// Why the settings couldn't be read, shown once on starting.
+  final String? settingsError;
+
+  /// Keeps changed settings, or nothing without one, such as in tests.
+  final SettingsStore? settingsStore;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -67,6 +81,7 @@ class _EditorScreenState extends State<EditorScreen> {
   late Molecule _savedMolecule = _editor.molecule;
 
   var _warningDisplay = WarningDisplay.compact;
+  late var _settings = widget.settings;
 
   /// The canvas receives a click on it before an open menu closes, so it
   /// checks this to keep that click from drawing.
@@ -107,7 +122,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (widget.session case final session?) _restore(session);
     _savedSessionKey = _sessionKey;
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
-    if (widget.restoreError case final error?) {
+    for (final error in [?widget.restoreError, ?widget.settingsError]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
     }
   }
@@ -177,25 +192,12 @@ class _EditorScreenState extends State<EditorScreen> {
     _sessionTimer = null;
     final store = widget.sessionStore;
     if (store == null) return;
-    final key = _sessionKey;
+    _savedSessionKey = _sessionKey;
     final history = _editor.history;
-    final saved = history.indexWhere(
-      (molecule) => identical(molecule, _savedMolecule),
-    );
-    _savedSessionKey = key;
+    final saved = _savedIndexIn(history);
     String? error;
     try {
-      await store.save(
-        Session(
-          history: history,
-          historyIndex: _editor.historyIndex,
-          savedIndex: saved < 0 ? null : saved,
-          path: _path,
-          importedFrom: _importedFrom,
-          baseName: _baseName,
-          warningDisplay: _warningDisplay,
-        ),
-      );
+      await store.save(_session(history, _editor.historyIndex, saved));
     } on FileSystemException catch (exception) {
       error = (exception.osError?.message ?? exception.message).trim();
       if (mounted && _sessionTimer == null) {
@@ -207,6 +209,36 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  int? _savedIndexIn(List<Molecule> history) {
+    final index = history.indexWhere(
+      (molecule) => identical(molecule, _savedMolecule),
+    );
+    return index < 0 ? null : index;
+  }
+
+  Session _session(List<Molecule> history, int index, int? savedIndex) =>
+      Session(
+        history: history,
+        historyIndex: index,
+        savedIndex: savedIndex,
+        path: _path,
+        importedFrom: _importedFrom,
+        baseName: _baseName,
+        warningDisplay: _warningDisplay,
+      );
+
+  /// As if the unsaved changes had been undone: the drawing as last saved,
+  /// with the undo history up to there. Changes that could be redone are
+  /// left out too, because the user chose not to keep them.
+  Session _sessionWithoutUnsavedChanges() {
+    final history = _editor.history;
+    final kept = switch (_savedIndexIn(history)) {
+      final saved? => history.sublist(0, saved + 1),
+      null => [_savedMolecule],
+    };
+    return _session(kept, kept.length - 1, kept.length - 1);
+  }
+
   /// Set while closing is being decided, so closing the window again in the
   /// meantime doesn't ask twice.
   Future<AppExitResponse>? _exitRequest;
@@ -215,38 +247,69 @@ class _EditorScreenState extends State<EditorScreen> {
       _exitRequest ??= _decideExit().whenComplete(() => _exitRequest = null);
 
   /// Covalence normally closes without asking, because it reopens with the
-  /// unsaved changes. It only asks when the session couldn't keep them.
+  /// unsaved changes. It asks when the session couldn't keep them, or when
+  /// the settings say to ask about unsaved changes.
   Future<AppExitResponse> _decideExit() async {
     // Saves a change still waiting for its pause, and retries a failed save.
     if (_sessionTimer != null) await _saveSession();
+    await _reloadSettings();
     if (!mounted) return AppExitResponse.exit;
-    final sessionKept = widget.sessionStore != null && _sessionError == null;
-    if (!sessionKept && _hasUnsavedChanges && !await _askToSaveOnClosing()) {
-      return AppExitResponse.cancel;
+    final store = widget.sessionStore;
+    final sessionKept = store != null && _sessionError == null;
+    var discarded = false;
+    if (_hasUnsavedChanges &&
+        (!sessionKept || _settings.askAboutUnsavedChangesWhenClosing)) {
+      switch (await _askToSaveOnClosing(sessionKept: sessionKept)) {
+        case _CloseChoice.save:
+          // Cancelling the file dialog or failing to write keeps the window
+          // open.
+          if (!await _save()) return AppExitResponse.cancel;
+        case _CloseChoice.discard:
+          discarded = true;
+        case _CloseChoice.cancel || null:
+          return AppExitResponse.cancel;
+      }
     }
-    if (widget.sessionStore case final store? when _sessionError != null) {
-      // Saving the drawing changed the session, so it gets one more try.
-      await _saveSession();
-      if (_sessionError != null) await store.markOutOfDate();
+    if (store == null) return AppExitResponse.exit;
+    if (discarded) {
+      _sessionTimer?.cancel();
+      _sessionTimer = null;
+      try {
+        await store.save(_sessionWithoutUnsavedChanges());
+        return AppExitResponse.exit;
+      } on FileSystemException {
+        // Reopening the discarded changes would undo the user's choice.
+        await store.markOutOfDate();
+        return AppExitResponse.exit;
+      }
+    }
+    // Saving the drawing changed the session, so it gets one more try.
+    if (_sessionError != null) await _saveSession();
+    // An unsaved session is older than the drawing.
+    if (_sessionError != null) {
+      _sessionTimer?.cancel();
+      _sessionTimer = null;
+      await store.markOutOfDate();
     }
     return AppExitResponse.exit;
   }
 
-  /// Whether to go on closing: the drawing was saved, or the user chose not
-  /// to save it. Cancelling the file dialog or failing to write keeps the
-  /// window open.
-  Future<bool> _askToSaveOnClosing() async {
-    final reason = widget.sessionStore == null
-        ? 'it doesn\'t keep sessions on this system'
-        : 'it couldn\'t save the current session';
-    final choice = await showDialog<_CloseChoice>(
+  Future<_CloseChoice?> _askToSaveOnClosing({required bool sessionKept}) {
+    final unsaved = '$_fileName has changes that haven\'t been saved.';
+    final String message;
+    if (sessionKept) {
+      message = unsaved;
+    } else {
+      final reason = widget.sessionStore == null
+          ? 'it doesn\'t keep sessions on this system'
+          : 'it couldn\'t save the current session';
+      message = '$unsaved Covalence can\'t reopen with them, because $reason.';
+    }
+    return showDialog<_CloseChoice>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Save changes before closing?'),
-        content: Text(
-          '$_fileName has changes that haven\'t been saved. Covalence can\'t '
-          'reopen with them, because $reason.',
-        ),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, _CloseChoice.cancel),
@@ -263,11 +326,38 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
     );
-    return switch (choice) {
-      _CloseChoice.discard => true,
-      _CloseChoice.save => await _save(),
-      _CloseChoice.cancel || null => false,
-    };
+  }
+
+  /// Picks up a change made in another Covalence window. Settings that can't
+  /// be read keep their current values here; starting Covalence says why.
+  Future<void> _reloadSettings() async {
+    final store = widget.settingsStore;
+    if (store == null) return;
+    final Settings settings;
+    try {
+      settings = await store.load();
+    } on FormatException {
+      return;
+    } on FileSystemException {
+      return;
+    }
+    if (mounted && settings != _settings) {
+      setState(() => _settings = settings);
+    }
+  }
+
+  Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) async {
+    final settings = _settings.copyWith(askAboutUnsavedChangesWhenClosing: ask);
+    setState(() => _settings = settings);
+    try {
+      await widget.settingsStore?.save(settings);
+    } on FileSystemException catch (error) {
+      final reason = (error.osError?.message ?? error.message).trim();
+      _showMessage(
+        'Couldn\'t save the setting, so it only lasts until this window '
+        'closes: $reason',
+      );
+    }
   }
 
   /// Handles shortcuts wherever keyboard focus is, because clicks on the
@@ -476,6 +566,11 @@ class _EditorScreenState extends State<EditorScreen> {
                 onSave: _save,
                 onSaveAs: _saveAs,
                 onExportAs: _exportAs,
+                askAboutUnsavedChangesWhenClosing:
+                    _settings.askAboutUnsavedChangesWhenClosing,
+                onAskAboutUnsavedChangesWhenClosingChanged:
+                    _setAskAboutUnsavedChangesWhenClosing,
+                onFileMenuOpened: _reloadSettings,
                 onUndo: _editor.canUndo ? _undo : null,
                 onRedo: _editor.canRedo ? _redo : null,
                 warningsOn: _warningDisplay != WarningDisplay.off,
@@ -539,6 +634,9 @@ class _AppMenuBar extends StatelessWidget {
     required this.onSave,
     required this.onSaveAs,
     required this.onExportAs,
+    required this.askAboutUnsavedChangesWhenClosing,
+    required this.onAskAboutUnsavedChangesWhenClosingChanged,
+    required this.onFileMenuOpened,
     required this.onUndo,
     required this.onRedo,
     required this.warningsOn,
@@ -551,6 +649,11 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback onSave;
   final VoidCallback onSaveAs;
   final VoidCallback onExportAs;
+  final bool askAboutUnsavedChangesWhenClosing;
+  final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
+
+  /// Lets the checkbox show a setting changed in another window.
+  final VoidCallback onFileMenuOpened;
 
   /// Null while there is nothing to undo, which disables the command.
   final VoidCallback? onUndo;
@@ -571,7 +674,10 @@ class _AppMenuBar extends StatelessWidget {
             ),
             children: [
               SubmenuButton(
-                onOpen: () => onOpenChanged(true),
+                onOpen: () {
+                  onOpenChanged(true);
+                  onFileMenuOpened();
+                },
                 onClose: () => onOpenChanged(false),
                 menuChildren: [
                   MenuItemButton(
@@ -600,6 +706,15 @@ class _AppMenuBar extends StatelessWidget {
                     shortcut: _exportShortcut,
                     onPressed: onExportAs,
                     child: const Text('Export As…'),
+                  ),
+                  const Divider(height: 1),
+                  CheckboxMenuButton(
+                    value: askAboutUnsavedChangesWhenClosing,
+                    onChanged: (ask) =>
+                        onAskAboutUnsavedChangesWhenClosingChanged(
+                          ask ?? false,
+                        ),
+                    child: const Text('Ask About Unsaved Changes When Closing'),
                   ),
                 ],
                 child: const Text('File'),

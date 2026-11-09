@@ -7,8 +7,9 @@ abstract interface class SessionStore {
   /// Throws a [FileSystemException] if the session can't be saved.
   Future<void> save(Session session);
 
-  /// Called on closing when the session couldn't be saved, so a later start
-  /// doesn't reopen what was saved before as if it were current. Never throws.
+  /// Called on closing when the session mustn't be reopened: it couldn't be
+  /// saved, so it's older than the drawing, or the user chose not to save
+  /// the changes. Never throws.
   Future<void> markOutOfDate();
 }
 
@@ -24,33 +25,6 @@ abstract interface class SessionStore {
 /// a read-only one.
 final class FileSessionStore implements SessionStore {
   FileSessionStore._(this._folder, this._file, this._lock);
-
-  /// The per-user folder each platform keeps application data in, or null on
-  /// platforms that need a plugin to find it, such as Android and iOS.
-  static Directory? folderForCurrentUser() {
-    final environment = Platform.environment;
-    final String? folder;
-    if (Platform.isWindows) {
-      folder = switch (environment['APPDATA']) {
-        final appData? => '$appData\\Covalence\\sessions',
-        null => null,
-      };
-    } else if (Platform.isMacOS) {
-      folder = switch (environment['HOME']) {
-        final home? => '$home/Library/Application Support/Covalence/sessions',
-        null => null,
-      };
-    } else if (Platform.isLinux) {
-      folder = switch ((environment['XDG_STATE_HOME'], environment['HOME'])) {
-        (final state?, _) when state.isNotEmpty => '$state/covalence/sessions',
-        (_, final home?) => '$home/.local/state/covalence/sessions',
-        _ => null,
-      };
-    } else {
-      folder = null;
-    }
-    return folder == null ? null : Directory(folder);
-  }
 
   /// Takes the newest session in [folder] that no running Covalence has, or
   /// starts a new one. Never throws: if [folder] can't be used, saving fails
