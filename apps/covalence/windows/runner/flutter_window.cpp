@@ -6,6 +6,7 @@
 #include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "window_placement.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -16,6 +17,9 @@ bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
     return false;
   }
+
+  // Before the Flutter view is created, so it starts at the restored size.
+  show_maximized_ = RestoreWindowPlacement(GetHandle());
 
   RECT frame = GetClientArea();
 
@@ -53,7 +57,11 @@ bool FlutterWindow::OnCreate() {
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (show_maximized_) {
+      ShowWindow(GetHandle(), SW_SHOWMAXIMIZED);
+    } else {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -77,6 +85,11 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // The window still has its position here, unlike in OnDestroy.
+  if (message == WM_DESTROY) {
+    SaveWindowPlacement(hwnd);
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

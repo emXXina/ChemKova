@@ -1,0 +1,107 @@
+import 'dart:convert';
+
+import 'package:covalence/src/editor/session.dart';
+import 'package:covalence/src/editor/warnings.dart';
+import 'package:covalence_core/covalence_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final methane = Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))});
+  final ethane = Molecule(
+    atoms: {
+      0: Atom(ChemicalElement.parse('C')),
+      1: Atom(ChemicalElement.parse('C'), position: const Point2(1.5, 0)),
+    },
+    bonds: {0: Bond(0, 1)},
+  );
+
+  Session session({
+    int? savedIndex = 0,
+    String? path = r'C:\ethane.covalence',
+  }) => Session(
+    history: [Molecule(), methane, ethane],
+    historyIndex: 1,
+    savedIndex: savedIndex,
+    path: path,
+    importedFrom: null,
+    baseName: 'ethane',
+    warningDisplay: WarningDisplay.off,
+  );
+
+  test('round-trips the history, the file and the warnings setting', () {
+    final read = Session.decode(session().encode());
+
+    expect(read.history, hasLength(3));
+    expect(read.history[1].atoms[0]!.element.symbol, 'C');
+    expect(read.history[2].bonds, hasLength(1));
+    expect(read.historyIndex, 1);
+    expect(read.savedIndex, 0);
+    expect(read.path, r'C:\ethane.covalence');
+    expect(read.importedFrom, isNull);
+    expect(read.baseName, 'ethane');
+    expect(read.warningDisplay, WarningDisplay.off);
+  });
+
+  test('keeps a drawing that matches no saved state', () {
+    final read = Session.decode(session(savedIndex: null, path: null).encode());
+
+    expect(read.savedIndex, isNull);
+    expect(read.path, isNull);
+  });
+
+  test('an unknown warnings setting falls back to the default', () {
+    final json = jsonDecode(session().encode()) as Map<String, Object?>;
+    json['warnings'] = 'sideways';
+
+    expect(
+      Session.decode(jsonEncode(json)).warningDisplay,
+      WarningDisplay.compact,
+    );
+  });
+
+  group('rejects', () {
+    void expectRejected(String text, String message) => expect(
+      () => Session.decode(text),
+      throwsA(
+        isA<FormatException>().having((e) => e.message, 'message', message),
+      ),
+    );
+
+    String edited(void Function(Map<String, Object?> json) edit) {
+      final json = jsonDecode(session().encode()) as Map<String, Object?>;
+      edit(json);
+      return jsonEncode(json);
+    }
+
+    test('text that is not a session', () {
+      expectRejected('{', 'Not a Covalence session');
+      expectRejected('{"format": "covalence"}', 'Not a Covalence session');
+    });
+
+    test('a session from a newer version', () {
+      expectRejected(
+        edited((json) => json['version'] = sessionFormatVersion + 1),
+        'It needs a newer version of Covalence '
+        '(session version ${sessionFormatVersion + 1})',
+      );
+    });
+
+    test('a position outside the history', () {
+      expect(
+        () => Session.decode(edited((json) => json['historyIndex'] = 3)),
+        throwsFormatException,
+      );
+      expect(
+        () => Session.decode(edited((json) => json['savedIndex'] = -1)),
+        throwsFormatException,
+      );
+    });
+
+    test('a missing field', () {
+      expectRejected(
+        edited((json) => json.remove('baseName')),
+        '"baseName" is missing',
+      );
+    });
+  });
+}

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence_core/covalence_core.dart' show Molecule;
 import 'package:file_selector/file_selector.dart';
@@ -7,13 +9,30 @@ import 'package:flutter/services.dart';
 
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
+import '../editor/session.dart';
 import '../editor/warnings.dart';
 import 'drawing_canvas.dart';
+import 'session_store.dart';
 import 'theme.dart';
 import 'window_title.dart';
 
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key});
+  const EditorScreen({
+    super.key,
+    this.session,
+    this.sessionStore,
+    this.restoreError,
+  });
+
+  /// The session to reopen, as Covalence was when it was last closed.
+  final Session? session;
+
+  /// Keeps the session up to date while drawing, or nothing without one,
+  /// such as in tests.
+  final SessionStore? sessionStore;
+
+  /// Why the last session couldn't be reopened, shown once on starting.
+  final String? restoreError;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -85,12 +104,96 @@ class _EditorScreenState extends State<EditorScreen> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    if (widget.session case final session?) _restore(session);
+    _savedSessionKey = _sessionKey;
+    if (widget.sessionStore != null) {
+      _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+    }
+    if (widget.restoreError case final error?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
+    }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _lifecycle?.dispose();
+    _sessionTimer?.cancel();
     super.dispose();
+  }
+
+  void _restore(Session session) {
+    _editor.loadHistory(session.history, session.historyIndex);
+    // When no entry matches the file, a new molecule stands in for it, so
+    // every step of the history shows unsaved changes.
+    _savedMolecule = switch (session.savedIndex) {
+      final index? => session.history[index],
+      null => Molecule(),
+    };
+    _path = session.path;
+    _importedFrom = session.importedFrom;
+    _baseName = session.baseName;
+    _warningDisplay = session.warningDisplay;
+    _editor.showWarnings = _warningDisplay != WarningDisplay.off;
+  }
+
+  AppLifecycleListener? _lifecycle;
+  Timer? _sessionTimer;
+  Object? _savedSessionKey;
+
+  /// Changes whenever something the session holds does. Molecules compare by
+  /// identity, and every edit creates a new one.
+  Object get _sessionKey => (
+    _editor.molecule,
+    _editor.historyIndex,
+    _savedMolecule,
+    _path,
+    _importedFrom,
+    _baseName,
+    _warningDisplay,
+  );
+
+  /// Every change to the drawing or its file goes through here, so the
+  /// session is saved after each one. It waits for a short pause, because
+  /// dragging a bond changes nothing until it's released but still redraws.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (widget.sessionStore == null || _sessionKey == _savedSessionKey) return;
+    _sessionTimer?.cancel();
+    _sessionTimer = Timer(_sessionSaveDelay, _saveSession);
+  }
+
+  static const _sessionSaveDelay = Duration(milliseconds: 300);
+
+  Future<void> _saveSession() async {
+    _sessionTimer?.cancel();
+    _sessionTimer = null;
+    final store = widget.sessionStore;
+    if (store == null) return;
+    final key = _sessionKey;
+    final history = _editor.history;
+    final saved = history.indexWhere(
+      (molecule) => identical(molecule, _savedMolecule),
+    );
+    _savedSessionKey = key;
+    await store.save(
+      Session(
+        history: history,
+        historyIndex: _editor.historyIndex,
+        savedIndex: saved < 0 ? null : saved,
+        path: _path,
+        importedFrom: _importedFrom,
+        baseName: _baseName,
+        warningDisplay: _warningDisplay,
+      ),
+    );
+  }
+
+  /// Saves a change still waiting for its pause before the window closes.
+  Future<AppExitResponse> _onExitRequested() async {
+    if (_sessionTimer != null) await _saveSession();
+    return AppExitResponse.exit;
   }
 
   /// Handles shortcuts wherever keyboard focus is, because clicks on the
@@ -453,15 +556,6 @@ class _AppMenuBar extends StatelessWidget {
       ],
     );
   }
-}
-
-enum WarningDisplay {
-  /// The first warning only, so problems stay visible without taking space.
-  compact,
-  full,
-
-  /// No explanations and no red circles, only a reminder that they're off.
-  off,
 }
 
 /// A slim status bar below the canvas, tinted red while it shows warnings.

@@ -399,6 +399,25 @@ final class Editor {
     _redoStack.clear();
   }
 
+  /// Every drawing in the undo history, oldest first, with the current one at
+  /// [historyIndex]. Undo steps back through it and redo forward.
+  List<Molecule> get history => [
+    ..._undoStack,
+    _molecule,
+    ..._redoStack.reversed,
+  ];
+
+  int get historyIndex => _undoStack.length;
+
+  /// Replaces the drawing and its undo history with what [history] and
+  /// [historyIndex] gave, such as when Covalence reopens its last session.
+  void loadHistory(List<Molecule> history, int index) {
+    RangeError.checkValidIndex(index, history);
+    load(history[index]);
+    _undoStack.addAll(history.take(index));
+    _redoStack.addAll(history.skip(index + 1).toList().reversed);
+  }
+
   Molecule _pendingMolecule() {
     final gesture = _gesture;
     final end = gesture?.end;

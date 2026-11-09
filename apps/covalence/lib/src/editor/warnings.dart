@@ -8,6 +8,16 @@ final class AtomWarning {
   final String message;
 }
 
+/// How much the panel below the canvas shows of the warnings.
+enum WarningDisplay {
+  /// The first warning only, so problems stay visible without taking space.
+  compact,
+  full,
+
+  /// No explanations and no red circles, only a reminder that they're off.
+  off,
+}
+
 List<AtomWarning> findWarnings(Molecule molecule) => [
   for (final atomId in molecule.atoms.keys)
     if (_message(molecule, atomId) case final message?)

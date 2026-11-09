@@ -8,11 +8,11 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ## Next
 
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
-- [ ] Ask to save changes when the window is closed
+- [ ] Ask to save changes when the window is closed, but only if the session couldn't be saved, because otherwise Covalence reopens with them
+- [ ] Setting to always ask to save changes on closing, for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [ ] Export: copy SMILES to the clipboard
 - [ ] Export As → SVG
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
-- [ ] Open the last opened file when Covalence starts
 - [ ] Export As → PDF
 - [ ] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter
 - [ ] Positive and negative charges on atoms
@@ -62,9 +62,13 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics.
 - While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".
+- The session is saved 0.3 s after each change, so a crash in that moment loses the last change. On platforms other than Windows, macOS and Linux it isn't saved at all, because finding the folder for it needs a plugin there.
+- If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 
 ## Done
+
+- [x] Reopen as Covalence was closed: the drawing with unsaved changes and undo history, its file, the warnings setting, and the window's position, size and maximized state
 
 - [x] Hydrogens on the side of the label away from the bonds (HO vs OH, H₃C vs CH₃); typed labels can put them first too, such as HO or H2N
 - [x] Light green highlight behind the atom or bond under the pointer

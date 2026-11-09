@@ -14,35 +14,39 @@ String writeCovalenceFile(Molecule molecule) {
   final document = {
     'format': 'covalence',
     'version': covalenceFormatVersion,
-    'molecule': {
-      'atoms': [
-        for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
-          {
-            'id': id,
-            'element': atom.element.symbol,
-            'x': atom.position.x,
-            'y': atom.position.y,
-            if (atom.charge != 0) 'charge': atom.charge,
-            'isotope': ?atom.isotope,
-            if (atom.radical != Radical.none) 'radical': atom.radical.name,
-            'hydrogens': ?atom.explicitHydrogens,
-            'alias': ?atom.alias,
-          },
-      ],
-      'bonds': [
-        for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-          {
-            'id': id,
-            'begin': bond.begin,
-            'end': bond.end,
-            if (bond.order != BondOrder.single) 'order': bond.order.value,
-            if (bond.stereo != BondStereo.none) 'stereo': bond.stereo.name,
-          },
-      ],
-    },
+    'molecule': covalenceMoleculeToJson(molecule),
   };
   return '${const JsonEncoder.withIndent('  ').convert(document)}\n';
 }
+
+/// The molecule part of a Covalence file, for embedding molecules in other
+/// JSON documents, such as the app's saved session.
+Map<String, Object?> covalenceMoleculeToJson(Molecule molecule) => {
+  'atoms': [
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      {
+        'id': id,
+        'element': atom.element.symbol,
+        'x': atom.position.x,
+        'y': atom.position.y,
+        if (atom.charge != 0) 'charge': atom.charge,
+        'isotope': ?atom.isotope,
+        if (atom.radical != Radical.none) 'radical': atom.radical.name,
+        'hydrogens': ?atom.explicitHydrogens,
+        'alias': ?atom.alias,
+      },
+  ],
+  'bonds': [
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      {
+        'id': id,
+        'begin': bond.begin,
+        'end': bond.end,
+        if (bond.order != BondOrder.single) 'order': bond.order.value,
+        if (bond.stereo != BondStereo.none) 'stereo': bond.stereo.name,
+      },
+  ],
+};
 
 /// Throws a [FormatException] if [text] isn't a Covalence file, is damaged, or
 /// was written by a newer version of Covalence.
@@ -67,7 +71,19 @@ Molecule readCovalenceFile(String text) {
     throw FormatException('Unknown format version $version');
   }
 
-  final molecule = _field<Map<String, Object?>>(document, 'molecule', 'file');
+  return covalenceMoleculeFromJson(document['molecule']);
+}
+
+/// Reads what [covalenceMoleculeToJson] writes. Throws a [FormatException] if
+/// [json] isn't a valid molecule.
+Molecule covalenceMoleculeFromJson(Object? json) {
+  final molecule = json is Map<String, Object?>
+      ? json
+      : throw FormatException(
+          json == null
+              ? 'file: "molecule" is missing'
+              : 'file: "molecule" has the wrong type',
+        );
   final atoms = <int, Atom>{};
   for (final entry in _field<List<Object?>>(molecule, 'atoms', 'molecule')) {
     final atom = _object(entry, 'atom');

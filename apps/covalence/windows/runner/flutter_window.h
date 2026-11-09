@@ -33,6 +33,9 @@ class FlutterWindow : public Win32Window {
   // Lets Dart set the window title, which Flutter can't do on Windows.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  // Whether the window was maximized when it was last closed.
+  bool show_maximized_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

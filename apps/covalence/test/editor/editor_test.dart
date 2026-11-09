@@ -577,6 +577,28 @@ void main() {
       expect(editor.canUndo, isFalse);
       expect(editor.canRedo, isFalse);
     });
+
+    test('the history can be taken out and loaded again', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, origin);
+      editor.undo();
+      final history = editor.history;
+      expect(history, hasLength(4));
+      expect(history[editor.historyIndex], same(editor.molecule));
+
+      final restored = Editor()..loadHistory(history, editor.historyIndex);
+
+      expect(restored.molecule, same(editor.molecule));
+      restored.redo();
+      expect(restored.molecule, same(history[3]));
+      for (final step in history.reversed.skip(1)) {
+        restored.undo();
+        expect(restored.molecule, same(step));
+      }
+      expect(restored.canUndo, isFalse);
+    });
   });
 
   group('deleting', () {

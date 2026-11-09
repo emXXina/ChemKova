@@ -1,7 +1,11 @@
 import 'package:covalence/main.dart';
+import 'package:covalence/src/editor/session.dart';
+import 'package:covalence/src/editor/warnings.dart';
+import 'package:covalence/src/ui/session_store.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/window_title.dart';
-import 'package:covalence_core/covalence_core.dart' show BondOrder, Molecule;
+import 'package:covalence_core/covalence_core.dart'
+    show Atom, BondOrder, ChemicalElement, Molecule;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +20,13 @@ Future<void> click(WidgetTester tester, Offset position) async {
 
 /// The last title the app gave the window.
 String? windowTitle;
+
+final class MemorySessionStore implements SessionStore {
+  final saved = <Session>[];
+
+  @override
+  Future<void> save(Session session) async => saved.add(session);
+}
 
 const savedTitle = 'Untitled.covalence - Covalence';
 const unsavedTitle = '*Untitled.covalence - Covalence';
@@ -601,5 +612,62 @@ void main() {
     await tester.pump(kDoubleTapTimeout);
 
     expect(windowTitle, unsavedTitle);
+  });
+
+  group('the session', () {
+    final methane = Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))});
+
+    Session methaneFile({required int historyIndex}) => Session(
+      history: [Molecule(), methane],
+      historyIndex: historyIndex,
+      savedIndex: 1,
+      path: r'C:\drawings\methane.covalence',
+      importedFrom: null,
+      baseName: 'methane',
+      warningDisplay: WarningDisplay.off,
+    );
+
+    testWidgets('is saved shortly after each change', (tester) async {
+      final store = MemorySessionStore();
+      await tester.pumpWidget(CovalenceApp(sessionStore: store));
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(store.saved, isEmpty);
+      await click(tester, centre);
+      await tester.pump(const Duration(seconds: 1));
+
+      final session = store.saved.single;
+      expect(session.history, hasLength(2));
+      expect(session.historyIndex, 1);
+      expect(session.savedIndex, 0);
+      expect(session.history[1].atoms, hasLength(1));
+    });
+
+    testWidgets('reopens with its file, unsaved changes and history', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        CovalenceApp(session: methaneFile(historyIndex: 0)),
+      );
+
+      expect(windowTitle, '*methane.covalence - Covalence');
+      expect(find.text('Warnings are deactivated.'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.redo));
+      await tester.pump();
+      expect(windowTitle, 'methane.covalence - Covalence');
+    });
+
+    testWidgets('a session that couldn\'t be read is explained', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const CovalenceApp(restoreError: 'Couldn\'t reopen the last drawing'),
+      );
+      await tester.pump();
+
+      expect(find.text('Couldn\'t reopen the last drawing'), findsOneWidget);
+    });
   });
 }
