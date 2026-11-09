@@ -7,7 +7,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Export As → SVG
+- [ ] Copy the drawing to the clipboard as EMF and PNG, for pasting into Word and PowerPoint. Flutter's clipboard only takes text on Windows, so the runner needs a method channel for it, like the window title
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
 - [ ] Export As → PDF
 - [ ] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter
@@ -73,6 +73,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Done
 
+- [x] Export As → SVG, sized in points so the ACS sizes hold in documents, with labels placed by the screen's font measurements
 - [x] Export As → SMILES (copy to clipboard), for use from Python
 - [x] Change elements with the keyboard: hover over an atom and press C, H, N, O, S, P, F or I, or B for Br and L for Cl
 - [x] File → Ask About Unsaved Changes When Closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs

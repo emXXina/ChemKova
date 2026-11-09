@@ -11,9 +11,12 @@ import 'package:flutter/services.dart';
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/session.dart';
+import '../editor/renderer.dart';
 import '../editor/settings.dart';
+import '../editor/svg_export.dart';
 import '../editor/warnings.dart';
 import 'drawing_canvas.dart';
+import 'drawing_painter.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
 import 'theme.dart';
@@ -64,6 +67,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   static XTypeGroup _typeGroup(FileFormat format) =>
       XTypeGroup(label: format.label, extensions: [format.extension]);
+
+  static const _svgLabel = 'SVG image';
+  static const _svgExtension = 'svg';
 
   final _editor = Editor();
 
@@ -465,13 +471,19 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<bool> _saveAs() async {
-    final path = await _askForPath(FileFormat.covalence, 'Save');
+    final path = await _askForPath(
+      FileFormat.covalence.label,
+      FileFormat.covalence.extension,
+      'Save',
+    );
     return path != null && await _saveTo(path);
   }
 
   Future<bool> _saveTo(String path) async {
     final molecule = _editor.molecule;
-    if (!await _write(path, FileFormat.covalence, molecule)) return false;
+    if (!await _write(path, FileFormat.covalence.write(molecule))) {
+      return false;
+    }
     if (!mounted) return true;
     setState(() {
       _path = path;
@@ -501,6 +513,10 @@ class _EditorScreenState extends State<EditorScreen> {
               child: Text('${format.label} (.${format.extension})'),
             ),
           SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, _exportSvg),
+            child: const Text('$_svgLabel (.$_svgExtension)'),
+          ),
+          SimpleDialogOption(
             onPressed: () => Navigator.pop(context, _copySmiles),
             child: const Text('SMILES (copy to clipboard)'),
           ),
@@ -522,27 +538,44 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _export(FileFormat format) async {
-    final path = await _askForPath(format, 'Export');
+    final path = await _askForPath(format.label, format.extension, 'Export');
     if (path == null) return;
-    await _write(path, format, _editor.molecule);
+    await _write(path, format.write(_editor.molecule));
   }
 
-  Future<String?> _askForPath(FileFormat format, String confirmText) async {
+  Future<void> _exportSvg() async {
+    final path = await _askForPath(_svgLabel, _svgExtension, 'Export');
+    if (path == null) return;
+    final svg = writeSvg(
+      renderMolecule(_editor.molecule),
+      DrawingPainter.spanWidth,
+    );
+    await _write(path, svg);
+  }
+
+  /// Adds [extension] to the name typed, unless it's there already.
+  Future<String?> _askForPath(
+    String label,
+    String extension,
+    String confirmText,
+  ) async {
     final location = await getSaveLocation(
-      acceptedTypeGroups: [_typeGroup(format)],
-      suggestedName: '$_baseName.${format.extension}',
+      acceptedTypeGroups: [
+        XTypeGroup(label: label, extensions: [extension]),
+      ],
+      suggestedName: '$_baseName.$extension',
       confirmButtonText: confirmText,
     );
     if (location == null) return null;
     final path = location.path;
-    return FileFormat.forPath(path) == format
+    return path.toLowerCase().endsWith('.$extension')
         ? path
-        : '$path.${format.extension}';
+        : '$path.$extension';
   }
 
-  Future<bool> _write(String path, FileFormat format, Molecule molecule) async {
+  Future<bool> _write(String path, String contents) async {
     try {
-      await File(path).writeAsString(format.write(molecule));
+      await File(path).writeAsString(contents);
       return true;
     } on FileSystemException catch (error) {
       _showMessage('Couldn\'t write ${_nameOf(path)}: ${error.message}');

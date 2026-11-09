@@ -120,6 +120,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Molfile (.mol)'), findsOneWidget);
+    expect(find.text('SVG image (.svg)'), findsOneWidget);
+    expect(find.text('SMILES (copy to clipboard)'), findsOneWidget);
   });
 
   testWidgets('Ctrl+E asks for the export file type', (tester) async {

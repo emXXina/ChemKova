@@ -65,12 +65,9 @@ class DrawingPainter extends CustomPainter {
   /// One line high and centred on the atom, as wide as the text, like the
   /// field for typing a label.
   static Rect _labelBox(LabelOp label) {
-    final painters = _spanPainters(label, Colors.black);
-    final width = painters.fold(0.0, (sum, painter) => sum + painter.width);
-    final left = _leftEdge(label, painters);
-    for (final painter in painters) {
-      painter.dispose();
-    }
+    final widths = [for (final span in label.spans) spanWidth(span)];
+    final width = widths.fold(0.0, (sum, width) => sum + width);
+    final left = spanLefts(label, widths).first;
     return Rect.fromLTRB(
       left,
       label.anchor.y - AcsStyle.fontSize / 2,
@@ -108,51 +105,43 @@ class DrawingPainter extends CustomPainter {
     canvas.restore();
   }
 
-  static List<TextPainter> _spanPainters(LabelOp label, Color color) => [
-    for (final span in label.spans)
-      TextPainter(
-        text: TextSpan(
-          text: span.text,
-          style: TextStyle(
-            color: color,
-            fontFamily: AcsStyle.fontFamily,
-            fontSize: span.subscript
-                ? AcsStyle.fontSize * LabelLayout.subscriptScale
-                : AcsStyle.fontSize,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout(),
-  ];
+  static TextPainter _spanPainter(LabelSpan span, Color color) => TextPainter(
+    text: TextSpan(
+      text: span.text,
+      style: TextStyle(
+        color: color,
+        fontFamily: AcsStyle.fontFamily,
+        fontSize: spanFontSize(span),
+      ),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
 
-  /// Where the label starts so that its lead span is centred on the atom.
-  static double _leftEdge(LabelOp label, List<TextPainter> painters) =>
-      label.anchor.x -
-      painters
-          .take(label.leadIndex)
-          .fold(0.0, (sum, painter) => sum + painter.width) -
-      painters[label.leadIndex].width / 2;
+  /// In points, with the font the screen draws in, so SVG exports place
+  /// labels where the screen does.
+  static double spanWidth(LabelSpan span) {
+    final painter = _spanPainter(span, Colors.black);
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
 
   static void _paintLabel(Canvas canvas, LabelOp label, Color color) {
-    final baseline =
-        label.anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2;
-    final painters = _spanPainters(label, color);
-    var x = _leftEdge(label, painters);
+    final painters = [
+      for (final span in label.spans) _spanPainter(span, color),
+    ];
+    final lefts = spanLefts(label, [
+      for (final painter in painters) painter.width,
+    ]);
     for (final (i, painter) in painters.indexed) {
-      final spanBaseline =
-          baseline +
-          (label.spans[i].subscript
-              ? AcsStyle.fontSize * LabelLayout.subscriptDrop
-              : 0);
       painter.paint(
         canvas,
         Offset(
-          x,
-          spanBaseline -
+          lefts[i],
+          spanBaseline(label, label.spans[i]) -
               painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
         ),
       );
-      x += painter.width;
       painter.dispose();
     }
   }

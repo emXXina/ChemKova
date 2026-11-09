@@ -105,6 +105,32 @@ abstract final class LabelLayout {
   static const averageWidth = 0.68;
 }
 
+/// Where each span of [label] starts, given their [widths], so that the lead
+/// span is centred on the anchor.
+List<double> spanLefts(LabelOp label, List<double> widths) {
+  var x =
+      label.anchor.x -
+      widths.take(label.leadIndex).fold(0.0, (sum, width) => sum + width) -
+      widths[label.leadIndex] / 2;
+  final lefts = <double>[];
+  for (final width in widths) {
+    lefts.add(x);
+    x += width;
+  }
+  return lefts;
+}
+
+/// The baseline of [span] in [label]: capitals are centred on the anchor, and
+/// subscripts drop below them.
+double spanBaseline(LabelOp label, LabelSpan span) =>
+    label.anchor.y +
+    AcsStyle.fontSize * LabelLayout.capHeight / 2 +
+    (span.subscript ? AcsStyle.fontSize * LabelLayout.subscriptDrop : 0);
+
+double spanFontSize(LabelSpan span) => span.subscript
+    ? AcsStyle.fontSize * LabelLayout.subscriptScale
+    : AcsStyle.fontSize;
+
 /// The top-left and bottom-right corners of [label], estimated from average
 /// character widths because only the UI has font metrics. Close enough for hit
 /// testing.
