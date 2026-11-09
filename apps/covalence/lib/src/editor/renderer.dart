@@ -12,7 +12,9 @@ import 'warnings.dart';
 /// short of atom labels.
 const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 
-List<DrawOp> renderMolecule(Molecule molecule) {
+/// [withoutLabelOf] leaves out that atom's label, because a preview of the
+/// label being typed is drawn instead.
+List<DrawOp> renderMolecule(Molecule molecule, {int? withoutLabelOf}) {
   final positions = {
     for (final MapEntry(:key, :value) in molecule.atoms.entries)
       key: modelToPage(value.position),
@@ -23,48 +25,29 @@ List<DrawOp> renderMolecule(Molecule molecule) {
   };
   return [
     for (final warning in findWarnings(molecule))
-      _warningFrame(molecule, warning.atomId, positions[warning.atomId]!),
+      ValenceWarningOp(
+        AtomFrame(
+          positions[warning.atomId]!,
+          atomLabel(molecule, warning.atomId),
+        ),
+      ),
     for (final bond in molecule.bonds.values)
       ..._bondLines(molecule, bond, positions, labelled),
-    for (final id in labelled) atomLabel(molecule, id)!,
+    for (final id in labelled)
+      if (id != withoutLabelOf) atomLabel(molecule, id)!,
   ];
-}
-
-/// Leaves a little room around the label, so the frame doesn't touch it.
-const _warningPadding = 1.5;
-
-/// Half the side of the square around an unlabelled atom.
-const _unlabelledWarningSize = 5.0;
-
-ValenceWarningOp _warningFrame(Molecule molecule, int atomId, Point2 position) {
-  final (topLeft, bottomRight) = _atomFrame(molecule, atomId, position);
-  return ValenceWarningOp(topLeft, bottomRight);
-}
-
-(Point2, Point2) _atomFrame(Molecule molecule, int atomId, Point2 position) {
-  final label = atomLabel(molecule, atomId);
-  if (label == null) {
-    const half = Point2(_unlabelledWarningSize, _unlabelledWarningSize);
-    return (position - half, position + half);
-  }
-  final (topLeft, bottomRight) = estimateLabelBounds(label);
-  const padding = Point2(_warningPadding, _warningPadding);
-  return (topLeft - padding, bottomRight + padding);
 }
 
 /// The same frame as a warning's, so both mark an atom alike.
 AtomHighlightOp atomHighlight(Molecule molecule, int atomId) {
-  final (topLeft, bottomRight) = _atomFrame(
-    molecule,
-    atomId,
-    modelToPage(molecule.atoms[atomId]!.position),
-  );
-  return AtomHighlightOp(topLeft, bottomRight);
+  final position = modelToPage(molecule.atoms[atomId]!.position);
+  return AtomHighlightOp(AtomFrame(position, atomLabel(molecule, atomId)));
 }
 
-/// Wide enough to cover all lines of a triple bond with some room. Its round
-/// ends stay clear of labels.
-const _bondHighlightWidth = 2 * AcsStyle.bondSpacing + 2 * _warningPadding;
+/// Wide enough to cover all lines of a triple bond with some room. Its ends,
+/// which reach half the width past the atoms, stay clear of labels.
+const _bondHighlightWidth =
+    2 * AcsStyle.bondSpacing + 2 * HighlightLayout.padding;
 
 BondHighlightOp bondHighlight(Molecule molecule, int bondId) {
   final bond = molecule.bonds[bondId]!;

@@ -25,23 +25,40 @@ final class LabelOp extends DrawOp {
   final List<LabelSpan> spans;
 }
 
-/// Highlights an atom that has a warning: behind its label, or a small square
-/// behind an unlabelled atom. Comes first in a drawing, so bonds and labels
-/// are drawn over it. Shown on screen only; exports leave it out.
+/// Highlights an atom that has a warning. Comes first in a drawing, so bonds
+/// and labels are drawn over it. Shown on screen only; exports leave it out.
 final class ValenceWarningOp extends DrawOp {
-  const ValenceWarningOp(this.topLeft, this.bottomRight);
+  const ValenceWarningOp(this.frame);
 
-  final Point2 topLeft;
-  final Point2 bottomRight;
+  final AtomFrame frame;
 }
 
-/// Highlights the atom under the pointer behind its label, so it's clear
-/// that it can be clicked. Shown on screen only; exports leave it out.
+/// Highlights the atom under the pointer, so it's clear that it can be
+/// clicked. Shown on screen only; exports leave it out.
 final class AtomHighlightOp extends DrawOp {
-  const AtomHighlightOp(this.topLeft, this.bottomRight);
+  const AtomHighlightOp(this.frame);
 
-  final Point2 topLeft;
-  final Point2 bottomRight;
+  final AtomFrame frame;
+}
+
+/// What an atom's highlight surrounds: its [label], or a small square around
+/// [position] when it's drawn without one. Label frames are measured where
+/// the font is known, and the same way for hovering, warnings and typing.
+final class AtomFrame {
+  const AtomFrame(this.position, this.label);
+
+  final Point2 position;
+  final LabelOp? label;
+}
+
+/// Sizes of highlights in points.
+abstract final class HighlightLayout {
+  /// Around a label's text, which is one line high and centred on the atom.
+  static const padding = 1.5;
+  static const cornerRadius = 1.5;
+
+  /// Half the side of the square around an atom drawn without a label.
+  static const unlabelledHalfSize = 5.0;
 }
 
 /// Highlights the bond under the pointer as a band [width] wide behind its

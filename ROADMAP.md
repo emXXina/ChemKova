@@ -59,11 +59,12 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ## Known limitations
 
 - Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics.
+- While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".
 - Bonds stop short of labels by a fixed distance, so a bond can touch the hydrogens of a label like "CH₄" when it comes from their side.
 
 ## Done
 
-- [x] Light yellow highlight behind the atom or bond under the pointer
+- [x] Light green highlight behind the atom or bond under the pointer
 - [x] Delete atoms and bonds: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens; bonds' popups also offer Single, Double and Triple
 - [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
 - [x] File name in the window title, such as "*Untitled.covalence - Covalence", with * for unsaved changes

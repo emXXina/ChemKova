@@ -11,14 +11,10 @@ class DrawingPainter extends CustomPainter {
   final List<DrawOp> ops;
   final double pixelsPerPoint;
 
-  static const _warningCornerRadius = Radius.circular(1.5);
+  static const _cornerRadius = Radius.circular(HighlightLayout.cornerRadius);
   static final _warningFill = Paint()..color = warningBackground;
   static const _previewColor = covalenceGreen;
   static final _highlightFill = Paint()..color = hoverHighlight;
-  static final _bondHighlight = Paint()
-    ..color = hoverHighlight
-    ..style = PaintingStyle.stroke
-    ..strokeCap = StrokeCap.round;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -39,22 +35,14 @@ class DrawingPainter extends CustomPainter {
         case LabelOp():
           _paintLabel(canvas, op, Colors.black);
         case HoverLabelOp(:final label):
-          final (topLeft, bottomRight) = estimateLabelBounds(label);
-          canvas.drawRect(
-            Rect.fromPoints(_offset(topLeft), _offset(bottomRight)).inflate(1),
-            _highlightFill,
-          );
+          _paintFrame(canvas, AtomFrame(label.anchor, label), _highlightFill);
           _paintLabel(canvas, label, _previewColor);
-        case ValenceWarningOp(:final topLeft, :final bottomRight):
-          _paintFrame(canvas, topLeft, bottomRight, _warningFill);
-        case AtomHighlightOp(:final topLeft, :final bottomRight):
-          _paintFrame(canvas, topLeft, bottomRight, _highlightFill);
+        case ValenceWarningOp(:final frame):
+          _paintFrame(canvas, frame, _warningFill);
+        case AtomHighlightOp(:final frame):
+          _paintFrame(canvas, frame, _highlightFill);
         case BondHighlightOp(:final from, :final to, :final width):
-          canvas.drawLine(
-            _offset(from),
-            _offset(to),
-            _bondHighlight..strokeWidth = width,
-          );
+          _paintBondHighlight(canvas, from, to, width);
       }
     }
     canvas.restore();
@@ -62,25 +50,67 @@ class DrawingPainter extends CustomPainter {
 
   static Offset _offset(Point2 point) => Offset(point.x, point.y);
 
-  static void _paintFrame(
-    Canvas canvas,
-    Point2 topLeft,
-    Point2 bottomRight,
-    Paint fill,
-  ) => canvas.drawRRect(
-    RRect.fromRectAndRadius(
-      Rect.fromPoints(_offset(topLeft), _offset(bottomRight)),
-      _warningCornerRadius,
-    ),
-    fill,
-  );
+  static void _paintFrame(Canvas canvas, AtomFrame frame, Paint fill) {
+    final position = _offset(frame.position);
+    final rect = switch (frame.label) {
+      null => Rect.fromCircle(
+        center: position,
+        radius: HighlightLayout.unlabelledHalfSize,
+      ),
+      final label => _labelBox(label).inflate(HighlightLayout.padding),
+    };
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, _cornerRadius), fill);
+  }
 
-  void _paintLabel(Canvas canvas, LabelOp label, Color color) {
-    final baseline =
-        label.anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2;
-    double? x;
-    for (final span in label.spans) {
-      final painter = TextPainter(
+  /// One line high and centred on the atom, as wide as the text, like the
+  /// field for typing a label.
+  static Rect _labelBox(LabelOp label) {
+    final painters = _spanPainters(label, Colors.black);
+    final width = painters.fold(0.0, (sum, painter) => sum + painter.width);
+    final left = label.anchor.x - painters.first.width / 2;
+    for (final painter in painters) {
+      painter.dispose();
+    }
+    return Rect.fromLTRB(
+      left,
+      label.anchor.y - AcsStyle.fontSize / 2,
+      left + width,
+      label.anchor.y + AcsStyle.fontSize / 2,
+    );
+  }
+
+  /// A band along the bond with the same corners as an atom's frame. It
+  /// reaches [width] / 2 past both ends, as far as a round cap would, which
+  /// the renderer's clearance from labels allows for.
+  static void _paintBondHighlight(
+    Canvas canvas,
+    Point2 from,
+    Point2 to,
+    double width,
+  ) {
+    final start = _offset(from);
+    final along = _offset(to) - start;
+    canvas.save();
+    canvas.translate(start.dx, start.dy);
+    canvas.rotate(along.direction);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTRB(
+          -width / 2,
+          -width / 2,
+          along.distance + width / 2,
+          width / 2,
+        ),
+        _cornerRadius,
+      ),
+      _highlightFill,
+    );
+    canvas.restore();
+  }
+
+  static List<TextPainter> _spanPainters(LabelOp label, Color color) => [
+    for (final span in label.spans)
+      TextPainter(
         text: TextSpan(
           text: span.text,
           style: TextStyle(
@@ -92,11 +122,20 @@ class DrawingPainter extends CustomPainter {
           ),
         ),
         textDirection: TextDirection.ltr,
-      )..layout();
-      x ??= label.anchor.x - painter.width / 2;
+      )..layout(),
+  ];
+
+  static void _paintLabel(Canvas canvas, LabelOp label, Color color) {
+    final baseline =
+        label.anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2;
+    final painters = _spanPainters(label, color);
+    var x = label.anchor.x - painters.first.width / 2;
+    for (final (i, painter) in painters.indexed) {
       final spanBaseline =
           baseline +
-          (span.subscript ? AcsStyle.fontSize * LabelLayout.subscriptDrop : 0);
+          (label.spans[i].subscript
+              ? AcsStyle.fontSize * LabelLayout.subscriptDrop
+              : 0);
       painter.paint(
         canvas,
         Offset(

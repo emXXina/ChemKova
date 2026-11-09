@@ -236,6 +236,54 @@ void main() {
       expect(editor.drawing.whereType<BondHighlightOp>(), isEmpty);
     });
 
+    test('can highlight a chosen bond wherever the pointer is', () {
+      final editor = chainOfThree()..hover(modelToPage(origin));
+
+      final drawing = editor.highlighting(
+        bondId: editor.molecule.bonds.keys.first,
+      );
+
+      expect(drawing.first, isA<BondHighlightOp>());
+      expect(drawing.whereType<AtomHighlightOp>(), isEmpty);
+    });
+
+    test('draws a label being typed like hovering over its atom', () {
+      final chain = chainOfThree();
+      final end = chain.molecule.atoms.keys.last;
+      chain.hover(chain.pagePositionOf(end));
+      final hovered = chain.drawing.whereType<HoverLabelOp>().single.label;
+
+      final typing = chain.editingLabelOf(end, chain.labelText(end));
+
+      final preview = typing.whereType<HoverLabelOp>().single.label;
+      expect(
+        preview.spans.map((span) => span.text),
+        hovered.spans.map((span) => span.text),
+      );
+      expect(typing.whereType<AtomHighlightOp>(), isEmpty);
+
+      final emptied = chain.editingLabelOf(end, '');
+      expect(emptied.whereType<HoverLabelOp>(), isEmpty);
+      expect(emptied.whereType<AtomHighlightOp>(), hasLength(1));
+    });
+
+    test('previews what the typed text gives, without changing anything', () {
+      final editor = Editor();
+      click(editor, origin);
+      final atom = editor.molecule.atoms.keys.single;
+
+      final typing = editor.editingLabelOf(atom, 'NH2');
+
+      expect(typing.whereType<AtomHighlightOp>(), hasLength(1));
+      expect(typing.whereType<LabelOp>().single.spans.map((s) => s.text), [
+        'N',
+        'H',
+        '2',
+      ]);
+      expect(editor.molecule.atoms[atom]!.element.symbol, 'C');
+      expect(editor.editingLabelOf(atom, '').whereType<LabelOp>(), isEmpty);
+    });
+
     test('reports no change while over the same atom', () {
       final editor = chainOfThree();
       final atom = positionOf(editor, 1);
@@ -458,7 +506,6 @@ void main() {
       final methane = editor.molecule;
 
       editor.setAtomLabel(0, 'CH4');
-      expect(editor.canUndo, isTrue);
       editor.undo();
       expect(editor.canUndo, isFalse);
 

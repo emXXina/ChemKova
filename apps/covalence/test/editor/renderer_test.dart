@@ -107,8 +107,8 @@ void main() {
     final warning = renderMolecule(molecule).whereType<ValenceWarningOp>();
 
     expect(warning, hasLength(1));
-    expectPointNear(warning.single.topLeft, const Point2(-5, -5));
-    expectPointNear(warning.single.bottomRight, const Point2(5, 5));
+    expectPointNear(warning.single.frame.position, const Point2(0, 0));
+    expect(warning.single.frame.label, isNull);
   });
 
   test('does not warn about a carbon with four bonds', () {
@@ -167,12 +167,11 @@ void main() {
     final drawing = renderMolecule(molecule);
 
     final label = drawing.whereType<LabelOp>().single;
-    final (labelTopLeft, labelBottomRight) = estimateLabelBounds(label);
-    final frame = drawing.whereType<ValenceWarningOp>().single;
-    expect(frame.topLeft.x, lessThan(labelTopLeft.x));
-    expect(frame.topLeft.y, lessThan(labelTopLeft.y));
-    expect(frame.bottomRight.x, greaterThan(labelBottomRight.x));
-    expect(frame.bottomRight.y, greaterThan(labelBottomRight.y));
+    final frame = drawing.whereType<ValenceWarningOp>().single.frame;
+    expect(
+      frame.label?.spans.map((span) => span.text),
+      label.spans.map((span) => span.text),
+    );
   });
 
   test('leaves room below a label only for subscripts', () {
@@ -270,8 +269,11 @@ void main() {
           .whereType<ValenceWarningOp>()
           .single;
 
-      expect(frame.topLeft.x, warning.topLeft.x);
-      expect(frame.bottomRight.y, warning.bottomRight.y);
+      expectPointNear(frame.frame.position, warning.frame.position);
+      expect(
+        frame.frame.label?.spans.map((span) => span.text),
+        warning.frame.label?.spans.map((span) => span.text),
+      );
     });
   });
 }

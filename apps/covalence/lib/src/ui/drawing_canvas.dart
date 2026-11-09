@@ -329,7 +329,17 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
             child: ColoredBox(
               color: Colors.white,
               child: CustomPaint(
-                painter: DrawingPainter(_editor.drawing, _pixelsPerPoint),
+                painter: DrawingPainter(
+                  editedAtomId != null
+                      ? _editor.editingLabelOf(
+                          editedAtomId,
+                          _labelController.text,
+                        )
+                      : editedBondId != null
+                      ? _editor.highlighting(bondId: editedBondId)
+                      : _editor.drawing,
+                  _pixelsPerPoint,
+                ),
                 child: const SizedBox.expand(),
               ),
             ),
@@ -442,12 +452,18 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     icon: const Icon(Icons.delete_outline),
   );
 
-  /// Sits where the label is drawn, in the same font and size, with the
-  /// same part of it centred on the atom.
+  /// Sits where the painter draws the label being typed, in the same font
+  /// and size, with the same part of it centred on the atom. Its text is
+  /// transparent: the painter draws label and highlight just as when
+  /// hovering, so the field adds only its caret and selection.
   Widget _labelField(int atomId) {
     final position = _editor.pagePositionOf(atomId);
+    final spans = _editor
+        .labelWhileTyping(atomId, _labelController.text)
+        .spans;
+    final lead = spans.isEmpty ? _editor.labelLead(atomId) : spans.first.text;
     final symbol = TextPainter(
-      text: TextSpan(text: _editor.labelLead(atomId), style: _labelStyle),
+      text: TextSpan(text: lead, style: _labelStyle),
       textDirection: TextDirection.ltr,
     )..layout();
     final symbolWidth = symbol.width;
@@ -467,14 +483,14 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
                 key: ValueKey(atomId),
                 controller: _labelController,
                 autofocus: true,
-                style: _labelStyle,
+                style: _labelStyle.copyWith(color: Colors.transparent),
                 decoration: InputDecoration(
                   isCollapsed: true,
                   border: InputBorder.none,
-                  filled: true,
-                  fillColor: Colors.white,
                   errorText: _labelError,
                 ),
+                // The painter redraws the label as it's typed.
+                onChanged: (_) => setState(() {}),
                 onSubmitted: _applyLabel,
               ),
             ),

@@ -80,9 +80,14 @@ final class Editor {
   /// The atom or bond under the pointer is highlighted behind everything
   /// else. An atom drawn without a label shows its label instead, on the
   /// same highlight.
-  List<DrawOp> get drawing {
-    final hoveredAtom = _hoveredAtomId;
-    final hoveredBond = _hoveredBondId;
+  List<DrawOp> get drawing =>
+      highlighting(atomId: _hoveredAtomId, bondId: _hoveredBondId);
+
+  /// [drawing] with [atomId] or [bondId] highlighted instead of what's under
+  /// the pointer, such as while its popup is open.
+  List<DrawOp> highlighting({int? atomId, int? bondId}) {
+    final hoveredAtom = atomId;
+    final hoveredBond = bondId;
     final preview =
         hoveredAtom != null && atomLabel(_molecule, hoveredAtom) == null;
     return [
@@ -93,6 +98,44 @@ final class Editor {
         if (showWarnings || op is! ValenceWarningOp) op,
       if (preview) HoverLabelOp(fullLabel(_molecule, hoveredAtom)),
     ];
+  }
+
+  /// [drawing] while [atomId]'s label is typed in a field on top, with
+  /// [text] typed so far. It's drawn exactly like hovering over the atom,
+  /// with the label the text would give, so nothing changes until the text
+  /// does. The field shows only its caret and selection.
+  List<DrawOp> editingLabelOf(int atomId, String text) {
+    final label = labelWhileTyping(atomId, text);
+    final shown = label.spans.isEmpty
+        ? LabelOp(label.anchor, [LabelSpan(labelLead(atomId))])
+        : label;
+    final drawnBefore = atomLabel(_molecule, atomId) != null;
+    final typed = label.spans.isNotEmpty;
+    return [
+      if (drawnBefore || !typed)
+        AtomHighlightOp(AtomFrame(label.anchor, shown)),
+      for (final op in renderMolecule(
+        _pendingMolecule(),
+        withoutLabelOf: atomId,
+      ))
+        if (showWarnings || op is! ValenceWarningOp) op,
+      if (typed) drawnBefore ? label : HoverLabelOp(label),
+    ];
+  }
+
+  /// The label [atomId] would get if [text] were applied, laid out as it
+  /// would be drawn; no spans for empty text. Applies it to the current
+  /// molecule and puts that back, so the preview can't differ from Enter.
+  LabelOp labelWhileTyping(int atomId, String text) {
+    final saved = _molecule;
+    try {
+      if (!_applyLabel(atomId, text)) {
+        return LabelOp(pagePositionOf(atomId), const []);
+      }
+      return fullLabel(_molecule, atomId);
+    } finally {
+      _molecule = saved;
+    }
   }
 
   /// Includes problems caused by the bond being drawn, matching [drawing].
