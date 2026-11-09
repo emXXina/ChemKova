@@ -67,7 +67,7 @@ class DrawingPainter extends CustomPainter {
   static Rect _labelBox(LabelOp label) {
     final painters = _spanPainters(label, Colors.black);
     final width = painters.fold(0.0, (sum, painter) => sum + painter.width);
-    final left = label.anchor.x - painters.first.width / 2;
+    final left = _leftEdge(label, painters);
     for (final painter in painters) {
       painter.dispose();
     }
@@ -125,11 +125,19 @@ class DrawingPainter extends CustomPainter {
       )..layout(),
   ];
 
+  /// Where the label starts so that its lead span is centred on the atom.
+  static double _leftEdge(LabelOp label, List<TextPainter> painters) =>
+      label.anchor.x -
+      painters
+          .take(label.leadIndex)
+          .fold(0.0, (sum, painter) => sum + painter.width) -
+      painters[label.leadIndex].width / 2;
+
   static void _paintLabel(Canvas canvas, LabelOp label, Color color) {
     final baseline =
         label.anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2;
     final painters = _spanPainters(label, color);
-    var x = label.anchor.x - painters.first.width / 2;
+    var x = _leftEdge(label, painters);
     for (final (i, painter) in painters.indexed) {
       final spanBaseline =
           baseline +

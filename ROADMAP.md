@@ -7,7 +7,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Hydrogens on the side of the label away from the bonds (OH vs HO)
 - [ ] Exchange elements with the keyboard: hover over an atom and press a key, such as O, N or S, or L for Cl and B for Br. Only for elements that map sensibly to a key.
 - [ ] Ask to save changes when the window is closed
 - [ ] Export: copy SMILES to the clipboard
@@ -24,11 +23,14 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ### Drawing
 
+- [ ] Free-text labels on the side away from the bonds, such as COOH drawn as HOOC
+- [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
 - [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
 - [ ] Warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES
 - [ ] Isotopes and radicals in labels
 - [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
 - [ ] Zoom and pan
+- [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 
 ### Files and export
@@ -60,10 +62,11 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics.
 - While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".
-- Bonds stop short of labels by a fixed distance, so a bond can touch the hydrogens of a label like "CH₄" when it comes from their side.
+- Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 
 ## Done
 
+- [x] Hydrogens on the side of the label away from the bonds (HO vs OH, H₃C vs CH₃); typed labels can put them first too, such as HO or H2N
 - [x] Light green highlight behind the atom or bond under the pointer
 - [x] Delete atoms and bonds: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens; bonds' popups also offer Single, Double and Triple
 - [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z

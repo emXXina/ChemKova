@@ -22,6 +22,18 @@ void main() {
     expectLabel('CH0', 'C', 0);
   });
 
+  test('reads hydrogens before the symbol', () {
+    expectLabel('HO', 'O', 1);
+    expectLabel('H2N', 'N', 2);
+    expectLabel('H3C', 'C', 3);
+    expectLabel('hO', 'O', 1);
+  });
+
+  test('keeps element symbols that start with H', () {
+    expectLabel('Ho', 'Ho', null);
+    expectLabel('Hg', 'Hg', null);
+  });
+
   test('accepts a lower-case first letter', () {
     expectLabel('o', 'O', null);
     expectLabel('cl', 'Cl', null);
@@ -29,7 +41,7 @@ void main() {
   });
 
   test('rejects text that is not a single atom label', () {
-    for (final text in ['', 'Xx', 'CO', 'OH-', '2H', 'C H', 'NH2O']) {
+    for (final text in ['', 'Xx', 'CO', 'OH-', '2H', 'C H', 'NH2O', 'H2', 'HOH']) {
       expect(parseAtomLabel(text), isNull, reason: text);
     }
   });

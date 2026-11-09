@@ -453,24 +453,44 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
   );
 
   /// Sits where the painter draws the label being typed, in the same font
-  /// and size, with the same part of it centred on the atom. Its text is
+  /// and size, starting where the drawn label starts. Its text is
   /// transparent: the painter draws label and highlight just as when
-  /// hovering, so the field adds only its caret and selection.
+  /// hovering, so the field adds only its caret and selection. The typed text
+  /// can have its hydrogens on the other side from the drawing, as in OH
+  /// drawn as HO, but both are the same width.
+  /// In logical pixels, like the painter measures the drawn label.
+  double _labelWidth(Iterable<LabelSpan> spans) {
+    var width = 0.0;
+    for (final span in spans) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: span.text,
+          style: span.subscript
+              ? _labelStyle.copyWith(
+                  fontSize: _labelStyle.fontSize! * LabelLayout.subscriptScale,
+                )
+              : _labelStyle,
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      width += painter.width;
+      painter.dispose();
+    }
+    return width;
+  }
+
   Widget _labelField(int atomId) {
     final position = _editor.pagePositionOf(atomId);
-    final spans = _editor
-        .labelWhileTyping(atomId, _labelController.text)
-        .spans;
-    final lead = spans.isEmpty ? _editor.labelLead(atomId) : spans.first.text;
-    final symbol = TextPainter(
-      text: TextSpan(text: lead, style: _labelStyle),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final symbolWidth = symbol.width;
-    symbol.dispose();
+    final label = _editor.labelWhileTyping(atomId, _labelController.text);
+    final symbolWidth = _labelWidth([
+      label.spans.isEmpty ? LabelSpan(_editor.labelLead(atomId)) : label.lead,
+    ]);
+    final leftOfAtom = label.spans.isEmpty
+        ? symbolWidth / 2
+        : _labelWidth(label.beforeLead) + symbolWidth / 2;
 
     return Positioned(
-      left: position.x * _pixelsPerPoint - symbolWidth / 2,
+      left: position.x * _pixelsPerPoint - leftOfAtom,
       top: position.y * _pixelsPerPoint,
       child: FractionalTranslation(
         translation: const Offset(0, -0.5),

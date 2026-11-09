@@ -17,12 +17,18 @@ final class LineOp extends DrawOp {
 }
 
 final class LabelOp extends DrawOp {
-  const LabelOp(this.anchor, this.spans);
+  const LabelOp(this.anchor, this.spans, {this.leadIndex = 0});
 
-  /// Where the centre of the first span goes. That span holds the element
-  /// symbol, so the symbol sits on the atom.
+  /// Where the centre of the lead span goes. That span holds the element
+  /// symbol, so the symbol sits on the atom even when hydrogens come first,
+  /// as in HO.
   final Point2 anchor;
   final List<LabelSpan> spans;
+  final int leadIndex;
+
+  LabelSpan get lead => spans[leadIndex];
+
+  Iterable<LabelSpan> get beforeLead => spans.take(leadIndex);
 }
 
 /// Highlights an atom that has a warning. Comes first in a drawing, so bonds
@@ -109,7 +115,10 @@ abstract final class LabelLayout {
       AcsStyle.fontSize *
       (span.subscript ? LabelLayout.subscriptScale : 1);
 
-  final left = label.anchor.x - widthOf(label.spans.first) / 2;
+  final left =
+      label.anchor.x -
+      label.beforeLead.fold(0.0, (sum, span) => sum + widthOf(span)) -
+      widthOf(label.lead) / 2;
   final width = label.spans.fold(0.0, (sum, span) => sum + widthOf(span));
   final halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
   final drop = label.spans.any((span) => span.subscript)

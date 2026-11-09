@@ -161,6 +161,64 @@ void main() {
     expect(bond.to.x, lessThan(AcsStyle.bondLength - AcsStyle.marginWidth));
   });
 
+  group('puts hydrogens on the side away from the bonds', () {
+    final oxygen = ChemicalElement.parse('O');
+
+    List<String> spansOf(LabelOp label) =>
+        label.spans.map((span) => span.text).toList();
+
+    LabelOp oxygenLabel(Point2 carbonPosition) => renderMolecule(
+      Molecule(
+        atoms: {0: Atom(oxygen), 1: Atom(carbon, position: carbonPosition)},
+        bonds: {0: const Bond(0, 1)},
+      ),
+    ).whereType<LabelOp>().single;
+
+    test('before the symbol for a bond on the right', () {
+      final label = oxygenLabel(const Point2(modelBondLength, 0));
+
+      expect(spansOf(label), ['H', 'O']);
+      expect(label.lead.text, 'O');
+    });
+
+    test('after the symbol for a bond on the left', () {
+      final label = oxygenLabel(const Point2(-modelBondLength, 0));
+
+      expect(spansOf(label), ['O', 'H']);
+      expect(label.lead.text, 'O');
+    });
+
+    test('after the symbol for a bond straight up', () {
+      expect(spansOf(oxygenLabel(const Point2(0, modelBondLength))), [
+        'O',
+        'H',
+      ]);
+    });
+
+    test('before the symbol with their count for a carbon', () {
+      final molecule = chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.single],
+      );
+
+      final label = fullLabel(molecule, 0);
+
+      expect(spansOf(label), ['H', '3', 'C']);
+      expect(label.leadIndex, 2);
+    });
+  });
+
+  test('centres the lead span on the atom when hydrogens come first', () {
+    const anchor = Point2(0, 0);
+    final (topLeft, bottomRight) = estimateLabelBounds(
+      const LabelOp(anchor, [LabelSpan('H'), LabelSpan('O')], leadIndex: 1),
+    );
+
+    final letter = LabelLayout.averageWidth * AcsStyle.fontSize;
+    expect(topLeft.x, closeTo(-1.5 * letter, 1e-9));
+    expect(bottomRight.x, closeTo(0.5 * letter, 1e-9));
+  });
+
   test('frames the whole label of an atom with a warning', () {
     final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COOH')});
 

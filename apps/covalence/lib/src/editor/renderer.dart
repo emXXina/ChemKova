@@ -68,10 +68,37 @@ LabelOp? atomLabel(Molecule molecule, int atomId) =>
 
 /// The label of any atom, including carbons that are normally drawn without
 /// one, with the hydrogens it implies.
-LabelOp fullLabel(Molecule molecule, int atomId) => LabelOp(
-  modelToPage(molecule.atoms[atomId]!.position),
-  _labelSpans(molecule, atomId),
-);
+LabelOp fullLabel(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  final anchor = modelToPage(atom.position);
+  if (atom.alias case final alias?) return LabelOp(anchor, _aliasSpans(alias));
+  final count = molecule.hydrogenCount(atomId);
+  final symbol = LabelSpan(atom.element.symbol);
+  final hydrogens = [
+    if (count > 0) const LabelSpan('H'),
+    if (count > 1) LabelSpan('$count', subscript: true),
+  ];
+  return _hydrogensOnLeft(molecule, atomId)
+      ? LabelOp(anchor, [...hydrogens, symbol], leadIndex: hydrogens.length)
+      : LabelOp(anchor, [symbol, ...hydrogens]);
+}
+
+/// ACS style writes hydrogens on the side away from the bonds, as in
+/// HO–CH₂ or H₃C–, so bonds don't run into them. Bonds straight up or down,
+/// or balanced on both sides, leave them on the right, where they're read
+/// after the symbol.
+bool _hydrogensOnLeft(Molecule molecule, int atomId) {
+  final position = molecule.atoms[atomId]!.position;
+  var lean = 0.0;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final bond = molecule.bonds[bondId]!;
+    final other = bond.begin == atomId ? bond.end : bond.begin;
+    final offset = molecule.atoms[other]!.position - position;
+    if (offset.length > 0) lean += offset.unit.x;
+  }
+  // Leaves out rounding noise from bonds drawn straight up or down.
+  return lean > 1e-6;
+}
 
 /// Carbons with bonds go unlabelled unless something about them differs from
 /// a plain carbon, so whatever the user set stays visible.
@@ -84,18 +111,6 @@ bool _needsLabel(Molecule molecule, int atomId) {
       atom.charge != 0 ||
       atom.isotope != null ||
       atom.radical != Radical.none;
-}
-
-List<LabelSpan> _labelSpans(Molecule molecule, int atomId) {
-  if (molecule.atoms[atomId]!.alias case final alias?) {
-    return _aliasSpans(alias);
-  }
-  final hydrogens = molecule.hydrogenCount(atomId);
-  return [
-    LabelSpan(molecule.atoms[atomId]!.element.symbol),
-    if (hydrogens > 0) const LabelSpan('H'),
-    if (hydrogens > 1) LabelSpan('$hydrogens', subscript: true),
-  ];
 }
 
 final _digitsOrNot = RegExp(r'\d+|\D+');

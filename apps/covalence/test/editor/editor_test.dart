@@ -407,6 +407,17 @@ void main() {
       expect(editor.warnings.single.atomId, 1);
     });
 
+    test('gives hydrogens first when the label draws them first', () {
+      final editor = chainEnd();
+
+      editor.setAtomLabel(0, 'O');
+
+      expect(editor.labelText(0), 'HO');
+      final before = editor.molecule;
+      expect(editor.setAtomLabel(0, 'HO'), isTrue);
+      expect(editor.molecule, same(before));
+    });
+
     test('an element replaces an alias again', () {
       final editor = chainEnd()..setAtomLabel(1, 'COOH');
 

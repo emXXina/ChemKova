@@ -239,7 +239,7 @@ final class Editor {
 
   /// The part of the label centred on the atom: the element symbol, or the
   /// first run of letters of free text, such as "COOH" or "CF" of "CF3".
-  String labelLead(int atomId) => fullLabel(_molecule, atomId).spans.first.text;
+  String labelLead(int atomId) => fullLabel(_molecule, atomId).lead.text;
 
   /// The label as typed text, such as "CH2", even for atoms drawn without one.
   /// Hydrogens fixed at zero read "H0", although the drawing leaves them out,
