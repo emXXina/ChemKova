@@ -1,0 +1,86 @@
+import 'dart:math' as math;
+
+import 'acs_style.dart';
+import 'drawing.dart';
+
+/// Measures a label span in points. Only the UI knows the font, so it passes
+/// the widths the screen uses, and exports place labels where it draws them.
+typedef SpanWidth = double Function(LabelSpan span);
+
+/// What exports show of a drawing, and the box around it in points.
+/// Highlights and warnings are left out.
+final class ExportLayout {
+  ExportLayout._(this.ops, this.left, this.top, this.right, this.bottom);
+
+  factory ExportLayout(List<DrawOp> drawing, SpanWidth widthOf) {
+    final ops = [
+      for (final op in drawing)
+        if (_isExported(op)) op,
+    ];
+    var left = double.infinity;
+    var top = double.infinity;
+    var right = double.negativeInfinity;
+    var bottom = double.negativeInfinity;
+    void include(double x1, double y1, double x2, double y2) {
+      left = math.min(left, x1);
+      top = math.min(top, y1);
+      right = math.max(right, x2);
+      bottom = math.max(bottom, y2);
+    }
+
+    for (final op in ops) {
+      if (op case LineOp(:final from, :final to, :final width)) {
+        include(
+          math.min(from.x, to.x) - width / 2,
+          math.min(from.y, to.y) - width / 2,
+          math.max(from.x, to.x) + width / 2,
+          math.max(from.y, to.y) + width / 2,
+        );
+      } else if (op case LabelOp(:final anchor, :final spans) && final label) {
+        final widths = [for (final span in spans) widthOf(span)];
+        final lefts = spanLefts(label, widths);
+        final drop = spans.any((span) => span.subscript)
+            ? AcsStyle.fontSize * LabelLayout.subscriptDrop
+            : 0.0;
+        include(
+          lefts.first,
+          anchor.y - AcsStyle.fontSize / 2,
+          lefts.last + widths.last,
+          anchor.y + AcsStyle.fontSize / 2 + drop,
+        );
+      }
+    }
+    if (left > right) left = top = right = bottom = 0;
+    return ExportLayout._(
+      ops,
+      left - margin,
+      top - margin,
+      right + margin,
+      bottom + margin,
+    );
+  }
+
+  /// Room around the drawing, so viewers that clip to the image don't cut off
+  /// round line caps or the edges of letters.
+  static const margin = 2.0;
+
+  /// Only [LineOp]s and [LabelOp]s, in drawing order.
+  final List<DrawOp> ops;
+
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+
+  double get width => right - left;
+
+  double get height => bottom - top;
+
+  static bool _isExported(DrawOp op) => switch (op) {
+    LineOp() || LabelOp() => true,
+    ValenceWarningOp() ||
+    AtomHighlightOp() ||
+    BondHighlightOp() ||
+    HoverLabelOp() => false,
+  };
+}

@@ -34,6 +34,10 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
 
+  // Puts images on the clipboard, which Flutter can only give text.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      clipboard_channel_;
+
   // Whether the window was maximized when it was last closed.
   bool show_maximized_ = false;
 };

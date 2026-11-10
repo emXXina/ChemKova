@@ -15,6 +15,7 @@ import '../editor/renderer.dart';
 import '../editor/settings.dart';
 import '../editor/svg_export.dart';
 import '../editor/warnings.dart';
+import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'session_store.dart';
@@ -517,6 +518,10 @@ class _EditorScreenState extends State<EditorScreen> {
             child: const Text('$_svgLabel (.$_svgExtension)'),
           ),
           SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, _copyImage),
+            child: const Text('Image (copy to clipboard)'),
+          ),
+          SimpleDialogOption(
             onPressed: () => Navigator.pop(context, _copySmiles),
             child: const Text('SMILES (copy to clipboard)'),
           ),
@@ -524,6 +529,16 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     await export?.call();
+  }
+
+  Future<void> _copyImage() async {
+    try {
+      await copyDrawingAsImage(renderMolecule(_editor.molecule));
+    } on MissingPluginException {
+      _showMessage('Copying images isn\'t available on this system yet.');
+    } on PlatformException catch (error) {
+      _showMessage('Couldn\'t copy the image: ${error.message}');
+    }
   }
 
   /// Free-text labels go in as their element, as the warnings explain.

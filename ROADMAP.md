@@ -7,9 +7,9 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Copy the drawing to the clipboard as EMF and PNG, for pasting into Word and PowerPoint. Flutter's clipboard only takes text on Windows, so the runner needs a method channel for it, like the window title
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
 - [ ] Export As → PDF
+- [ ] Export As → PNG
 - [ ] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter
 - [ ] Positive and negative charges on atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
@@ -37,7 +37,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ### Files and export
 
-- [ ] Export As → PNG and JPG
+- [ ] Export As → JPG
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
 - [ ] Expand common abbreviations such as COOH, OMe or Ph into atoms in exports such as SMILES, which currently write the atom's element instead
 - [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
@@ -69,10 +69,12 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - After closing several Covalence windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
+- Export As → Image (copy to clipboard) only works on Windows so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, SVG and PNG on Linux, and PNG on mobile and the web, since EMF is Windows-only.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
 
+- [x] Export As → Image (copy to clipboard): an EMF, which Word and PowerPoint paste as a vector image, and a 300 dpi PNG for programs that only take pictures
 - [x] Export As → SVG, sized in points so the ACS sizes hold in documents, with labels placed by the screen's font measurements
 - [x] Export As → SMILES (copy to clipboard), for use from Python
 - [x] Change elements with the keyboard: hover over an atom and press C, H, N, O, S, P, F or I, or B for Br and L for Cl

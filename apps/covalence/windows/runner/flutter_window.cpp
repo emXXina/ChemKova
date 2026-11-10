@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "clipboard_image.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "window_placement.h"
 
@@ -54,6 +55,39 @@ bool FlutterWindow::OnCreate() {
         SetWindowText(GetHandle(), wide.c_str());
         result->Success();
       });
+
+  clipboard_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "covalence/clipboard",
+          &flutter::StandardMethodCodec::GetInstance());
+  clipboard_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto* arguments =
+            std::get_if<flutter::EncodableMap>(call.arguments());
+        if (call.method_name() != "copyImage" || arguments == nullptr) {
+          result->NotImplemented();
+          return;
+        }
+        auto bytes = [arguments](const char* key) {
+          auto entry = arguments->find(flutter::EncodableValue(key));
+          return entry == arguments->end()
+                     ? nullptr
+                     : std::get_if<std::vector<uint8_t>>(&entry->second);
+        };
+        const auto* emf = bytes("emf");
+        const auto* png = bytes("png");
+        if (emf == nullptr || png == nullptr) {
+          result->Error("bad_arguments", "The image is missing.");
+          return;
+        }
+        if (auto error = CopyImageToClipboard(GetHandle(), *emf, *png)) {
+          result->Error("clipboard", *error);
+          return;
+        }
+        result->Success();
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -74,6 +108,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   window_channel_ = nullptr;
+  clipboard_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

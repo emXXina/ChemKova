@@ -7,6 +7,7 @@ import 'package:covalence/src/editor/settings.dart';
 import 'package:covalence/src/editor/warnings.dart';
 import 'package:covalence/src/ui/session_store.dart';
 import 'package:covalence/src/ui/settings_store.dart';
+import 'package:covalence/src/ui/clipboard_image.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
@@ -121,6 +122,7 @@ void main() {
 
     expect(find.text('Molfile (.mol)'), findsOneWidget);
     expect(find.text('SVG image (.svg)'), findsOneWidget);
+    expect(find.text('Image (copy to clipboard)'), findsOneWidget);
     expect(find.text('SMILES (copy to clipboard)'), findsOneWidget);
   });
 
@@ -185,6 +187,45 @@ void main() {
       expect(find.byType(SimpleDialog), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
       expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('Export As copies the drawing as an EMF and a PNG image', (
+      tester,
+    ) async {
+      Map<Object?, Object?>? image;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(clipboardChannel, (call) async {
+            if (call.method == 'copyImage') {
+              image = call.arguments as Map<Object?, Object?>;
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(clipboardChannel, null),
+      );
+      await drawEthane(tester);
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Image (copy to clipboard)'));
+      // Drawing the PNG takes real time, which pumping doesn't give, and the
+      // code around it only runs while pumping.
+      for (var i = 0; i < 100 && image == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      final emf = image!['emf']! as Uint8List;
+      final png = image!['png']! as Uint8List;
+      expect(String.fromCharCodes(emf.sublist(40, 44)), ' EMF');
+      expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('free-text labels go in as their element', (tester) async {
