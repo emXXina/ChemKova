@@ -72,4 +72,18 @@ void main() {
     expect(svg, isNot(contains('<text')));
     expect(svg, contains('viewBox="-2 -2 4 4"'));
   });
+
+  test('fills a white background only when asked', () {
+    const line = LineOp(Point2(0, 0), Point2(14.4, 0));
+
+    expect(writeSvg([line], widthOf), isNot(contains('<rect')));
+    final svg = writeSvg([line], widthOf, whiteBackground: true);
+
+    // Exactly the viewBox, drawn first, so everything else is on top.
+    expect(
+      svg,
+      contains('<rect x="-2.3" y="-2.3" width="19" height="4.6" fill="#fff"/>'),
+    );
+    expect(svg.indexOf('<rect'), lessThan(svg.indexOf('<line')));
+  });
 }

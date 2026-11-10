@@ -11,13 +11,27 @@ import 'export_layout.dart';
 /// Labels use Helvetica, one of the fonts every PDF reader has built in, so
 /// nothing needs embedding. Its letters are as wide as Arial's, which
 /// [widthOf] measures, so they sit where the screen draws them.
-Uint8List writePdf(List<DrawOp> drawing, SpanWidth widthOf) {
+///
+/// The page is transparent unless [whiteBackground]: readers show it white,
+/// but documents it's placed in show through.
+Uint8List writePdf(
+  List<DrawOp> drawing,
+  SpanWidth widthOf, {
+  bool whiteBackground = false,
+}) {
   final layout = ExportLayout(drawing, widthOf);
   // PDF's y axis points up, from the bottom of the page.
   String x(double points) => formatPoints(points - layout.left);
   String y(double points) => formatPoints(layout.bottom - points);
 
   final content = StringBuffer();
+  if (whiteBackground) {
+    // Filled white, then back to black for the labels.
+    content.writeln(
+      '1 g 0 0 ${formatPoints(layout.width)} ${formatPoints(layout.height)} '
+      're f 0 g',
+    );
+  }
   final lines = layout.ops.whereType<LineOp>();
   if (lines.isNotEmpty) {
     content.writeln('0 G 1 J 1 j'); // Black, with round caps and joins.

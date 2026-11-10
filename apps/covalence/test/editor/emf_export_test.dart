@@ -114,4 +114,27 @@ void main() {
     final advance = int32(subscript, int32(subscript, 72));
     expect(advance, 148); // 4.2 points
   });
+
+  test('fills a white background only when asked', () {
+    const line = LineOp(Point2(0, 0), Point2(72, 0));
+    const rectangle = 43;
+
+    final plain = recordsOf(writeEmf([line], widthOf));
+    expect(plain.where((record) => record.type == rectangle), isEmpty);
+
+    final records = recordsOf(writeEmf([line], widthOf, whiteBackground: true));
+    final fill = records.singleWhere((record) => record.type == rectangle);
+    // The frame is 2702 units wide; GDI leaves out the last unit.
+    expect(int32(fill, 16), 2703);
+    expect(
+      records.indexOf(fill),
+      lessThan(records.indexWhere((r) => r.type == moveTo)),
+    );
+    // The stock white brush and null pen, selected without creating them.
+    final selected = [
+      for (final record in records.where((record) => record.type == 37))
+        record.data.getUint32(8, Endian.little),
+    ];
+    expect(selected.take(2), [0x80000000, 0x80000008]);
+  });
 }

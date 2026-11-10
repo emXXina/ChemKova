@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence/main.dart';
@@ -162,6 +163,43 @@ void main() {
     expect(find.byType(Dialog), findsOneWidget);
   });
 
+  testWidgets('Export As remembers the background for images', (
+    tester,
+  ) async {
+    final settings = MemorySettingsStore();
+    await tester.pumpWidget(CovalenceApp(settingsStore: settings));
+    Future<void> openExportAs() async {
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+    }
+
+    bool white() => tester
+        .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+        .selected
+        .single;
+
+    await openExportAs();
+    expect(white(), isFalse);
+    await tester.tap(find.text('White background'));
+    await tester.pumpAndSettle();
+    expect(white(), isTrue);
+    expect(settings.settings.whiteExportBackground, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    await openExportAs();
+    expect(white(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    // Another window switched back to transparent.
+    settings.settings = const Settings();
+    await openExportAs();
+    expect(white(), isFalse);
+  });
+
   testWidgets('Export As shows that there is more in a small window', (
     tester,
   ) async {
@@ -227,8 +265,13 @@ void main() {
     );
 
     /// Ethane, drawn by placing an atom and clicking it.
-    Future<void> drawEthane(WidgetTester tester) async {
-      await tester.pumpWidget(const CovalenceApp());
+    Future<void> drawEthane(
+      WidgetTester tester, {
+      Settings settings = const Settings(),
+    }) async {
+      await tester.pumpWidget(
+        CovalenceApp(settingsStore: MemorySettingsStore(settings)),
+      );
       final centre = tester.getCenter(find.byType(DrawingCanvas));
       await click(tester, centre);
       await click(tester, centre);
@@ -255,9 +298,8 @@ void main() {
       expect(windowTitle, unsavedTitle);
     });
 
-    testWidgets('Export As copies the drawing as an EMF and a PNG image', (
-      tester,
-    ) async {
+    /// What Export As → Copy image gives the clipboard channel.
+    Future<Map<Object?, Object?>> copyImage(WidgetTester tester) async {
       Map<Object?, Object?>? image;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(clipboardChannel, (call) async {
@@ -270,7 +312,6 @@ void main() {
         () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(clipboardChannel, null),
       );
-      await drawEthane(tester);
       await tester.tap(find.text('File'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Export As…'));
@@ -286,12 +327,47 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
+      return image!;
+    }
 
-      final emf = image!['emf']! as Uint8List;
-      final png = image!['png']! as Uint8List;
+    /// The types of the records in [emf], in order.
+    List<int> recordTypes(Uint8List emf) {
+      final data = ByteData.sublistView(emf);
+      return [
+        for (var offset = 0; offset < emf.length;
+            offset += data.getUint32(offset + 4, Endian.little))
+          data.getUint32(offset, Endian.little),
+      ];
+    }
+
+    const emfRectangle = 43;
+
+    testWidgets('Export As copies the drawing as an EMF and a PNG image', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+
+      final image = await copyImage(tester);
+
+      final emf = image['emf']! as Uint8List;
+      final png = image['png']! as Uint8List;
       expect(String.fromCharCodes(emf.sublist(40, 44)), ' EMF');
       expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      expect(recordTypes(emf), isNot(contains(emfRectangle)));
       expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the image gets a white background when that is set', (
+      tester,
+    ) async {
+      await drawEthane(
+        tester,
+        settings: const Settings(whiteExportBackground: true),
+      );
+
+      final image = await copyImage(tester);
+
+      expect(recordTypes(image['emf']! as Uint8List), contains(emfRectangle));
     });
 
     testWidgets('free-text labels go in as their element', (tester) async {

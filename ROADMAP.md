@@ -77,6 +77,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 9 November 2026
 
+- [x] A remembered toggle in Export As between Transparent background and White background, for dark slides, chats in dark mode and uploads that expect an opaque picture; images are transparent otherwise
 - [x] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter; an emptied label, on Enter too, leaves the atom as it was
 - [x] Export As → Save PNG image…: 300 dpi with a transparent background, painted like the screen
 - [x] Export As → Save PDF…: one page cropped to the drawing, in vectors at ACS sizes, with labels in Helvetica, which every PDF reader has built in

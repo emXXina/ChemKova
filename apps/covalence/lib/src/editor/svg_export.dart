@@ -3,7 +3,12 @@ import 'export_layout.dart';
 
 /// An SVG image of [drawing], sized in points like the page, so it keeps the
 /// ACS sizes when placed in a document. Highlights and warnings are left out.
-String writeSvg(List<DrawOp> drawing, SpanWidth widthOf) {
+/// It's transparent unless [whiteBackground].
+String writeSvg(
+  List<DrawOp> drawing,
+  SpanWidth widthOf, {
+  bool whiteBackground = false,
+}) {
   final layout = ExportLayout(drawing, widthOf);
   final lines = layout.ops.whereType<LineOp>().toList();
   final labels = [
@@ -20,6 +25,12 @@ String writeSvg(List<DrawOp> drawing, SpanWidth widthOf) {
       'viewBox="${formatPoints(layout.left)} ${formatPoints(layout.top)} '
       '$width $height">',
     );
+  if (whiteBackground) {
+    svg.writeln(
+      '<rect x="${formatPoints(layout.left)}" y="${formatPoints(layout.top)}" '
+      'width="$width" height="$height" fill="#fff"/>',
+    );
+  }
   if (lines.isNotEmpty) {
     svg.writeln('<g stroke="#000" stroke-linecap="round" fill="none">');
     for (final line in lines) {

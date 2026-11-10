@@ -5,13 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('round-trips every setting', () {
-    const settings = Settings(askAboutUnsavedChangesWhenClosing: true);
-
-    expect(Settings.decode(settings.encode()), settings);
+    for (final settings in const [
+      Settings(askAboutUnsavedChangesWhenClosing: true),
+      Settings(whiteExportBackground: true),
+    ]) {
+      expect(Settings.decode(settings.encode()), settings);
+    }
   });
 
-  test('the defaults close without asking', () {
+  test('the defaults close without asking and export transparently', () {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
+    expect(const Settings().whiteExportBackground, isFalse);
   });
 
   test('a missing or damaged setting keeps its default', () {
@@ -20,6 +24,7 @@ void main() {
         'format': 'covalence-settings',
         'version': 1,
         'askAboutUnsavedChangesWhenClosing': ?value,
+        'whiteExportBackground': ?value,
       });
 
       expect(Settings.decode(text), const Settings());

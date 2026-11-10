@@ -12,7 +12,13 @@ import 'export_layout.dart';
 /// hundredths of a millimetre, the unit of the image's frame: the header
 /// describes a reference device with one pixel per 0.01 mm, so the default
 /// mapping needs no scaling records.
-Uint8List writeEmf(List<DrawOp> drawing, SpanWidth widthOf) {
+///
+/// It's transparent unless [whiteBackground].
+Uint8List writeEmf(
+  List<DrawOp> drawing,
+  SpanWidth widthOf, {
+  bool whiteBackground = false,
+}) {
   final layout = ExportLayout(drawing, widthOf);
   int x(double points) => ((points - layout.left) * _unitsPerPoint).round();
   int y(double points) => ((points - layout.top) * _unitsPerPoint).round();
@@ -31,6 +37,19 @@ Uint8List writeEmf(List<DrawOp> drawing, SpanWidth widthOf) {
     ..add(_setBkMode, [_transparent])
     ..add(_setTextAlign, [_baselineLeft])
     ..add(_setTextColor, [_black]);
+  if (whiteBackground) {
+    // GDI leaves out a rectangle's right and bottom edges, so it reaches one
+    // unit further to cover the frame.
+    records
+      ..add(_selectObject, [_stockWhiteBrush])
+      ..add(_selectObject, [_stockNullPen])
+      ..add(_rectangle, [
+        0,
+        0,
+        length(layout.width) + 1,
+        length(layout.height) + 1,
+      ]);
+  }
 
   int? selectedPen;
   int? selectedFont;
@@ -91,10 +110,16 @@ const _setTextAlign = 22;
 const _setTextColor = 24;
 const _moveToEx = 27;
 const _selectObject = 37;
+const _rectangle = 43;
 const _lineTo = 54;
 const _extCreateFontIndirectW = 82;
 const _extTextOutW = 84;
 const _extCreatePen = 95;
+
+/// Stock objects, which records select by these indexes without creating
+/// them.
+const _stockWhiteBrush = 0x80000000;
+const _stockNullPen = 0x80000008;
 
 const _transparent = 1;
 const _baselineLeft = 24;
@@ -146,10 +171,12 @@ List<int> _textOut(int x, int baseline, List<int> advances, String text) {
   return body.buffer.asUint8List();
 }
 
+/// Signed or not, as stock object indexes such as 0x80000000 don't fit an
+/// int32.
 List<int> _int32s(List<int> values) {
   final data = ByteData(4 * values.length);
   for (final (i, value) in values.indexed) {
-    data.setInt32(4 * i, value, Endian.little);
+    data.setUint32(4 * i, value & 0xFFFFFFFF, Endian.little);
   }
   return data.buffer.asUint8List();
 }

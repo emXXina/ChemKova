@@ -361,8 +361,15 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) async {
-    final settings = _settings.copyWith(askAboutUnsavedChangesWhenClosing: ask);
+  Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) =>
+      _changeSettings(
+        _settings.copyWith(askAboutUnsavedChangesWhenClosing: ask),
+      );
+
+  Future<void> _setWhiteExportBackground(bool white) =>
+      _changeSettings(_settings.copyWith(whiteExportBackground: white));
+
+  Future<void> _changeSettings(Settings settings) async {
     setState(() => _settings = settings);
     try {
       await widget.settingsStore?.save(settings);
@@ -507,9 +514,16 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Each option says what it's for first, and then what exactly it makes,
   /// for people who want to know.
   Future<void> _exportAs() async {
+    // Another window may have changed the background since.
+    await _reloadSettings();
+    if (!mounted) return;
     final export = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) => _ExportDialog(
+        footer: _ExportBackgroundToggle(
+          white: _settings.whiteExportBackground,
+          onChanged: _setWhiteExportBackground,
+        ),
         children: [
           const _ExportSection('For documents and slides'),
           _ExportOption(
@@ -579,7 +593,10 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _copyImage() async {
     try {
-      await copyDrawingAsImage(renderMolecule(_editor.molecule));
+      await copyDrawingAsImage(
+        renderMolecule(_editor.molecule),
+        whiteBackground: _settings.whiteExportBackground,
+      );
     } on MissingPluginException {
       _showMessage('Copying images isn\'t available on this system yet.');
     } on PlatformException catch (error) {
@@ -610,6 +627,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final pdf = writePdf(
       renderMolecule(_editor.molecule),
       DrawingPainter.spanWidth,
+      whiteBackground: _settings.whiteExportBackground,
     );
     await _writeBytes(path, pdf);
   }
@@ -617,7 +635,11 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _exportPng() async {
     final path = await _askForPath(_pngLabel, _pngExtension, 'Export');
     if (path == null) return;
-    await _writeBytes(path, await writePng(renderMolecule(_editor.molecule)));
+    final png = await writePng(
+      renderMolecule(_editor.molecule),
+      whiteBackground: _settings.whiteExportBackground,
+    );
+    await _writeBytes(path, png);
   }
 
   Future<void> _exportSvg() async {
@@ -626,6 +648,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final svg = writeSvg(
       renderMolecule(_editor.molecule),
       DrawingPainter.spanWidth,
+      whiteBackground: _settings.whiteExportBackground,
     );
     await _write(path, svg);
   }
@@ -790,8 +813,10 @@ enum _CloseChoice { save, discard, cancel }
 /// don't fit, the bottom edge fades out with a ⌄ button on it until the end
 /// is reached, so it's clear that there's more; the button scrolls down.
 class _ExportDialog extends StatefulWidget {
-  const _ExportDialog({required this.children});
+  const _ExportDialog({required this.footer, required this.children});
 
+  /// Below the options, outside their scroll area, so it's always in view.
+  final Widget footer;
   final List<Widget> children;
 
   @override
@@ -899,7 +924,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                           ).createShader(bounds),
                           child: SingleChildScrollView(
                             controller: _scroll,
-                            padding: const EdgeInsets.fromLTRB(0, 12, 0, 16),
+                            padding: const EdgeInsets.fromLTRB(0, 12, 0, 8),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -947,10 +972,63 @@ class _ExportDialogState extends State<_ExportDialog> {
               ),
             ),
           ),
+          widget.footer,
         ],
       ),
     );
   }
+}
+
+/// Fixed rather than as wide as a row's text, so the popup keeps its width
+/// when details open, and narrower only in small windows.
+double _exportRowWidth(BuildContext context) {
+  const width = 440.0;
+  // The dialog's insets of 40 on each side, and some room to spare.
+  const dialogMargins = 112.0;
+  final available = MediaQuery.sizeOf(context).width - dialogMargins;
+  return available < width ? available : width;
+}
+
+/// Chooses between a transparent and a white background for image exports,
+/// a setting that changes at once. It keeps its own state, because the
+/// dialog isn't rebuilt when the setting changes.
+class _ExportBackgroundToggle extends StatefulWidget {
+  const _ExportBackgroundToggle({required this.white, required this.onChanged});
+
+  final bool white;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  State<_ExportBackgroundToggle> createState() =>
+      _ExportBackgroundToggleState();
+}
+
+class _ExportBackgroundToggleState extends State<_ExportBackgroundToggle> {
+  late var _white = widget.white;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: _exportRowWidth(context),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      // The segments name the background themselves, so no label is needed.
+      child: Center(
+        child: SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('Transparent background')),
+            ButtonSegment(value: true, label: Text('White background')),
+          ],
+          selected: {_white},
+          onSelectionChanged: (selection) {
+            setState(() => _white = selection.single);
+            widget.onChanged(_white);
+          },
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        ),
+      ),
+    ),
+  );
 }
 
 class _ExportSection extends StatelessWidget {
@@ -998,11 +1076,6 @@ class _ExportOption extends StatefulWidget {
 class _ExportOptionState extends State<_ExportOption> {
   var _showsDetails = false;
 
-  /// Fixed rather than as wide as the title, so the popup keeps its width
-  /// when details open, and narrower only in small windows.
-  static const _width = 440.0;
-  /// The dialog's insets of 40 on each side, and some room to spare.
-  static const _dialogMargins = 112.0;
   static const _radius = BorderRadius.all(Radius.circular(8));
 
   /// Holds the title, and the leading icon and ⓘ button centred on it.
@@ -1012,9 +1085,8 @@ class _ExportOptionState extends State<_ExportOption> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final available = MediaQuery.sizeOf(context).width - _dialogMargins;
     return SizedBox(
-      width: available < _width ? available : _width,
+      width: _exportRowWidth(context),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
         child: Material(

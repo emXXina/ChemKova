@@ -7,7 +7,10 @@ const settingsFormatVersion = 1;
 /// Preferences shared by every Covalence window of a user, unlike the
 /// session, which each window has for itself.
 final class Settings {
-  const Settings({this.askAboutUnsavedChangesWhenClosing = false});
+  const Settings({
+    this.askAboutUnsavedChangesWhenClosing = false,
+    this.whiteExportBackground = false,
+  });
 
   /// Covalence normally closes without asking, because it reopens with the
   /// unsaved changes. Some people would rather decide themselves, and some
@@ -15,25 +18,37 @@ final class Settings {
   /// profile at logout.
   final bool askAboutUnsavedChangesWhenClosing;
 
-  Settings copyWith({bool? askAboutUnsavedChangesWhenClosing}) => Settings(
+  /// Image exports are transparent by default, which suits white pages. On
+  /// dark slides, in chats in dark mode, or for uploads that expect an opaque
+  /// picture, black bonds need a white background behind them.
+  final bool whiteExportBackground;
+
+  Settings copyWith({
+    bool? askAboutUnsavedChangesWhenClosing,
+    bool? whiteExportBackground,
+  }) => Settings(
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
         this.askAboutUnsavedChangesWhenClosing,
+    whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
   );
 
   @override
   bool operator ==(Object other) =>
       other is Settings &&
       other.askAboutUnsavedChangesWhenClosing ==
-          askAboutUnsavedChangesWhenClosing;
+          askAboutUnsavedChangesWhenClosing &&
+      other.whiteExportBackground == whiteExportBackground;
 
   @override
-  int get hashCode => askAboutUnsavedChangesWhenClosing.hashCode;
+  int get hashCode =>
+      Object.hash(askAboutUnsavedChangesWhenClosing, whiteExportBackground);
 
   String encode() => jsonEncode({
     'format': 'covalence-settings',
     'version': settingsFormatVersion,
     'askAboutUnsavedChangesWhenClosing': askAboutUnsavedChangesWhenClosing,
+    'whiteExportBackground': whiteExportBackground,
   });
 
   /// Throws a [FormatException] if [text] isn't Covalence settings or was
@@ -60,12 +75,18 @@ final class Settings {
       );
     }
     const defaults = Settings();
+    // Settings added later are simply missing from older files, so they
+    // need no new version.
     return Settings(
       askAboutUnsavedChangesWhenClosing:
           switch (document['askAboutUnsavedChangesWhenClosing']) {
             final bool value => value,
             _ => defaults.askAboutUnsavedChangesWhenClosing,
           },
+      whiteExportBackground: switch (document['whiteExportBackground']) {
+        final bool value => value,
+        _ => defaults.whiteExportBackground,
+      },
     );
   }
 }

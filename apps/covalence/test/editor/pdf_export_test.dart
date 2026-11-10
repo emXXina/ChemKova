@@ -92,4 +92,14 @@ void main() {
 
     expect(text, contains(r'(\(R\)\\?) Tj'));
   });
+
+  test('fills a white background only when asked', () {
+    const line = LineOp(Point2(0, 0), Point2(14.4, 0));
+
+    expect(textOf(writePdf([line], widthOf)), isNot(contains(' re f')));
+    final text = textOf(writePdf([line], widthOf, whiteBackground: true));
+
+    // The whole page, before the line, and back to black after.
+    expect(text, contains('1 g 0 0 19 4.6 re f 0 g\n0 G'));
+  });
 }

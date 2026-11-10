@@ -10,15 +10,22 @@ import 'drawing_painter.dart';
 const pngDotsPerInch = 300.0;
 
 /// A PNG of [drawing] at [pngDotsPerInch], cropped like the other exports,
-/// on a transparent background. It's painted by the screen's painter, so it
-/// looks like the screen. Highlights and warnings are left out.
-Future<Uint8List> writePng(List<DrawOp> drawing) async {
+/// on a transparent background unless [whiteBackground]. It's painted by the
+/// screen's painter, so it looks like the screen. Highlights and warnings are
+/// left out.
+Future<Uint8List> writePng(
+  List<DrawOp> drawing, {
+  bool whiteBackground = false,
+}) async {
   final layout = ExportLayout(drawing, DrawingPainter.spanWidth);
   const pixelsPerPoint = pngDotsPerInch / 72;
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder)
     ..scale(pixelsPerPoint)
     ..translate(-layout.left, -layout.top);
+  if (whiteBackground) {
+    canvas.drawColor(const ui.Color(0xFFFFFFFF), ui.BlendMode.src);
+  }
   // Scaled already, so the painter's own scale stays at 1.
   DrawingPainter(layout.ops, 1).paint(canvas, ui.Size.zero);
   final picture = recorder.endRecording();
