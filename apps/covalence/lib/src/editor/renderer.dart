@@ -12,9 +12,10 @@ import 'warnings.dart';
 /// short of atom labels.
 const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 
-/// [withoutLabelOf] leaves out that atom's label, because a preview of the
-/// label being typed is drawn instead.
-List<DrawOp> renderMolecule(Molecule molecule, {int? withoutLabelOf}) {
+/// [editedAtomId] leaves out that atom's label, because a preview of the
+/// label being typed is drawn instead, and its warning, whose highlight
+/// would fit the old label rather than the preview.
+List<DrawOp> renderMolecule(Molecule molecule, {int? editedAtomId}) {
   final positions = {
     for (final MapEntry(:key, :value) in molecule.atoms.entries)
       key: modelToPage(value.position),
@@ -25,16 +26,17 @@ List<DrawOp> renderMolecule(Molecule molecule, {int? withoutLabelOf}) {
   };
   return [
     for (final warning in findWarnings(molecule))
-      ValenceWarningOp(
-        AtomFrame(
-          positions[warning.atomId]!,
-          atomLabel(molecule, warning.atomId),
+      if (warning.atomId != editedAtomId)
+        ValenceWarningOp(
+          AtomFrame(
+            positions[warning.atomId]!,
+            atomLabel(molecule, warning.atomId),
+          ),
         ),
-      ),
     for (final bond in molecule.bonds.values)
       ..._bondLines(molecule, bond, positions, labelled),
     for (final id in labelled)
-      if (id != withoutLabelOf) atomLabel(molecule, id)!,
+      if (id != editedAtomId) atomLabel(molecule, id)!,
   ];
 }
 

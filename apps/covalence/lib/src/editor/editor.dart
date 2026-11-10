@@ -116,7 +116,7 @@ final class Editor {
         AtomHighlightOp(AtomFrame(label.anchor, shown)),
       for (final op in renderMolecule(
         _pendingMolecule(),
-        withoutLabelOf: atomId,
+        editedAtomId: atomId,
       ))
         if (showWarnings || op is! ValenceWarningOp) op,
       if (typed) drawnBefore ? label : HoverLabelOp(label),

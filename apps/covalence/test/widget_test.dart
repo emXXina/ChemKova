@@ -387,16 +387,22 @@ void main() {
       expect(find.textContaining('"COOH" isn\'t an element'), findsOneWidget);
     });
 
-    testWidgets('an empty label keeps the field open', (tester) async {
+    testWidgets('Enter on an emptied label leaves the atom as it was', (
+      tester,
+    ) async {
       final atom = await placeAtom(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      final before = editor.molecule;
       await holdOn(tester, atom);
 
       await tester.enterText(find.byType(TextField), '');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
-      expect(find.byType(TextField), findsOneWidget);
-      expect(find.text('Enter a label'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(editor.molecule, same(before));
     });
 
     testWidgets('impossible hydrogens are explained below the canvas', (
@@ -584,6 +590,49 @@ void main() {
         .widget<DrawingCanvas>(find.byType(DrawingCanvas))
         .editor
         .molecule;
+
+    testWidgets('clicking away keeps the typed label, like Enter', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), 'O');
+
+      await click(tester, atom + const Offset(200, 100));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      // The click only closed the label, without placing an atom.
+      expect(drawnMolecule(tester).atoms, hasLength(1));
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'O');
+    });
+
+    testWidgets('clicking a menu keeps the typed label too', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), 'N');
+
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'N');
+    });
+
+    testWidgets('clicking away from an emptied label changes nothing', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      final before = drawnMolecule(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), '');
+
+      await click(tester, atom + const Offset(200, 100));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(drawnMolecule(tester), same(before));
+    });
 
     testWidgets('the label popup deletes its atom', (tester) async {
       final atom = await placeAtom(tester);

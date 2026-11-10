@@ -77,7 +77,14 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
   /// The bond whose popup is open, offering its orders and Delete.
   int? _editedBondId;
   final _labelController = _LabelEditingController();
-  String? _labelError;
+
+  /// The label field and its trash can, so clicks on either don't count as
+  /// clicking away.
+  final _labelTapGroup = Object();
+
+  /// The press that clicked away from the label field and applied it. The
+  /// canvas may hear of it after the field, and then it mustn't draw too.
+  int? _clickedAwayPointer;
 
   late final AppLifecycleListener _lifecycle;
   DateTime? _activatedAt;
@@ -126,7 +133,12 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       return;
     }
     if (_isActivationClick || widget.isInputBlocked()) return;
-    if (_editedAtomId != null || _editedBondId != null) {
+    if (event.pointer == _clickedAwayPointer) return;
+    if (_editedAtomId != null) {
+      _applyLabel();
+      return;
+    }
+    if (_editedBondId != null) {
       _stopEditing();
       return;
     }
@@ -188,7 +200,11 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     if (_activePointer != null) return;
     _lastClick = null;
     final wasEditing = _editedAtomId != null || _editedBondId != null;
-    if (wasEditing) _stopEditing();
+    if (_editedAtomId != null) {
+      _applyLabel();
+    } else if (wasEditing) {
+      _stopEditing();
+    }
     final (:atomId, :bondId) = _editor.itemAt(_toPage(event.localPosition));
     if (atomId != null) {
       _startEditing(atomId);
@@ -247,10 +263,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       text: text,
       selection: TextSelection(baseOffset: 0, extentOffset: text.length),
     );
-    setState(() {
-      _editedAtomId = atomId;
-      _labelError = null;
-    });
+    setState(() => _editedAtomId = atomId);
     widget.onChanged();
   }
 
@@ -284,13 +297,12 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _applyLabel(String text) {
+  /// For Enter and clicking away. Empty text leaves the atom as it was, as
+  /// Esc does, rather than holding the user in the field with an error.
+  void _applyLabel() {
     final atomId = _editedAtomId;
     if (atomId == null) return;
-    if (!_editor.setAtomLabel(atomId, text)) {
-      setState(() => _labelError = 'Enter a label');
-      return;
-    }
+    _editor.setAtomLabel(atomId, _labelController.text);
     _stopEditing();
     widget.onChanged();
   }
@@ -360,7 +372,12 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     return _actionBar(
       Offset(position.x, position.y) * _pixelsPerPoint +
           const Offset(0, 0.75 * AcsStyle.fontSize * _pixelsPerPoint),
-      [_deleteAction(() => _deleteAtom(atomId))],
+      [
+        TapRegion(
+          groupId: _labelTapGroup,
+          child: _deleteAction(() => _deleteAtom(atomId)),
+        ),
+      ],
     );
   }
 
@@ -507,11 +524,16 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
                 decoration: InputDecoration(
                   isCollapsed: true,
                   border: InputBorder.none,
-                  errorText: _labelError,
                 ),
                 // The painter redraws the label as it's typed.
                 onChanged: (_) => setState(() {}),
-                onSubmitted: _applyLabel,
+                onSubmitted: (_) => _applyLabel(),
+                groupId: _labelTapGroup,
+                // Anywhere else, on the canvas, a menu or a button.
+                onTapOutside: (event) {
+                  _clickedAwayPointer = event.pointer;
+                  _applyLabel();
+                },
               ),
             ),
           ),

@@ -7,7 +7,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter
 - [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
 - [ ] Positive and negative charges on atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
@@ -78,6 +77,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 9 November 2026
 
+- [x] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter; an emptied label, on Enter too, leaves the atom as it was
 - [x] Export As → Save PNG image…: 300 dpi with a transparent background, painted like the screen
 - [x] Export As → Save PDF…: one page cropped to the drawing, in vectors at ACS sizes, with labels in Helvetica, which every PDF reader has built in
 - [x] Export As → Copy image: an EMF, which Word and PowerPoint paste as a vector image, and a 300 dpi PNG for programs that only take pictures

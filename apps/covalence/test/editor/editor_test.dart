@@ -284,6 +284,16 @@ void main() {
       expect(editor.editingLabelOf(atom, '').whereType<LabelOp>(), isEmpty);
     });
 
+    test('leaves out the warning of the atom being typed', () {
+      final chain = chainOfThree()..setAtomLabel(1, 'F');
+      // F with two bonds has a warning, sized for its old label.
+      expect(chain.drawing.whereType<ValenceWarningOp>(), hasLength(1));
+
+      final typing = chain.editingLabelOf(1, 'CH');
+
+      expect(typing.whereType<ValenceWarningOp>(), isEmpty);
+    });
+
     test('reports no change while over the same atom', () {
       final editor = chainOfThree();
       final atom = positionOf(editor, 1);
