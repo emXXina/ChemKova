@@ -82,6 +82,26 @@ void main() {
       );
     });
 
+    test('says why marks at an atom are left out', () {
+      expect(analyzeStereo(chiralDrawing()).ignoredCentres, isEmpty);
+      expect(
+        analyzeStereo(chiralDrawing(stereo: BondStereo.none)).ignoredCentres,
+        isEmpty,
+      );
+
+      final wavyAndWedge = chiralDrawing(
+        stereo: BondStereo.wavy,
+      ).replaceBond(1, const Bond(0, 2, stereo: BondStereo.wedge));
+      expect(analyzeStereo(wavyAndWedge).ignoredCentres, {
+        0: StereoProblem.wavyBond,
+      });
+
+      final inLine = chiralDrawing()
+          .replaceAtom(2, atom('Cl', 0, -1))
+          .replaceAtom(3, atom('Br', 0, -2));
+      expect(analyzeStereo(inLine).ignoredCentres, {0: StereoProblem.flat});
+    });
+
     test('a plain drawing has no mark', () {
       expect(
         writeSmiles(chiralDrawing(stereo: BondStereo.none)),
@@ -104,6 +124,9 @@ void main() {
         },
       );
       expect(writeSmiles(molecule), isNot(contains('@')));
+      expect(analyzeStereo(molecule).ignoredCentres, {
+        0: StereoProblem.notTetrahedral,
+      });
     });
 
     test('a wedge on a centre with identical neighbours is left out', () {
@@ -121,6 +144,9 @@ void main() {
         },
       );
       expect(writeSmiles(isopropanol), isNot(contains('@')));
+      expect(analyzeStereo(isopropanol).ignoredCentres, {
+        0: StereoProblem.identicalNeighbours,
+      });
     });
 
     test('a wedge and a hash on opposite bonds are left undefined', () {
@@ -140,6 +166,9 @@ void main() {
         },
       );
       expect(writeSmiles(molecule), isNot(contains('@')));
+      expect(analyzeStereo(molecule).ignoredCentres, {
+        0: StereoProblem.contradictoryMarks,
+      });
     });
 
     test('an ordinary tertiary amine is not treated as a centre', () {
@@ -157,6 +186,9 @@ void main() {
         },
       );
       expect(writeSmiles(amine), isNot(contains('@')));
+      expect(analyzeStereo(amine).ignoredCentres, {
+        0: StereoProblem.notTetrahedral,
+      });
     });
   });
 

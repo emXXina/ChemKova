@@ -13,7 +13,7 @@ import 'warnings.dart';
 const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 
 /// [editedAtomId] leaves out that atom's label, because a preview of the
-/// label being typed is drawn instead, and its warning, whose highlight
+/// label being typed is drawn instead, and its warnings, whose highlights
 /// would fit the old label rather than the preview.
 List<DrawOp> renderMolecule(Molecule molecule, {int? editedAtomId}) {
   final positions = {
@@ -27,12 +27,15 @@ List<DrawOp> renderMolecule(Molecule molecule, {int? editedAtomId}) {
   return [
     for (final warning in findWarnings(molecule))
       if (warning.atomId != editedAtomId)
-        ValenceWarningOp(
-          AtomFrame(
-            positions[warning.atomId]!,
-            atomLabel(molecule, warning.atomId),
-          ),
-        ),
+        if (warning.bondIds.isEmpty)
+          ValenceWarningOp(
+            AtomFrame(
+              positions[warning.atomId]!,
+              atomLabel(molecule, warning.atomId),
+            ),
+          )
+        else
+          for (final bondId in warning.bondIds) _bondWarning(molecule, bondId),
     for (final bond in molecule.bonds.values)
       ..._bondLines(molecule, bond, positions, labelled),
     for (final id in labelled)
@@ -52,6 +55,17 @@ const _bondHighlightWidth =
     2 * AcsStyle.bondSpacing + 2 * HighlightLayout.padding;
 
 BondHighlightOp bondHighlight(Molecule molecule, int bondId) {
+  final (from, to) = _band(molecule, bondId);
+  return BondHighlightOp(from, to, _bondHighlightWidth);
+}
+
+BondWarningOp _bondWarning(Molecule molecule, int bondId) {
+  final (from, to) = _band(molecule, bondId);
+  return BondWarningOp(from, to, _bondHighlightWidth);
+}
+
+/// Where a bond's highlight goes: along the bond, stopping short of labels.
+(Point2, Point2) _band(Molecule molecule, int bondId) {
   final bond = molecule.bonds[bondId]!;
   var from = modelToPage(molecule.atoms[bond.begin]!.position);
   var to = modelToPage(molecule.atoms[bond.end]!.position);
@@ -61,7 +75,7 @@ BondHighlightOp bondHighlight(Molecule molecule, int bondId) {
     if (_needsLabel(molecule, bond.begin)) from = from + direction * clearance;
     if (_needsLabel(molecule, bond.end)) to = to - direction * clearance;
   }
-  return BondHighlightOp(from, to, _bondHighlightWidth);
+  return (from, to);
 }
 
 /// Null for atoms drawn without a label, such as carbons with bonds.
@@ -124,7 +138,7 @@ List<LabelSpan> _aliasSpans(String alias) => [
     LabelSpan(match[0]!, subscript: match[0]!.startsWith(RegExp(r'\d'))),
 ];
 
-List<LineOp> _bondLines(
+List<DrawOp> _bondLines(
   Molecule molecule,
   Bond bond,
   Map<int, Point2> positions,
@@ -140,6 +154,18 @@ List<LineOp> _bondLines(
   final endLabelled = labelled.contains(bond.end);
   if (beginLabelled) from = from + direction * _labelClearance;
   if (endLabelled) to = to - direction * _labelClearance;
+
+  if (bond.order == BondOrder.single) {
+    switch (bond.stereo) {
+      case BondStereo.wedge:
+        return [_wedge(from, to, normal)];
+      case BondStereo.hash:
+        return _hashes(from, to, normal);
+      case BondStereo.wavy:
+        return _wave(from, to, normal);
+      case BondStereo.none || BondStereo.crossed:
+    }
+  }
 
   LineOp shifted(double distance, {double inset = 0}) => LineOp(
     from + normal * distance + direction * inset,
@@ -163,6 +189,53 @@ List<LineOp> _bondLines(
         shifted(side * spacing, inset: spacing / math.sqrt(3)),
       ];
   }
+}
+
+/// A wedge points at the stereocentre, its [from] end, and is as wide as a
+/// bold bond at the other, as in ChemDraw's ACS settings.
+PolygonOp _wedge(Point2 from, Point2 to, Point2 normal) {
+  const halfWidth = AcsStyle.boldWidth / 2;
+  return PolygonOp([from, to + normal * halfWidth, to - normal * halfWidth]);
+}
+
+/// Thin lines across the outline a wedge would have, [AcsStyle.hashSpacing]
+/// apart. The widest sits at [to], and none at the point, where it would
+/// only be a dot. Round caps add half a line width at each end, so lines are
+/// shortened by that to keep within the outline.
+List<LineOp> _hashes(Point2 from, Point2 to, Point2 normal) {
+  final length = from.distanceTo(to);
+  final count = math.max(2, (length / AcsStyle.hashSpacing).round());
+  final direction = (to - from).unit;
+  return [
+    for (var i = 1; i <= count; i++)
+      () {
+        final fraction = i / count;
+        final centre = from + direction * (length * fraction);
+        final extent = math.max(
+          AcsStyle.lineWidth,
+          AcsStyle.boldWidth * fraction,
+        );
+        final half = normal * ((extent - AcsStyle.lineWidth) / 2);
+        return LineOp(centre - half, centre + half);
+      }(),
+  ];
+}
+
+/// ACS settings don't size wavy bonds, so these follow ChemDraw's look: a
+/// wave as wide as a wedge's wide end, with crests about a hash spacing
+/// apart. Drawn as short straight pieces, which round caps join smoothly.
+List<LineOp> _wave(Point2 from, Point2 to, Point2 normal) {
+  const amplitude = AcsStyle.boldWidth / 2;
+  const piecesPerHalfWave = 8;
+  final length = from.distanceTo(to);
+  final halfWaves = math.max(2, (length / AcsStyle.hashSpacing).round());
+  final direction = (to - from).unit;
+  final count = halfWaves * piecesPerHalfWave;
+  Point2 at(int i) =>
+      from +
+      direction * (length * i / count) +
+      normal * (amplitude * math.sin(math.pi * i / piecesPerHalfWave));
+  return [for (var i = 0; i < count; i++) LineOp(at(i), at(i + 1))];
 }
 
 /// Puts the second line on the side with more neighbouring atoms, which is

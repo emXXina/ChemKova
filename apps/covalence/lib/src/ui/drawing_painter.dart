@@ -24,8 +24,14 @@ class DrawingPainter extends CustomPainter {
       ..color = Colors.black
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
+    final fill = Paint()..color = Colors.black;
     for (final op in ops) {
       switch (op) {
+        case PolygonOp(:final points):
+          canvas.drawPath(
+            Path()..addPolygon([for (final p in points) _offset(p)], true),
+            fill,
+          );
         case LineOp(:final from, :final to, :final width):
           canvas.drawLine(
             Offset(from.x, from.y),
@@ -42,7 +48,9 @@ class DrawingPainter extends CustomPainter {
         case AtomHighlightOp(:final frame):
           _paintFrame(canvas, frame, _highlightFill);
         case BondHighlightOp(:final from, :final to, :final width):
-          _paintBondHighlight(canvas, from, to, width);
+          _paintBand(canvas, from, to, width, _highlightFill);
+        case BondWarningOp(:final from, :final to, :final width):
+          _paintBand(canvas, from, to, width, _warningFill);
       }
     }
     canvas.restore();
@@ -79,11 +87,12 @@ class DrawingPainter extends CustomPainter {
   /// A band along the bond with the same corners as an atom's frame. It
   /// reaches [width] / 2 past both ends, as far as a round cap would, which
   /// the renderer's clearance from labels allows for.
-  static void _paintBondHighlight(
+  static void _paintBand(
     Canvas canvas,
     Point2 from,
     Point2 to,
     double width,
+    Paint fill,
   ) {
     final start = _offset(from);
     final along = _offset(to) - start;
@@ -100,7 +109,7 @@ class DrawingPainter extends CustomPainter {
         ),
         _cornerRadius,
       ),
-      _highlightFill,
+      fill,
     );
     canvas.restore();
   }

@@ -43,6 +43,14 @@ Uint8List writePdf(
       );
     }
   }
+  for (final polygon in layout.ops.whereType<PolygonOp>()) {
+    final points = polygon.points;
+    content.writeln(
+      '${x(points.first.x)} ${y(points.first.y)} m '
+      '${[for (final p in points.skip(1)) '${x(p.x)} ${y(p.y)} l'].join(' ')} '
+      'h f',
+    );
+  }
   for (final label in layout.ops.whereType<LabelOp>()) {
     final lefts = spanLefts(label, [
       for (final span in label.spans) widthOf(span),

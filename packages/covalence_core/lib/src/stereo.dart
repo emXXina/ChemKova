@@ -12,10 +12,41 @@ final class TetrahedralCentre {
   final bool isCounterClockwise;
 }
 
+/// Why the wedges and hashes starting at an atom don't make it a
+/// stereocentre.
+enum StereoProblem {
+  /// A wavy bond starts there too, saying the arrangement is unknown.
+  wavyBond,
+
+  /// The atom can't hold a fixed tetrahedral arrangement, such as a carbon
+  /// with fewer than three neighbours or a double bond, or a neutral
+  /// nitrogen, which inverts quickly.
+  notTetrahedral,
+
+  /// Its bonds are drawn too close to a straight line to show which way
+  /// they point.
+  flat,
+
+  /// The wedges and hashes can't all fit one tetrahedron.
+  contradictoryMarks,
+
+  /// Two neighbours are the same, and no other mark could make them differ.
+  identicalNeighbours,
+}
+
 final class MoleculeStereo {
-  const MoleculeStereo(this.centres, this._beginToEndRises, this._bonds);
+  const MoleculeStereo(
+    this.centres,
+    this._beginToEndRises,
+    this._bonds, {
+    this.ignoredCentres = const {},
+  });
 
   final Map<int, TetrahedralCentre> centres;
+
+  /// Atoms where wedges or hashes start but which aren't stereocentres, so
+  /// those marks are left out.
+  final Map<int, StereoProblem> ignoredCentres;
   final Map<int, bool> _beginToEndRises;
   final Map<int, Bond> _bonds;
 
@@ -63,6 +94,7 @@ final class _StereoAnalyzer {
   final Molecule _molecule;
   late final Map<int, int> _classes = _symmetryClasses();
   late final Map<int, int> _fragments = _findFragments();
+  final _problems = <int, StereoProblem>{};
 
   MoleculeStereo analyze() {
     final centres = <int, TetrahedralCentre>{};
@@ -87,11 +119,13 @@ final class _StereoAnalyzer {
       count(_molecule.bonds[candidate.bondId]!.begin);
     }
 
-    centres.removeWhere(
-      (atomId, _) =>
+    centres.removeWhere((atomId, _) {
+      final remove =
           dependentCentres.contains(atomId) &&
-          markCounts[_fragments[atomId]]! < 2,
-    );
+          markCounts[_fragments[atomId]]! < 2;
+      if (remove) _problems[atomId] = StereoProblem.identicalNeighbours;
+      return remove;
+    });
     candidates.removeWhere(
       (candidate) =>
           candidate.isDependent &&
@@ -102,6 +136,7 @@ final class _StereoAnalyzer {
       centres,
       _assignBondDirections(candidates),
       _molecule.bonds,
+      ignoredCentres: Map.unmodifiable(_problems),
     );
   }
 
@@ -116,12 +151,18 @@ final class _StereoAnalyzer {
     if (!bonds.any((bond) => startsHere(bond) && isWedgeOrHash(bond))) {
       return null;
     }
+    StereoProblem? problem;
     if (bonds.any(
       (bond) => startsHere(bond) && bond.stereo == BondStereo.wavy,
     )) {
+      problem = StereoProblem.wavyBond;
+    } else if (!_canBeTetrahedral(atomId, bonds)) {
+      problem = StereoProblem.notTetrahedral;
+    }
+    if (problem != null) {
+      _problems[atomId] = problem;
       return null;
     }
-    if (!_canBeTetrahedral(atomId, bonds)) return null;
 
     final centre = _molecule.atoms[atomId]!.position;
     final neighbours = <int>[];
@@ -129,7 +170,10 @@ final class _StereoAnalyzer {
     for (final bond in bonds) {
       final other = bond.otherAtom(atomId);
       final direction = _unitVector(centre, _molecule.atoms[other]!.position);
-      if (direction == null) return null;
+      if (direction == null) {
+        _problems[atomId] = StereoProblem.flat;
+        return null;
+      }
       final depth = !startsHere(bond)
           ? 0.0
           : switch (bond.stereo) {
@@ -151,9 +195,15 @@ final class _StereoAnalyzer {
         _subtract(vectors[1], last),
         _subtract(vectors[2], last),
       );
-      if (_contradictsTetrahedron(vectors)) return null;
+      if (_contradictsTetrahedron(vectors)) {
+        _problems[atomId] = StereoProblem.contradictoryMarks;
+        return null;
+      }
     }
-    if (volume.abs() < _collinearTolerance) return null;
+    if (volume.abs() < _collinearTolerance) {
+      _problems[atomId] = StereoProblem.flat;
+      return null;
+    }
 
     return TetrahedralCentre(
       vectors.length == 3 ? [...neighbours, null] : neighbours,

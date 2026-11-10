@@ -1,7 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:covalence_core/covalence_core.dart'
-    show BondOrder, Molecule, Point2;
+    show BondOrder, BondStereo, Molecule, Point2;
 import 'package:flutter/gestures.dart'
     show
         PointerDeviceKind,
@@ -291,6 +292,12 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _setBondStereo(int bondId, BondStereo stereo) {
+    _editor.setBondStereo(bondId, stereo);
+    _stopEditing();
+    widget.onChanged();
+  }
+
   void _deleteBond(int bondId) {
     _editor.deleteBond(bondId);
     _stopEditing();
@@ -370,8 +377,8 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
   Widget _atomActions(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     return _actionBar(
-      Offset(position.x, position.y) * _pixelsPerPoint +
-          const Offset(0, 0.75 * AcsStyle.fontSize * _pixelsPerPoint),
+      Offset(position.x, position.y) * _pixelsPerPoint,
+      0.75 * AcsStyle.fontSize * _pixelsPerPoint,
       [
         TapRegion(
           groupId: _labelTapGroup,
@@ -382,26 +389,36 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Centred below the middle of the bond. Esc closes it, like the label.
+  /// Choosing the selected Wedge or Hash again turns it around.
   Widget _bondActions(int bondId) {
     final middle = _editor.pageMidpointOf(bondId);
-    final order = _editor.molecule.bonds[bondId]!.order;
-    return _actionBar(
-      Offset(middle.x, middle.y) * _pixelsPerPoint + const Offset(0, 12),
-      [
-        for (final (option, name) in [
-          (BondOrder.single, 'Single'),
-          (BondOrder.double, 'Double'),
-          (BondOrder.triple, 'Triple'),
-        ])
-          _action(
-            name,
-            () => _setBondOrder(bondId, option),
-            selected: option == order,
-          ),
-        _deleteAction(() => _deleteBond(bondId)),
-      ],
-      takesFocus: true,
-    );
+    final bond = _editor.molecule.bonds[bondId]!;
+    // Molfiles can give double bonds crossed lines, which are drawn plain.
+    final plain =
+        bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed;
+    return _actionBar(Offset(middle.x, middle.y) * _pixelsPerPoint, 12, [
+      for (final (option, name) in [
+        (BondOrder.single, 'Single'),
+        (BondOrder.double, 'Double'),
+        (BondOrder.triple, 'Triple'),
+      ])
+        _action(
+          name,
+          () => _setBondOrder(bondId, option),
+          selected: plain && option == bond.order,
+        ),
+      for (final (option, name) in [
+        (BondStereo.wedge, 'Wedge'),
+        (BondStereo.hash, 'Hash'),
+        (BondStereo.wavy, 'Wavy'),
+      ])
+        _action(
+          name,
+          () => _setBondStereo(bondId, option),
+          selected: bond.order == BondOrder.single && option == bond.stereo,
+        ),
+      _deleteAction(() => _deleteBond(bondId)),
+    ], takesFocus: true);
   }
 
   KeyEventResult _closeOnEscape(FocusNode node, KeyEvent event) {
@@ -413,18 +430,18 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     return KeyEventResult.ignored;
   }
 
-  /// [anchor] is the middle of the bar's top edge, in logical pixels. With
+  /// Centred [gap] logical pixels below [anchor], or above it when there's
+  /// no room below, and moved sideways to stay inside the canvas. With
   /// [takesFocus], the bar has keyboard focus so Esc closes it; the atom's
   /// bar leaves focus to the label field.
   Widget _actionBar(
     Offset anchor,
+    double gap,
     List<Widget> actions, {
     bool takesFocus = false,
-  }) => Positioned(
-    left: anchor.dx,
-    top: anchor.dy,
-    child: FractionalTranslation(
-      translation: const Offset(-0.5, 0),
+  }) => Positioned.fill(
+    child: CustomSingleChildLayout(
+      delegate: _ActionBarLayout(anchor, gap),
       child: Focus(
         autofocus: takesFocus,
         canRequestFocus: takesFocus,
@@ -541,6 +558,39 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       ),
     );
   }
+}
+
+/// Places an action bar next to what it acts on, inside the canvas. The
+/// canvas around it still takes clicks, because a layout only hits its
+/// child.
+class _ActionBarLayout extends SingleChildLayoutDelegate {
+  _ActionBarLayout(this.anchor, this.gap);
+
+  final Offset anchor;
+  final double gap;
+
+  /// Keeps the bar's shadow off the window's edge.
+  static const _margin = 4.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final maxLeft = math.max(_margin, size.width - childSize.width - _margin);
+    final left = (anchor.dx - childSize.width / 2).clamp(_margin, maxLeft);
+    final below = anchor.dy + gap;
+    final fitsBelow = below + childSize.height <= size.height - _margin;
+    final top = fitsBelow
+        ? below
+        : math.max(_margin, anchor.dy - gap - childSize.height);
+    return Offset(left, top);
+  }
+
+  @override
+  bool shouldRelayout(_ActionBarLayout oldDelegate) =>
+      anchor != oldDelegate.anchor || gap != oldDelegate.gap;
 }
 
 final class _Click {

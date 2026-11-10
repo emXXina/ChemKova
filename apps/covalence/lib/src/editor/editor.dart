@@ -74,7 +74,7 @@ final class Editor {
     _redoStack.clear();
   }
 
-  /// When false, [drawing] leaves out the red warning circles.
+  /// When false, [drawing] leaves out the red warning highlights.
   bool showWarnings = true;
 
   /// The atom or bond under the pointer is highlighted behind everything
@@ -95,7 +95,7 @@ final class Editor {
         atomHighlight(_molecule, hoveredAtom),
       if (hoveredBond != null) bondHighlight(_molecule, hoveredBond),
       for (final op in renderMolecule(_pendingMolecule()))
-        if (showWarnings || op is! ValenceWarningOp) op,
+        if (showWarnings || op is! WarningOp) op,
       if (preview) HoverLabelOp(fullLabel(_molecule, hoveredAtom)),
     ];
   }
@@ -114,11 +114,8 @@ final class Editor {
     return [
       if (drawnBefore || !typed)
         AtomHighlightOp(AtomFrame(label.anchor, shown)),
-      for (final op in renderMolecule(
-        _pendingMolecule(),
-        editedAtomId: atomId,
-      ))
-        if (showWarnings || op is! ValenceWarningOp) op,
+      for (final op in renderMolecule(_pendingMolecule(), editedAtomId: atomId))
+        if (showWarnings || op is! WarningOp) op,
       if (typed) drawnBefore ? label : HoverLabelOp(label),
     ];
   }
@@ -229,10 +226,29 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// Also makes a wedge, hash or wavy bond plain.
   void setBondOrder(int bondId, BondOrder order) {
     if (!_molecule.bonds.containsKey(bondId)) return;
     final before = _molecule;
     _molecule = _withOrder(_molecule, bondId, order);
+    _recordChangeFrom(before);
+  }
+
+  /// Makes a bond a single bond with [stereo]. Choosing the wedge or hash it
+  /// already is turns it around, so its point moves to the other atom; a
+  /// wavy bond looks the same both ways, so it stays.
+  void setBondStereo(int bondId, BondStereo stereo) {
+    final bond = _molecule.bonds[bondId];
+    if (bond == null) return;
+    final unchanged = bond.order == BondOrder.single && bond.stereo == stereo;
+    if (unchanged && stereo == BondStereo.wavy) return;
+    final before = _molecule;
+    _molecule = _molecule.replaceBond(
+      bondId,
+      unchanged
+          ? Bond(bond.end, bond.begin, stereo: stereo)
+          : Bond(bond.begin, bond.end, stereo: stereo),
+    );
     _recordChangeFrom(before);
   }
 
@@ -457,22 +473,35 @@ final class Editor {
     _molecule = _connect(withEnd, atomId, endId);
   }
 
+  /// Clicking a wedge or hash turns it around, the most common fix, as
+  /// users often draw it from the wrong atom. A wavy bond looks the same
+  /// both ways, so clicking it changes nothing. Bond orders are in the
+  /// popup, which makes a stereo bond plain.
   void _cycleOrder(int bondId) {
+    final bond = _molecule.bonds[bondId]!;
+    if (bond.order == BondOrder.single && bond.stereo != BondStereo.none) {
+      if (bond.stereo != BondStereo.wavy) {
+        _molecule = _molecule.replaceBond(
+          bondId,
+          Bond(bond.end, bond.begin, stereo: bond.stereo),
+        );
+      }
+      return;
+    }
     const orders = BondOrder.values;
-    final current = _molecule.bonds[bondId]!.order;
     _molecule = _withOrder(
       _molecule,
       bondId,
-      orders[(current.index + 1) % orders.length],
+      orders[(bond.order.index + 1) % orders.length],
     );
   }
 
   static Molecule _withOrder(Molecule molecule, int bondId, BondOrder order) {
     final bond = molecule.bonds[bondId]!;
-    if (bond.order == order) return molecule;
+    if (bond.order == order && bond.stereo == BondStereo.none) return molecule;
     return molecule.replaceBond(
       bondId,
-      Bond(bond.begin, bond.end, order: order, stereo: bond.stereo),
+      Bond(bond.begin, bond.end, order: order),
     );
   }
 

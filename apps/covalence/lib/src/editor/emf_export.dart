@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'acs_style.dart';
@@ -52,6 +53,7 @@ Uint8List writeEmf(
   }
 
   int? selectedPen;
+  int? selectedBrush;
   int? selectedFont;
   for (final op in layout.ops) {
     switch (op) {
@@ -70,6 +72,28 @@ Uint8List writeEmf(
         records
           ..add(_moveToEx, [x(from.x), y(from.y)])
           ..add(_lineTo, [x(to.x), y(to.y)]);
+      case PolygonOp(:final points):
+        final brush = handleFor(
+          'brush',
+          (handle) => records.add(_createBrushIndirect, [
+            handle, _solidBrush, _black, 0, // No hatch.
+          ]),
+        );
+        if (brush != selectedBrush) {
+          records.add(_selectObject, [brush]);
+          selectedBrush = brush;
+        }
+        // Without an outline, which would make the shape a line width wider.
+        records.add(_selectObject, [_stockNullPen]);
+        selectedPen = null;
+        final xs = [for (final p in points) x(p.x)];
+        final ys = [for (final p in points) y(p.y)];
+        records.add(_polygon, [
+          ...[xs.reduce(math.min), ys.reduce(math.min)],
+          ...[xs.reduce(math.max), ys.reduce(math.max)],
+          points.length,
+          for (var i = 0; i < points.length; i++) ...[xs[i], ys[i]],
+        ]);
       case LabelOp(:final spans):
         final lefts = spanLefts(op, [for (final span in spans) widthOf(span)]);
         for (final (i, span) in spans.indexed) {
@@ -105,11 +129,13 @@ Uint8List writeEmf(
 /// 0.01 mm per unit, and 25.4 mm per 72 points.
 const _unitsPerPoint = 2540 / 72;
 
+const _polygon = 3;
 const _setBkMode = 18;
 const _setTextAlign = 22;
 const _setTextColor = 24;
 const _moveToEx = 27;
 const _selectObject = 37;
+const _createBrushIndirect = 39;
 const _rectangle = 43;
 const _lineTo = 54;
 const _extCreateFontIndirectW = 82;

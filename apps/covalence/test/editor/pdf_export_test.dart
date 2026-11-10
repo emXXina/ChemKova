@@ -23,9 +23,10 @@ void main() {
     expect(text, endsWith('%%EOF\n'));
     final xref = int.parse(RegExp(r'startxref\n(\d+)\n').firstMatch(text)![1]!);
     expect(text.substring(xref), startsWith('xref\n0 6\n'));
-    final offsets = RegExp(
-      r'(\d{10}) 00000 n \n',
-    ).allMatches(text).map((match) => int.parse(match[1]!)).toList();
+    final offsets = RegExp(r'(\d{10}) 00000 n \n')
+        .allMatches(text)
+        .map((match) => int.parse(match[1]!))
+        .toList();
     expect(offsets, hasLength(5));
     for (final (i, offset) in offsets.indexed) {
       expect(text.substring(offset), startsWith('${i + 1} 0 obj\n'));
@@ -70,9 +71,9 @@ void main() {
     );
 
     expect(text, contains('/BaseFont /Helvetica'));
-    final spans = RegExp(
-      r'/F1 ([\d.]+) Tf ([\d.]+) ([\d.]+) Td \((.*?)\) Tj',
-    ).allMatches(text).toList();
+    final spans = RegExp(r'/F1 ([\d.]+) Tf ([\d.]+) ([\d.]+) Td \((.*?)\) Tj')
+        .allMatches(text)
+        .toList();
     expect([for (final span in spans) span[4]], ['H', '2', 'N']);
     expect([for (final span in spans) span[1]], ['10', '7', '10']);
     // H is 6 wide, the subscript 2 is 4.2, and N, 6 wide, is centred on the
@@ -101,5 +102,15 @@ void main() {
 
     // The whole page, before the line, and back to black after.
     expect(text, contains('1 g 0 0 19 4.6 re f 0 g\n0 G'));
+  });
+
+  test('fills polygons, such as wedges', () {
+    final text = textOf(
+      writePdf([
+        const PolygonOp([Point2(0, 0), Point2(14.4, 1), Point2(14.4, -1)]),
+      ], widthOf),
+    );
+
+    expect(text, contains('2 3 m 16.4 2 l 16.4 4 l h f'));
   });
 }

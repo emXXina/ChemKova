@@ -137,4 +137,29 @@ void main() {
     ];
     expect(selected.take(2), [0x80000000, 0x80000008]);
   });
+
+  test('fills polygons with a black brush and no outline', () {
+    const polygon = 3;
+    const createBrush = 39;
+    final records = recordsOf(
+      writeEmf([
+        const PolygonOp([Point2(0, 0), Point2(72, 1), Point2(72, -1)]),
+        const LineOp(Point2(0, 5), Point2(72, 5)),
+      ], widthOf),
+    );
+
+    final brush = records.singleWhere((record) => record.type == createBrush);
+    expect([for (var i = 12; i < 24; i += 4) int32(brush, i)], [0, 0, 0]);
+    final shape = records.singleWhere((record) => record.type == polygon);
+    expect(int32(shape, 24), 3);
+    // The tip, 2.3 pt from the left, past the line's round cap, and 3 from
+    // the top, in 0.01 mm.
+    expect([int32(shape, 28), int32(shape, 32)], [81, 106]);
+    final selected = [
+      for (final record in records.where((record) => record.type == 37))
+        record.data.getUint32(8, Endian.little),
+    ];
+    // The brush, the null pen, then the line's pen again.
+    expect(selected, [int32(brush, 8), 0x80000008, 1 + int32(brush, 8)]);
+  });
 }

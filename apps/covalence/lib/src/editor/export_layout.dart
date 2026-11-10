@@ -36,6 +36,10 @@ final class ExportLayout {
           math.max(from.x, to.x) + width / 2,
           math.max(from.y, to.y) + width / 2,
         );
+      } else if (op case PolygonOp(:final points)) {
+        for (final point in points) {
+          include(point.x, point.y, point.x, point.y);
+        }
       } else if (op case LabelOp(:final anchor, :final spans) && final label) {
         final widths = [for (final span in spans) widthOf(span)];
         final lefts = spanLefts(label, widths);
@@ -64,7 +68,7 @@ final class ExportLayout {
   /// round line caps or the edges of letters.
   static const margin = 2.0;
 
-  /// Only [LineOp]s and [LabelOp]s, in drawing order.
+  /// Only [LineOp]s, [PolygonOp]s and [LabelOp]s, in drawing order.
   final List<DrawOp> ops;
 
   final double left;
@@ -77,8 +81,8 @@ final class ExportLayout {
   double get height => bottom - top;
 
   static bool _isExported(DrawOp op) => switch (op) {
-    LineOp() || LabelOp() => true,
-    ValenceWarningOp() ||
+    LineOp() || PolygonOp() || LabelOp() => true,
+    WarningOp() ||
     AtomHighlightOp() ||
     BondHighlightOp() ||
     HoverLabelOp() => false,

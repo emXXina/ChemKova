@@ -799,4 +799,81 @@ void main() {
       modelToPage(const Point2(modelBondLength / 2, 0)),
     );
   });
+
+  group('wedges', () {
+    Editor bond() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      return editor;
+    }
+
+    test('makes a bond a single wedge pointing at where it was drawn from', () {
+      final editor = bond();
+      editor.setBondOrder(0, BondOrder.double);
+
+      editor.setBondStereo(0, BondStereo.wedge);
+
+      final wedge = editor.molecule.bonds[0]!;
+      expect(wedge.order, BondOrder.single);
+      expect(wedge.stereo, BondStereo.wedge);
+      expect((wedge.begin, wedge.end), (0, 1));
+    });
+
+    test('turns a wedge or hash around when chosen again', () {
+      final editor = bond();
+      editor
+        ..setBondStereo(0, BondStereo.hash)
+        ..setBondStereo(0, BondStereo.hash);
+
+      final hash = editor.molecule.bonds[0]!;
+      expect((hash.begin, hash.end), (1, 0));
+      expect(hash.stereo, BondStereo.hash);
+      editor.undo();
+      expect(editor.molecule.bonds[0]!.begin, 0);
+    });
+
+    test('leaves a wavy bond as it is when chosen again', () {
+      final editor = bond();
+      editor.setBondStereo(0, BondStereo.wavy);
+      final wavy = editor.molecule;
+
+      editor.setBondStereo(0, BondStereo.wavy);
+
+      expect(editor.molecule, same(wavy));
+    });
+
+    test('clicking a wedge or hash turns it around', () {
+      final editor = bond();
+      editor.setBondStereo(0, BondStereo.hash);
+      final middle = positionOf(editor, 1) * 0.5;
+
+      click(editor, middle);
+      final hash = editor.molecule.bonds[0]!;
+      expect((hash.begin, hash.end), (1, 0));
+      expect(hash.stereo, BondStereo.hash);
+
+      click(editor, middle);
+      expect(editor.molecule.bonds[0]!.begin, 0);
+    });
+
+    test('clicking a wavy bond changes nothing', () {
+      final editor = bond();
+      editor.setBondStereo(0, BondStereo.wavy);
+      final wavy = editor.molecule;
+
+      click(editor, positionOf(editor, 1) * 0.5);
+
+      expect(editor.molecule, same(wavy));
+    });
+
+    test('a bond order makes a wedge plain again', () {
+      final editor = bond();
+      editor.setBondStereo(0, BondStereo.wedge);
+
+      editor.setBondOrder(0, BondOrder.single);
+
+      expect(editor.molecule.bonds[0]!.stereo, BondStereo.none);
+    });
+  });
 }

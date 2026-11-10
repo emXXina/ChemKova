@@ -86,4 +86,13 @@ void main() {
     );
     expect(svg.indexOf('<rect'), lessThan(svg.indexOf('<line')));
   });
+
+  test('fills polygons, such as wedges', () {
+    final svg = writeSvg([
+      const PolygonOp([Point2(0, 0), Point2(14.4, 1), Point2(14.4, -1)]),
+    ], widthOf);
+
+    expect(svg, contains('<polygon points="0,0 14.4,1 14.4,-1"/>'));
+    expect(svg, contains('viewBox="-2 -3 18.4 6"'));
+  });
 }

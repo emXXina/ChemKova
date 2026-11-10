@@ -7,10 +7,10 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
 - [ ] Positive and negative charges on atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
+- [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 
 ## Later
 
@@ -20,7 +20,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
 - [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
-- [ ] Warn when a drawn wedge or hash can't be read as stereochemistry, because `analyzeStereo` leaves those marks out of the SMILES
 - [ ] Isotopes and radicals in labels
 - [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
 - [ ] Zoom and pan
@@ -69,11 +68,20 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Export As → Copy image only works on Windows so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, SVG and PNG on Linux, and PNG on mobile and the web, since EMF is Windows-only.
 - PDF labels can only hold the characters of the Western European Windows code page, because Helvetica isn't embedded; others, such as Greek letters in free text, become "?".
+- Crossed double bonds (unknown E/Z) from molfiles are drawn as plain double bonds, and the bond popup can't make them; wavy single bonds are the way IUPAC recommends today.
+- ACS settings don't size wavy bonds, so their wave follows ChemDraw's look: as wide as a wedge's wide end, with crests about a hash spacing apart.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Tuesday, 10 November 2026
+
+- [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
+- [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and a red highlight on the marks
+- [x] Show all for a single warning too long for its line; the full list wraps long warnings
+- [x] Popups stay inside the window: moved sideways at its edges, and above what they act on when there's no room below
 
 ### Monday, 9 November 2026
 

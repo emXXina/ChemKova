@@ -16,6 +16,13 @@ final class LineOp extends DrawOp {
   final double width;
 }
 
+/// A filled shape, such as a wedge bond.
+final class PolygonOp extends DrawOp {
+  const PolygonOp(this.points);
+
+  final List<Point2> points;
+}
+
 final class LabelOp extends DrawOp {
   const LabelOp(this.anchor, this.spans, {this.leadIndex = 0});
 
@@ -31,12 +38,25 @@ final class LabelOp extends DrawOp {
   Iterable<LabelSpan> get beforeLead => spans.take(leadIndex);
 }
 
-/// Highlights an atom that has a warning. Comes first in a drawing, so bonds
+/// Highlights what a warning is about. Comes first in a drawing, so bonds
 /// and labels are drawn over it. Shown on screen only; exports leave it out.
-final class ValenceWarningOp extends DrawOp {
+sealed class WarningOp extends DrawOp {
+  const WarningOp();
+}
+
+final class ValenceWarningOp extends WarningOp {
   const ValenceWarningOp(this.frame);
 
   final AtomFrame frame;
+}
+
+/// A band behind a wedge or hash, like [BondHighlightOp].
+final class BondWarningOp extends WarningOp {
+  const BondWarningOp(this.from, this.to, this.width);
+
+  final Point2 from;
+  final Point2 to;
+  final double width;
 }
 
 /// Highlights the atom under the pointer, so it's clear that it can be

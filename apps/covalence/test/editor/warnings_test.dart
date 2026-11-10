@@ -73,4 +73,92 @@ void main() {
   test('finds nothing wrong with ordinary atoms', () {
     expect(findWarnings(withEnd(carbon)), isEmpty);
   });
+
+  group('wedges and hashes left out of SMILES', () {
+    Atom at(String symbol, double x, double y) =>
+        Atom(ChemicalElement.parse(symbol), position: Point2(x, y));
+
+    /// A carbon with F above, Cl and Br below, and [stereo] towards F.
+    Molecule centre(BondStereo stereo, {String top = 'F'}) => Molecule(
+      atoms: {
+        0: at('C', 0, 0),
+        1: at(top, 0, 1.5),
+        2: at('Cl', -1.3, -0.75),
+        3: at('Br', 1.3, -0.75),
+      },
+      bonds: {
+        0: Bond(0, 1, stereo: stereo),
+        1: const Bond(0, 2),
+        2: const Bond(0, 3),
+      },
+    );
+
+    test('says nothing about a real stereocentre', () {
+      expect(findWarnings(centre(BondStereo.wedge)), isEmpty);
+    });
+
+    test('explains identical neighbours and points at the wedge', () {
+      final molecule = centre(BondStereo.hash, top: 'Cl');
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.atomId, 0);
+      expect(warning.bondIds, [0]);
+      expect(
+        warning.message,
+        'SMILES leaves out the hash at C: two of its neighbouring groups are '
+        'the same, so it isn\'t a stereocentre.',
+      );
+    });
+
+    test('suggests turning a wedge drawn from the wrong end', () {
+      final molecule = centre(BondStereo.none)
+          .replaceBond(0, const Bond(1, 0, stereo: BondStereo.wedge));
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.atomId, 1);
+      expect(
+        warning.message,
+        'SMILES leaves out the wedge at F: F has only 1 bond, and a '
+        'stereocentre needs at least three. The narrow end marks the '
+        'stereocentre; click the wedge to turn it around.',
+      );
+    });
+
+    test('explains marks that contradict each other', () {
+      final molecule = Molecule(
+        atoms: {
+          0: at('C', 0, 0),
+          1: at('F', 0, 1),
+          2: at('Cl', 1, 0),
+          3: at('Br', 0, -1),
+          4: at('O', -1, 0),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.wedge),
+          1: const Bond(0, 2),
+          2: const Bond(0, 3, stereo: BondStereo.hash),
+          3: const Bond(0, 4),
+        },
+      );
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.bondIds, [0, 2]);
+      expect(
+        warning.message,
+        startsWith('SMILES leaves out the wedges and hashes at C: they '),
+      );
+    });
+
+    test('explains nitrogen inversion', () {
+      final molecule = centre(BondStereo.wedge).replaceAtom(0, at('N', 0, 0));
+
+      expect(
+        findWarnings(molecule).single.message,
+        contains('nitrogen turns inside out quickly'),
+      );
+    });
+  });
 }

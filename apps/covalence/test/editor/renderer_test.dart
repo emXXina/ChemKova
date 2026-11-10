@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:covalence/src/editor/acs_style.dart';
 import 'package:covalence/src/editor/coordinates.dart';
 import 'package:covalence/src/editor/drawing.dart';
@@ -169,7 +171,10 @@ void main() {
 
     LabelOp oxygenLabel(Point2 carbonPosition) => renderMolecule(
       Molecule(
-        atoms: {0: Atom(oxygen), 1: Atom(carbon, position: carbonPosition)},
+        atoms: {
+          0: Atom(oxygen),
+          1: Atom(carbon, position: carbonPosition),
+        },
         bonds: {0: const Bond(0, 1)},
       ),
     ).whereType<LabelOp>().single;
@@ -332,6 +337,96 @@ void main() {
         frame.frame.label?.spans.map((span) => span.text),
         warning.frame.label?.spans.map((span) => span.text),
       );
+    });
+  });
+  group('stereo bonds', () {
+    Molecule stereoBond(BondStereo stereo) => Molecule(
+      atoms: {
+        0: Atom(carbon),
+        1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+        2: Atom(carbon, position: const Point2(-modelBondLength, 0)),
+      },
+      bonds: {
+        0: Bond(0, 1, stereo: stereo),
+        1: const Bond(0, 2),
+      },
+    );
+
+    test('draws a wedge from a point to a bold-width end', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.wedge));
+
+      final wedge = drawing.whereType<PolygonOp>().single;
+      final [tip, a, b] = wedge.points;
+      expect(tip.distanceTo(modelToPage(const Point2(0, 0))), closeTo(0, 1e-9));
+      expect(a.distanceTo(b), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(
+        ((a + b) * 0.5).distanceTo(tip),
+        closeTo(AcsStyle.bondLength, 1e-9),
+      );
+      expect(drawing.whereType<LineOp>(), hasLength(1));
+    });
+
+    test('draws a hash as widening lines a hash spacing apart', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.hash));
+
+      final hashes = drawing.whereType<LineOp>().toList()..removeLast();
+      expect(hashes, hasLength(6));
+      final gap =
+          (hashes[1].from + hashes[1].to) * 0.5 -
+          (hashes[0].from + hashes[0].to) * 0.5;
+      expect(gap.length, closeTo(AcsStyle.bondLength / 6, 1e-9));
+      final widest = hashes.last;
+      expect(
+        lengthOf(widest) + AcsStyle.lineWidth,
+        closeTo(AcsStyle.boldWidth, 1e-9),
+      );
+      for (var i = 1; i < hashes.length; i++) {
+        expect(lengthOf(hashes[i]), greaterThan(lengthOf(hashes[i - 1])));
+      }
+    });
+
+    test('draws a wavy bond as a wave from atom to atom', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.wavy));
+
+      final wave = drawing.whereType<LineOp>().toList()..removeLast();
+      expect(
+        wave.first.from.distanceTo(modelToPage(const Point2(0, 0))),
+        lessThan(1e-9),
+      );
+      expect(
+        wave.last.to.distanceTo(modelToPage(const Point2(modelBondLength, 0))),
+        lessThan(1e-9),
+      );
+      final offsets = [for (final line in wave) line.to.y - wave.first.from.y];
+      expect(offsets.reduce(math.max), closeTo(AcsStyle.boldWidth / 2, 1e-9));
+      expect(offsets.reduce(math.min), closeTo(-AcsStyle.boldWidth / 2, 1e-9));
+    });
+
+    test('highlights a wedge SMILES leaves out instead of its atom', () {
+      final molecule = stereoBond(BondStereo.wedge);
+
+      final drawing = renderMolecule(molecule);
+
+      expect(drawing.first, isA<BondWarningOp>());
+      expect(drawing.whereType<ValenceWarningOp>(), isEmpty);
+    });
+
+    test('stops a wedge short of a label like other bonds', () {
+      final molecule = stereoBond(BondStereo.wedge);
+      final labelled = molecule.replaceAtom(
+        1,
+        Atom(
+          ChemicalElement.parse('O'),
+          position: const Point2(modelBondLength, 0),
+        ),
+      );
+
+      final plain = renderMolecule(labelled.replaceBond(0, const Bond(0, 1)))
+          .whereType<LineOp>()
+          .first;
+      final wedge = renderMolecule(labelled).whereType<PolygonOp>().single;
+
+      expect(wedge.points[1].x, closeTo(plain.to.x, 1e-9));
     });
   });
 }

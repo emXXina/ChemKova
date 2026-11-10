@@ -11,6 +11,7 @@ String writeSvg(
 }) {
   final layout = ExportLayout(drawing, widthOf);
   final lines = layout.ops.whereType<LineOp>().toList();
+  final polygons = layout.ops.whereType<PolygonOp>().toList();
   final labels = [
     for (final label in layout.ops.whereType<LabelOp>())
       (label, spanLefts(label, [for (final s in label.spans) widthOf(s)])),
@@ -40,6 +41,17 @@ String writeSvg(
         'x2="${formatPoints(line.to.x)}" y2="${formatPoints(line.to.y)}" '
         'stroke-width="${formatPoints(line.width)}"/>',
       );
+    }
+    svg.writeln('</g>');
+  }
+  if (polygons.isNotEmpty) {
+    svg.writeln('<g fill="#000">');
+    for (final polygon in polygons) {
+      final points = [
+        for (final p in polygon.points)
+          '${formatPoints(p.x)},${formatPoints(p.y)}',
+      ];
+      svg.writeln('<polygon points="${points.join(' ')}"/>');
     }
     svg.writeln('</g>');
   }

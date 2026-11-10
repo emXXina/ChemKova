@@ -1311,7 +1311,7 @@ class _WarningPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final off = display == WarningDisplay.off;
     if (!off && warnings.isEmpty) return const SizedBox.shrink();
-    final full = display == WarningDisplay.full && warnings.length > 1;
+    final full = display == WarningDisplay.full;
 
     return Material(
       color: off ? _offBackground : warningBackground,
@@ -1330,7 +1330,8 @@ class _WarningPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final warning in warnings) _line(warning.message),
+                      for (final warning in warnings)
+                        _line(warning.message, wrap: true),
                     ],
                   ),
                 ),
@@ -1362,7 +1363,13 @@ class _WarningPanel extends StatelessWidget {
   List<Widget> _warningRow(bool full) => [
     Expanded(
       child: full
-          ? Text('${warnings.length} warnings')
+          ? Text(
+              warnings.length == 1
+                  ? '1 warning'
+                  : '${warnings.length} warnings',
+            )
+          : warnings.length == 1
+          ? _lineOrShowAll(warnings.single.message)
           : _line(warnings.first.message),
     ),
     if (full)
@@ -1372,9 +1379,33 @@ class _WarningPanel extends StatelessWidget {
     _action('Turn off', WarningDisplay.off),
   ];
 
-  Widget _line(String message) => Padding(
+  Widget _line(String message, {bool wrap = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Text(message, maxLines: 1, overflow: TextOverflow.ellipsis),
+    child: wrap
+        ? Text(message)
+        : Text(message, maxLines: 1, overflow: TextOverflow.ellipsis),
+  );
+
+  /// A single warning too long for its line gets a Show all button right
+  /// after it, where several warnings have theirs, so it can be read whole.
+  Widget _lineOrShowAll(String message) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(text: message, style: DefaultTextStyle.of(context).style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout(maxWidth: constraints.maxWidth);
+      final fits = !painter.didExceedMaxLines;
+      painter.dispose();
+      if (fits) return _line(message);
+      return Row(
+        children: [
+          Expanded(child: _line(message)),
+          _action('Show all', WarningDisplay.full),
+        ],
+      );
+    },
   );
 
   /// Underlined like a link, so it reads as clickable without a colour.

@@ -12,7 +12,7 @@ import 'package:covalence/src/ui/clipboard_image.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
-    show Atom, BondOrder, ChemicalElement, Molecule, writeSmiles;
+    show Atom, BondOrder, BondStereo, ChemicalElement, Molecule, writeSmiles;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -568,6 +568,26 @@ void main() {
       expect(message, findsOneWidget);
     });
 
+    testWidgets('a single warning too long for its line can be shown whole', (
+      tester,
+    ) async {
+      // Test fonts draw each letter a square, so it overflows 800 pixels.
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      await holdOn(tester, atom + toEnd / 2);
+      await tester.tap(find.text('Wedge'));
+      await tester.pumpAndSettle();
+      final message = find.textContaining('SMILES leaves out the wedge');
+      expect(tester.widget<Text>(message).maxLines, 1);
+
+      await tester.tap(find.text('Show all'));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Text>(message).maxLines, isNull);
+      expect(find.text('1 warning'), findsOneWidget);
+    });
+
     testWidgets('double-clicking an atom opens its label', (tester) async {
       final atom = await placeAtom(tester);
 
@@ -736,6 +756,48 @@ void main() {
 
       expect(find.text('Triple'), findsNothing);
       expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.triple);
+    });
+
+    testWidgets('Wedge in the popup makes a wedge, and again turns it', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+
+      for (var i = 0; i < 2; i++) {
+        await holdOn(tester, atom + toEnd / 2);
+        await tester.tap(find.text('Wedge'));
+        await tester.pumpAndSettle();
+      }
+
+      final wedge = drawnMolecule(tester).bonds.values.single;
+      expect(wedge.stereo, BondStereo.wedge);
+      expect(wedge.begin, 1);
+    });
+
+    testWidgets('a bond popup stays inside the window at its corner', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final canvas = tester.getRect(find.byType(DrawingCanvas));
+      final atom = Offset(canvas.right - 20, canvas.bottom - 10);
+      await click(tester, atom);
+      await click(tester, atom);
+      await tester.pump();
+
+      await holdOn(tester, atom + toEnd / 2);
+
+      for (final part in [find.text('Single'), find.byTooltip('Delete')]) {
+        final rect = tester.getRect(part);
+        expect(canvas.contains(rect.topLeft), isTrue);
+        expect(canvas.contains(rect.bottomRight), isTrue);
+      }
+      // Above the bond, as there's no room below.
+      expect(
+        tester.getRect(find.text('Single')).bottom,
+        lessThan((atom + toEnd / 2).dy),
+      );
     });
 
     testWidgets('double-clicking a bond opens its popup unchanged', (

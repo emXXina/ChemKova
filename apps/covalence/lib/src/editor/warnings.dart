@@ -2,10 +2,14 @@ import 'package:covalence_core/covalence_core.dart';
 
 /// A problem with one atom, explained for users who may be new to chemistry.
 final class AtomWarning {
-  const AtomWarning(this.atomId, this.message);
+  const AtomWarning(this.atomId, this.message, {this.bondIds = const []});
 
   final int atomId;
   final String message;
+
+  /// The wedges and hashes the warning is about, which are highlighted
+  /// instead of the atom.
+  final List<int> bondIds;
 }
 
 /// How much the panel below the canvas shows of the warnings.
@@ -18,11 +22,101 @@ enum WarningDisplay {
   off,
 }
 
-List<AtomWarning> findWarnings(Molecule molecule) => [
-  for (final atomId in molecule.atoms.keys)
-    if (_message(molecule, atomId) case final message?)
-      AtomWarning(atomId, message),
-];
+List<AtomWarning> findWarnings(Molecule molecule) {
+  final ignoredCentres = analyzeStereo(molecule).ignoredCentres;
+  return [
+    for (final atomId in molecule.atoms.keys) ...[
+      if (_message(molecule, atomId) case final message?)
+        AtomWarning(atomId, message),
+      if (ignoredCentres[atomId] case final problem?)
+        _stereoWarning(molecule, atomId, problem),
+    ],
+  ];
+}
+
+/// Wedges and hashes that SMILES leaves out, because the drawing would
+/// otherwise claim a stereochemistry the export doesn't have.
+AtomWarning _stereoWarning(
+  Molecule molecule,
+  int atomId,
+  StereoProblem problem,
+) {
+  final marks = [
+    for (final bondId in molecule.bondIdsOf(atomId))
+      if (molecule.bonds[bondId]! case final bond
+          when bond.begin == atomId &&
+              (bond.stereo == BondStereo.wedge ||
+                  bond.stereo == BondStereo.hash))
+        bondId,
+  ];
+  final stereos = {for (final id in marks) molecule.bonds[id]!.stereo};
+  final one = marks.length == 1;
+  // "Wedges and hashes" for both, so the message needn't list each bond.
+  final noun = stereos.length == 2
+      ? 'wedges and hashes'
+      : switch ((stereos.single, one)) {
+          (BondStereo.hash, true) => 'hash',
+          (BondStereo.hash, false) => 'hashes',
+          (_, true) => 'wedge',
+          _ => 'wedges',
+        };
+  final symbol = molecule.atoms[atomId]!.element.symbol;
+  final reason = switch (problem) {
+    StereoProblem.wavyBond =>
+      'a wavy bond there says its arrangement is '
+          'unknown.',
+    StereoProblem.notTetrahedral =>
+      '${_notTetrahedral(molecule, atomId)}${_turnAroundHint(molecule, marks)}',
+    StereoProblem.flat =>
+      'its bonds are drawn too close to a straight line '
+          'to show which way they point.',
+    StereoProblem.contradictoryMarks =>
+      'they contradict each other, as '
+          'bonds alternate between front and back around a stereocentre.',
+    StereoProblem.identicalNeighbours =>
+      'two of its neighbouring groups are '
+          'the same, so it isn\'t a stereocentre.',
+  };
+  return AtomWarning(
+    atomId,
+    'SMILES leaves out the $noun at $symbol: $reason',
+    bondIds: marks,
+  );
+}
+
+/// Why [atomId] can't be a stereocentre, as a sentence.
+String _notTetrahedral(Molecule molecule, int atomId) {
+  final symbol = molecule.atoms[atomId]!.element.symbol;
+  final bonds = [
+    for (final id in molecule.bondIdsOf(atomId)) molecule.bonds[id]!,
+  ];
+  if (bonds.length < 3) {
+    return '$symbol has only ${_bonds(bonds.length)}, and a stereocentre '
+        'needs at least three.';
+  }
+  if (bonds.any((bond) => bond.order == BondOrder.triple)) {
+    return '$symbol has a triple bond, so its bonds lie in a line.';
+  }
+  if (bonds.any((bond) => bond.order == BondOrder.double)) {
+    return '$symbol has a double bond, so its bonds lie flat.';
+  }
+  final atom = molecule.atoms[atomId]!;
+  if (atom.element.symbol == 'N' && atom.charge == 0) {
+    return 'nitrogen turns inside out quickly, so its arrangement isn\'t '
+        'fixed.';
+  }
+  return '$symbol can\'t be a stereocentre with these bonds.';
+}
+
+/// Users often draw a wedge from the wrong end, such as from a methyl
+/// group towards the stereocentre.
+String _turnAroundHint(Molecule molecule, List<int> marks) {
+  if (marks.length != 1) return '';
+  final bond = molecule.bonds[marks.single]!;
+  if (molecule.bondIdsOf(bond.end).length < 3) return '';
+  return ' The narrow end marks the stereocentre; click the '
+      '${bond.stereo.name} to turn it around.';
+}
 
 String? _message(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
