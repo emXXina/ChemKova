@@ -68,6 +68,7 @@ final class MemorySettingsStore implements SettingsStore {
 const imageOption = 'Copy image';
 const pdfOption = 'Save PDF…';
 const svgOption = 'Save SVG image…';
+const pngOption = 'Save PNG image…';
 const smilesOption = 'Copy SMILES';
 const molfileOption = 'Save molfile…';
 
@@ -133,6 +134,7 @@ void main() {
       imageOption,
       pdfOption,
       svgOption,
+      pngOption,
       'For chemistry programs and code',
       smilesOption,
       molfileOption,
@@ -144,20 +146,50 @@ void main() {
 
     // The details stay hidden until the option's info button is clicked.
     expect(find.textContaining('(EMF)'), findsNothing);
-    final width = tester.getSize(find.byType(SimpleDialog)).width;
+    final width = tester.getSize(find.byType(Dialog)).width;
     final info = tester.getCenter(find.byIcon(Icons.info_outline).first);
     await tester.tap(find.byIcon(Icons.info_outline).first);
     await tester.pumpAndSettle();
     expect(find.textContaining('(EMF)'), findsOneWidget);
     // The popup keeps its width, and the button stays under the pointer, so
     // it closes the details again with a second click.
-    expect(tester.getSize(find.byType(SimpleDialog)).width, width);
+    expect(tester.getSize(find.byType(Dialog)).width, width);
     expect(tester.getCenter(find.byIcon(Icons.info)), info);
     expect(find.textContaining('V2000'), findsNothing);
     await tester.tap(find.byIcon(Icons.info));
     await tester.pumpAndSettle();
     expect(find.textContaining('(EMF)'), findsNothing);
-    expect(find.byType(SimpleDialog), findsOneWidget);
+    expect(find.byType(Dialog), findsOneWidget);
+  });
+
+  testWidgets('Export As shows that there is more in a small window', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const CovalenceApp());
+    await tester.tap(find.text('File'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export As…'));
+    await tester.pumpAndSettle();
+
+    // The usual scrollbar, shown only while scrolling or hovering, and a ⌄
+    // button that scrolls down until the end, where it goes away.
+    final scrollbars = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Scrollbar),
+    );
+    expect(scrollbars, findsOneWidget);
+    expect(tester.widget<Scrollbar>(scrollbars).thumbVisibility, isNot(true));
+    final arrow = find.byIcon(Icons.keyboard_arrow_down).hitTestable();
+    expect(find.text(molfileOption).hitTestable(), findsNothing);
+    for (var i = 0; i < 10 && arrow.evaluate().isNotEmpty; i++) {
+      await tester.tap(arrow);
+      await tester.pumpAndSettle();
+    }
+    expect(arrow, findsNothing);
+    expect(find.text(molfileOption).hitTestable(), findsOneWidget);
   });
 
   testWidgets('Ctrl+E asks for the export file type', (tester) async {
@@ -218,7 +250,7 @@ void main() {
       await exportAsSmiles(tester);
 
       expect(copied, 'CC');
-      expect(find.byType(SimpleDialog), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
       expect(windowTitle, unsavedTitle);
     });

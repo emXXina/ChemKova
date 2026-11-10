@@ -1,0 +1,36 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import '../editor/drawing.dart';
+import '../editor/export_layout.dart';
+import '../editor/png_resolution.dart';
+import 'drawing_painter.dart';
+
+/// Sharp enough for print, and still small enough to share.
+const pngDotsPerInch = 300.0;
+
+/// A PNG of [drawing] at [pngDotsPerInch], cropped like the other exports,
+/// on a transparent background. It's painted by the screen's painter, so it
+/// looks like the screen. Highlights and warnings are left out.
+Future<Uint8List> writePng(List<DrawOp> drawing) async {
+  final layout = ExportLayout(drawing, DrawingPainter.spanWidth);
+  const pixelsPerPoint = pngDotsPerInch / 72;
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)
+    ..scale(pixelsPerPoint)
+    ..translate(-layout.left, -layout.top);
+  // Scaled already, so the painter's own scale stays at 1.
+  DrawingPainter(layout.ops, 1).paint(canvas, ui.Size.zero);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(
+    (layout.width * pixelsPerPoint).ceil(),
+    (layout.height * pixelsPerPoint).ceil(),
+  );
+  picture.dispose();
+  try {
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    return withResolution(data!.buffer.asUint8List(), pngDotsPerInch);
+  } finally {
+    image.dispose();
+  }
+}

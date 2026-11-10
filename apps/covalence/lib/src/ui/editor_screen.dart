@@ -20,6 +20,7 @@ import '../editor/warnings.dart';
 import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
+import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
 import 'theme.dart';
@@ -73,6 +74,8 @@ class _EditorScreenState extends State<EditorScreen> {
 
   static const _pdfLabel = 'PDF document';
   static const _pdfExtension = 'pdf';
+  static const _pngLabel = 'PNG image';
+  static const _pngExtension = 'png';
   static const _svgLabel = 'SVG image';
   static const _svgExtension = 'svg';
 
@@ -506,12 +509,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _exportAs() async {
     final export = await showDialog<Future<void> Function()>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Export As'),
-        // Anchored at the top, so opening details only makes it grow
-        // downwards, and every ⓘ stays where it was.
-        alignment: Alignment.topCenter,
-        insetPadding: const EdgeInsets.fromLTRB(40, 96, 40, 24),
+      builder: (context) => _ExportDialog(
         children: [
           const _ExportSection('For documents and slides'),
           _ExportOption(
@@ -543,6 +541,16 @@ class _EditorScreenState extends State<EditorScreen> {
                 'documents that take SVG.',
             onPressed: () => Navigator.pop(context, _exportSvg),
           ),
+          _ExportOption(
+            icon: Icons.save_outlined,
+            title: 'Save PNG image…',
+            details:
+                'Saves a .png file at ${pngDotsPerInch.round()} dpi with a '
+                'transparent background: a picture rather than vectors, '
+                'for websites, chats and programs that take neither PDF '
+                'nor SVG.',
+            onPressed: () => Navigator.pop(context, _exportPng),
+          ),
           const _ExportSection('For chemistry programs and code'),
           _ExportOption(
             icon: Icons.content_copy_outlined,
@@ -563,7 +571,6 @@ class _EditorScreenState extends State<EditorScreen> {
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),
-          const SizedBox(height: 8),
         ],
       ),
     );
@@ -605,6 +612,12 @@ class _EditorScreenState extends State<EditorScreen> {
       DrawingPainter.spanWidth,
     );
     await _writeBytes(path, pdf);
+  }
+
+  Future<void> _exportPng() async {
+    final path = await _askForPath(_pngLabel, _pngExtension, 'Export');
+    if (path == null) return;
+    await _writeBytes(path, await writePng(renderMolecule(_editor.molecule)));
   }
 
   Future<void> _exportSvg() async {
@@ -771,6 +784,174 @@ final _elementKeys = {
 };
 
 enum _CloseChoice { save, discard, cancel }
+
+/// Like a [SimpleDialog], but anchored at the top, so opening details only
+/// makes it grow downwards and every ⓘ stays where it was. When the options
+/// don't fit, the bottom edge fades out with a ⌄ button on it until the end
+/// is reached, so it's clear that there's more; the button scrolls down.
+class _ExportDialog extends StatefulWidget {
+  const _ExportDialog({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  State<_ExportDialog> createState() => _ExportDialogState();
+}
+
+class _ExportDialogState extends State<_ExportDialog> {
+  final _scroll = ScrollController();
+  var _moreBelow = false;
+
+  static const _fadeHeight = 48.0;
+  static const _scrollbarMargin = 16.0;
+  static const _scrollDuration = Duration(milliseconds: 250);
+
+  /// Of the visible height, so the last option seen stays in view.
+  static const _scrollFraction = 0.8;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _update());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollDown() {
+    final position = _scroll.position;
+    final target =
+        position.pixels + position.viewportDimension * _scrollFraction;
+    _scroll.animateTo(
+      target < position.maxScrollExtent ? target : position.maxScrollExtent,
+      duration: _scrollDuration,
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _update() {
+    if (!mounted || !_scroll.hasClients) return;
+    final moreBelow = _scroll.position.extentAfter > 0;
+    if (moreBelow != _moreBelow) setState(() => _moreBelow = moreBelow);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Dialog(
+      alignment: Alignment.topCenter,
+      insetPadding: const EdgeInsets.fromLTRB(40, 96, 40, 24),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            child: Text('Export As', style: theme.textTheme.headlineSmall),
+          ),
+          Flexible(
+            // Metrics notifications come when opening details changes how
+            // much there is, scroll notifications when the user scrolls.
+            child: NotificationListener<Notification>(
+              onNotification: (notification) {
+                if (notification is ScrollNotification ||
+                    notification is ScrollMetricsNotification) {
+                  _update();
+                }
+                return false;
+              },
+              // The usual scrollbar, shown while scrolling or hovering, on
+              // every platform; Flutter only adds one by itself on desktops,
+              // and that one is turned off, or there would be two.
+              child: ScrollbarTheme(
+                // Kept off the dialog's rounded bottom corner.
+                data: ScrollbarTheme.of(
+                  context,
+                ).copyWith(mainAxisMargin: _scrollbarMargin),
+                child: Scrollbar(
+                  controller: _scroll,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: Stack(
+                      children: [
+                        ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (bounds) => LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black,
+                              _moreBelow ? Colors.transparent : Colors.black,
+                            ],
+                            stops: [
+                              bounds.height > _fadeHeight
+                                  ? 1 - _fadeHeight / bounds.height
+                                  : 0.0,
+                              1,
+                            ],
+                          ).createShader(bounds),
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            padding: const EdgeInsets.fromLTRB(0, 12, 0, 16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: widget.children,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          // Room for its shadow.
+                          bottom: 8,
+                          child: Center(
+                            child: AnimatedOpacity(
+                              opacity: _moreBelow ? 1 : 0,
+                              duration: _scrollDuration,
+                              child: IgnorePointer(
+                                ignoring: !_moreBelow,
+                                // An icon alone, as an exception to naming
+                                // everything in text: it only scrolls, and
+                                // everyone knows it. A step lighter than the
+                                // dialog and raised, so it floats above the
+                                // list and doesn't look like an option.
+                                child: IconButton(
+                                  onPressed: _scrollDown,
+                                  tooltip: 'Scroll down',
+                                  visualDensity: VisualDensity.compact,
+                                  style: IconButton.styleFrom(
+                                    backgroundColor:
+                                        colors.surfaceContainerLow,
+                                    foregroundColor: colors.primary,
+                                    elevation: 3,
+                                    shadowColor: colors.shadow,
+                                  ),
+                                  icon: const Icon(Icons.keyboard_arrow_down),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _ExportSection extends StatelessWidget {
   const _ExportSection(this.title);
