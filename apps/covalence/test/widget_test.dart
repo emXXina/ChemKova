@@ -64,6 +64,12 @@ final class MemorySettingsStore implements SettingsStore {
   Future<void> save(Settings settings) async => this.settings = settings;
 }
 
+/// The options of the Export As popup.
+const imageOption = 'Copy image';
+const svgOption = 'Save SVG image…';
+const smilesOption = 'Copy SMILES';
+const molfileOption = 'Save molfile…';
+
 const savedTitle = 'Untitled.covalence - Covalence';
 const unsavedTitle = '*Untitled.covalence - Covalence';
 
@@ -120,10 +126,30 @@ void main() {
     await tester.tap(find.text('Export As…'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Molfile (.mol)'), findsOneWidget);
-    expect(find.text('SVG image (.svg)'), findsOneWidget);
-    expect(find.text('Image (copy to clipboard)'), findsOneWidget);
-    expect(find.text('SMILES (copy to clipboard)'), findsOneWidget);
+    // Grouped by where the export goes, each saying what it does.
+    final titles = [
+      'For documents and slides',
+      imageOption,
+      svgOption,
+      'For chemistry programs and code',
+      smilesOption,
+      molfileOption,
+    ];
+    final tops = [
+      for (final title in titles) tester.getTopLeft(find.text(title)).dy,
+    ];
+    expect(tops, orderedEquals([...tops]..sort()));
+
+    // The details stay hidden until the option's info button is clicked.
+    expect(find.textContaining('(EMF)'), findsNothing);
+    await tester.tap(find.byIcon(Icons.info_outline).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('(EMF)'), findsOneWidget);
+    expect(find.textContaining('V2000'), findsNothing);
+    await tester.tap(find.byIcon(Icons.info));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('(EMF)'), findsNothing);
+    expect(find.byType(SimpleDialog), findsOneWidget);
   });
 
   testWidgets('Ctrl+E asks for the export file type', (tester) async {
@@ -135,7 +161,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
 
-    expect(find.text('Molfile (.mol)'), findsOneWidget);
+    expect(find.text(molfileOption), findsOneWidget);
   });
 
   group('SMILES export', () {
@@ -174,7 +200,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Export As…'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('SMILES (copy to clipboard)'));
+      await tester.tap(find.text(smilesOption));
       await tester.pumpAndSettle();
     }
 
@@ -210,7 +236,7 @@ void main() {
       await tester.tap(find.text('Export As…'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Image (copy to clipboard)'));
+      await tester.tap(find.text(imageOption));
       // Drawing the PNG takes real time, which pumping doesn't give, and the
       // code around it only runs while pumping.
       for (var i = 0; i < 100 && image == null; i++) {
@@ -376,7 +402,7 @@ void main() {
 
       await pressCtrlE(tester);
 
-      expect(find.text('Molfile (.mol)'), findsOneWidget);
+      expect(find.text(molfileOption), findsOneWidget);
     });
 
     testWidgets('shortcuts still work after clicking the canvas', (
@@ -388,7 +414,7 @@ void main() {
 
       await pressCtrlE(tester);
 
-      expect(find.text('Molfile (.mol)'), findsOneWidget);
+      expect(find.text(molfileOption), findsOneWidget);
     });
 
     testWidgets('warnings can be compact, listed in full or turned off', (

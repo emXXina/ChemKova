@@ -495,36 +495,57 @@ class _EditorScreenState extends State<EditorScreen> {
     return true;
   }
 
-  /// Writes a copy in another format. The drawing keeps its own file and
-  /// unsaved changes, because exports can lose information.
-  static final _exportFormats = [
-    for (final format in FileFormat.values)
-      if (format != FileFormat.covalence) format,
-  ];
-
+  /// Copies or writes the drawing in another format. The drawing keeps its
+  /// own file and unsaved changes, because exports can lose information.
+  /// Each option says what it's for first, and then what exactly it makes,
+  /// for people who want to know.
   Future<void> _exportAs() async {
     final export = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) => SimpleDialog(
         title: const Text('Export As'),
         children: [
-          for (final format in _exportFormats)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, () => _export(format)),
-              child: Text('${format.label} (.${format.extension})'),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, _exportSvg),
-            child: const Text('$_svgLabel (.$_svgExtension)'),
-          ),
-          SimpleDialogOption(
+          const _ExportSection('For documents and slides'),
+          _ExportOption(
+            icon: Icons.content_copy_outlined,
+            title: 'Copy image',
+            details:
+                'Copies a vector image (EMF) that stays sharp at any size, '
+                'and a 300 dpi PNG for programs that only take pictures. '
+                'Paste it into Word, PowerPoint and similar programs.',
             onPressed: () => Navigator.pop(context, _copyImage),
-            child: const Text('Image (copy to clipboard)'),
           ),
-          SimpleDialogOption(
+          _ExportOption(
+            icon: Icons.save_outlined,
+            title: 'Save SVG image…',
+            details:
+                'Saves an .svg file: a vector image sized in points, so '
+                'bond lengths and line widths keep their ACS sizes, with '
+                'labels as text in Arial. For websites, Inkscape and '
+                'documents that take SVG.',
+            onPressed: () => Navigator.pop(context, _exportSvg),
+          ),
+          const _ExportSection('For chemistry programs and code'),
+          _ExportOption(
+            icon: Icons.content_copy_outlined,
+            title: 'Copy SMILES',
+            details:
+                'Copies the structure as one line of text, such as '
+                'CC(=O)O, without its layout, for Python and RDKit. '
+                'Free-text labels go in as their element.',
             onPressed: () => Navigator.pop(context, _copySmiles),
-            child: const Text('SMILES (copy to clipboard)'),
           ),
+          _ExportOption(
+            icon: Icons.save_outlined,
+            title: 'Save molfile…',
+            details:
+                'Saves a .mol file: an MDL V2000 molfile with the structure '
+                'and its 2D coordinates, which ChemDraw, ChemSketch and '
+                'RDKit open. Free-text labels go in as their element.',
+            onPressed: () =>
+                Navigator.pop(context, () => _export(FileFormat.molfile)),
+          ),
+          const SizedBox(height: 8),
         ],
       ),
     );
@@ -718,6 +739,119 @@ final _elementKeys = {
 };
 
 enum _CloseChoice { save, discard, cancel }
+
+class _ExportSection extends StatelessWidget {
+  const _ExportSection(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 16, 24, 2),
+      child: Text(
+        title,
+        style: theme.textTheme.titleMedium?.copyWith(
+          color: theme.colorScheme.primary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// [title] says what the export does, with "…" when a file dialog follows.
+/// Its tonal background makes it look like the button it is. The ⓘ button
+/// shows [details], what exactly it makes, below it, for people who want to
+/// know; a click rather than hover, so it works with touch.
+class _ExportOption extends StatefulWidget {
+  const _ExportOption({
+    required this.icon,
+    required this.title,
+    required this.details,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String title;
+  final String details;
+  final VoidCallback onPressed;
+
+  @override
+  State<_ExportOption> createState() => _ExportOptionState();
+}
+
+class _ExportOptionState extends State<_ExportOption> {
+  var _showsDetails = false;
+
+  static const _maxWidth = 440.0;
+  static const _radius = BorderRadius.all(Radius.circular(8));
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: _maxWidth),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+        child: Material(
+          color: colors.secondaryContainer,
+          borderRadius: _radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onPressed,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              child: Row(
+                children: [
+                  Icon(widget.icon, size: 20, color: colors.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.title,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSecondaryContainer,
+                          ),
+                        ),
+                        if (_showsDetails) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.details,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                        ],
+                      ],
+                    ),
+                  ),
+                  // An icon alone, as an exception to naming everything in
+                  // text: it only shows more text, and everyone knows it.
+                  IconButton(
+                    onPressed: () =>
+                        setState(() => _showsDetails = !_showsDetails),
+                    tooltip: _showsDetails ? 'Hide details' : 'Show details',
+                    isSelected: _showsDetails,
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
+                    icon: const Icon(Icons.info_outline),
+                    selectedIcon: const Icon(Icons.info),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _AppMenuBar extends StatelessWidget {
   const _AppMenuBar({
