@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
@@ -10,8 +11,9 @@ import 'package:flutter/services.dart';
 
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
-import '../editor/session.dart';
+import '../editor/pdf_export.dart';
 import '../editor/renderer.dart';
+import '../editor/session.dart';
 import '../editor/settings.dart';
 import '../editor/svg_export.dart';
 import '../editor/warnings.dart';
@@ -69,6 +71,8 @@ class _EditorScreenState extends State<EditorScreen> {
   static XTypeGroup _typeGroup(FileFormat format) =>
       XTypeGroup(label: format.label, extensions: [format.extension]);
 
+  static const _pdfLabel = 'PDF document';
+  static const _pdfExtension = 'pdf';
   static const _svgLabel = 'SVG image';
   static const _svgExtension = 'svg';
 
@@ -504,6 +508,10 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (context) => SimpleDialog(
         title: const Text('Export As'),
+        // Anchored at the top, so opening details only makes it grow
+        // downwards, and every ⓘ stays where it was.
+        alignment: Alignment.topCenter,
+        insetPadding: const EdgeInsets.fromLTRB(40, 96, 40, 24),
         children: [
           const _ExportSection('For documents and slides'),
           _ExportOption(
@@ -514,6 +522,16 @@ class _EditorScreenState extends State<EditorScreen> {
                 'and a 300 dpi PNG for programs that only take pictures. '
                 'Paste it into Word, PowerPoint and similar programs.',
             onPressed: () => Navigator.pop(context, _copyImage),
+          ),
+          _ExportOption(
+            icon: Icons.save_outlined,
+            title: 'Save PDF…',
+            details:
+                'Saves a .pdf file with one page the size of the drawing, '
+                'in vectors at ACS sizes, with labels in Helvetica, which '
+                'every PDF reader has and which matches Arial. For LaTeX, '
+                'printing and documents that take PDF.',
+            onPressed: () => Navigator.pop(context, _exportPdf),
           ),
           _ExportOption(
             icon: Icons.save_outlined,
@@ -579,6 +597,16 @@ class _EditorScreenState extends State<EditorScreen> {
     await _write(path, format.write(_editor.molecule));
   }
 
+  Future<void> _exportPdf() async {
+    final path = await _askForPath(_pdfLabel, _pdfExtension, 'Export');
+    if (path == null) return;
+    final pdf = writePdf(
+      renderMolecule(_editor.molecule),
+      DrawingPainter.spanWidth,
+    );
+    await _writeBytes(path, pdf);
+  }
+
   Future<void> _exportSvg() async {
     final path = await _askForPath(_svgLabel, _svgExtension, 'Export');
     if (path == null) return;
@@ -609,9 +637,13 @@ class _EditorScreenState extends State<EditorScreen> {
         : '$path.$extension';
   }
 
-  Future<bool> _write(String path, String contents) async {
+  /// Text goes in as UTF-8.
+  Future<bool> _write(String path, String contents) =>
+      _writeBytes(path, utf8.encode(contents));
+
+  Future<bool> _writeBytes(String path, List<int> contents) async {
     try {
-      await File(path).writeAsString(contents);
+      await File(path).writeAsBytes(contents);
       return true;
     } on FileSystemException catch (error) {
       _showMessage('Couldn\'t write ${_nameOf(path)}: ${error.message}');
@@ -785,15 +817,23 @@ class _ExportOption extends StatefulWidget {
 class _ExportOptionState extends State<_ExportOption> {
   var _showsDetails = false;
 
-  static const _maxWidth = 440.0;
+  /// Fixed rather than as wide as the title, so the popup keeps its width
+  /// when details open, and narrower only in small windows.
+  static const _width = 440.0;
+  /// The dialog's insets of 40 on each side, and some room to spare.
+  static const _dialogMargins = 112.0;
   static const _radius = BorderRadius.all(Radius.circular(8));
+
+  /// Holds the title, and the leading icon and ⓘ button centred on it.
+  static const _lineHeight = 40.0;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: _maxWidth),
+    final available = MediaQuery.sizeOf(context).width - _dialogMargins;
+    return SizedBox(
+      width: available < _width ? available : _width,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
         child: Material(
@@ -804,22 +844,33 @@ class _ExportOptionState extends State<_ExportOption> {
             onTap: widget.onPressed,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              // Aligned to the title's line, so opening the details only adds
+              // room below it, and the ⓘ stays put for closing them again.
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(widget.icon, size: 20, color: colors.primary),
+                  SizedBox(
+                    height: _lineHeight,
+                    child: Icon(widget.icon, size: 20, color: colors.primary),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.title,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSecondaryContainer,
+                        SizedBox(
+                          height: _lineHeight,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              widget.title,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSecondaryContainer,
+                              ),
+                            ),
                           ),
                         ),
                         if (_showsDetails) ...[
-                          const SizedBox(height: 2),
                           Text(
                             widget.details,
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -833,15 +884,22 @@ class _ExportOptionState extends State<_ExportOption> {
                   ),
                   // An icon alone, as an exception to naming everything in
                   // text: it only shows more text, and everyone knows it.
-                  IconButton(
-                    onPressed: () =>
-                        setState(() => _showsDetails = !_showsDetails),
-                    tooltip: _showsDetails ? 'Hide details' : 'Show details',
-                    isSelected: _showsDetails,
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 20,
-                    icon: const Icon(Icons.info_outline),
-                    selectedIcon: const Icon(Icons.info),
+                  SizedBox(
+                    height: _lineHeight,
+                    child: Center(
+                      child: IconButton(
+                        onPressed: () =>
+                            setState(() => _showsDetails = !_showsDetails),
+                        tooltip: _showsDetails
+                            ? 'Hide details'
+                            : 'Show details',
+                        isSelected: _showsDetails,
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 20,
+                        icon: const Icon(Icons.info_outline),
+                        selectedIcon: const Icon(Icons.info),
+                      ),
+                    ),
                   ),
                 ],
               ),

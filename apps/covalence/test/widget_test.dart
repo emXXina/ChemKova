@@ -66,6 +66,7 @@ final class MemorySettingsStore implements SettingsStore {
 
 /// The options of the Export As popup.
 const imageOption = 'Copy image';
+const pdfOption = 'Save PDF…';
 const svgOption = 'Save SVG image…';
 const smilesOption = 'Copy SMILES';
 const molfileOption = 'Save molfile…';
@@ -130,6 +131,7 @@ void main() {
     final titles = [
       'For documents and slides',
       imageOption,
+      pdfOption,
       svgOption,
       'For chemistry programs and code',
       smilesOption,
@@ -142,9 +144,15 @@ void main() {
 
     // The details stay hidden until the option's info button is clicked.
     expect(find.textContaining('(EMF)'), findsNothing);
+    final width = tester.getSize(find.byType(SimpleDialog)).width;
+    final info = tester.getCenter(find.byIcon(Icons.info_outline).first);
     await tester.tap(find.byIcon(Icons.info_outline).first);
     await tester.pumpAndSettle();
     expect(find.textContaining('(EMF)'), findsOneWidget);
+    // The popup keeps its width, and the button stays under the pointer, so
+    // it closes the details again with a second click.
+    expect(tester.getSize(find.byType(SimpleDialog)).width, width);
+    expect(tester.getCenter(find.byIcon(Icons.info)), info);
     expect(find.textContaining('V2000'), findsNothing);
     await tester.tap(find.byIcon(Icons.info));
     await tester.pumpAndSettle();

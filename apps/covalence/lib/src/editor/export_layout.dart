@@ -84,3 +84,10 @@ final class ExportLayout {
     HoverLabelOp() => false,
   };
 }
+
+/// Rounded to a hundredth of a point, far below what anyone can see, to keep
+/// files short and repeatable.
+String formatPoints(double value) {
+  final text = value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return text == '-0' ? '0' : text;
+}

@@ -10,23 +10,24 @@ String writeSvg(List<DrawOp> drawing, SpanWidth widthOf) {
     for (final label in layout.ops.whereType<LabelOp>())
       (label, spanLefts(label, [for (final s in label.spans) widthOf(s)])),
   ];
-  final width = _number(layout.width);
-  final height = _number(layout.height);
+  final width = formatPoints(layout.width);
+  final height = formatPoints(layout.height);
   final svg = StringBuffer()
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
     ..writeln(
       '<svg xmlns="http://www.w3.org/2000/svg" '
       'width="${width}pt" height="${height}pt" '
-      'viewBox="${_number(layout.left)} ${_number(layout.top)} '
+      'viewBox="${formatPoints(layout.left)} ${formatPoints(layout.top)} '
       '$width $height">',
     );
   if (lines.isNotEmpty) {
     svg.writeln('<g stroke="#000" stroke-linecap="round" fill="none">');
     for (final line in lines) {
       svg.writeln(
-        '<line x1="${_number(line.from.x)}" y1="${_number(line.from.y)}" '
-        'x2="${_number(line.to.x)}" y2="${_number(line.to.y)}" '
-        'stroke-width="${_number(line.width)}"/>',
+        '<line x1="${formatPoints(line.from.x)}" '
+        'y1="${formatPoints(line.from.y)}" '
+        'x2="${formatPoints(line.to.x)}" y2="${formatPoints(line.to.y)}" '
+        'stroke-width="${formatPoints(line.width)}"/>',
       );
     }
     svg.writeln('</g>');
@@ -43,9 +44,9 @@ String writeSvg(List<DrawOp> drawing, SpanWidth widthOf) {
       svg.write('<text>');
       for (final (i, span) in label.spans.indexed) {
         svg.write(
-          '<tspan x="${_number(lefts[i])}" '
-          'y="${_number(spanBaseline(label, span))}" '
-          'font-size="${_number(spanFontSize(span))}">'
+          '<tspan x="${formatPoints(lefts[i])}" '
+          'y="${formatPoints(spanBaseline(label, span))}" '
+          'font-size="${formatPoints(spanFontSize(span))}">'
           '${_escape(span.text)}</tspan>',
         );
       }
@@ -55,13 +56,6 @@ String writeSvg(List<DrawOp> drawing, SpanWidth widthOf) {
   }
   svg.writeln('</svg>');
   return svg.toString();
-}
-
-/// Rounded to a hundredth of a point, far below what anyone can see, to keep
-/// files short and repeatable.
-String _number(double value) {
-  final text = value.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
-  return text == '-0' ? '0' : text;
 }
 
 String _escape(String text) => text

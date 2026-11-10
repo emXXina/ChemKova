@@ -1,16 +1,15 @@
 # Roadmap
 
-Features planned for Covalence, roughly in order. Move items between sections as priorities change, and tick them off when they're done.
+Features planned for Covalence, roughly in order. Move items between sections as priorities change, and tick them off when they're done, moving them to that day's group in Done.
 
 ## Now
 
 
 ## Next
 
-- [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
-- [ ] Export As → PDF
 - [ ] Export As → PNG
 - [ ] Clicking anywhere outside a label being edited keeps the typed text, like pressing Enter
+- [ ] Wedge, hash and wavy bonds (stereochemistry wedges, German "Keile")
 - [ ] Positive and negative charges on atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
@@ -29,6 +28,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Zoom and pan
 - [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
+- [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
 
 ### Interface
 
@@ -69,14 +69,20 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - After closing several Covalence windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
-- Export As → Image (copy to clipboard) only works on Windows so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, SVG and PNG on Linux, and PNG on mobile and the web, since EMF is Windows-only.
+- Export As → Copy image only works on Windows so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, SVG and PNG on Linux, and PNG on mobile and the web, since EMF is Windows-only.
+- PDF labels can only hold the characters of the Western European Windows code page, because Helvetica isn't embedded; others, such as Greek letters in free text, become "?".
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
 
-- [x] Export As → Image (copy to clipboard): an EMF, which Word and PowerPoint paste as a vector image, and a 300 dpi PNG for programs that only take pictures
-- [x] Export As → SVG, sized in points so the ACS sizes hold in documents, with labels placed by the screen's font measurements
-- [x] Export As → SMILES (copy to clipboard), for use from Python
+Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Monday, 9 November 2026
+
+- [x] Export As → Save PDF…: one page cropped to the drawing, in vectors at ACS sizes, with labels in Helvetica, which every PDF reader has built in
+- [x] Export As → Copy image: an EMF, which Word and PowerPoint paste as a vector image, and a 300 dpi PNG for programs that only take pictures
+- [x] Export As → Save SVG image…, sized in points so the ACS sizes hold in documents, with labels placed by the screen's font measurements
+- [x] Export As → Copy SMILES, for use from Python
 - [x] Change elements with the keyboard: hover over an atom and press C, H, N, O, S, P, F or I, or B for Br and L for Cl
 - [x] File → Ask About Unsaved Changes When Closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [x] A session file that can't be written, such as a read-only one, moves to a new file, and out-of-date sessions are never reopened
@@ -84,13 +90,18 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [x] Say below the canvas when the session can't be saved, so unsaved changes would be lost on closing or in a crash
 - [x] Each running Covalence has a session of its own, so several windows don't overwrite each other's drawings
 - [x] Reopen as Covalence was closed: the drawing with unsaved changes and undo history, its file, the warnings setting, and the window's position, size and maximized state
-
 - [x] Hydrogens on the side of the label away from the bonds (HO vs OH, H₃C vs CH₃); typed labels can put them first too, such as HO or H2N
 - [x] Light green highlight behind the atom or bond under the pointer
+
+### Sunday, 8 November 2026
+
 - [x] Delete atoms and bonds: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens; bonds' popups also offer Single, Double and Triple
 - [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
 - [x] File name in the window title, such as "*Untitled.covalence - Covalence", with * for unsaved changes
 - [x] Warn about hydrogens with more than one bond
+
+### Saturday, 7 November 2026
+
 - [x] Format `packages/covalence_core` with the current Dart formatter
 - [x] Hovering over an unlabelled carbon shows its label with the hydrogens it implies, such as CH₂
 - [x] Holding on or double-clicking an atom makes its label editable, with the text selected so typing replaces it (for example C → O)
@@ -98,10 +109,13 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [x] Warn about too few bonds as well as too many, such as CH₂ typed on a chain end
 - [x] Warning bar at the bottom: the first or all warnings, or "Warnings are deactivated." (no red highlights); also View → Show Warnings
 - [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
-- [x] Chemistry core: molecules, valence, SMILES with tetrahedral and double-bond stereochemistry, and molfiles
+- [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
+- [x] File menu: open and save Covalence drawings (`.covalence`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts
 - [x] App shell that opens straight onto a blank canvas
 - [x] Draw carbon skeletons: place atoms, extend chains, drag bonds in 30° steps, cycle bond orders
 - [x] Clicking anywhere on a label hits its atom
 - [x] Light red highlight on atoms with too many bonds
-- [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
-- [x] File menu: open and save Covalence drawings (`.covalence`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts
+
+### Friday, 6 November 2026
+
+- [x] Chemistry core: molecules, valence, SMILES with tetrahedral and double-bond stereochemistry, and molfiles
