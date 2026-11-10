@@ -10,6 +10,7 @@ final class Settings {
   const Settings({
     this.askAboutUnsavedChangesWhenClosing = false,
     this.whiteExportBackground = false,
+    this.circledCharges = false,
   });
 
   /// Covalence normally closes without asking, because it reopens with the
@@ -23,14 +24,20 @@ final class Settings {
   /// picture, black bonds need a white background behind them.
   final bool whiteExportBackground;
 
+  /// Draws charges in circles, as ⊕ and ⊖, which many German textbooks do.
+  /// ACS style writes them plain, so that's the default.
+  final bool circledCharges;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
+    bool? circledCharges,
   }) => Settings(
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
         this.askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
+    circledCharges: circledCharges ?? this.circledCharges,
   );
 
   @override
@@ -38,17 +45,22 @@ final class Settings {
       other is Settings &&
       other.askAboutUnsavedChangesWhenClosing ==
           askAboutUnsavedChangesWhenClosing &&
-      other.whiteExportBackground == whiteExportBackground;
+      other.whiteExportBackground == whiteExportBackground &&
+      other.circledCharges == circledCharges;
 
   @override
-  int get hashCode =>
-      Object.hash(askAboutUnsavedChangesWhenClosing, whiteExportBackground);
+  int get hashCode => Object.hash(
+    askAboutUnsavedChangesWhenClosing,
+    whiteExportBackground,
+    circledCharges,
+  );
 
   String encode() => jsonEncode({
     'format': 'covalence-settings',
     'version': settingsFormatVersion,
     'askAboutUnsavedChangesWhenClosing': askAboutUnsavedChangesWhenClosing,
     'whiteExportBackground': whiteExportBackground,
+    'circledCharges': circledCharges,
   });
 
   /// Throws a [FormatException] if [text] isn't Covalence settings or was
@@ -86,6 +98,10 @@ final class Settings {
       whiteExportBackground: switch (document['whiteExportBackground']) {
         final bool value => value,
         _ => defaults.whiteExportBackground,
+      },
+      circledCharges: switch (document['circledCharges']) {
+        final bool value => value,
+        _ => defaults.circledCharges,
       },
     );
   }

@@ -8,6 +8,7 @@ void main() {
     for (final settings in const [
       Settings(askAboutUnsavedChangesWhenClosing: true),
       Settings(whiteExportBackground: true),
+      Settings(circledCharges: true),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }
@@ -16,6 +17,7 @@ void main() {
   test('the defaults close without asking and export transparently', () {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
     expect(const Settings().whiteExportBackground, isFalse);
+    expect(const Settings().circledCharges, isFalse);
   });
 
   test('a missing or damaged setting keeps its default', () {
@@ -25,6 +27,7 @@ void main() {
         'version': 1,
         'askAboutUnsavedChangesWhenClosing': ?value,
         'whiteExportBackground': ?value,
+        'circledCharges': ?value,
       });
 
       expect(Settings.decode(text), const Settings());

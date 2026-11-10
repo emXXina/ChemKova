@@ -2,6 +2,7 @@ import 'package:covalence_core/covalence_core.dart' show Point2;
 import 'package:flutter/material.dart';
 
 import '../editor/acs_style.dart';
+import '../editor/charge_layout.dart';
 import '../editor/drawing.dart';
 import 'theme.dart';
 
@@ -20,6 +21,11 @@ class DrawingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(pixelsPerPoint);
+    _paintOps(canvas, ops);
+    canvas.restore();
+  }
+
+  static void _paintOps(Canvas canvas, List<DrawOp> ops) {
     final stroke = Paint()
       ..color = Colors.black
       ..style = PaintingStyle.stroke
@@ -27,6 +33,26 @@ class DrawingPainter extends CustomPainter {
     final fill = Paint()..color = Colors.black;
     for (final op in ops) {
       switch (op) {
+        case CircleOp(:final centre, :final radius, :final width):
+          canvas.drawCircle(
+            _offset(centre),
+            radius,
+            stroke..strokeWidth = width,
+          );
+        case ChargeOp():
+          _paintOps(canvas, chargeShape(op, spanWidth).ops);
+        case ChargeHighlightOp(:final charge):
+          final shape = chargeShape(charge, spanWidth);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromPoints(
+                _offset(shape.topLeft),
+                _offset(shape.bottomRight),
+              ).inflate(HighlightLayout.padding),
+              _cornerRadius,
+            ),
+            _highlightFill,
+          );
         case PolygonOp(:final points):
           canvas.drawPath(
             Path()..addPolygon([for (final p in points) _offset(p)], true),
@@ -53,7 +79,6 @@ class DrawingPainter extends CustomPainter {
           _paintBand(canvas, from, to, width, _warningFill);
       }
     }
-    canvas.restore();
   }
 
   static Offset _offset(Point2 point) => Offset(point.x, point.y);

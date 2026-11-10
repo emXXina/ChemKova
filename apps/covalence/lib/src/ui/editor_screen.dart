@@ -12,7 +12,6 @@ import 'package:flutter/services.dart';
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/pdf_export.dart';
-import '../editor/renderer.dart';
 import '../editor/session.dart';
 import '../editor/settings.dart';
 import '../editor/svg_export.dart';
@@ -162,7 +161,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _importedFrom = session.importedFrom;
     _baseName = session.baseName;
     _warningDisplay = session.warningDisplay;
-    _editor.showWarnings = _warningDisplay != WarningDisplay.off;
+    _editor
+      ..showWarnings = _warningDisplay != WarningDisplay.off
+      ..circledCharges = _settings.circledCharges;
   }
 
   late final AppLifecycleListener _lifecycle;
@@ -356,10 +357,14 @@ class _EditorScreenState extends State<EditorScreen> {
     } on FileSystemException {
       return;
     }
-    if (mounted && settings != _settings) {
-      setState(() => _settings = settings);
-    }
+    if (mounted && settings != _settings) _useSettings(settings);
   }
+
+  /// Settings that change the drawing go to the editor, which draws it.
+  void _useSettings(Settings settings) => setState(() {
+    _settings = settings;
+    _editor.circledCharges = settings.circledCharges;
+  });
 
   Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) =>
       _changeSettings(
@@ -369,8 +374,11 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _setWhiteExportBackground(bool white) =>
       _changeSettings(_settings.copyWith(whiteExportBackground: white));
 
+  Future<void> _setCircledCharges(bool circled) =>
+      _changeSettings(_settings.copyWith(circledCharges: circled));
+
   Future<void> _changeSettings(Settings settings) async {
-    setState(() => _settings = settings);
+    _useSettings(settings);
     try {
       await widget.settingsStore?.save(settings);
     } on FileSystemException catch (error) {
@@ -397,18 +405,38 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     final keyboard = HardwareKeyboard.instance;
-    if (_elementKeys[event.logicalKey] case final symbol?
-        when !_isTyping &&
-            !_menuOpen &&
-            !keyboard.isControlPressed &&
-            !keyboard.isAltPressed &&
-            !keyboard.isMetaPressed) {
+    final drawingKey =
+        !_isTyping &&
+        !_menuOpen &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed;
+    if (!drawingKey) return false;
+    if (_elementKeys[event.logicalKey] case final symbol?) {
       if (_editor.setHoveredElement(symbol)) {
         setState(() {});
         return true;
       }
     }
+    if (_chargeChange(event) case final change?) {
+      if (_editor.changeHoveredCharge(change)) {
+        setState(() {});
+        return true;
+      }
+    }
     return false;
+  }
+
+  /// + and − change the charge of the atom under the pointer, whichever key
+  /// types them on the keyboard's layout, and on the number pad.
+  static int? _chargeChange(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.numpadAdd) return 1;
+    if (event.logicalKey == LogicalKeyboardKey.numpadSubtract) return -1;
+    return switch (event.character) {
+      '+' => 1,
+      '-' || '−' => -1,
+      _ => null,
+    };
   }
 
   void _undo() => setState(_editor.undo);
@@ -594,7 +622,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _copyImage() async {
     try {
       await copyDrawingAsImage(
-        renderMolecule(_editor.molecule),
+        _editor.exportDrawing,
         whiteBackground: _settings.whiteExportBackground,
       );
     } on MissingPluginException {
@@ -625,7 +653,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final path = await _askForPath(_pdfLabel, _pdfExtension, 'Export');
     if (path == null) return;
     final pdf = writePdf(
-      renderMolecule(_editor.molecule),
+      _editor.exportDrawing,
       DrawingPainter.spanWidth,
       whiteBackground: _settings.whiteExportBackground,
     );
@@ -636,7 +664,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final path = await _askForPath(_pngLabel, _pngExtension, 'Export');
     if (path == null) return;
     final png = await writePng(
-      renderMolecule(_editor.molecule),
+      _editor.exportDrawing,
       whiteBackground: _settings.whiteExportBackground,
     );
     await _writeBytes(path, png);
@@ -646,7 +674,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final path = await _askForPath(_svgLabel, _svgExtension, 'Export');
     if (path == null) return;
     final svg = writeSvg(
-      renderMolecule(_editor.molecule),
+      _editor.exportDrawing,
       DrawingPainter.spanWidth,
       whiteBackground: _settings.whiteExportBackground,
     );
@@ -742,6 +770,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 onWarningsChanged: (on) => _setWarningDisplay(
                   on ? WarningDisplay.compact : WarningDisplay.off,
                 ),
+                circledCharges: _settings.circledCharges,
+                onCircledChargesChanged: _setCircledCharges,
+                onStyleMenuOpened: _reloadSettings,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
               const Divider(height: 1),
@@ -1178,6 +1209,9 @@ class _AppMenuBar extends StatelessWidget {
     required this.onRedo,
     required this.warningsOn,
     required this.onWarningsChanged,
+    required this.circledCharges,
+    required this.onCircledChargesChanged,
+    required this.onStyleMenuOpened,
     required this.onOpenChanged,
   });
 
@@ -1197,6 +1231,11 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback? onRedo;
   final bool warningsOn;
   final ValueChanged<bool> onWarningsChanged;
+  final bool circledCharges;
+  final ValueChanged<bool> onCircledChargesChanged;
+
+  /// Lets the checkbox show a setting changed in another window.
+  final VoidCallback onStyleMenuOpened;
   final ValueChanged<bool> onOpenChanged;
 
   @override
@@ -1267,6 +1306,21 @@ class _AppMenuBar extends StatelessWidget {
                   ),
                 ],
                 child: const Text('View'),
+              ),
+              SubmenuButton(
+                onOpen: () {
+                  onOpenChanged(true);
+                  onStyleMenuOpened();
+                },
+                onClose: () => onOpenChanged(false),
+                menuChildren: [
+                  CheckboxMenuButton(
+                    value: circledCharges,
+                    onChanged: (on) => onCircledChargesChanged(on ?? false),
+                    child: const Text('Circled Charges'),
+                  ),
+                ],
+                child: const Text('Style'),
               ),
             ],
           ),

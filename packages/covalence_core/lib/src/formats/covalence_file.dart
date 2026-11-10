@@ -34,6 +34,7 @@ Map<String, Object?> covalenceMoleculeToJson(Molecule molecule) => {
         if (atom.radical != Radical.none) 'radical': atom.radical.name,
         'hydrogens': ?atom.explicitHydrogens,
         'alias': ?atom.alias,
+        'chargeAngle': ?atom.chargeAngle,
       },
   ],
   'bonds': [
@@ -126,6 +127,7 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
         : _byName(Radical.values, radical, where, 'radical'),
     explicitHydrogens: _field<int?>(atom, 'hydrogens', where),
     alias: _field<String?>(atom, 'alias', where),
+    chargeAngle: _field<num?>(atom, 'chargeAngle', where)?.toDouble(),
   );
 }
 

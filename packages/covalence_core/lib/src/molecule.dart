@@ -32,6 +32,7 @@ final class Atom {
     this.radical = Radical.none,
     this.explicitHydrogens,
     this.alias,
+    this.chargeAngle,
   });
 
   final ChemicalElement element;
@@ -49,6 +50,11 @@ final class Atom {
   /// gets no implicit hydrogens and no valence checks, but formats without
   /// aliases, such as SMILES, still write [element].
   final String? alias;
+
+  /// Where the charge sign sits, as the direction from the atom in degrees,
+  /// counterclockwise from the x axis, or null for an editor to place it.
+  /// Only layout: chemistry and exchange formats ignore it.
+  final double? chargeAngle;
 }
 
 enum BondOrder {

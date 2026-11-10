@@ -11,6 +11,7 @@ String writeSvg(
 }) {
   final layout = ExportLayout(drawing, widthOf);
   final lines = layout.ops.whereType<LineOp>().toList();
+  final circles = layout.ops.whereType<CircleOp>().toList();
   final polygons = layout.ops.whereType<PolygonOp>().toList();
   final labels = [
     for (final label in layout.ops.whereType<LabelOp>())
@@ -32,7 +33,7 @@ String writeSvg(
       'width="$width" height="$height" fill="#fff"/>',
     );
   }
-  if (lines.isNotEmpty) {
+  if (lines.isNotEmpty || circles.isNotEmpty) {
     svg.writeln('<g stroke="#000" stroke-linecap="round" fill="none">');
     for (final line in lines) {
       svg.writeln(
@@ -40,6 +41,14 @@ String writeSvg(
         'y1="${formatPoints(line.from.y)}" '
         'x2="${formatPoints(line.to.x)}" y2="${formatPoints(line.to.y)}" '
         'stroke-width="${formatPoints(line.width)}"/>',
+      );
+    }
+    for (final circle in circles) {
+      svg.writeln(
+        '<circle cx="${formatPoints(circle.centre.x)}" '
+        'cy="${formatPoints(circle.centre.y)}" '
+        'r="${formatPoints(circle.radius)}" '
+        'stroke-width="${formatPoints(circle.width)}"/>',
       );
     }
     svg.writeln('</g>');

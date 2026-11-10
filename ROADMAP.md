@@ -7,10 +7,16 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Positive and negative charges on atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
+- [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
+- [ ] A wedge or hash that is wide at both ends, a rectangle, as a third choice beside pointing it either way
+- [ ] Bonds snapped to 15° steps as well, half the 30° steps allowed now
+- [ ] Save as a choice beside Cancel and Discard when New is chosen with unsaved changes
+- [ ] Zoom and pan
+- [ ] Free-text labels aligned by the direction of their bond instead of centred on the atom: when the bond goes to the right, the label sits to the left
+- [ ] While a label is typed, show subscript 1s that labels usually leave out, such as in BH1
 
 ## Later
 
@@ -19,10 +25,11 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Free-text labels on the side away from the bonds, such as COOH drawn as HOOC
 - [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
 - [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
+- [ ] Ring templates from the keys 3 to 8, for the ring size; pressing the same number again switches between its variants
+- [ ] A gap in the back bond where two bonds cross
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
 - [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
-- [ ] Zoom and pan
 - [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 - [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
@@ -35,6 +42,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ### Files and export
 
 - [ ] Export As → JPG
+- [ ] More concise details for the export options, and no remark about a transparent background in the PNG option, now that the background toggle chooses it
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
 - [ ] Expand common abbreviations such as COOH, OMe or Ph into atoms in exports such as SMILES, which currently write the atom's element instead
 - [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
@@ -60,7 +68,8 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Known limitations
 
-- Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics.
+- Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics. Charges beside labels are hit where those estimates put them, which can be a little off from where they're drawn.
+- Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.
 - While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".
 - The session is saved 0.3 s after each change, so a crash in that moment loses the last change. On platforms other than Windows, macOS and Linux it isn't saved at all, because finding the folder for it needs a plugin there.
 - After closing several Covalence windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
@@ -78,6 +87,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Tuesday, 10 November 2026
 
+- [x] Positive and negative charges on atoms: typed in the label (NH4+, O-, Fe2+), Charge + and Charge − in the atom's popup, or + and − over an atom; a bare charge beside unlabelled carbons, placed upper right clear of bonds, and draggable around its atom
+- [x] Style → Circled Charges, as many German textbooks draw them; ACS style leaves them plain
 - [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
 - [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and a red highlight on the marks
 - [x] Show all for a single warning too long for its line; the full list wraps long warnings

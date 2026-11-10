@@ -936,6 +936,47 @@ void main() {
       expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'C');
     });
 
+    testWidgets('Charge + and Charge − in the popup step the charge', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      int charge() => drawnMolecule(tester).atoms.values.single.charge;
+
+      await tester.tap(find.text('Charge +'));
+      await tester.pumpAndSettle();
+      expect(charge(), 1);
+      // The label stays open with the new charge, ready for another step.
+      expect(fieldController(tester).text, 'CH3+');
+      await tester.tap(find.text('Charge +'));
+      await tester.pumpAndSettle();
+      expect(charge(), 2);
+      await tester.tap(find.text('Charge −'));
+      await tester.pumpAndSettle();
+      expect(charge(), 1);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(charge(), 1);
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'C');
+    });
+
+    testWidgets('+ and − change the charge of the atom under the pointer', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await hoverOver(tester, atom);
+      int charge() => drawnMolecule(tester).atoms.values.single.charge;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadAdd);
+      await tester.pump();
+      expect(charge(), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.pump();
+      expect(charge(), -1);
+    });
+
     testWidgets('Backspace in a label only deletes text', (tester) async {
       final atom = await placeAtom(tester);
       await holdOn(tester, atom);
@@ -956,6 +997,31 @@ void main() {
       expect(find.byType(TextField), findsNothing);
       expect(windowTitle, unsavedTitle);
     });
+  });
+
+  testWidgets('Style → Circled Charges is a setting of every window', (
+    tester,
+  ) async {
+    final settings = MemorySettingsStore();
+    await tester.pumpWidget(CovalenceApp(settingsStore: settings));
+    final editor = tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor;
+    Future<void> openStyle() async {
+      await tester.tap(find.text('Style'));
+      await tester.pumpAndSettle();
+    }
+
+    await openStyle();
+    await tester.tap(find.text('Circled Charges'));
+    await tester.pumpAndSettle();
+    expect(settings.settings.circledCharges, isTrue);
+    expect(editor.circledCharges, isTrue);
+
+    // Another window switched it off.
+    settings.settings = const Settings();
+    await openStyle();
+    expect(editor.circledCharges, isFalse);
   });
 
   testWidgets('View → Show Warnings turns warnings off and on', (tester) async {

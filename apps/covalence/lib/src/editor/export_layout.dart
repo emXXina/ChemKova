@@ -1,11 +1,8 @@
 import 'dart:math' as math;
 
 import 'acs_style.dart';
+import 'charge_layout.dart';
 import 'drawing.dart';
-
-/// Measures a label span in points. Only the UI knows the font, so it passes
-/// the widths the screen uses, and exports place labels where it draws them.
-typedef SpanWidth = double Function(LabelSpan span);
 
 /// What exports show of a drawing, and the box around it in points.
 /// Highlights and warnings are left out.
@@ -15,7 +12,10 @@ final class ExportLayout {
   factory ExportLayout(List<DrawOp> drawing, SpanWidth widthOf) {
     final ops = [
       for (final op in drawing)
-        if (_isExported(op)) op,
+        if (op is ChargeOp)
+          ...chargeShape(op, widthOf).ops
+        else if (_isExported(op))
+          op,
     ];
     var left = double.infinity;
     var top = double.infinity;
@@ -35,6 +35,14 @@ final class ExportLayout {
           math.min(from.y, to.y) - width / 2,
           math.max(from.x, to.x) + width / 2,
           math.max(from.y, to.y) + width / 2,
+        );
+      } else if (op case CircleOp(:final centre, :final radius, :final width)) {
+        final reach = radius + width / 2;
+        include(
+          centre.x - reach,
+          centre.y - reach,
+          centre.x + reach,
+          centre.y + reach,
         );
       } else if (op case PolygonOp(:final points)) {
         for (final point in points) {
@@ -68,7 +76,8 @@ final class ExportLayout {
   /// round line caps or the edges of letters.
   static const margin = 2.0;
 
-  /// Only [LineOp]s, [PolygonOp]s and [LabelOp]s, in drawing order.
+  /// Only [LineOp]s, [CircleOp]s, [PolygonOp]s and [LabelOp]s, in drawing
+  /// order, with charges turned into these.
   final List<DrawOp> ops;
 
   final double left;
@@ -81,8 +90,9 @@ final class ExportLayout {
   double get height => bottom - top;
 
   static bool _isExported(DrawOp op) => switch (op) {
-    LineOp() || PolygonOp() || LabelOp() => true,
+    LineOp() || CircleOp() || PolygonOp() || LabelOp() || ChargeOp() => true,
     WarningOp() ||
+    ChargeHighlightOp() ||
     AtomHighlightOp() ||
     BondHighlightOp() ||
     HoverLabelOp() => false,

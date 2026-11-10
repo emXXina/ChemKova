@@ -72,6 +72,27 @@ Uint8List writeEmf(
         records
           ..add(_moveToEx, [x(from.x), y(from.y)])
           ..add(_lineTo, [x(to.x), y(to.y)]);
+      case CircleOp(:final centre, :final radius, :final width):
+        final pen = handleFor(
+          ('pen', length(width)),
+          (handle) => records.add(_extCreatePen, [
+            handle, 0, 0, 0, 0, // ihPen, then no brush bitmap.
+            _geometricRoundPen, length(width), _solidBrush, _black, 0, 0,
+          ]),
+        );
+        if (pen != selectedPen) {
+          records.add(_selectObject, [pen]);
+          selectedPen = pen;
+        }
+        // Unfilled, so the circle shows only its outline.
+        records.add(_selectObject, [_stockNullBrush]);
+        selectedBrush = null;
+        records.add(_ellipse, [
+          x(centre.x - radius),
+          y(centre.y - radius),
+          x(centre.x + radius),
+          y(centre.y + radius),
+        ]);
       case PolygonOp(:final points):
         final brush = handleFor(
           'brush',
@@ -113,7 +134,15 @@ Uint8List writeEmf(
             _extTextOutW,
             _textOut(x(lefts[i]), y(spanBaseline(op, span)), [
               for (final char in span.text.split(''))
-                length(widthOf(LabelSpan(char, subscript: span.subscript))),
+                length(
+                  widthOf(
+                    LabelSpan(
+                      char,
+                      subscript: span.subscript,
+                      superscript: span.superscript,
+                    ),
+                  ),
+                ),
             ], span.text),
           );
         }
@@ -136,6 +165,7 @@ const _setTextColor = 24;
 const _moveToEx = 27;
 const _selectObject = 37;
 const _createBrushIndirect = 39;
+const _ellipse = 42;
 const _rectangle = 43;
 const _lineTo = 54;
 const _extCreateFontIndirectW = 82;
@@ -145,6 +175,7 @@ const _extCreatePen = 95;
 /// Stock objects, which records select by these indexes without creating
 /// them.
 const _stockWhiteBrush = 0x80000000;
+const _stockNullBrush = 0x80000005;
 const _stockNullPen = 0x80000008;
 
 const _transparent = 1;

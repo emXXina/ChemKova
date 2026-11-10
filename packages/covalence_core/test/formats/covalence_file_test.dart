@@ -25,6 +25,7 @@ void main() {
           radical: Radical.doublet,
           explicitHydrogens: 2,
           alias: 'NR2',
+          chargeAngle: 135,
         ),
       },
       bonds: {
@@ -42,6 +43,8 @@ void main() {
     expect(nitrogenAtom.radical, Radical.doublet);
     expect(nitrogenAtom.explicitHydrogens, 2);
     expect(nitrogenAtom.alias, 'NR2');
+    expect(nitrogenAtom.chargeAngle, 135);
+    expect(read.atoms[3]!.chargeAngle, isNull);
     expect(read.atoms[3]!.position.x, 1.5);
     expect(read.atoms[3]!.position.y, -0.25);
     final bond = read.bonds[5]!;

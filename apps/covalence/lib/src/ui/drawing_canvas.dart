@@ -373,19 +373,43 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// Centred below the atom, clear of its label field.
+  /// Centred below the atom, clear of its label field. Its buttons belong
+  /// with the field, so clicking them doesn't count as clicking away.
   Widget _atomActions(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     return _actionBar(
       Offset(position.x, position.y) * _pixelsPerPoint,
       0.75 * AcsStyle.fontSize * _pixelsPerPoint,
       [
+        for (final (change, name) in [(1, 'Charge +'), (-1, 'Charge −')])
+          TapRegion(
+            groupId: _labelTapGroup,
+            child: _action(name, () => _changeCharge(atomId, change)),
+          ),
         TapRegion(
           groupId: _labelTapGroup,
           child: _deleteAction(() => _deleteAtom(atomId)),
         ),
       ],
     );
+  }
+
+  /// Applies the label typed so far along with the charge, in one undo step.
+  /// The field stays open with the new label, so a second click makes 2+.
+  void _changeCharge(int atomId, int change) {
+    final typed = _labelController.text;
+    _editor.setAtomLabel(
+      atomId,
+      typed.trim().isEmpty ? _editor.labelText(atomId) : typed,
+      chargeChange: change,
+    );
+    final text = _editor.labelText(atomId);
+    _labelController.value = TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+    );
+    setState(() {});
+    widget.onChanged();
   }
 
   /// Centred below the middle of the bond. Esc closes it, like the label.
@@ -621,10 +645,11 @@ final class _Click {
   }
 }
 
-/// Draws hydrogen counts smaller, as in the label itself. A text field can't
-/// lower them below the line, so they stay on it.
+/// Draws hydrogen counts and charges smaller, as in the label itself. A text
+/// field can't lower or raise them, so they stay on the line.
 class _LabelEditingController extends TextEditingController {
-  static final _digitsOrNot = RegExp(r'\d+|\D+');
+  static final _runs = RegExp(r'[\d+\-−]+|[^\d+\-−]+');
+  static final _small = RegExp(r'^[\d+\-−]');
 
   @override
   TextSpan buildTextSpan({
@@ -639,10 +664,10 @@ class _LabelEditingController extends TextEditingController {
     return TextSpan(
       style: style,
       children: [
-        for (final match in _digitsOrNot.allMatches(text))
+        for (final match in _runs.allMatches(text))
           TextSpan(
             text: match[0],
-            style: match[0]!.startsWith(RegExp(r'\d')) ? subscript : null,
+            style: match[0]!.startsWith(_small) ? subscript : null,
           ),
       ],
     );

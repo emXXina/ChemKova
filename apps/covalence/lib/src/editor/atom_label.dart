@@ -35,3 +35,48 @@ final _hydrogensFirstPattern = RegExp(r'^H(\d*)([A-Z][a-z]?)$');
         : int.parse(hydrogens),
   );
 }
+
+/// A count before or after the sign, as in Fe2+ or Fe+2, or repeated signs,
+/// as in O--. "−" is the proper minus sign, which some keyboards type.
+final _chargeSuffix = RegExp(r'(?:(\d+)([+\-−])|([+\-−])(\d+)|(\++|[\-−]+))$');
+
+final _symbolPattern = RegExp(r'^[A-Za-z][a-z]?$');
+
+/// Splits the charge off the end of a typed label, such as "Fe2+" into "Fe"
+/// and 2. The charge is 0 when the text ends without one.
+/// A count before the sign is the charge's only after a lone element symbol;
+/// otherwise it's part of the text, as in NH4+ or CF3+.
+({String rest, int charge}) splitCharge(String text) {
+  final trimmed = text.trim();
+  final match = _chargeSuffix.firstMatch(trimmed);
+  if (match == null) return (rest: trimmed, charge: 0);
+  final before = trimmed.substring(0, match.start).trim();
+  if (match[5] case final signs?) {
+    final count = signs.length;
+    return (rest: before, charge: signs[0] == '+' ? count : -count);
+  }
+  if (match[1] case final digits? when !_isSymbol(before)) {
+    final sign = match[2]!;
+    return (rest: '$before$digits', charge: sign == '+' ? 1 : -1);
+  }
+  final sign = match[2] ?? match[3]!;
+  final count = int.parse(match[1] ?? match[4]!);
+  return (rest: before, charge: sign == '+' ? count : -count);
+}
+
+bool _isSymbol(String text) =>
+    _symbolPattern.hasMatch(text) &&
+    ChemicalElement.tryParse(text[0].toUpperCase() + text.substring(1)) != null;
+
+/// [text] with [charge] after it, as typed in a label, such as "NH4+",
+/// "Fe2+" or "O-". A count goes before the sign only after a lone element
+/// symbol, as [splitCharge] reads it, so "CH2+2" keeps its hydrogens.
+String withCharge(String text, int charge) {
+  final sign = charge > 0 ? '+' : '-';
+  return switch (charge.abs()) {
+    0 => text,
+    1 => '$text$sign',
+    final count when _isSymbol(text) => '$text$count$sign',
+    final count => '$text$sign$count',
+  };
+}

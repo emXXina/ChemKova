@@ -16,6 +16,15 @@ final class LineOp extends DrawOp {
   final double width;
 }
 
+/// An unfilled circle, such as the ring around a circled charge.
+final class CircleOp extends DrawOp {
+  const CircleOp(this.centre, this.radius, {this.width = AcsStyle.lineWidth});
+
+  final Point2 centre;
+  final double radius;
+  final double width;
+}
+
 /// A filled shape, such as a wedge bond.
 final class PolygonOp extends DrawOp {
   const PolygonOp(this.points);
@@ -36,6 +45,62 @@ final class LabelOp extends DrawOp {
   LabelSpan get lead => spans[leadIndex];
 
   Iterable<LabelSpan> get beforeLead => spans.take(leadIndex);
+}
+
+/// An atom's charge, such as + or 2−, beside its [label], or beside the atom
+/// itself when it's drawn without one. Where it goes depends on the label's
+/// width, which only the UI can measure, so `chargeShape` in
+/// `charge_layout.dart` turns it into lines and text for each output.
+final class ChargeOp extends DrawOp {
+  const ChargeOp({
+    required this.atomId,
+    required this.anchor,
+    required this.label,
+    required this.charge,
+    required this.direction,
+    required this.bonds,
+    this.circled = false,
+  });
+
+  final int atomId;
+
+  /// The atom's position.
+  final Point2 anchor;
+  final LabelOp? label;
+  final int charge;
+
+  /// From [anchor] towards the charge, in radians on the page (y down), or
+  /// null to place it where it's clear of [bonds].
+  final double? direction;
+
+  /// The bonds leaving the atom, to keep an automatically placed charge clear
+  /// of them.
+  final List<ChargeObstacle> bonds;
+
+  /// In a circle, as many German textbooks draw charges; ACS style doesn't.
+  final bool circled;
+
+  ChargeOp withLabel(LabelOp? label) => ChargeOp(
+    atomId: atomId,
+    anchor: anchor,
+    label: label,
+    charge: charge,
+    direction: direction,
+    bonds: bonds,
+    circled: circled,
+  );
+}
+
+/// A bond leaving a charged atom: its direction in radians on the page, and
+/// how far its lines reach to either side of its axis.
+typedef ChargeObstacle = ({double direction, double halfWidth});
+
+/// Highlights a charge under the pointer, so it's clear it can be dragged.
+/// Shown on screen only; exports leave it out.
+final class ChargeHighlightOp extends DrawOp {
+  const ChargeHighlightOp(this.charge);
+
+  final ChargeOp charge;
 }
 
 /// Highlights what a warning is about. Comes first in a drawing, so bonds
@@ -107,11 +172,25 @@ final class HoverLabelOp extends DrawOp {
 }
 
 final class LabelSpan {
-  const LabelSpan(this.text, {this.subscript = false});
+  const LabelSpan(
+    this.text, {
+    this.subscript = false,
+    this.superscript = false,
+  });
 
   final String text;
   final bool subscript;
+
+  /// As small as a subscript, but centred on the anchor, such as the 2 of a
+  /// 2+ charge.
+  final bool superscript;
+
+  bool get small => subscript || superscript;
 }
+
+/// Measures a label span in points. Only the UI knows the font, so it passes
+/// the widths the screen uses, and exports place labels where it draws them.
+typedef SpanWidth = double Function(LabelSpan span);
 
 /// Label layout as fractions of the font size, shared by the painter and hit
 /// testing.
@@ -142,25 +221,26 @@ List<double> spanLefts(LabelOp label, List<double> widths) {
 
 /// The baseline of [span] in [label]: capitals are centred on the anchor, and
 /// subscripts drop below them.
-double spanBaseline(LabelOp label, LabelSpan span) =>
-    label.anchor.y +
-    AcsStyle.fontSize * LabelLayout.capHeight / 2 +
-    (span.subscript ? AcsStyle.fontSize * LabelLayout.subscriptDrop : 0);
+double spanBaseline(LabelOp label, LabelSpan span) => span.superscript
+    ? label.anchor.y + spanFontSize(span) * LabelLayout.capHeight / 2
+    : label.anchor.y +
+          AcsStyle.fontSize * LabelLayout.capHeight / 2 +
+          (span.subscript ? AcsStyle.fontSize * LabelLayout.subscriptDrop : 0);
 
-double spanFontSize(LabelSpan span) => span.subscript
+double spanFontSize(LabelSpan span) => span.small
     ? AcsStyle.fontSize * LabelLayout.subscriptScale
     : AcsStyle.fontSize;
+
+/// A span's width estimated from average character widths, for when the
+/// font isn't known.
+double estimateSpanWidth(LabelSpan span) =>
+    span.text.length * LabelLayout.averageWidth * spanFontSize(span);
 
 /// The top-left and bottom-right corners of [label], estimated from average
 /// character widths because only the UI has font metrics. Close enough for hit
 /// testing.
 (Point2, Point2) estimateLabelBounds(LabelOp label) {
-  double widthOf(LabelSpan span) =>
-      span.text.length *
-      LabelLayout.averageWidth *
-      AcsStyle.fontSize *
-      (span.subscript ? LabelLayout.subscriptScale : 1);
-
+  const widthOf = estimateSpanWidth;
   final left =
       label.anchor.x -
       label.beforeLead.fold(0.0, (sum, span) => sum + widthOf(span)) -

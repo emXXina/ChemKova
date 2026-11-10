@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:covalence_core/covalence_core.dart' show Point2;
+
 import 'drawing.dart';
 import 'export_layout.dart';
 
@@ -33,13 +35,19 @@ Uint8List writePdf(
     );
   }
   final lines = layout.ops.whereType<LineOp>();
-  if (lines.isNotEmpty) {
+  final circles = layout.ops.whereType<CircleOp>();
+  if (lines.isNotEmpty || circles.isNotEmpty) {
     content.writeln('0 G 1 J 1 j'); // Black, with round caps and joins.
     for (final line in lines) {
       content.writeln(
         '${formatPoints(line.width)} w '
         '${x(line.from.x)} ${y(line.from.y)} m '
         '${x(line.to.x)} ${y(line.to.y)} l S',
+      );
+    }
+    for (final circle in circles) {
+      content.writeln(
+        '${formatPoints(circle.width)} w ${_circle(circle, x, y)}',
       );
     }
   }
@@ -107,6 +115,30 @@ Uint8List writePdf(
   );
   return pdf.takeBytes();
 }
+
+/// PDF has no circles, so this draws four Bézier curves, each a quarter
+/// circle, with control points [_kappa] of the radius from the ends.
+String _circle(
+  CircleOp circle,
+  String Function(double) x,
+  String Function(double) y,
+) {
+  final Point2(x: cx, y: cy) = circle.centre;
+  final r = circle.radius;
+  final k = _kappa * r;
+  String point(double px, double py) => '${x(px)} ${y(py)}';
+  return [
+    '${point(cx + r, cy)} m',
+    '${point(cx + r, cy + k)} ${point(cx + k, cy + r)} ${point(cx, cy + r)} c',
+    '${point(cx - k, cy + r)} ${point(cx - r, cy + k)} ${point(cx - r, cy)} c',
+    '${point(cx - r, cy - k)} ${point(cx - k, cy - r)} ${point(cx, cy - r)} c',
+    '${point(cx + k, cy - r)} ${point(cx + r, cy - k)} ${point(cx + r, cy)} c',
+    'S',
+  ].join(' ');
+}
+
+/// 4/3 (√2 − 1), the usual constant for drawing circles with Bézier curves.
+const _kappa = 0.5522847498;
 
 /// A PDF string in WinAnsiEncoding, which matches Latin-1 for letters and
 /// digits. Characters it lacks, such as Greek letters in free text, become

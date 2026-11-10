@@ -4,6 +4,7 @@ import 'package:covalence_core/covalence_core.dart';
 
 import 'acs_style.dart';
 import 'atom_label.dart';
+import 'charge_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -24,6 +25,9 @@ final class Editor {
   _Gesture? _gesture;
   int? _hoveredAtomId;
   int? _hoveredBondId;
+
+  /// The atom whose charge is under the pointer.
+  int? _hoveredChargeAtomId;
 
   /// Earlier drawings, most recent last. Molecules are immutable, so keeping
   /// them is cheap and needs no undo code for each kind of edit.
@@ -66,6 +70,7 @@ final class Editor {
   void _clearHover() {
     _hoveredAtomId = null;
     _hoveredBondId = null;
+    _hoveredChargeAtomId = null;
   }
 
   void _recordChangeFrom(Molecule before) {
@@ -77,59 +82,102 @@ final class Editor {
   /// When false, [drawing] leaves out the red warning highlights.
   bool showWarnings = true;
 
-  /// The atom or bond under the pointer is highlighted behind everything
-  /// else. An atom drawn without a label shows its label instead, on the
-  /// same highlight.
-  List<DrawOp> get drawing =>
-      highlighting(atomId: _hoveredAtomId, bondId: _hoveredBondId);
+  /// Draws charges in circles, on screen and in [exportDrawing].
+  bool circledCharges = false;
 
-  /// [drawing] with [atomId] or [bondId] highlighted instead of what's under
-  /// the pointer, such as while its popup is open.
-  List<DrawOp> highlighting({int? atomId, int? bondId}) {
-    final hoveredAtom = atomId;
-    final hoveredBond = bondId;
-    final preview =
-        hoveredAtom != null && atomLabel(_molecule, hoveredAtom) == null;
+  /// What exports show: the drawing without highlights or warnings.
+  List<DrawOp> get exportDrawing =>
+      renderMolecule(_molecule, circledCharges: circledCharges);
+
+  /// The atom, bond or charge under the pointer is highlighted behind
+  /// everything else, and a charge keeps its highlight while it's dragged.
+  /// An atom drawn without a label shows its label instead, on the same
+  /// highlight.
+  List<DrawOp> get drawing => highlighting(
+    atomId: _hoveredAtomId,
+    bondId: _hoveredBondId,
+    chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
+  );
+
+  /// [drawing] with [atomId], [bondId] or the charge of [chargeAtomId]
+  /// highlighted instead of what's under the pointer, such as while its
+  /// popup is open.
+  List<DrawOp> highlighting({int? atomId, int? bondId, int? chargeAtomId}) {
+    final previewLabel = atomId != null && atomLabel(_molecule, atomId) == null
+        ? fullLabel(_molecule, atomId)
+        : null;
+    final ops = [
+      for (final op in _render(_pendingMolecule()))
+        // A charge beside a bare atom moves out of the way of its preview.
+        if (op is ChargeOp && previewLabel != null && op.atomId == atomId)
+          op.withLabel(previewLabel)
+        else
+          op,
+    ];
     return [
-      if (hoveredAtom != null && !preview)
-        atomHighlight(_molecule, hoveredAtom),
-      if (hoveredBond != null) bondHighlight(_molecule, hoveredBond),
-      for (final op in renderMolecule(_pendingMolecule()))
-        if (showWarnings || op is! WarningOp) op,
-      if (preview) HoverLabelOp(fullLabel(_molecule, hoveredAtom)),
+      if (atomId != null && previewLabel == null)
+        atomHighlight(_molecule, atomId),
+      if (bondId != null) bondHighlight(_molecule, bondId),
+      for (final op in ops)
+        if (op is ChargeOp && op.atomId == chargeAtomId) ChargeHighlightOp(op),
+      ...ops,
+      if (previewLabel != null) HoverLabelOp(previewLabel),
     ];
   }
+
+  List<DrawOp> _render(Molecule molecule, {int? editedAtomId}) => [
+    for (final op in renderMolecule(
+      molecule,
+      editedAtomId: editedAtomId,
+      circledCharges: circledCharges,
+    ))
+      if (showWarnings || op is! WarningOp) op,
+  ];
 
   /// [drawing] while [atomId]'s label is typed in a field on top, with
   /// [text] typed so far. It's drawn exactly like hovering over the atom,
   /// with the label the text would give, so nothing changes until the text
   /// does. The field shows only its caret and selection.
   List<DrawOp> editingLabelOf(int atomId, String text) {
-    final label = labelWhileTyping(atomId, text);
+    final (:label, :molecule) = _typedLabel(atomId, text);
     final shown = label.spans.isEmpty
         ? LabelOp(label.anchor, [LabelSpan(labelLead(atomId))])
         : label;
     final drawnBefore = atomLabel(_molecule, atomId) != null;
     final typed = label.spans.isNotEmpty;
+    final charge = chargeOf(
+      molecule ?? _molecule,
+      atomId,
+      shown,
+      circled: circledCharges,
+    );
     return [
       if (drawnBefore || !typed)
         AtomHighlightOp(AtomFrame(label.anchor, shown)),
-      for (final op in renderMolecule(_pendingMolecule(), editedAtomId: atomId))
-        if (showWarnings || op is! WarningOp) op,
+      ..._render(_pendingMolecule(), editedAtomId: atomId),
       if (typed) drawnBefore ? label : HoverLabelOp(label),
+      ?charge,
     ];
   }
 
   /// The label [atomId] would get if [text] were applied, laid out as it
   /// would be drawn; no spans for empty text. Applies it to the current
   /// molecule and puts that back, so the preview can't differ from Enter.
-  LabelOp labelWhileTyping(int atomId, String text) {
+  LabelOp labelWhileTyping(int atomId, String text) =>
+      _typedLabel(atomId, text).label;
+
+  /// [labelWhileTyping], with the molecule the text would give, or null for
+  /// empty text.
+  ({LabelOp label, Molecule? molecule}) _typedLabel(int atomId, String text) {
     final saved = _molecule;
     try {
       if (!_applyLabel(atomId, text)) {
-        return LabelOp(pagePositionOf(atomId), const []);
+        return (
+          label: LabelOp(pagePositionOf(atomId), const []),
+          molecule: null,
+        );
       }
-      return fullLabel(_molecule, atomId);
+      return (label: fullLabel(_molecule, atomId), molecule: _molecule);
     } finally {
       _molecule = saved;
     }
@@ -140,7 +188,7 @@ final class Editor {
 
   bool get hasPress => _gesture != null;
 
-  bool get isDragging => _gesture?.end != null;
+  bool get isDragging => _gesture?.end != null || _gesture?.chargeAngle != null;
 
   /// The atom under the current press, until the press turns into a drag.
   int? get pressedAtomId {
@@ -156,28 +204,56 @@ final class Editor {
   bool hover(Point2? pagePosition) {
     int? atomId;
     int? bondId;
+    int? chargeAtomId;
     if (pagePosition != null && _gesture == null) {
-      final position = pageToModel(pagePosition);
-      atomId = _atomAt(position);
-      bondId = atomId == null ? _bondAt(position) : null;
+      (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
     }
-    if (atomId == _hoveredAtomId && bondId == _hoveredBondId) return false;
+    if (atomId == _hoveredAtomId &&
+        bondId == _hoveredBondId &&
+        chargeAtomId == _hoveredChargeAtomId) {
+      return false;
+    }
     _hoveredAtomId = atomId;
     _hoveredBondId = bondId;
+    _hoveredChargeAtomId = chargeAtomId;
     return true;
   }
 
-  /// The atom or bond at a point on the page, preferring atoms; both null
-  /// for empty space.
+  /// The atom or bond at a point on the page, preferring charges, which
+  /// count as their atom, and then atoms; both null for empty space.
   ({int? atomId, int? bondId}) itemAt(Point2 pagePosition) {
-    final position = pageToModel(pagePosition);
-    final atomId = _atomAt(position);
-    return (atomId: atomId, bondId: atomId == null ? _bondAt(position) : null);
+    final (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
+    return (atomId: chargeAtomId ?? atomId, bondId: bondId);
   }
 
-  /// Deletes the atom or bond under the pointer. Returns whether there was
-  /// one.
+  /// At most one of an atom, a bond or a charge. A charge right under the
+  /// pointer wins over its atom, but the room around it, which makes the
+  /// small sign easy to grab, only counts where there's no atom.
+  ({int? atomId, int? bondId, int? chargeAtomId}) _itemAt(Point2 pagePosition) {
+    if (_chargeAt(pagePosition, HighlightLayout.padding) case final id?) {
+      return (atomId: null, bondId: null, chargeAtomId: id);
+    }
+    final position = pageToModel(pagePosition);
+    if (_atomAt(position) case final id?) {
+      return (atomId: id, bondId: null, chargeAtomId: null);
+    }
+    if (_chargeAt(pagePosition, _chargeGrabMargin) case final id?) {
+      return (atomId: null, bondId: null, chargeAtomId: id);
+    }
+    return (atomId: null, bondId: _bondAt(position), chargeAtomId: null);
+  }
+
+  static const _chargeGrabMargin =
+      HighlightLayout.padding + AcsStyle.marginWidth;
+
+  /// Deletes the atom, bond or charge under the pointer. Returns whether
+  /// there was one.
   bool deleteHovered() {
+    if (_hoveredChargeAtomId case final atomId?) {
+      setCharge(atomId, 0);
+      _clearHover();
+      return true;
+    }
     if (_hoveredAtomId case final atomId?) {
       deleteAtom(atomId);
       return true;
@@ -192,11 +268,56 @@ final class Editor {
   /// Changes the atom under the pointer to the element [symbol], as typing it
   /// as the atom's label would. Returns whether there was an atom.
   bool setHoveredElement(String symbol) {
-    final atomId = _hoveredAtomId;
+    final atomId = _hoveredAtomId ?? _hoveredChargeAtomId;
     if (atomId == null) return false;
-    setAtomLabel(atomId, symbol);
+    final before = _molecule;
+    _applyLabel(atomId, symbol, keepCharge: true);
+    _recordChangeFrom(before);
     return true;
   }
+
+  /// Adds [change] to the charge of the atom under the pointer, or of the
+  /// charge under it. Returns whether there was one.
+  bool changeHoveredCharge(int change) {
+    final atomId = _hoveredAtomId ?? _hoveredChargeAtomId;
+    if (atomId == null) return false;
+    setCharge(atomId, _molecule.atoms[atomId]!.charge + change);
+    if (_molecule.atoms[atomId]!.charge == 0) _hoveredChargeAtomId = null;
+    return true;
+  }
+
+  /// Hydrogens that aren't fixed follow the charge, as in CH₃ becoming CH₂⁺
+  /// in a chain. A neutral atom forgets where its charge was turned to.
+  void setCharge(int atomId, int charge) {
+    if (!_molecule.atoms.containsKey(atomId)) return;
+    final before = _molecule;
+    _molecule = _withCharge(_molecule, atomId, charge);
+    _recordChangeFrom(before);
+  }
+
+  static Molecule _withCharge(Molecule molecule, int atomId, int charge) {
+    final atom = molecule.atoms[atomId]!;
+    if (atom.charge == charge) return molecule;
+    return molecule.replaceAtom(
+      atomId,
+      _copyAtom(
+        atom,
+        charge: charge,
+        chargeAngle: charge == 0 ? null : atom.chargeAngle,
+      ),
+    );
+  }
+
+  static Atom _copyAtom(Atom atom, {int? charge, double? chargeAngle}) => Atom(
+    atom.element,
+    position: atom.position,
+    charge: charge ?? atom.charge,
+    isotope: atom.isotope,
+    radical: atom.radical,
+    explicitHydrogens: atom.explicitHydrogens,
+    alias: atom.alias,
+    chargeAngle: chargeAngle,
+  );
 
   /// Deletes an atom with its bonds. Neighbours left without bonds stay, for
   /// example as CH4, because they may be what the user wants to keep.
@@ -266,10 +387,15 @@ final class Editor {
   /// first run of letters of free text, such as "COOH" or "CF" of "CF3".
   String labelLead(int atomId) => fullLabel(_molecule, atomId).lead.text;
 
-  /// The label as typed text, such as "CH2", even for atoms drawn without one.
-  /// Hydrogens fixed at zero read "H0", although the drawing leaves them out,
-  /// so editing shows that they're fixed.
-  String labelText(int atomId) {
+  /// The label as typed text, such as "CH2" or "NH4+", even for atoms drawn
+  /// without one. Hydrogens fixed at zero read "H0", although the drawing
+  /// leaves them out, so editing shows that they're fixed.
+  String labelText(int atomId) => withCharge(
+    _labelTextWithoutCharge(atomId),
+    _molecule.atoms[atomId]!.charge,
+  );
+
+  String _labelTextWithoutCharge(int atomId) {
     final text = fullLabel(
       _molecule,
       atomId,
@@ -281,86 +407,102 @@ final class Editor {
   }
 
   /// Changes an atom to match a typed label. An element, optionally with
-  /// hydrogens, such as "O" or "NH2", replaces the element; hydrogens that
-  /// match what it implies stay implicit, so they adjust when bonds change
-  /// later. Any other text, such as "COOH", becomes the atom's alias and
-  /// keeps its element for exports. Returns false, changing nothing, for
-  /// empty text.
-  bool setAtomLabel(int atomId, String text) {
+  /// hydrogens and a charge, such as "O", "NH2" or "NH4+", replaces the
+  /// element; hydrogens that match what it implies stay implicit, so they
+  /// adjust when bonds change later. Any other text, such as "COOH", becomes
+  /// the atom's alias and keeps its element for exports. A charge alone,
+  /// such as "+", keeps the rest of the label. Text without a charge makes
+  /// the atom neutral, because the label shows the charge for editing.
+  /// [chargeChange] is added to the typed charge in the same undo step, for
+  /// the charge buttons next to the label. Returns false, changing nothing,
+  /// for empty text.
+  bool setAtomLabel(int atomId, String text, {int chargeChange = 0}) {
     final before = _molecule;
     final applied = _applyLabel(atomId, text);
+    if (applied && chargeChange != 0) {
+      final charge = _molecule.atoms[atomId]!.charge + chargeChange;
+      _molecule = _withCharge(_molecule, atomId, charge);
+    }
     _recordChangeFrom(before);
     return applied;
   }
 
-  bool _applyLabel(int atomId, String text) {
+  /// With [keepCharge], the atom keeps its charge whatever [text] says, as
+  /// when a key changes only its element.
+  bool _applyLabel(int atomId, String text, {bool keepCharge = false}) {
     final atom = _molecule.atoms[atomId];
-    final trimmed = text.trim();
-    if (atom == null || trimmed.isEmpty) return false;
+    if (atom == null || text.trim().isEmpty) return false;
 
-    final label = parseAtomLabel(trimmed);
-    if (label == null) {
-      if (atom.alias != trimmed) {
-        _molecule = _molecule.replaceAtom(
-          atomId,
-          Atom(
-            atom.element,
-            position: atom.position,
-            charge: atom.charge,
-            isotope: atom.isotope,
-            radical: atom.radical,
-            alias: trimmed,
-          ),
-        );
-      }
+    final typed = splitCharge(text);
+    final charge = keepCharge ? atom.charge : typed.charge;
+    if (typed.rest.isEmpty) {
+      _molecule = _withCharge(_molecule, atomId, charge);
       return true;
     }
-
-    final implicit = _molecule.replaceAtom(
-      atomId,
-      Atom(
+    final chargeAngle = charge == 0 ? null : atom.chargeAngle;
+    final label = parseAtomLabel(typed.rest);
+    final Atom changed;
+    if (label == null) {
+      changed = Atom(
+        atom.element,
+        position: atom.position,
+        charge: charge,
+        isotope: atom.isotope,
+        radical: atom.radical,
+        alias: typed.rest,
+        chargeAngle: chargeAngle,
+      );
+    } else {
+      final implicitAtom = Atom(
         label.element,
         position: atom.position,
-        charge: atom.charge,
+        charge: charge,
         isotope: label.element == atom.element ? atom.isotope : null,
         radical: atom.radical,
-      ),
-    );
-    final hydrogens = label.hydrogens;
-    final explicitHydrogens =
-        hydrogens == null || hydrogens == implicit.hydrogenCount(atomId)
-        ? null
-        : hydrogens;
-    if (label.element == atom.element &&
-        explicitHydrogens == atom.explicitHydrogens &&
-        atom.alias == null) {
-      return true;
-    }
-    _molecule = explicitHydrogens == null
-        ? implicit
-        : implicit.replaceAtom(
-            atomId,
-            Atom(
+        chargeAngle: chargeAngle,
+      );
+      final implicit = _molecule.replaceAtom(atomId, implicitAtom);
+      final hydrogens = label.hydrogens;
+      final explicitHydrogens =
+          hydrogens == null || hydrogens == implicit.hydrogenCount(atomId)
+          ? null
+          : hydrogens;
+      changed = explicitHydrogens == null
+          ? implicitAtom
+          : Atom(
               label.element,
               position: atom.position,
-              charge: atom.charge,
-              isotope: implicit.atoms[atomId]!.isotope,
+              charge: charge,
+              isotope: implicitAtom.isotope,
               radical: atom.radical,
               explicitHydrogens: explicitHydrogens,
-            ),
-          );
+              chargeAngle: chargeAngle,
+            );
+    }
+    if (!_sameAtom(atom, changed)) {
+      _molecule = _molecule.replaceAtom(atomId, changed);
+    }
     return true;
   }
+
+  static bool _sameAtom(Atom a, Atom b) =>
+      a.element == b.element &&
+      a.charge == b.charge &&
+      a.isotope == b.isotope &&
+      a.radical == b.radical &&
+      a.explicitHydrogens == b.explicitHydrogens &&
+      a.alias == b.alias &&
+      a.chargeAngle == b.chargeAngle;
 
   void press(Point2 pagePosition) {
     _clearHover();
     final position = pageToModel(pagePosition);
-    final atomId = _atomAt(position);
-    _gesture = _Gesture(
-      position,
-      atomId,
-      atomId == null ? _bondAt(position) : null,
-    );
+    final (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
+    if (chargeAtomId != null) {
+      _gesture = _Gesture(position, null, null, chargeAtomId: chargeAtomId);
+      return;
+    }
+    _gesture = _Gesture(position, atomId, bondId);
   }
 
   void move(Point2 pagePosition) {
@@ -368,7 +510,16 @@ final class Editor {
     if (gesture == null) return;
     final position = pageToModel(pagePosition);
     if (gesture.end == null &&
+        gesture.chargeAngle == null &&
         position.distanceTo(gesture.pressedAt) < _dragThreshold) {
+      return;
+    }
+    if (gesture.chargeAtomId case final atomId?) {
+      final offset = position - _molecule.atoms[atomId]!.position;
+      if (offset.length > 0) {
+        // Whole degrees keep files tidy, and finer steps can't be seen.
+        gesture.chargeAngle = (offset.angle * 180 / math.pi).roundToDouble();
+      }
       return;
     }
     if (gesture.bondId != null) {
@@ -402,7 +553,9 @@ final class Editor {
     final end = gesture.end;
     final atomId = gesture.atomId;
     final bondId = gesture.bondId;
-    if (end != null) {
+    if (gesture.chargeAtomId != null) {
+      _molecule = _pendingCharge(_molecule, gesture);
+    } else if (end != null) {
       _molecule = _withBond(gesture, end);
     } else if (atomId != null) {
       _extendFrom(atomId);
@@ -445,8 +598,19 @@ final class Editor {
 
   Molecule _pendingMolecule() {
     final gesture = _gesture;
-    final end = gesture?.end;
-    return gesture == null || end == null ? _molecule : _withBond(gesture, end);
+    if (gesture == null) return _molecule;
+    if (gesture.chargeAtomId != null) return _pendingCharge(_molecule, gesture);
+    final end = gesture.end;
+    return end == null ? _molecule : _withBond(gesture, end);
+  }
+
+  /// [molecule] with the charge turned to where [gesture] dragged it.
+  static Molecule _pendingCharge(Molecule molecule, _Gesture gesture) {
+    final atomId = gesture.chargeAtomId!;
+    final angle = gesture.chargeAngle;
+    final atom = molecule.atoms[atomId]!;
+    if (angle == null || angle == atom.chargeAngle) return molecule;
+    return molecule.replaceAtom(atomId, _copyAtom(atom, chargeAngle: angle));
   }
 
   Point2 _startOf(_Gesture gesture) => switch (gesture.atomId) {
@@ -592,6 +756,28 @@ final class Editor {
         pagePosition.y <= bottomRight.y + margin;
   }
 
+  /// The atom whose charge is within [margin] of [pagePosition]. Positions
+  /// are estimated, like those of labels.
+  int? _chargeAt(Point2 pagePosition, double margin) {
+    for (final id in _molecule.atoms.keys) {
+      final op = chargeOf(
+        _molecule,
+        id,
+        atomLabel(_molecule, id),
+        circled: circledCharges,
+      );
+      if (op == null) continue;
+      final shape = chargeShape(op, estimateSpanWidth);
+      if (pagePosition.x >= shape.topLeft.x - margin &&
+          pagePosition.x <= shape.bottomRight.x + margin &&
+          pagePosition.y >= shape.topLeft.y - margin &&
+          pagePosition.y <= shape.bottomRight.y + margin) {
+        return id;
+      }
+    }
+    return null;
+  }
+
   int? _bondAt(Point2 position) {
     int? nearest;
     var nearestDistance = _bondHitDistance;
@@ -628,11 +814,17 @@ final class Editor {
 }
 
 final class _Gesture {
-  _Gesture(this.pressedAt, this.atomId, this.bondId);
+  _Gesture(this.pressedAt, this.atomId, this.bondId, {this.chargeAtomId});
 
   final Point2 pressedAt;
   final int? atomId;
   final int? bondId;
+
+  /// The atom whose charge is pressed, to turn it around the atom.
+  final int? chargeAtomId;
+
+  /// Where the charge has been dragged to, as in [Atom.chargeAngle].
+  double? chargeAngle;
 
   /// Set once the pointer has moved far enough to draw a bond.
   Point2? end;

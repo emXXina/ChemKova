@@ -12,10 +12,15 @@ import 'warnings.dart';
 /// short of atom labels.
 const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 
-/// [editedAtomId] leaves out that atom's label, because a preview of the
-/// label being typed is drawn instead, and its warnings, whose highlights
-/// would fit the old label rather than the preview.
-List<DrawOp> renderMolecule(Molecule molecule, {int? editedAtomId}) {
+/// [editedAtomId] leaves out that atom's label and charge, because a preview
+/// of the label being typed is drawn instead, and its warnings, whose
+/// highlights would fit the old label rather than the preview.
+/// [circledCharges] draws charges in circles.
+List<DrawOp> renderMolecule(
+  Molecule molecule, {
+  int? editedAtomId,
+  bool circledCharges = false,
+}) {
   final positions = {
     for (final MapEntry(:key, :value) in molecule.atoms.entries)
       key: modelToPage(value.position),
@@ -40,7 +45,62 @@ List<DrawOp> renderMolecule(Molecule molecule, {int? editedAtomId}) {
       ..._bondLines(molecule, bond, positions, labelled),
     for (final id in labelled)
       if (id != editedAtomId) atomLabel(molecule, id)!,
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      if (atom.charge != 0 && id != editedAtomId)
+        chargeOf(
+          molecule,
+          id,
+          atomLabel(molecule, id),
+          circled: circledCharges,
+        )!,
   ];
+}
+
+/// The charge of [atomId] beside [label], or null if it has none. The label
+/// is passed in, so a preview of a label can carry the charge along.
+ChargeOp? chargeOf(
+  Molecule molecule,
+  int atomId,
+  LabelOp? label, {
+  bool circled = false,
+}) {
+  final atom = molecule.atoms[atomId]!;
+  if (atom.charge == 0) return null;
+  final anchor = modelToPage(atom.position);
+  final angle = atom.chargeAngle;
+  return ChargeOp(
+    atomId: atomId,
+    anchor: anchor,
+    label: label,
+    charge: atom.charge,
+    // Degrees counterclockwise with y up, radians clockwise with y down.
+    direction: angle == null ? null : -angle * math.pi / 180,
+    bonds: [
+      for (final bondId in molecule.bondIdsOf(atomId))
+        ?_obstacle(molecule, atomId, bondId, anchor),
+    ],
+    circled: circled,
+  );
+}
+
+ChargeObstacle? _obstacle(
+  Molecule molecule,
+  int atomId,
+  int bondId,
+  Point2 anchor,
+) {
+  final bond = molecule.bonds[bondId]!;
+  final other = modelToPage(molecule.atoms[bond.otherAtom(atomId)]!.position);
+  if (other.distanceTo(anchor) == 0) return null;
+  const halfLine = AcsStyle.lineWidth / 2;
+  final halfWidth = switch (bond) {
+    Bond(order: BondOrder.double) => AcsStyle.bondSpacing + halfLine,
+    Bond(order: BondOrder.triple) => AcsStyle.bondSpacing + halfLine,
+    Bond(stereo: BondStereo.wedge || BondStereo.hash || BondStereo.wavy) =>
+      AcsStyle.boldWidth / 2,
+    _ => halfLine,
+  };
+  return (direction: (other - anchor).angle, halfWidth: halfWidth);
 }
 
 /// The same frame as a warning's, so both mark an atom alike.
@@ -117,14 +177,14 @@ bool _hydrogensOnLeft(Molecule molecule, int atomId) {
 }
 
 /// Carbons with bonds go unlabelled unless something about them differs from
-/// a plain carbon, so whatever the user set stays visible.
+/// a plain carbon, so whatever the user set stays visible. A charge alone
+/// doesn't count: it's drawn beside the bare vertex, as in ACS style.
 bool _needsLabel(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   return atom.alias != null ||
       atom.element.symbol != 'C' ||
       molecule.bondIdsOf(atomId).isEmpty ||
       atom.explicitHydrogens != null ||
-      atom.charge != 0 ||
       atom.isotope != null ||
       atom.radical != Radical.none;
 }
