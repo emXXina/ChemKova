@@ -109,6 +109,26 @@ AtomHighlightOp atomHighlight(Molecule molecule, int atomId) {
   return AtomHighlightOp(AtomFrame(position, atomLabel(molecule, atomId)));
 }
 
+/// Inside the ring's bonds, shrunk towards its middle so it doesn't cover
+/// them and reads as the ring's inside rather than one of its bonds.
+RingHighlightOp ringHighlight(Molecule molecule, List<int> ring) {
+  final corners = [
+    for (final id in ring) modelToPage(molecule.atoms[id]!.position),
+  ];
+  var x = 0.0;
+  var y = 0.0;
+  for (final corner in corners) {
+    x += corner.x;
+    y += corner.y;
+  }
+  final centre = Point2(x / corners.length, y / corners.length);
+  return RingHighlightOp([
+    for (final corner in corners) centre + (corner - centre) * _ringInset,
+  ]);
+}
+
+const _ringInset = 0.75;
+
 /// Wide enough to cover all lines of a triple bond with some room. Its ends,
 /// which reach half the width past the atoms, stay clear of labels.
 const _bondHighlightWidth =
@@ -227,10 +247,11 @@ List<DrawOp> _bondLines(
     }
   }
 
-  LineOp shifted(double distance, {double inset = 0}) => LineOp(
-    from + normal * distance + direction * inset,
-    to + normal * distance - direction * inset,
-  );
+  LineOp shifted(double distance, {double inset = 0, double? endInset}) =>
+      LineOp(
+        from + normal * distance + direction * inset,
+        to + normal * distance - direction * (endInset ?? inset),
+      );
 
   const spacing = AcsStyle.bondSpacing;
   switch (bond.order) {
@@ -243,12 +264,51 @@ List<DrawOp> _bondLines(
           ? 0
           : _doubleBondSide(molecule, bond, positions);
       if (side == 0) return [shifted(-spacing / 2), shifted(spacing / 2)];
-      // Shortened so its ends meet the bisectors of 120° angles, as in a ring.
+      double inset(int atomId) => _innerLineInset(
+        molecule,
+        bond,
+        atomId,
+        positions,
+        normal * side.toDouble(),
+      );
       return [
         LineOp(from, to),
-        shifted(side * spacing, inset: spacing / math.sqrt(3)),
+        shifted(
+          side * spacing,
+          inset: inset(bond.begin),
+          endInset: inset(bond.end),
+        ),
       ];
   }
+}
+
+/// How far the inner line of a double bond stops short of [atomId], so its
+/// end meets the bisector of the angle to the nearest bond on the [inside]:
+/// spacing/√3 at the 120° angles of chains and benzene, but more at the 60°
+/// of cyclopropene, where it would otherwise run into the other bonds.
+double _innerLineInset(
+  Molecule molecule,
+  Bond bond,
+  int atomId,
+  Map<int, Point2> positions,
+  Point2 inside,
+) {
+  const spacing = AcsStyle.bondSpacing;
+  final here = positions[atomId]!;
+  final along = (positions[bond.otherAtom(atomId)]! - here).unit;
+  double? smallest;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final neighbour = molecule.bonds[bondId]!.otherAtom(atomId);
+    if (neighbour == bond.begin || neighbour == bond.end) continue;
+    final offset = positions[neighbour]! - here;
+    if (offset.length == 0 || offset.dot(inside) <= 0) continue;
+    final angle = math.acos(along.dot(offset.unit).clamp(-1.0, 1.0));
+    if (smallest == null || angle < smallest) smallest = angle;
+  }
+  // Narrower angles, which only hand-drawn bonds make, would shorten the
+  // line past its other end; it keeps the length of a cyclopropene's.
+  final angle = math.max(smallest ?? 2 * math.pi / 3, math.pi / 3);
+  return spacing / math.tan(angle / 2);
 }
 
 /// A wedge points at the stereocentre, its [from] end, and is as wide as a

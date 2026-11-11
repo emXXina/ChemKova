@@ -10,6 +10,7 @@ import 'package:covalence/src/ui/session_store.dart';
 import 'package:covalence/src/ui/settings_store.dart';
 import 'package:covalence/src/ui/clipboard_image.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
+import 'package:covalence/src/ui/template_panel.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
     show Atom, BondOrder, BondStereo, ChemicalElement, Molecule, writeSmiles;
@@ -163,9 +164,7 @@ void main() {
     expect(find.byType(Dialog), findsOneWidget);
   });
 
-  testWidgets('Export As remembers the background for images', (
-    tester,
-  ) async {
+  testWidgets('Export As remembers the background for images', (tester) async {
     final settings = MemorySettingsStore();
     await tester.pumpWidget(CovalenceApp(settingsStore: settings));
     Future<void> openExportAs() async {
@@ -258,9 +257,7 @@ void main() {
     });
 
     tearDown(
-      () => TestDefaultBinaryMessengerBinding
-          .instance
-          .defaultBinaryMessenger
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
 
@@ -334,8 +331,11 @@ void main() {
     List<int> recordTypes(Uint8List emf) {
       final data = ByteData.sublistView(emf);
       return [
-        for (var offset = 0; offset < emf.length;
-            offset += data.getUint32(offset + 4, Endian.little))
+        for (
+          var offset = 0;
+          offset < emf.length;
+          offset += data.getUint32(offset + 4, Endian.little)
+        )
           data.getUint32(offset, Endian.little),
       ];
     }
@@ -902,26 +902,27 @@ void main() {
       expect(drawnMolecule(tester).atoms, isEmpty);
     });
 
-    testWidgets('a letter changes the element of the atom the pointer is over', (
-      tester,
-    ) async {
-      final atom = await placeAtom(tester);
-      await hoverOver(tester, atom);
+    testWidgets(
+      'a letter changes the element of the atom the pointer is over',
+      (tester) async {
+        final atom = await placeAtom(tester);
+        await hoverOver(tester, atom);
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
-      await tester.pump();
-      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'O');
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+        await tester.pump();
+        expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'O');
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      await tester.pump();
-      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
-      await tester.pump();
-      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
-    });
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+        await tester.pump();
+        expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
+      },
+    );
 
     testWidgets('a letter typed in a label doesn\'t change the atom', (
       tester,
@@ -1044,16 +1045,19 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const CovalenceApp());
-    final centre = tester.getCenter(find.byType(DrawingCanvas));
+    // Clear of the open File menu, which reaches down into the canvas.
+    final point =
+        tester.getRect(find.byType(DrawingCanvas)).centerRight -
+        const Offset(100, 0);
     await tester.tap(find.text('File'));
     await tester.pumpAndSettle();
 
-    await click(tester, centre);
+    await click(tester, point);
     await tester.pumpAndSettle();
     expect(find.text('New'), findsNothing);
     expect(windowTitle, savedTitle);
 
-    await click(tester, centre);
+    await click(tester, point);
     await tester.pump();
     expect(windowTitle, unsavedTitle);
   });
@@ -1372,6 +1376,318 @@ void main() {
       await tester.pump();
 
       expect(find.text('Couldn\'t reopen the last drawing'), findsOneWidget);
+    });
+  });
+
+  group('rings', () {
+    Molecule moleculeOf(WidgetTester tester) => tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor
+        .molecule;
+
+    int doubleBonds(Molecule molecule) => molecule.bonds.values
+        .where((bond) => bond.order == BondOrder.double)
+        .length;
+
+    testWidgets('clicking a ring in the panel places it on the canvas', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+
+      final molecule = moleculeOf(tester);
+      expect(molecule.atoms, hasLength(6));
+      expect(doubleBonds(molecule), 3);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('a ring dragged onto the canvas is placed where it drops', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Cyclopentane')),
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await gesture.moveTo(centre);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+
+      await gesture.up();
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(5));
+    });
+
+    testWidgets('a click inside a ring opens its popup to rotate bonds', (
+      tester,
+    ) async {
+      Set<int> doubles() => {
+        for (final MapEntry(key: id, value: bond) in moleculeOf(
+          tester,
+        ).bonds.entries)
+          if (bond.order == BondOrder.double) id,
+      };
+
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      final before = doubles();
+
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      expect(moleculeOf(tester).atoms, hasLength(6));
+      await tester.tap(find.text('Rotate Double Bonds'));
+      await tester.pump();
+      expect(doubles(), hasLength(3));
+      expect(doubles(), isNot(before));
+      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+    });
+
+    testWidgets('the ring popup saturates, unsaturates and deletes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+      expect(find.text('Unsaturated'), findsNothing);
+      await tester.tap(find.text('Saturated'));
+      await tester.pump();
+      expect(doubleBonds(moleculeOf(tester)), 0);
+      expect(find.text('Saturated'), findsNothing);
+      expect(find.text('Rotate Double Bonds'), findsNothing);
+      await tester.tap(find.text('Unsaturated'));
+      await tester.pump();
+      expect(doubleBonds(moleculeOf(tester)), 3);
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+      expect(find.text('Saturated'), findsNothing);
+    });
+
+    testWidgets('Delete deletes the ring whose popup is open', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+      expect(find.text('Rotate Double Bonds'), findsNothing);
+    });
+
+    testWidgets('the wheel turns a ring dragged from the panel', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Cyclopentane')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await gesture.moveTo(centre);
+      await tester.pump();
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: centre, scrollDelta: const Offset(0, 20)),
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      // Unturned, the ring stands on a flat bottom edge of two atoms.
+      final ys = [
+        for (final atom in moleculeOf(tester).atoms.values) atom.position.y,
+      ];
+      final lowest = ys.reduce((a, b) => a < b ? a : b);
+      expect(ys, hasLength(5));
+      expect(ys.where((y) => (y - lowest).abs() < 1e-6), hasLength(1));
+    });
+
+    testWidgets('a double click inside a ring leaves its popup open', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await tester.tapAt(centre);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(centre);
+      await tester.pump(kDoubleTapTimeout);
+
+      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+      expect(moleculeOf(tester).atoms, hasLength(6));
+    });
+
+    testWidgets('the wheel turns a ring while its key is held', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.digit5);
+      await tester.pump();
+      final placed = moleculeOf(tester).atoms.values.first.position;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: centre + const Offset(1, 1),
+          scrollDelta: const Offset(0, 20),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.digit5);
+      final turned = moleculeOf(tester).atoms.values.first.position;
+      expect(moleculeOf(tester).atoms, hasLength(5));
+      expect(turned.x != placed.x || turned.y != placed.y, isTrue);
+    });
+
+    testWidgets('a held number key moves its ring with the pointer', (
+      tester,
+    ) async {
+      double centreX() {
+        final atoms = moleculeOf(tester).atoms.values;
+        return atoms.map((atom) => atom.position.x).reduce((a, b) => a + b) /
+            atoms.length;
+      }
+
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      final placedAt = centreX();
+      await mouse.moveTo(centre + const Offset(100, 1));
+      await tester.pump();
+      final movedTo = centreX();
+      expect(movedTo, greaterThan(placedAt));
+      expect(moleculeOf(tester).atoms, hasLength(6));
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.digit6);
+      await mouse.moveTo(centre + const Offset(-100, 1));
+      await tester.pump();
+      expect(centreX(), movedTo);
+
+      await tester.tap(find.byTooltip('Undo (Ctrl+Z)'));
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+    });
+
+    testWidgets('a number key over the canvas places a ring, again switches', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(6));
+      expect(doubleBonds(moleculeOf(tester)), 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(6));
+      expect(doubleBonds(moleculeOf(tester)), 3);
+    });
+  });
+
+  group('templates panel', () {
+    testWidgets('the arrow next to Rings closes and opens them', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.text('Rings'));
+      await tester.pump();
+      expect(find.byType(RingPicture), findsNothing);
+
+      await tester.tap(find.text('Rings'));
+      await tester.pump();
+      expect(find.byType(RingPicture), findsNWidgets(12));
+    });
+
+    Rect panel(WidgetTester tester) =>
+        tester.getRect(find.byType(TemplatePanel));
+
+    testWidgets('starts on the right of the canvas', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      expect(
+        panel(tester).left,
+        greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).right),
+      );
+      expect(find.text('Templates'), findsOneWidget);
+      expect(find.text('Rings'), findsOneWidget);
+      expect(find.byType(RingPicture), findsNWidgets(12));
+    });
+
+    testWidgets('dragging its heading docks it to another edge', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Templates')),
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      final canvas = tester.getRect(find.byType(DrawingCanvas));
+      await gesture.moveTo(Offset(canvas.left + 10, canvas.center.dy));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        panel(tester).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).left),
+      );
+    });
+
+    testWidgets('dropping its heading in the middle leaves it where it was', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final before = panel(tester);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Templates')),
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(panel(tester), before);
+    });
+
+    testWidgets('View → Templates Panel moves it without dragging', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Templates Panel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bottom'));
+      await tester.pumpAndSettle();
+
+      expect(
+        panel(tester).top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).bottom),
+      );
     });
   });
 }

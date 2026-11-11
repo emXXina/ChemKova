@@ -9,6 +9,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'renderer.dart';
+import 'ring_template.dart';
 import 'warnings.dart';
 
 /// Draws atoms and bonds from press, move and release events, so mouse, pen
@@ -28,6 +29,28 @@ final class Editor {
 
   /// The atom whose charge is under the pointer.
   int? _hoveredChargeAtomId;
+
+  /// The atoms of the ring whose inside is under the pointer, away from its
+  /// atoms and bonds.
+  List<int>? _hoveredRing;
+
+  /// Where the pointer is, for keys that place something there.
+  Point2? _hoverPosition;
+
+  /// The ring a key placed last, so pressing it again can switch variants.
+  _PlacedRing? _lastRing;
+
+  /// While the key that placed [_lastRing] is held, the ring follows the
+  /// pointer, so it can be put where it fits before letting go.
+  bool _ringKeyHeld = false;
+
+  /// The ring being dragged onto the drawing, shown where it would go.
+  ({RingTemplate template, Point2 pagePosition})? _ringDrag;
+
+  /// How the mouse wheel turned the ring being dragged, kept while the drag
+  /// leaves the canvas and comes back, until [startRingDrag].
+  double _ringDragRotation = 0;
+  int _ringDragShift = 0;
 
   /// Earlier drawings, most recent last. Molecules are immutable, so keeping
   /// them is cheap and needs no undo code for each kind of edit.
@@ -64,6 +87,8 @@ final class Editor {
   void _restore(Molecule molecule) {
     _molecule = molecule;
     _gesture = null;
+    _ringDrag = null;
+    _ringKeyHeld = false;
     _clearHover();
   }
 
@@ -71,6 +96,8 @@ final class Editor {
     _hoveredAtomId = null;
     _hoveredBondId = null;
     _hoveredChargeAtomId = null;
+    _hoveredRing = null;
+    _hoverPosition = null;
   }
 
   void _recordChangeFrom(Molecule before) {
@@ -97,12 +124,18 @@ final class Editor {
     atomId: _hoveredAtomId,
     bondId: _hoveredBondId,
     chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
+    ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
   );
 
   /// [drawing] with [atomId], [bondId] or the charge of [chargeAtomId]
   /// highlighted instead of what's under the pointer, such as while its
   /// popup is open.
-  List<DrawOp> highlighting({int? atomId, int? bondId, int? chargeAtomId}) {
+  List<DrawOp> highlighting({
+    int? atomId,
+    int? bondId,
+    int? chargeAtomId,
+    List<int>? ring,
+  }) {
     final previewLabel = atomId != null && atomLabel(_molecule, atomId) == null
         ? fullLabel(_molecule, atomId)
         : null;
@@ -115,6 +148,8 @@ final class Editor {
           op,
     ];
     return [
+      if (ring != null && isRing(_molecule, ring))
+        ringHighlight(_molecule, ring),
       if (atomId != null && previewLabel == null)
         atomHighlight(_molecule, atomId),
       if (bondId != null) bondHighlight(_molecule, bondId),
@@ -205,17 +240,55 @@ final class Editor {
     int? atomId;
     int? bondId;
     int? chargeAtomId;
+    _hoverPosition = pagePosition;
+    if (_ringKeyHeld && pagePosition != null && _gesture == null) {
+      return _moveHeldRing(pagePosition);
+    }
+    List<int>? ring;
     if (pagePosition != null && _gesture == null) {
       (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
+      if (atomId == null && bondId == null && chargeAtomId == null) {
+        ring = ringAt(_molecule, pageToModel(pagePosition));
+      }
     }
     if (atomId == _hoveredAtomId &&
         bondId == _hoveredBondId &&
-        chargeAtomId == _hoveredChargeAtomId) {
+        chargeAtomId == _hoveredChargeAtomId &&
+        _sameRing(ring, _hoveredRing)) {
       return false;
     }
     _hoveredAtomId = atomId;
     _hoveredBondId = bondId;
     _hoveredChargeAtomId = chargeAtomId;
+    _hoveredRing = ring;
+    return true;
+  }
+
+  static bool _sameRing(List<int>? a, List<int>? b) => a == null || b == null
+      ? a == b
+      : a.length == b.length && a.toSet().containsAll(b);
+
+  /// The atoms of the ring whose inside is at a point on the page, away
+  /// from its atoms and bonds, or null.
+  List<int>? ringInsideAt(Point2 pagePosition) {
+    final (:atomId, :bondId) = itemAt(pagePosition);
+    if (atomId != null || bondId != null) return null;
+    return ringAt(_molecule, pageToModel(pagePosition));
+  }
+
+  /// Whether [ring]'s double bonds can be moved round to another place.
+  bool canRotateDoubleBonds(List<int> ring) =>
+      isRing(_molecule, ring) && rotateDoubleBonds(_molecule, ring) != null;
+
+  /// Moves [ring]'s double bonds round, such as to benzene's other Kekulé
+  /// structure. Returns whether they moved.
+  bool rotateRingDoubleBonds(List<int> ring) {
+    if (!isRing(_molecule, ring)) return false;
+    final rotated = rotateDoubleBonds(_molecule, ring);
+    if (rotated == null) return false;
+    final before = _molecule;
+    _molecule = rotated;
+    _recordChangeFrom(before);
     return true;
   }
 
@@ -260,6 +333,10 @@ final class Editor {
     }
     if (_hoveredBondId case final bondId?) {
       deleteBond(bondId);
+      return true;
+    }
+    if (_hoveredRing case final ring?) {
+      deleteRing(ring);
       return true;
     }
     return false;
@@ -496,6 +573,7 @@ final class Editor {
 
   void press(Point2 pagePosition) {
     _clearHover();
+    _ringKeyHeld = false;
     final position = pageToModel(pagePosition);
     final (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
     if (chargeAtomId != null) {
@@ -561,7 +639,8 @@ final class Editor {
       _extendFrom(atomId);
     } else if (bondId != null) {
       _cycleOrder(bondId);
-    } else {
+    } else if (ringAt(_molecule, gesture.pressedAt) == null) {
+      // A click inside a ring opens the ring's popup instead.
       _molecule = _molecule.addAtom(_newCarbon(gesture.pressedAt)).$1;
     }
     _recordChangeFrom(before);
@@ -596,7 +675,302 @@ final class Editor {
     _redoStack.addAll(history.skip(index + 1).toList().reversed);
   }
 
+  /// Places [template]'s key ring at the pointer: sharing the atom or bond
+  /// under it, or around it in empty space. Pressing the same key again
+  /// before anything else changes steps through its variants, each a step
+  /// of its own: the unsaturated ring, the other ways its double bonds fit,
+  /// at most [maxDoubleBondVariants] of them, and back to saturated.
+  /// Returns whether the pointer is over the drawing.
+  bool placeRingAtPointer(int size) {
+    final pagePosition = _hoverPosition;
+    if (pagePosition == null || _gesture != null) return false;
+    final last = _lastRing;
+    if (last != null &&
+        last.template.size == size &&
+        identical(last.after, _molecule)) {
+      final (template, shift) = _nextVariant(last);
+      _placeRing(
+        last.before,
+        template,
+        last.target,
+        rotation: last.rotation,
+        doubleBondShift: shift,
+      );
+      _ringKeyHeld = true;
+      return true;
+    }
+    _placeRing(
+      _molecule,
+      RingTemplate(size),
+      _ringTargetAt(pagePosition, size),
+    );
+    _ringKeyHeld = true;
+    return true;
+  }
+
+  /// A few presses are enough to come back round to the saturated ring. Odd
+  /// rings such as cyclopentadiene have more ways, which the wheel or the
+  /// ring's popup reach.
+  static const maxDoubleBondVariants = 3;
+
+  (RingTemplate, int) _nextVariant(_PlacedRing last) {
+    final unsaturated = RingTemplate(last.template.size, unsaturated: true);
+    if (!last.template.unsaturated) return (unsaturated, 0);
+    final count = math.min(
+      maxDoubleBondVariants,
+      doubleBondArrangements(
+        last.before,
+        unsaturated,
+        last.target,
+        rotation: last.rotation,
+      ),
+    );
+    final next = last.doubleBondShift + 1;
+    return next < count
+        ? (unsaturated, next)
+        : (RingTemplate(last.template.size), 0);
+  }
+
+  /// Stops the ring placed by a key from following the pointer, when the
+  /// key is let go.
+  void releaseRingKey() => _ringKeyHeld = false;
+
+  /// Puts the ring placed by the held key where the pointer is now, in the
+  /// same undo step, as if it had been placed there. Returns whether it
+  /// moved.
+  bool _moveHeldRing(Point2 pagePosition) {
+    final last = _lastRing;
+    if (last == null || !identical(last.after, _molecule)) {
+      _ringKeyHeld = false;
+      return false;
+    }
+    // The ring's own atoms are under the pointer; it goes where it would
+    // have gone without them.
+    _molecule = last.before;
+    final target = _ringTargetAt(
+      pagePosition,
+      last.template.size,
+      rotation: last.rotation,
+    );
+    _molecule = last.after;
+    if (_sameTarget(target, last.target)) return false;
+    _replaceHeldRing(last, target: target);
+    return true;
+  }
+
+  /// Steps of the mouse wheel turn a ring by this much.
+  static const ringTurnStep = math.pi / 12;
+
+  /// Turns the ring placed by the held key by [steps] of [ringTurnStep],
+  /// counterclockwise on the page for positive ones. A ring fused onto a
+  /// bond can't turn, so its double bonds move round instead. Returns
+  /// whether anything changed.
+  bool turnHeldRing(int steps) {
+    final last = _lastRing;
+    if (!_ringKeyHeld ||
+        steps == 0 ||
+        last == null ||
+        !identical(last.after, _molecule)) {
+      return false;
+    }
+    if (last.target.bondId != null) {
+      if (!last.template.unsaturated) return false;
+      _replaceHeldRing(last, doubleBondShift: last.doubleBondShift + steps);
+    } else {
+      // Page y points down, so turning counterclockwise there is clockwise
+      // in molfile coordinates.
+      _replaceHeldRing(last, rotation: last.rotation - steps * ringTurnStep);
+    }
+    return true;
+  }
+
+  void _replaceHeldRing(
+    _PlacedRing last, {
+    RingTarget? target,
+    double? rotation,
+    int? doubleBondShift,
+  }) {
+    final placed = _PlacedRing(
+      last.template,
+      target ?? last.target,
+      last.before,
+      last.after,
+      rotation: rotation ?? last.rotation,
+      doubleBondShift: doubleBondShift ?? last.doubleBondShift,
+    );
+    _molecule = addRing(
+      placed.before,
+      placed.template,
+      placed.target,
+      rotation: placed.rotation,
+      doubleBondShift: placed.doubleBondShift,
+    );
+    _lastRing = placed.withAfter(_molecule);
+  }
+
+  static bool _sameTarget(RingTarget a, RingTarget b) =>
+      a.atomId == b.atomId &&
+      a.bondId == b.bondId &&
+      (a.atomId != null ||
+          (a.centre?.x == b.centre?.x && a.centre?.y == b.centre?.y));
+
+  /// Places [template] on its own around [pagePosition], such as the middle
+  /// of the canvas, for a ring chosen without saying where. If the drawing
+  /// is already there, the ring goes to the right of all of it instead.
+  void addRingAt(RingTemplate template, Point2 pagePosition) {
+    var centre = pageToModel(pagePosition);
+    final clearance = ringRadius(template.size) + modelBondLength;
+    final atoms = _molecule.atoms.values;
+    if (atoms.any((atom) => atom.position.distanceTo(centre) < clearance)) {
+      final right = atoms.map((atom) => atom.position.x).reduce(math.max);
+      centre = Point2(right + clearance, centre.y);
+    }
+    _placeRing(_molecule, template, RingTarget.space(centre));
+  }
+
+  void _placeRing(
+    Molecule before,
+    RingTemplate template,
+    RingTarget target, {
+    double rotation = 0,
+    int doubleBondShift = 0,
+  }) {
+    final previous = _molecule;
+    _molecule = addRing(
+      before,
+      template,
+      target,
+      rotation: rotation,
+      doubleBondShift: doubleBondShift,
+    );
+    _clearHoverIds();
+    _recordChangeFrom(previous);
+    _lastRing = _PlacedRing(
+      template,
+      target,
+      before,
+      _molecule,
+      rotation: rotation,
+      doubleBondShift: doubleBondShift,
+    );
+  }
+
+  /// Keeps [_hoverPosition], so a key pressed again finds the pointer.
+  void _clearHoverIds() {
+    final position = _hoverPosition;
+    _clearHover();
+    _hoverPosition = position;
+  }
+
+  /// Forgets how the last dragged ring was turned, when a new drag begins.
+  void startRingDrag() {
+    _ringDragRotation = 0;
+    _ringDragShift = 0;
+  }
+
+  /// Shows [template] where dropping it at [pagePosition] would put it, or
+  /// nothing for null, such as when the drag leaves the canvas.
+  void dragRing(RingTemplate template, Point2? pagePosition) {
+    _ringDrag = pagePosition == null
+        ? null
+        : (template: template, pagePosition: pagePosition);
+    _clearHover();
+  }
+
+  /// Turns the ring being dragged by [steps] of [ringTurnStep], as
+  /// [turnHeldRing] turns one placed by a key. Returns whether anything
+  /// changed.
+  bool turnDraggedRing(int steps) {
+    final drag = _ringDrag;
+    if (drag == null || steps == 0) return false;
+    final target = _ringTargetAt(
+      drag.pagePosition,
+      drag.template.size,
+      rotation: _ringDragRotation,
+    );
+    if (target.bondId != null) {
+      if (!drag.template.unsaturated) return false;
+      _ringDragShift += steps;
+    } else {
+      _ringDragRotation -= steps * ringTurnStep;
+    }
+    return true;
+  }
+
+  /// Adds the ring being dragged. Returns whether there was one.
+  bool dropRing() {
+    final drag = _ringDrag;
+    if (drag == null) return false;
+    _ringDrag = null;
+    final before = _molecule;
+    _molecule = _withDraggedRing(_molecule, drag);
+    _recordChangeFrom(before);
+    startRingDrag();
+    return true;
+  }
+
+  Molecule _withDraggedRing(
+    Molecule molecule,
+    ({RingTemplate template, Point2 pagePosition}) drag,
+  ) => addRing(
+    molecule,
+    drag.template,
+    _ringTargetAt(
+      drag.pagePosition,
+      drag.template.size,
+      rotation: _ringDragRotation,
+    ),
+    rotation: _ringDragRotation,
+    doubleBondShift: _ringDragShift,
+  );
+
+  /// The atom or bond under the pointer, or else what a ring of [size]
+  /// around it comes close to, so it joins the drawing at the usual angles
+  /// and bond lengths.
+  RingTarget _ringTargetAt(
+    Point2 pagePosition,
+    int size, {
+    double rotation = 0,
+  }) {
+    final (:atomId, :bondId) = itemAt(pagePosition);
+    final position = pageToModel(pagePosition);
+    if (atomId != null) return RingTarget.atom(atomId);
+    if (bondId != null) return RingTarget.bond(bondId, side: position);
+    return snapRingTarget(_molecule, size, position, rotation: rotation);
+  }
+
+  /// Whether none of [ring]'s bonds is double.
+  bool isRingSaturated(List<int> ring) =>
+      isRing(_molecule, ring) && isSaturatedRing(_molecule, ring);
+
+  /// Whether [ring] has room for more double bonds than it has.
+  bool canUnsaturateRing(List<int> ring) =>
+      isRing(_molecule, ring) &&
+      !identical(unsaturateRing(_molecule, ring), _molecule);
+
+  /// Makes [ring]'s double bonds single, or gives it as many alternating
+  /// double bonds as fit.
+  void setRingSaturated(List<int> ring, bool saturated) {
+    if (!isRing(_molecule, ring)) return;
+    final before = _molecule;
+    _molecule = saturated
+        ? saturateRing(_molecule, ring)
+        : unsaturateRing(_molecule, ring);
+    _recordChangeFrom(before);
+  }
+
+  /// Deletes [ring], keeping what other rings share with it. Atoms it
+  /// leaves as lone unlabelled carbons go too, as when deleting a bond.
+  void deleteRing(List<int> ring) {
+    if (!isRing(_molecule, ring)) return;
+    final before = _molecule;
+    _molecule = removeRing(_molecule, ring, _isPlainCarbon);
+    _clearHover();
+    _recordChangeFrom(before);
+  }
+
   Molecule _pendingMolecule() {
+    if (_ringDrag case final drag?) return _withDraggedRing(_molecule, drag);
     final gesture = _gesture;
     if (gesture == null) return _molecule;
     if (gesture.chargeAtomId != null) return _pendingCharge(_molecule, gesture);
@@ -811,6 +1185,33 @@ final class Editor {
         .any((id) => molecule.bonds[id]!.otherAtom(a) == b);
     return a == b || bonded ? molecule : molecule.addBond(Bond(a, b)).$1;
   }
+}
+
+final class _PlacedRing {
+  const _PlacedRing(
+    this.template,
+    this.target,
+    this.before,
+    this.after, {
+    this.rotation = 0,
+    this.doubleBondShift = 0,
+  });
+
+  final RingTemplate template;
+  final RingTarget target;
+  final Molecule before;
+  final Molecule after;
+  final double rotation;
+  final int doubleBondShift;
+
+  _PlacedRing withAfter(Molecule after) => _PlacedRing(
+    template,
+    target,
+    before,
+    after,
+    rotation: rotation,
+    doubleBondShift: doubleBondShift,
+  );
 }
 
 final class _Gesture {

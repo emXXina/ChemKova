@@ -75,6 +75,11 @@ class DrawingPainter extends CustomPainter {
           _paintFrame(canvas, frame, _highlightFill);
         case BondHighlightOp(:final from, :final to, :final width):
           _paintBand(canvas, from, to, width, _highlightFill);
+        case RingHighlightOp(:final points):
+          canvas.drawPath(
+            Path()..addPolygon([for (final p in points) _offset(p)], true),
+            _highlightFill,
+          );
         case BondWarningOp(:final from, :final to, :final width):
           _paintBand(canvas, from, to, width, _warningFill);
       }

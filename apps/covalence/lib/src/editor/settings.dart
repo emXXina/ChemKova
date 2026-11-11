@@ -4,6 +4,9 @@ import 'dart:convert';
 /// every earlier version.
 const settingsFormatVersion = 1;
 
+/// The edge of the window a panel is docked to.
+enum PanelSide { left, right, top, bottom }
+
 /// Preferences shared by every Covalence window of a user, unlike the
 /// session, which each window has for itself.
 final class Settings {
@@ -11,6 +14,8 @@ final class Settings {
     this.askAboutUnsavedChangesWhenClosing = false,
     this.whiteExportBackground = false,
     this.circledCharges = false,
+    this.templatesSide = PanelSide.right,
+    this.closedTemplateSections = const {},
   });
 
   /// Covalence normally closes without asking, because it reopens with the
@@ -28,16 +33,28 @@ final class Settings {
   /// ACS style writes them plain, so that's the default.
   final bool circledCharges;
 
+  /// Where the Templates panel sits. Wide screens have room beside the
+  /// canvas more than above it, so it starts on the right.
+  final PanelSide templatesSide;
+
+  /// The sections of the Templates panel shown closed, such as "rings".
+  final Set<String> closedTemplateSections;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
     bool? circledCharges,
+    PanelSide? templatesSide,
+    Set<String>? closedTemplateSections,
   }) => Settings(
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
         this.askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
     circledCharges: circledCharges ?? this.circledCharges,
+    templatesSide: templatesSide ?? this.templatesSide,
+    closedTemplateSections:
+        closedTemplateSections ?? this.closedTemplateSections,
   );
 
   @override
@@ -46,13 +63,18 @@ final class Settings {
       other.askAboutUnsavedChangesWhenClosing ==
           askAboutUnsavedChangesWhenClosing &&
       other.whiteExportBackground == whiteExportBackground &&
-      other.circledCharges == circledCharges;
+      other.circledCharges == circledCharges &&
+      other.templatesSide == templatesSide &&
+      other.closedTemplateSections.length == closedTemplateSections.length &&
+      other.closedTemplateSections.containsAll(closedTemplateSections);
 
   @override
   int get hashCode => Object.hash(
     askAboutUnsavedChangesWhenClosing,
     whiteExportBackground,
     circledCharges,
+    templatesSide,
+    Object.hashAllUnordered(closedTemplateSections),
   );
 
   String encode() => jsonEncode({
@@ -61,6 +83,8 @@ final class Settings {
     'askAboutUnsavedChangesWhenClosing': askAboutUnsavedChangesWhenClosing,
     'whiteExportBackground': whiteExportBackground,
     'circledCharges': circledCharges,
+    'templatesSide': templatesSide.name,
+    'closedTemplateSections': closedTemplateSections.toList(),
   });
 
   /// Throws a [FormatException] if [text] isn't Covalence settings or was
@@ -102,6 +126,13 @@ final class Settings {
       circledCharges: switch (document['circledCharges']) {
         final bool value => value,
         _ => defaults.circledCharges,
+      },
+      templatesSide:
+          PanelSide.values.asNameMap()[document['templatesSide']] ??
+          defaults.templatesSide,
+      closedTemplateSections: switch (document['closedTemplateSections']) {
+        final List<Object?> names => names.whereType<String>().toSet(),
+        _ => defaults.closedTemplateSections,
       },
     );
   }

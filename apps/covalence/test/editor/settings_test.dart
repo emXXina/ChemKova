@@ -9,6 +9,9 @@ void main() {
       Settings(askAboutUnsavedChangesWhenClosing: true),
       Settings(whiteExportBackground: true),
       Settings(circledCharges: true),
+      Settings(templatesSide: PanelSide.left),
+      Settings(templatesSide: PanelSide.bottom),
+      Settings(closedTemplateSections: {'rings'}),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }
@@ -18,6 +21,8 @@ void main() {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
     expect(const Settings().whiteExportBackground, isFalse);
     expect(const Settings().circledCharges, isFalse);
+    expect(const Settings().templatesSide, PanelSide.right);
+    expect(const Settings().closedTemplateSections, isEmpty);
   });
 
   test('a missing or damaged setting keeps its default', () {
@@ -28,6 +33,8 @@ void main() {
         'askAboutUnsavedChangesWhenClosing': ?value,
         'whiteExportBackground': ?value,
         'circledCharges': ?value,
+        'templatesSide': ?value,
+        'closedTemplateSections': ?value,
       });
 
       expect(Settings.decode(text), const Settings());

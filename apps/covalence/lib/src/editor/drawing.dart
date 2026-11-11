@@ -162,6 +162,15 @@ final class BondHighlightOp extends DrawOp {
   final double width;
 }
 
+/// Highlights the inside of the ring under the pointer, away from its atoms
+/// and bonds, so it's clear that clicking there acts on the ring. Shown on
+/// screen only; exports leave it out.
+final class RingHighlightOp extends DrawOp {
+  const RingHighlightOp(this.points);
+
+  final List<Point2> points;
+}
+
 /// Previews the label of an atom normally drawn without one, such as a
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.

@@ -3,8 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:covalence_core/covalence_core.dart'
-    show Molecule, writeSmiles;
+import 'package:covalence_core/covalence_core.dart' show Molecule, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +11,7 @@ import 'package:flutter/services.dart';
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/pdf_export.dart';
+import '../editor/ring_template.dart';
 import '../editor/session.dart';
 import '../editor/settings.dart';
 import '../editor/svg_export.dart';
@@ -22,6 +22,7 @@ import 'drawing_painter.dart';
 import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
+import 'template_panel.dart';
 import 'theme.dart';
 import 'window_title.dart';
 
@@ -79,6 +80,17 @@ class _EditorScreenState extends State<EditorScreen> {
   static const _svgExtension = 'svg';
 
   final _editor = Editor();
+  final _canvasKey = GlobalKey<DrawingCanvasState>();
+  final _ringDragOverCanvas = ValueNotifier(false);
+
+  /// While the Templates panel is dragged by its heading, the edge it would
+  /// dock to, or null over the middle of the window.
+  bool _movingTemplates = false;
+
+  /// The key that placed a ring and is still held, so the ring follows the
+  /// pointer until it's let go.
+  PhysicalKeyboardKey? _heldRingKey;
+  PanelSide? _templatesDropSide;
 
   /// The `.covalence` file the drawing is saved in, or null until it has one.
   /// Opening another format leaves it null, so Save never overwrites a file
@@ -146,6 +158,7 @@ class _EditorScreenState extends State<EditorScreen> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     _sessionTimer?.cancel();
+    _ringDragOverCanvas.dispose();
     super.dispose();
   }
 
@@ -377,6 +390,15 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _setCircledCharges(bool circled) =>
       _changeSettings(_settings.copyWith(circledCharges: circled));
 
+  Future<void> _setTemplatesSide(PanelSide side) =>
+      _changeSettings(_settings.copyWith(templatesSide: side));
+
+  Future<void> _toggleTemplateSection(String id) {
+    final closed = {..._settings.closedTemplateSections};
+    if (!closed.remove(id)) closed.add(id);
+    return _changeSettings(_settings.copyWith(closedTemplateSections: closed));
+  }
+
   Future<void> _changeSettings(Settings settings) async {
     _useSettings(settings);
     try {
@@ -394,6 +416,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// canvas and closed menus or text fields can leave nothing focused, and
   /// shortcut widgets only see keys while something below them has focus.
   bool _onKey(KeyEvent event) {
+    // Matched by physical key, because a key let go types no character,
+    // and on some layouts the digit needs Shift, which may be let go first.
+    if (event is KeyUpEvent && event.physicalKey == _heldRingKey) {
+      _heldRingKey = null;
+      _editor.releaseRingKey();
+      return true;
+    }
     if (event is! KeyDownEvent) return false;
     // Dialogs on top, such as "Discard unsaved changes?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
@@ -424,6 +453,13 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
+    if (_ringSize(event) case final size?) {
+      if (_editor.placeRingAtPointer(size)) {
+        _heldRingKey = event.physicalKey;
+        setState(() {});
+        return true;
+      }
+    }
     return false;
   }
 
@@ -439,11 +475,55 @@ class _EditorScreenState extends State<EditorScreen> {
     };
   }
 
+  /// 3 to 8 place a ring of that size: whatever key types the digit on the
+  /// keyboard's layout, such as Shift+3 on French keyboards, or the digit
+  /// key itself, or the number pad.
+  static int? _ringSize(KeyEvent event) {
+    final key = event.logicalKey;
+    final size = switch (_digitKeys.indexOf(key)) {
+      -1 => int.tryParse(event.character ?? ''),
+      final index => index % 10,
+    };
+    return size != null && size >= 3 && size <= 8 ? size : null;
+  }
+
+  static final _digitKeys = [
+    LogicalKeyboardKey.digit0,
+    LogicalKeyboardKey.digit1,
+    LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3,
+    LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5,
+    LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7,
+    LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
+    LogicalKeyboardKey.numpad0,
+    LogicalKeyboardKey.numpad1,
+    LogicalKeyboardKey.numpad2,
+    LogicalKeyboardKey.numpad3,
+    LogicalKeyboardKey.numpad4,
+    LogicalKeyboardKey.numpad5,
+    LogicalKeyboardKey.numpad6,
+    LogicalKeyboardKey.numpad7,
+    LogicalKeyboardKey.numpad8,
+    LogicalKeyboardKey.numpad9,
+  ];
+
+  void _addRing(RingTemplate template) {
+    final size = _canvasKey.currentContext?.size;
+    if (size == null) return;
+    setState(
+      () => _editor.addRingAt(template, DrawingCanvas.pageCentreOf(size)),
+    );
+  }
+
   void _undo() => setState(_editor.undo);
 
   void _redo() => setState(_editor.redo);
 
   void _deleteHovered() {
+    if (_canvasKey.currentState?.deleteEdited() ?? false) return;
     if (_editor.deleteHovered()) setState(() {});
   }
 
@@ -739,9 +819,8 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -770,19 +849,16 @@ class _EditorScreenState extends State<EditorScreen> {
                 onWarningsChanged: (on) => _setWarningDisplay(
                   on ? WarningDisplay.compact : WarningDisplay.off,
                 ),
+                templatesSide: _settings.templatesSide,
+                onTemplatesSideChanged: _setTemplatesSide,
+                onViewMenuOpened: _reloadSettings,
                 circledCharges: _settings.circledCharges,
                 onCircledChargesChanged: _setCircledCharges,
                 onStyleMenuOpened: _reloadSettings,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
               const Divider(height: 1),
-              Expanded(
-                child: DrawingCanvas(
-                  editor: _editor,
-                  onChanged: () => setState(() {}),
-                  isInputBlocked: () => _menuOpen,
-                ),
-              ),
+              Expanded(child: _canvasWithTemplates()),
               // A very short window has no room for it next to the menu.
               if (_sessionError case final error?) _SessionErrorBar(error),
               if (constraints.maxHeight >= _minimumHeightForWarnings)
@@ -799,6 +875,133 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   static const _minimumHeightForWarnings = 200.0;
+
+  Widget _canvasWithTemplates() {
+    final side = _settings.templatesSide;
+    final panel = TemplatePanel(
+      side: side,
+      closedSections: _settings.closedTemplateSections,
+      onSectionToggled: _toggleTemplateSection,
+      onPressed: _addRing,
+      onRingDragStarted: _editor.startRingDrag,
+      overCanvas: _ringDragOverCanvas,
+      onMoveStarted: () => setState(() => _movingTemplates = true),
+      onMoveEnded: () => setState(() {
+        _movingTemplates = false;
+        _templatesDropSide = null;
+      }),
+    );
+    final canvas = Expanded(
+      child: DrawingCanvas(
+        key: _canvasKey,
+        editor: _editor,
+        onChanged: () => setState(() {}),
+        isInputBlocked: () => _menuOpen,
+        ringDragOverCanvas: _ringDragOverCanvas,
+      ),
+    );
+    final docked = switch (side) {
+      PanelSide.left => Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [panel, const VerticalDivider(width: 1), canvas],
+      ),
+      PanelSide.right => Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [canvas, const VerticalDivider(width: 1), panel],
+      ),
+      PanelSide.top => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [panel, const Divider(height: 1), canvas],
+      ),
+      PanelSide.bottom => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [canvas, const Divider(height: 1), panel],
+      ),
+    };
+    return Stack(
+      children: [
+        Positioned.fill(child: docked),
+        if (_movingTemplates)
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, constraints) => DragTarget<TemplatePanelMove>(
+                onMove: (details) {
+                  final box = context.findRenderObject()! as RenderBox;
+                  final side = _nearestSide(
+                    box.globalToLocal(details.offset),
+                    constraints.biggest,
+                  );
+                  if (side != _templatesDropSide) {
+                    setState(() => _templatesDropSide = side);
+                  }
+                },
+                onLeave: (_) => setState(() => _templatesDropSide = null),
+                onAcceptWithDetails: (_) {
+                  if (_templatesDropSide case final side?) {
+                    _setTemplatesSide(side);
+                  }
+                },
+                builder: (context, candidates, rejected) =>
+                    _DockPreview(_templatesDropSide),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// The edge [point] is closest to, within a third of the area's width or
+  /// height of it, so dropping in the middle leaves the panel where it is.
+  static PanelSide? _nearestSide(Offset point, Size size) {
+    final distances = {
+      PanelSide.left: point.dx / size.width,
+      PanelSide.right: 1 - point.dx / size.width,
+      PanelSide.top: point.dy / size.height,
+      PanelSide.bottom: 1 - point.dy / size.height,
+    };
+    final nearest = distances.entries.reduce(
+      (a, b) => a.value <= b.value ? a : b,
+    );
+    return nearest.value < 1 / 3 ? nearest.key : null;
+  }
+}
+
+/// A tinted band on the edge the Templates panel would dock to.
+class _DockPreview extends StatelessWidget {
+  const _DockPreview(this.side);
+
+  final PanelSide? side;
+
+  static const _thickness = 96.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final side = this.side;
+    if (side == null) return const SizedBox.expand();
+    final band = Container(
+      width: side == PanelSide.left || side == PanelSide.right
+          ? _thickness
+          : null,
+      height: side == PanelSide.top || side == PanelSide.bottom
+          ? _thickness
+          : null,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+        border: Border.all(
+          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.5),
+        ),
+      ),
+    );
+    return Align(
+      alignment: switch (side) {
+        PanelSide.left => Alignment.centerLeft,
+        PanelSide.right => Alignment.centerRight,
+        PanelSide.top => Alignment.topCenter,
+        PanelSide.bottom => Alignment.bottomCenter,
+      },
+      child: band,
+    );
+  }
 }
 
 // The menu and tooltips only display these; EditorScreen._onKey handles them.
@@ -926,15 +1129,13 @@ class _ExportDialogState extends State<_ExportDialog> {
               // and that one is turned off, or there would be two.
               child: ScrollbarTheme(
                 // Kept off the dialog's rounded bottom corner.
-                data: ScrollbarTheme.of(
-                  context,
-                ).copyWith(mainAxisMargin: _scrollbarMargin),
+                data: ScrollbarTheme.of(context)
+                    .copyWith(mainAxisMargin: _scrollbarMargin),
                 child: Scrollbar(
                   controller: _scroll,
                   child: ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(
-                      context,
-                    ).copyWith(scrollbars: false),
+                    behavior: ScrollConfiguration.of(context)
+                        .copyWith(scrollbars: false),
                     child: Stack(
                       children: [
                         ShaderMask(
@@ -984,8 +1185,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                                   tooltip: 'Scroll down',
                                   visualDensity: VisualDensity.compact,
                                   style: IconButton.styleFrom(
-                                    backgroundColor:
-                                        colors.surfaceContainerLow,
+                                    backgroundColor: colors.surfaceContainerLow,
                                     foregroundColor: colors.primary,
                                     elevation: 3,
                                     shadowColor: colors.shadow,
@@ -1211,6 +1411,9 @@ class _AppMenuBar extends StatelessWidget {
     required this.onWarningsChanged,
     required this.circledCharges,
     required this.onCircledChargesChanged,
+    required this.templatesSide,
+    required this.onTemplatesSideChanged,
+    required this.onViewMenuOpened,
     required this.onStyleMenuOpened,
     required this.onOpenChanged,
   });
@@ -1233,6 +1436,11 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<bool> onWarningsChanged;
   final bool circledCharges;
   final ValueChanged<bool> onCircledChargesChanged;
+  final PanelSide templatesSide;
+  final ValueChanged<PanelSide> onTemplatesSideChanged;
+
+  /// Lets the menu show a setting changed in another window.
+  final VoidCallback onViewMenuOpened;
 
   /// Lets the checkbox show a setting changed in another window.
   final VoidCallback onStyleMenuOpened;
@@ -1296,13 +1504,35 @@ class _AppMenuBar extends StatelessWidget {
                 child: const Text('File'),
               ),
               SubmenuButton(
-                onOpen: () => onOpenChanged(true),
+                onOpen: () {
+                  onOpenChanged(true);
+                  onViewMenuOpened();
+                },
                 onClose: () => onOpenChanged(false),
                 menuChildren: [
                   CheckboxMenuButton(
                     value: warningsOn,
                     onChanged: (on) => onWarningsChanged(on ?? false),
                     child: const Text('Show Warnings'),
+                  ),
+                  SubmenuButton(
+                    menuChildren: [
+                      for (final (side, name) in const [
+                        (PanelSide.left, 'Left'),
+                        (PanelSide.right, 'Right'),
+                        (PanelSide.top, 'Top'),
+                        (PanelSide.bottom, 'Bottom'),
+                      ])
+                        RadioMenuButton(
+                          value: side,
+                          groupValue: templatesSide,
+                          onChanged: (side) {
+                            if (side != null) onTemplatesSideChanged(side);
+                          },
+                          child: Text(name),
+                        ),
+                    ],
+                    child: const Text('Templates Panel'),
                   ),
                 ],
                 child: const Text('View'),
@@ -1445,7 +1675,10 @@ class _WarningPanel extends StatelessWidget {
   Widget _lineOrShowAll(String message) => LayoutBuilder(
     builder: (context, constraints) {
       final painter = TextPainter(
-        text: TextSpan(text: message, style: DefaultTextStyle.of(context).style),
+        text: TextSpan(
+          text: message,
+          style: DefaultTextStyle.of(context).style,
+        ),
         textDirection: TextDirection.ltr,
         textScaler: MediaQuery.textScalerOf(context),
         maxLines: 1,

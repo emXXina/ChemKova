@@ -17,6 +17,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Zoom and pan
 - [ ] Free-text labels aligned by the direction of their bond instead of centred on the atom: when the bond goes to the right, the label sits to the left
 - [ ] While a label is typed, show subscript 1s that labels usually leave out, such as in BH1
+- [ ] Holding Delete or Backspace deletes every atom and bond the pointer passes over, like rubbing them out, in one undo step
 
 ## Later
 
@@ -24,8 +25,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - [ ] Free-text labels on the side away from the bonds, such as COOH drawn as HOOC
 - [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
-- [ ] Ring templates (benzene, cyclohexane, cyclopentane, …)
-- [ ] Ring templates from the keys 3 to 8, for the ring size; pressing the same number again switches between its variants
 - [ ] A gap in the back bond where two bonds cross
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
@@ -60,6 +59,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ### Platforms and release
 
 - [ ] Touch support
+- [ ] Two-finger rotation on touch screens to turn a template while placing it, as the mouse wheel does with a number key held or while dragging
 - [ ] Platforms beyond Windows
 - [ ] Windows installer
 - [ ] Machine-wide default for Ask About Unsaved Changes When Closing (registry under `HKEY_LOCAL_MACHINE\Software\Covalence`), so IT can turn it on for lab PCs that wipe the user's profile, and with it the per-user setting, at logout
@@ -79,6 +79,9 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - PDF labels can only hold the characters of the Western European Windows code page, because Helvetica isn't embedded; others, such as Greek letters in free text, become "?".
 - Crossed double bonds (unknown E/Z) from molfiles are drawn as plain double bonds, and the bond popup can't make them; wavy single bonds are the way IUPAC recommends today.
 - ACS settings don't size wavy bonds, so their wave follows ChemDraw's look: as wide as a wedge's wide end, with crests about a hash spacing apart.
+- The Templates panel scrolls when the window is too small for it, and on touch screens a swipe there may scroll instead of dragging a ring.
+- Ring templates are carbon only; heterocycles such as pyridine or furan need their atoms relabelled after placing.
+- Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup, so an atom can't be placed there with a click; dragging from the inside still draws a bond.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
@@ -87,6 +90,13 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Tuesday, 10 November 2026
 
+- [x] Ring templates in a Templates panel, docked to the right and movable to any edge of the window by dragging its heading or from View → Templates Panel: three- to eight-membered rings, saturated and unsaturated, dragged onto an atom, a bond or empty space, or clicked for one in the middle of the canvas
+- [x] Keys 3 to 8 place a ring at the pointer, which follows the pointer while the key is held; the same key again switches between the saturated and unsaturated ring
+- [x] Sections in the Templates panel that open and close with an arrow beside their subheading
+- [x] The mouse wheel turns a ring while its number key is held or while it's dragged from the Templates panel, or moves its double bonds round on a fused bond
+- [x] A popup inside a ring, opened by clicking, double-clicking, holding or right-clicking there, with Saturated or Unsaturated, whichever the ring isn't yet (both for a partly unsaturated one), Rotate Double Bonds where they can move, and Delete
+- [x] Pressing a ring's key again steps through its double-bond arrangements, back to saturated in at most four presses
+- [x] Rings placed by a key or dragged snap onto nearby bonds and atoms, keeping the usual angles and bond lengths
 - [x] Positive and negative charges on atoms: typed in the label (NH4+, O-, Fe2+), Charge + and Charge − in the atom's popup, or + and − over an atom; a bare charge beside unlabelled carbons, placed upper right clear of bonds, and draggable around its atom
 - [x] Style → Circled Charges, as many German textbooks draw them; ACS style leaves them plain
 - [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
@@ -115,7 +125,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 8 November 2026
 
-- [x] Delete atoms and bonds: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens; bonds' popups also offer Single, Double and Triple
+- [x] Delete atoms, bonds and rings: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens, or press Delete or Backspace while a bond's or ring's popup is open; bonds' popups also offer Single, Double and Triple
 - [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
 - [x] File name in the window title, such as "*Untitled.covalence - Covalence", with * for unsaved changes
 - [x] Warn about hydrogens with more than one bond

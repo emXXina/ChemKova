@@ -1,0 +1,696 @@
+import 'package:covalence/src/editor/coordinates.dart';
+import 'package:covalence/src/editor/drawing.dart';
+import 'package:covalence/src/editor/editor.dart';
+import 'package:covalence/src/editor/geometry.dart';
+import 'package:covalence/src/editor/ring_template.dart';
+import 'package:covalence_core/covalence_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const origin = Point2(0, 0);
+
+int doubleBonds(Molecule molecule) =>
+    molecule.bonds.values.where((b) => b.order == BondOrder.double).length;
+
+void expectRegular(Molecule molecule) {
+  for (final bond in molecule.bonds.values) {
+    final length = molecule.atoms[bond.begin]!.position.distanceTo(
+      molecule.atoms[bond.end]!.position,
+    );
+    expect(length, closeTo(modelBondLength, 1e-9));
+  }
+}
+
+/// Every atom has at most one double bond, as in a Kekulé structure.
+void expectNoAllenes(Molecule molecule) {
+  for (final id in molecule.atoms.keys) {
+    final doubles = molecule
+        .bondIdsOf(id)
+        .where((b) => molecule.bonds[b]!.order == BondOrder.double);
+    expect(doubles.length, lessThanOrEqualTo(1), reason: 'atom $id');
+  }
+}
+
+Molecule chain(List<Point2> positions) {
+  var molecule = Molecule();
+  final ids = <int>[];
+  for (final position in positions) {
+    final (added, id) = molecule.addAtom(
+      Atom(ChemicalElement.parse('C'), position: position),
+    );
+    molecule = added;
+    ids.add(id);
+  }
+  for (var i = 1; i < ids.length; i++) {
+    molecule = molecule.addBond(Bond(ids[i - 1], ids[i])).$1;
+  }
+  return molecule;
+}
+
+void main() {
+  test('names the rings', () {
+    expect(const RingTemplate(3).name, 'Cyclopropane');
+    expect(const RingTemplate(8).name, 'Cyclooctane');
+    expect(RingTemplate.benzene.name, 'Benzene');
+    expect(const RingTemplate(5).toggled.name, 'Cyclopentadiene');
+  });
+
+  for (var size = 3; size <= 8; size++) {
+    test('a ring of $size in space is regular and closed', () {
+      final molecule = addRing(
+        Molecule(),
+        RingTemplate(size),
+        const RingTarget.space(origin),
+      );
+      expect(molecule.atoms, hasLength(size));
+      expect(molecule.bonds, hasLength(size));
+      expectRegular(molecule);
+      for (final id in molecule.atoms.keys) {
+        expect(molecule.bondIdsOf(id), hasLength(2));
+      }
+    });
+
+    test('the unsaturated ring of $size has ${size ~/ 2} double bonds', () {
+      final molecule = addRing(
+        Molecule(),
+        RingTemplate(size, unsaturated: true),
+        const RingTarget.space(origin),
+      );
+      expect(doubleBonds(molecule), size ~/ 2);
+      expectNoAllenes(molecule);
+    });
+  }
+
+  test('a hexagon in space has vertical sides, a pentagon a flat bottom', () {
+    final hexagon = addRing(
+      Molecule(),
+      const RingTemplate(6),
+      const RingTarget.space(origin),
+    );
+    final verticals = hexagon.bonds.values.where(
+      (b) =>
+          (hexagon.atoms[b.begin]!.position.x -
+                  hexagon.atoms[b.end]!.position.x)
+              .abs() <
+          1e-9,
+    );
+    expect(verticals, hasLength(2));
+
+    final pentagon = addRing(
+      Molecule(),
+      const RingTemplate(5),
+      const RingTarget.space(origin),
+    );
+    final lowest = pentagon.atoms.values
+        .map((a) => a.position.y)
+        .reduce((a, b) => a < b ? a : b);
+    expect(
+      pentagon.atoms.values.where((a) => (a.position.y - lowest).abs() < 1e-9),
+      hasLength(2),
+    );
+  });
+
+  test('a ring on a chain end shares the end atom and points away', () {
+    final start = chain([origin, const Point2(1.5, 0)]);
+    final molecule = addRing(
+      start,
+      const RingTemplate(6),
+      const RingTarget.atom(1),
+    );
+    expect(molecule.atoms, hasLength(7));
+    expect(molecule.bonds, hasLength(7));
+    expect(molecule.bondIdsOf(1), hasLength(3));
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
+      if (id != 0) expect(atom.position.x, greaterThanOrEqualTo(1.5 - 1e-9));
+    }
+    expectRegular(molecule);
+  });
+
+  test('a ring on a bond is fused on the side away from its neighbours', () {
+    // A bent chain: the ring on the middle bond goes below it.
+    final start = chain([
+      const Point2(0, 1),
+      origin,
+      const Point2(1.5, 0),
+      const Point2(1.5, 1),
+    ]);
+    final molecule = addRing(
+      start,
+      const RingTemplate(6),
+      const RingTarget.bond(1),
+    );
+    expect(molecule.atoms, hasLength(8));
+    expect(molecule.bonds, hasLength(8));
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
+      if (id >= 4) expect(atom.position.y, lessThan(0));
+    }
+  });
+
+  test('a lone bond takes its ring on the side of the hint', () {
+    final start = chain([origin, const Point2(1.5, 0)]);
+    final below = addRing(
+      start,
+      const RingTemplate(5),
+      const RingTarget.bond(0, side: Point2(0.7, -0.1)),
+    );
+    expect(below.atoms.values.every((a) => a.position.y <= 1e-9), isTrue);
+    final above = addRing(
+      start,
+      const RingTemplate(5),
+      const RingTarget.bond(0, side: Point2(0.7, 0.1)),
+    );
+    expect(above.atoms.values.every((a) => a.position.y >= -1e-9), isTrue);
+  });
+
+  test('benzene fused onto benzene gives naphthalene in Kekulé form', () {
+    final first = addRing(
+      Molecule(),
+      RingTemplate.benzene,
+      const RingTarget.space(origin),
+    );
+    for (final MapEntry(key: bondId, value: bond) in first.bonds.entries) {
+      final naphthalene = addRing(
+        first,
+        RingTemplate.benzene,
+        RingTarget.bond(bondId),
+      );
+      expect(naphthalene.atoms, hasLength(10), reason: '$bond');
+      expect(naphthalene.bonds, hasLength(11));
+      expect(doubleBonds(naphthalene), 5);
+      expectNoAllenes(naphthalene);
+      expect(
+        naphthalene.atoms.keys.where(naphthalene.hasValenceProblem),
+        isEmpty,
+      );
+    }
+  });
+
+  test('a ring whose corners land on existing atoms uses them', () {
+    final hexagon = addRing(
+      Molecule(),
+      const RingTemplate(6),
+      const RingTarget.space(origin),
+    );
+    final open = chain([
+      for (final id in hexagon.atoms.keys.take(5)) hexagon.atoms[id]!.position,
+    ]);
+    final closed = addRing(
+      open,
+      const RingTemplate(6),
+      const RingTarget.space(origin),
+    );
+    expect(closed.atoms, hasLength(6));
+    expect(closed.bonds, hasLength(6));
+  });
+
+  test('a spiro centre with four bonds gets no double bond', () {
+    final ring = addRing(
+      Molecule(),
+      const RingTemplate(5),
+      const RingTarget.space(origin),
+    );
+    final spiro = addRing(
+      ring,
+      const RingTemplate(5, unsaturated: true),
+      const RingTarget.atom(0),
+    );
+    expect(spiro.bondIdsOf(0), hasLength(4));
+    expect(spiro.atoms.keys.where(spiro.hasValenceProblem), isEmpty);
+    expect(doubleBonds(spiro), 2);
+  });
+
+  Set<int> doubleBondIds(Molecule molecule) => {
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      if (bond.order == BondOrder.double) id,
+  };
+
+  test('a rotated ring in space turns around its centre', () {
+    final plain = addRing(
+      Molecule(),
+      const RingTemplate(5),
+      const RingTarget.space(origin),
+    );
+    final turned = addRing(
+      Molecule(),
+      const RingTemplate(5),
+      const RingTarget.space(origin),
+      rotation: 0.3,
+    );
+    final first = plain.atoms.values.first.position;
+    final turnedFirst = turned.atoms.values.first.position;
+    expect(
+      turnedFirst.distanceTo(origin),
+      closeTo(first.distanceTo(origin), 1e-9),
+    );
+    expect(turnedFirst.angle - first.angle, closeTo(0.3, 1e-9));
+    expectRegular(turned);
+  });
+
+  test('a rotated ring on an atom keeps that atom', () {
+    final atom = chain([origin]);
+    final turned = addRing(
+      atom,
+      const RingTemplate(6),
+      const RingTarget.atom(0),
+      rotation: 1,
+    );
+    expect(turned.atoms, hasLength(6));
+    expect(turned.atoms[0]!.position.distanceTo(origin), lessThan(1e-9));
+    expectRegular(turned);
+  });
+
+  test('shifting double bonds gives the other Kekulé structure', () {
+    final first = addRing(
+      Molecule(),
+      RingTemplate.benzene,
+      const RingTarget.space(origin),
+    );
+    final shifted = addRing(
+      Molecule(),
+      RingTemplate.benzene,
+      const RingTarget.space(origin),
+      doubleBondShift: 1,
+    );
+    expect(doubleBonds(shifted), 3);
+    expect(doubleBondIds(shifted), isNot(doubleBondIds(first)));
+    expect(
+      doubleBondIds(
+        addRing(
+          Molecule(),
+          RingTemplate.benzene,
+          const RingTarget.space(origin),
+          doubleBondShift: 2,
+        ),
+      ),
+      doubleBondIds(first),
+    );
+  });
+
+  test('snapping finds an atom, a bond or nothing near a ring', () {
+    final bond = chain([origin, const Point2(modelBondLength, 0)]);
+    final nearAtom = snapRingTarget(chain([origin]), 6, const Point2(0, -1.3));
+    expect(nearAtom.atomId, 0);
+    // The fused ring's centre would be at (0.75, ±1.3).
+    final nearBond = snapRingTarget(bond, 6, const Point2(0.8, -1.1));
+    expect(nearBond.bondId, isNotNull);
+    expect(addRing(bond, RingTemplate.benzene, nearBond).atoms, hasLength(6));
+    final far = snapRingTarget(bond, 6, const Point2(10, 10));
+    expect(far.atomId, isNull);
+    expect(far.bondId, isNull);
+  });
+
+  group('rings in a drawing', () {
+    final benzene = addRing(
+      Molecule(),
+      RingTemplate.benzene,
+      const RingTarget.space(origin),
+    );
+
+    test('are found from their inside', () {
+      expect(ringAt(benzene, origin), hasLength(6));
+      expect(ringAt(benzene, const Point2(10, 0)), isNull);
+      expect(isRing(benzene, ringAt(benzene, origin)!), isTrue);
+    });
+
+    test('of fused rings, the one under the point is found', () {
+      final bondId = benzene.bonds.keys.first;
+      final naphthalene = addRing(
+        benzene,
+        RingTemplate.benzene,
+        RingTarget.bond(bondId),
+      );
+      final other = ringAt(naphthalene, origin)!;
+      expect(other, hasLength(6));
+      expect(other.every(benzene.atoms.containsKey), isTrue);
+      // The second ring's centre mirrors the first's across the shared bond.
+      final shared = benzene.bonds[bondId]!;
+      final middle =
+          (benzene.atoms[shared.begin]!.position +
+              benzene.atoms[shared.end]!.position) *
+          0.5;
+      final second = ringAt(naphthalene, middle * 2)!;
+      expect(second, hasLength(6));
+      expect(second.where(benzene.atoms.containsKey), hasLength(2));
+    });
+
+    test('rotating double bonds gives the other Kekulé structure', () {
+      final ring = ringAt(benzene, origin)!;
+      final rotated = rotateDoubleBonds(benzene, ring)!;
+      expect(doubleBonds(rotated), 3);
+      expect(doubleBondIds(rotated), isNot(doubleBondIds(benzene)));
+      expectNoAllenes(rotated);
+      expect(
+        doubleBondIds(rotateDoubleBonds(rotated, ring)!),
+        doubleBondIds(benzene),
+      );
+    });
+
+    test('saturating and unsaturating a ring', () {
+      final ring = ringAt(benzene, origin)!;
+      final saturated = saturateRing(benzene, ring);
+      expect(doubleBonds(saturated), 0);
+      expect(isSaturatedRing(saturated, ring), isTrue);
+      expect(isSaturatedRing(benzene, ring), isFalse);
+      expect(doubleBonds(unsaturateRing(saturated, ring)), 3);
+    });
+
+    test('removing a ring keeps what a fused ring shares', () {
+      bool plainCarbon(Atom atom) =>
+          atom.element.symbol == 'C' && atom.alias == null;
+      expect(
+        removeRing(benzene, ringAt(benzene, origin)!, plainCarbon).atoms,
+        isEmpty,
+      );
+      final naphthalene = addRing(
+        benzene,
+        RingTemplate.benzene,
+        RingTarget.bond(benzene.bonds.keys.first),
+      );
+      final removed = removeRing(
+        naphthalene,
+        ringAt(naphthalene, origin)!,
+        plainCarbon,
+      );
+      expect(removed.atoms, hasLength(6));
+      expect(removed.bonds, hasLength(6));
+      expect(ringAt(removed, origin), isNull);
+    });
+
+    test('a ring without double bonds has none to rotate', () {
+      final cyclohexane = addRing(
+        Molecule(),
+        const RingTemplate(6),
+        const RingTarget.space(origin),
+      );
+      expect(
+        rotateDoubleBonds(cyclohexane, ringAt(cyclohexane, origin)!),
+        isNull,
+      );
+    });
+
+    test('rotating keeps every atom to one double bond in fused rings', () {
+      var naphthalene = addRing(
+        benzene,
+        RingTemplate.benzene,
+        RingTarget.bond(benzene.bonds.keys.first),
+      );
+      final ring = ringAt(naphthalene, origin)!;
+      for (var i = 0; i < 4; i++) {
+        naphthalene = rotateDoubleBonds(naphthalene, ring) ?? naphthalene;
+        expectNoAllenes(naphthalene);
+        expect(
+          naphthalene.atoms.keys.where(naphthalene.hasValenceProblem),
+          isEmpty,
+        );
+      }
+    });
+  });
+
+  group('Editor', () {
+    test('a key places the ring, again steps through its double bonds', () {
+      final editor = Editor()..hover(modelToPage(origin));
+
+      expect(editor.placeRingAtPointer(6), isTrue);
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(doubleBonds(editor.molecule), 0);
+
+      editor.placeRingAtPointer(6);
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(doubleBonds(editor.molecule), 3);
+      final first = doubleBondIds(editor.molecule);
+
+      editor.placeRingAtPointer(6);
+      expect(doubleBonds(editor.molecule), 3);
+      expect(doubleBondIds(editor.molecule), isNot(first));
+
+      editor.placeRingAtPointer(6);
+      expect(doubleBonds(editor.molecule), 0);
+
+      editor.undo();
+      expect(doubleBonds(editor.molecule), 3);
+      editor.undo();
+      expect(doubleBondIds(editor.molecule), first);
+      editor.undo();
+      expect(doubleBonds(editor.molecule), 0);
+      editor.undo();
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('odd rings come back to saturated after at most four presses', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(5);
+      for (var press = 1; press <= Editor.maxDoubleBondVariants; press++) {
+        editor.placeRingAtPointer(5);
+        expect(doubleBonds(editor.molecule), 2, reason: 'press $press');
+      }
+      editor.placeRingAtPointer(5);
+      expect(doubleBonds(editor.molecule), 0);
+    });
+
+    test('a ring near an atom or a bond snaps onto it', () {
+      final editor = Editor();
+      final atom = modelToPage(origin);
+      editor
+        ..press(atom)
+        ..release(atom);
+      // A hexagon's corner reaches its radius, one bond length, from the
+      // centre; this puts one just short of the atom.
+      editor
+        ..hover(modelToPage(const Point2(0, -1.3)))
+        ..placeRingAtPointer(6)
+        ..releaseRingKey();
+      expect(editor.molecule.atoms, hasLength(6));
+      expectRegular(editor.molecule);
+    });
+
+    test('another key places a new ring instead of switching', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor
+        ..placeRingAtPointer(6)
+        ..releaseRingKey()
+        ..hover(modelToPage(const Point2(10, 0)))
+        ..placeRingAtPointer(5);
+      expect(editor.molecule.atoms, hasLength(11));
+    });
+
+    test('a ring follows the pointer until its key is let go', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor
+        ..placeRingAtPointer(6)
+        ..hover(modelToPage(const Point2(10, 0)));
+      expect(
+        editor.molecule.atoms.values.every((a) => a.position.x > 5),
+        isTrue,
+      );
+
+      editor
+        ..releaseRingKey()
+        ..hover(modelToPage(const Point2(-10, 0)));
+      expect(
+        editor.molecule.atoms.values.every((a) => a.position.x > 5),
+        isTrue,
+      );
+      editor.undo();
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('the wheel turns a held ring, or shifts its bonds on a bond', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(5);
+      final placed = editor.molecule;
+      expect(editor.turnHeldRing(1), isTrue);
+      expect(editor.molecule.atoms, hasLength(5));
+      expect(
+        editor.molecule.atoms.values.first.position.distanceTo(
+          placed.atoms.values.first.position,
+        ),
+        greaterThan(0.1),
+      );
+      editor.releaseRingKey();
+      expect(editor.turnHeldRing(1), isFalse);
+      editor.undo();
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('a click inside a ring places no atom there', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      final atoms = editor.molecule.atoms.length;
+      final page = modelToPage(origin);
+      expect(editor.ringInsideAt(page), hasLength(6));
+      editor
+        ..press(page)
+        ..release(page);
+      expect(editor.molecule.atoms, hasLength(atoms));
+    });
+
+    test('rotating a ring\'s double bonds is one undo step', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      final before = editor.molecule;
+      final ring = editor.ringInsideAt(modelToPage(origin))!;
+      expect(editor.canRotateDoubleBonds(ring), isTrue);
+      expect(editor.rotateRingDoubleBonds(ring), isTrue);
+      expect(doubleBondIds(editor.molecule), isNot(doubleBondIds(before)));
+      editor.undo();
+      expect(identical(editor.molecule, before), isTrue);
+    });
+
+    test('hovering inside a ring highlights it', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      editor.hover(modelToPage(origin));
+      expect(editor.drawing.whereType<RingHighlightOp>(), hasLength(1));
+      editor.hover(modelToPage(const Point2(10, 0)));
+      expect(editor.drawing.whereType<RingHighlightOp>(), isEmpty);
+    });
+
+    test('a key does nothing without the pointer over the drawing', () {
+      final editor = Editor();
+      expect(editor.placeRingAtPointer(6), isFalse);
+    });
+
+    test('a key over an atom puts the ring on it', () {
+      final editor = Editor();
+      final page = modelToPage(origin);
+      editor
+        ..press(page)
+        ..release(page)
+        ..hover(page)
+        ..placeRingAtPointer(4);
+      expect(editor.molecule.atoms, hasLength(4));
+      expect(
+        editor.molecule.atoms.values.map((a) => a.position),
+        contains(predicate<Point2>((p) => p.distanceTo(origin) < 1e-9)),
+      );
+    });
+
+    test('a dragged ring shows before it is dropped, in one undo step', () {
+      final editor = Editor()
+        ..dragRing(RingTemplate.benzene, modelToPage(origin));
+      expect(editor.molecule.atoms, isEmpty);
+      expect(editor.warnings, isEmpty);
+
+      expect(editor.dropRing(), isTrue);
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(doubleBonds(editor.molecule), 3);
+      expect(editor.dropRing(), isFalse);
+
+      editor.undo();
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('the wheel turns a dragged ring, or shifts its bonds on a bond', () {
+      final editor = Editor()
+        ..dragRing(const RingTemplate(5), modelToPage(origin));
+      expect(editor.turnDraggedRing(1), isTrue);
+      editor.dragRing(const RingTemplate(5), modelToPage(origin));
+      expect(editor.dropRing(), isTrue);
+      final ys = [for (final a in editor.molecule.atoms.values) a.position.y];
+      final lowest = ys.reduce((a, b) => a < b ? a : b);
+      // Unturned, the ring stands on a flat bottom edge of two atoms.
+      expect(ys.where((y) => (y - lowest).abs() < 1e-6), hasLength(1));
+      expect(editor.turnDraggedRing(1), isFalse);
+
+      Set<int> doubles(Molecule molecule) => {
+        for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+          if (bond.order == BondOrder.double) id,
+      };
+      final onBond = Editor()
+        ..addRingAt(const RingTemplate(6), modelToPage(origin));
+      final bond = onBond.molecule.bonds.values.first;
+      final middle = modelToPage(
+        (onBond.molecule.atoms[bond.begin]!.position +
+                onBond.molecule.atoms[bond.end]!.position) *
+            0.5,
+      );
+      onBond.dragRing(const RingTemplate(6), middle);
+      expect(onBond.turnDraggedRing(1), isFalse);
+      onBond
+        ..dragRing(const RingTemplate(6), null)
+        ..dragRing(RingTemplate.benzene, middle)
+        ..dropRing();
+      final unshifted = doubles(onBond.molecule);
+      onBond
+        ..undo()
+        ..dragRing(RingTemplate.benzene, middle);
+      expect(onBond.turnDraggedRing(1), isTrue);
+      onBond.dropRing();
+      expect(doubles(onBond.molecule), isNot(unshifted));
+    });
+
+    test('a dragged ring stays turned after leaving the canvas', () {
+      final page = modelToPage(origin);
+      Molecule dropped(void Function(Editor) drag) {
+        final editor = Editor()..startRingDrag();
+        drag(editor);
+        editor.dropRing();
+        return editor.molecule;
+      }
+
+      List<double> positions(Molecule m) => [
+        for (final a in m.atoms.values) ...[a.position.x, a.position.y],
+      ];
+      final turned = dropped(
+        (editor) => editor
+          ..dragRing(const RingTemplate(5), page)
+          ..turnDraggedRing(1)
+          ..dragRing(const RingTemplate(5), null)
+          ..dragRing(const RingTemplate(5), page),
+      );
+      final unturned = dropped(
+        (editor) => editor.dragRing(const RingTemplate(5), page),
+      );
+      expect(positions(turned), isNot(positions(unturned)));
+
+      final again = Editor()
+        ..dragRing(const RingTemplate(5), page)
+        ..turnDraggedRing(1)
+        ..dragRing(const RingTemplate(5), null)
+        ..startRingDrag()
+        ..dragRing(const RingTemplate(5), page)
+        ..dropRing();
+      expect(positions(again.molecule), positions(unturned));
+    });
+
+    test('Delete over the inside of a ring deletes it', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..hover(modelToPage(origin));
+      expect(editor.deleteHovered(), isTrue);
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('a ring can be unsaturated while double bonds still fit', () {
+      final editor = Editor()
+        ..addRingAt(const RingTemplate(6), modelToPage(origin));
+      final ring = editor.ringInsideAt(modelToPage(origin))!;
+      expect(editor.canUnsaturateRing(ring), isTrue);
+      editor.setBondOrder(editor.molecule.bonds.keys.first, BondOrder.double);
+      expect(editor.isRingSaturated(ring), isFalse);
+      expect(editor.canUnsaturateRing(ring), isTrue);
+      editor.setRingSaturated(ring, false);
+      expect(editor.canUnsaturateRing(ring), isFalse);
+    });
+
+    test('a drag that leaves the canvas adds nothing', () {
+      final editor = Editor()
+        ..dragRing(RingTemplate.benzene, modelToPage(origin))
+        ..dragRing(RingTemplate.benzene, null);
+      expect(editor.dropRing(), isFalse);
+      expect(editor.molecule.atoms, isEmpty);
+      expect(editor.canUndo, isFalse);
+    });
+
+    test('a ring chosen without a place avoids the drawing', () {
+      final editor = Editor()
+        ..addRingAt(const RingTemplate(6), modelToPage(origin));
+      expect(editor.molecule.atoms, hasLength(6));
+      editor.addRingAt(RingTemplate.benzene, modelToPage(origin));
+      expect(editor.molecule.atoms, hasLength(12));
+      expect(doubleBonds(editor.molecule), 3);
+      final xs = [for (final a in editor.molecule.atoms.values) a.position.x]
+        ..sort();
+      expect(xs[6] - xs[5], greaterThan(modelBondLength));
+    });
+  });
+}

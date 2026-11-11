@@ -74,6 +74,56 @@ void main() {
     },
   );
 
+  test(
+    'ends the inner line of a double bond at the bisectors of its angles',
+    () {
+      // In cyclopropene's 60° corners, insets for 120° would reach the sides.
+      const end = Point2(modelBondLength, 0);
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: {
+            0: Atom(carbon, position: const Point2(0, 0)),
+            1: Atom(carbon, position: end),
+            2: Atom(carbon, position: unitAt(math.pi / 3) * modelBondLength),
+          },
+          bonds: {
+            0: Bond(0, 1, order: BondOrder.double),
+            1: Bond(1, 2),
+            2: Bond(2, 0),
+          },
+        ),
+      );
+
+      final inner = drawing.whereType<LineOp>().elementAt(1);
+      expect(offsetFromAxis(inner), closeTo(-AcsStyle.bondSpacing, 1e-9));
+      expect(
+        lengthOf(inner),
+        closeTo(
+          AcsStyle.bondLength - 2 * math.sqrt(3) * AcsStyle.bondSpacing,
+          1e-9,
+        ),
+      );
+    },
+  );
+
+  test('keeps the inner line of a double bond whole at narrow angles', () {
+    const end = Point2(modelBondLength, 0);
+    final drawing = renderMolecule(
+      chain(
+        [
+          unitAt(math.pi / 6) * modelBondLength,
+          const Point2(0, 0),
+          end,
+          end + unitAt(5 * math.pi / 6) * modelBondLength,
+        ],
+        [BondOrder.single, BondOrder.double, BondOrder.single],
+      ),
+    );
+
+    final inner = drawing.whereType<LineOp>().elementAt(2);
+    expect(inner.to.x, greaterThan(inner.from.x));
+  });
+
   test('offsets a double bond with neighbours on both sides', () {
     const begin = Point2(0, 0);
     const end = Point2(modelBondLength, 0);

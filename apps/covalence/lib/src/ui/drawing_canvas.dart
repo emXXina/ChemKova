@@ -5,7 +5,10 @@ import 'package:covalence_core/covalence_core.dart'
     show BondOrder, BondStereo, Molecule, Point2;
 import 'package:flutter/gestures.dart'
     show
+        GestureBinding,
         PointerDeviceKind,
+        PointerScrollEvent,
+        PointerSignalEvent,
         kDoubleTapTimeout,
         kLongPressTimeout,
         kPrimaryMouseButton,
@@ -14,8 +17,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../editor/acs_style.dart';
+import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
+import '../editor/ring_template.dart';
 import 'drawing_painter.dart';
 
 /// Points are 1/72 inch and logical pixels about 1/96 inch. Structures show at
@@ -29,7 +34,14 @@ class DrawingCanvas extends StatefulWidget {
     required this.editor,
     required this.onChanged,
     required this.isInputBlocked,
+    required this.ringDragOverCanvas,
   });
+
+  /// The middle of a canvas of [size], in page coordinates.
+  static Point2 pageCentreOf(Size size) => Point2(
+    size.width / 2 / _pixelsPerPoint,
+    size.height / 2 / _pixelsPerPoint,
+  );
 
   final Editor editor;
 
@@ -41,11 +53,15 @@ class DrawingCanvas extends StatefulWidget {
   /// open menu, and draws nothing.
   final bool Function() isInputBlocked;
 
+  /// Set while a ring from the ring bar is dragged over the canvas, which
+  /// then draws it where it would go.
+  final ValueNotifier<bool> ringDragOverCanvas;
+
   @override
-  State<DrawingCanvas> createState() => _DrawingCanvasState();
+  State<DrawingCanvas> createState() => DrawingCanvasState();
 }
 
-class _DrawingCanvasState extends State<DrawingCanvas> {
+class DrawingCanvasState extends State<DrawingCanvas> {
   static const _labelStyle = TextStyle(
     color: Colors.black,
     fontFamily: AcsStyle.fontFamily,
@@ -77,6 +93,13 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 
   /// The bond whose popup is open, offering its orders and Delete.
   int? _editedBondId;
+
+  /// The atoms of the ring whose popup is open, opened from its inside.
+  List<int>? _editedRing;
+
+  /// Where the click that opened the ring's popup was, while a second click
+  /// there would make it a double click, which leaves the popup open.
+  Offset? _ringOpeningClick;
   final _labelController = _LabelEditingController();
 
   /// The label field and its trash can, so clicks on either don't count as
@@ -111,10 +134,11 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
   Point2 _toPage(Offset position) =>
       Point2(position.dx / _pixelsPerPoint, position.dy / _pixelsPerPoint);
 
+  bool get _isEditing =>
+      _editedAtomId != null || _editedBondId != null || _editedRing != null;
+
   void _onHover(PointerHoverEvent event) {
-    if (_editedAtomId == null &&
-        _editedBondId == null &&
-        _editor.hover(_toPage(event.localPosition))) {
+    if (!_isEditing && _editor.hover(_toPage(event.localPosition))) {
       widget.onChanged();
     }
   }
@@ -139,7 +163,14 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       _applyLabel();
       return;
     }
-    if (_editedBondId != null) {
+    final opened = _ringOpeningClick;
+    if (_editedRing != null &&
+        opened != null &&
+        (event.localPosition - opened).distance <= _doubleClickSlop) {
+      _ringOpeningClick = null;
+      return;
+    }
+    if (_editedBondId != null || _editedRing != null) {
       _stopEditing();
       return;
     }
@@ -176,18 +207,24 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
       _startEditing(atomId!);
       return;
     }
-    if (atomId != null || bondId != null) {
+    final ring = atomId == null && bondId == null
+        ? _editor.ringInsideAt(_toPage(event.localPosition))
+        : null;
+    if (atomId != null || bondId != null || ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
         // Dragging away ends the chance of a long press.
         if (_editor.pressedAtomId != atomId ||
-            _editor.pressedBondId != bondId) {
+            _editor.pressedBondId != bondId ||
+            (ring != null && _editor.isDragging)) {
           return;
         }
         _editor.cancel();
         if (atomId != null) {
           _startEditing(atomId);
+        } else if (bondId != null) {
+          _startEditingBond(bondId);
         } else {
-          _startEditingBond(bondId!);
+          _startEditingRing(ring!);
         }
       });
     }
@@ -200,17 +237,21 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     if (_isActivationClick || widget.isInputBlocked()) return;
     if (_activePointer != null) return;
     _lastClick = null;
-    final wasEditing = _editedAtomId != null || _editedBondId != null;
+    final wasEditing = _isEditing;
     if (_editedAtomId != null) {
       _applyLabel();
     } else if (wasEditing) {
       _stopEditing();
     }
-    final (:atomId, :bondId) = _editor.itemAt(_toPage(event.localPosition));
+    final position = _toPage(event.localPosition);
+    final (:atomId, :bondId) = _editor.itemAt(position);
+    final ring = _editor.ringInsideAt(position);
     if (atomId != null) {
       _startEditing(atomId);
     } else if (bondId != null) {
       _startEditingBond(bondId);
+    } else if (ring != null) {
+      _startEditingRing(ring);
     } else if (wasEditing) {
       widget.onChanged();
     }
@@ -230,11 +271,39 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     final clickedAtomId = _editor.isDragging ? null : _editor.pressedAtomId;
     final clickedBondId = _editor.pressedBondId;
     final wasClick = !_editor.isDragging && _editor.hasPress;
-    _editor.release(_toPage(event.localPosition));
+    final position = _toPage(event.localPosition);
+    final clickedRing =
+        wasClick && clickedAtomId == null && clickedBondId == null
+        ? _editor.ringInsideAt(position)
+        : null;
+    _editor.release(position);
+    if (clickedRing != null) {
+      _startEditingRing(clickedRing);
+      _ringOpeningClick = event.localPosition;
+      _doubleClickWindow?.cancel();
+      _doubleClickWindow = Timer(
+        kDoubleTapTimeout,
+        () => _ringOpeningClick = null,
+      );
+      return;
+    }
     if (wasClick) {
       _rememberClick(event.localPosition, clickedAtomId, clickedBondId, before);
     }
     widget.onChanged();
+  }
+
+  /// While a number key holds a ring, or one is dragged from the Templates
+  /// panel, the wheel turns it.
+  void _onSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
+      // Down turns clockwise, like a dial under the finger.
+      final steps = (event as PointerScrollEvent).scrollDelta.dy > 0 ? -1 : 1;
+      if (_editor.turnHeldRing(steps) || _editor.turnDraggedRing(steps)) {
+        widget.onChanged();
+      }
+    });
   }
 
   void _rememberClick(
@@ -253,6 +322,28 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     _activePointer = null;
     _longPress?.cancel();
     _editor.cancel();
+    widget.onChanged();
+  }
+
+  void _onRingDragMove(DragTargetDetails<RingTemplate> details) {
+    final box = context.findRenderObject()! as RenderBox;
+    if (_editedAtomId != null) _applyLabel();
+    if (_editedBondId != null) _stopEditing();
+    widget.ringDragOverCanvas.value = true;
+    _editor.dragRing(details.data, _toPage(box.globalToLocal(details.offset)));
+    widget.onChanged();
+  }
+
+  void _onRingDragLeave(RingTemplate? template) {
+    widget.ringDragOverCanvas.value = false;
+    if (template != null) _editor.dragRing(template, null);
+    widget.onChanged();
+  }
+
+  void _onRingDrop(DragTargetDetails<RingTemplate> details) {
+    _onRingDragMove(details);
+    widget.ringDragOverCanvas.value = false;
+    _editor.dropRing();
     widget.onChanged();
   }
 
@@ -275,9 +366,50 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _startEditingRing(List<int> ring) {
+    if (!mounted) return;
+    _editor.hover(null);
+    setState(() => _editedRing = ring);
+    widget.onChanged();
+  }
+
+  void _rotateDoubleBonds(List<int> ring) {
+    _editor.rotateRingDoubleBonds(ring);
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _setRingSaturated(List<int> ring, bool saturated) {
+    _editor.setRingSaturated(ring, saturated);
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _deleteRing(List<int> ring) {
+    _editor.deleteRing(ring);
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  /// Deletes the bond or ring whose popup is open, as its trash can does,
+  /// for Delete and Backspace. Returns whether one was open.
+  bool deleteEdited() {
+    if (_editedBondId case final bondId?) {
+      _deleteBond(bondId);
+      return true;
+    }
+    if (_editedRing case final ring?) {
+      _deleteRing(ring);
+      return true;
+    }
+    return false;
+  }
+
   void _stopEditing() => setState(() {
     _editedAtomId = null;
     _editedBondId = null;
+    _editedRing = null;
+    _ringOpeningClick = null;
   });
 
   void _deleteAtom(int atomId) {
@@ -332,34 +464,46 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     if (!_editor.molecule.bonds.containsKey(_editedBondId)) {
       _editedBondId = null;
     }
+    if (_editedRing case final ring? when !isRing(_editor.molecule, ring)) {
+      _editedRing = null;
+    }
     final editedAtomId = _editedAtomId;
     final editedBondId = _editedBondId;
+    final editedRing = _editedRing;
     return Stack(
       children: [
-        MouseRegion(
-          onExit: _onExit,
-          child: Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerHover: _onHover,
-            onPointerDown: _onDown,
-            onPointerMove: _onMove,
-            onPointerUp: _onUp,
-            onPointerCancel: _onCancel,
-            child: ColoredBox(
-              color: Colors.white,
-              child: CustomPaint(
-                painter: DrawingPainter(
-                  editedAtomId != null
-                      ? _editor.editingLabelOf(
-                          editedAtomId,
-                          _labelController.text,
-                        )
-                      : editedBondId != null
-                      ? _editor.highlighting(bondId: editedBondId)
-                      : _editor.drawing,
-                  _pixelsPerPoint,
+        DragTarget<RingTemplate>(
+          onMove: _onRingDragMove,
+          onLeave: _onRingDragLeave,
+          onAcceptWithDetails: _onRingDrop,
+          builder: (context, candidates, rejected) => MouseRegion(
+            onExit: _onExit,
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerHover: _onHover,
+              onPointerDown: _onDown,
+              onPointerMove: _onMove,
+              onPointerUp: _onUp,
+              onPointerCancel: _onCancel,
+              onPointerSignal: _onSignal,
+              child: ColoredBox(
+                color: Colors.white,
+                child: CustomPaint(
+                  painter: DrawingPainter(
+                    editedAtomId != null
+                        ? _editor.editingLabelOf(
+                            editedAtomId,
+                            _labelController.text,
+                          )
+                        : editedBondId != null
+                        ? _editor.highlighting(bondId: editedBondId)
+                        : editedRing != null
+                        ? _editor.highlighting(ring: editedRing)
+                        : _editor.drawing,
+                    _pixelsPerPoint,
+                  ),
+                  child: const SizedBox.expand(),
                 ),
-                child: const SizedBox.expand(),
               ),
             ),
           ),
@@ -369,6 +513,7 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
           _atomActions(editedAtomId),
         ],
         if (editedBondId != null) _bondActions(editedBondId),
+        if (editedRing != null) _ringActions(editedRing),
       ],
     );
   }
@@ -445,6 +590,28 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
     ], takesFocus: true);
   }
 
+  /// Below the ring, so it doesn't hide it. It stays open, except after
+  /// Delete, so the double bonds can be moved round again and again. It
+  /// offers only what applies: what the ring isn't yet, so both for a
+  /// partly unsaturated one such as cyclohexene, and Rotate Double Bonds
+  /// only where they can move.
+  Widget _ringActions(List<int> ring) {
+    final molecule = _editor.molecule;
+    final bottom = ring
+        .map((id) => modelToPage(molecule.atoms[id]!.position))
+        .reduce((a, b) => a.y > b.y ? a : b);
+    final centre = modelToPage(ringCentre(molecule, ring));
+    return _actionBar(Offset(centre.x, bottom.y) * _pixelsPerPoint, 12, [
+      if (!_editor.isRingSaturated(ring))
+        _action('Saturated', () => _setRingSaturated(ring, true)),
+      if (_editor.canUnsaturateRing(ring))
+        _action('Unsaturated', () => _setRingSaturated(ring, false)),
+      if (_editor.canRotateDoubleBonds(ring))
+        _action('Rotate Double Bonds', () => _rotateDoubleBonds(ring)),
+      _deleteAction(() => _deleteRing(ring)),
+    ], takesFocus: true);
+  }
+
   KeyEventResult _closeOnEscape(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
@@ -483,9 +650,10 @@ class _DrawingCanvasState extends State<DrawingCanvas> {
 
   static const _selectedActionBackground = Color(0xFFE4E4E4);
 
+  /// Disabled for a null [onPressed].
   Widget _action(
     String label,
-    VoidCallback onPressed, {
+    VoidCallback? onPressed, {
     bool selected = false,
   }) => TextButton(
     onPressed: onPressed,
@@ -633,8 +801,7 @@ final class _Click {
   /// makes this click a double click: on the same atom or bond, or on the
   /// atom this click placed.
   bool isFollowedBy(int? pressedAtomId, int? pressedBondId, Offset pressedAt) {
-    if ((pressedAt - position).distance >
-        _DrawingCanvasState._doubleClickSlop) {
+    if ((pressedAt - position).distance > DrawingCanvasState._doubleClickSlop) {
       return false;
     }
     if (pressedBondId != null) return bondId == pressedBondId;
