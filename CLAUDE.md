@@ -105,4 +105,5 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 - **`file_selector`**, with `file_selector_windows`, `file_selector_ios`, `file_selector_linux`, `file_selector_macos`, `file_selector_web`, `file_selector_platform_interface` and `cross_file`: BSD-3-Clause, checked by the user on pub.dev.
 - **`file_selector_android`**: Apache-2.0 and BSD-3-Clause, checked by the user on pub.dev.
 - **`plugin_platform_interface`, `http`, `http_parser`, `typed_data`, `web`** (pulled in by `file_selector`): BSD-3-Clause, checked by the user on pub.dev.
+- **`listen`** (pulled in by the Flutter SDK since an upgrade): BSD-3-Clause, checked by the user on pub.dev.
 - **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.
