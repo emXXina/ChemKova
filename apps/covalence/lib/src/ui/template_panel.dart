@@ -91,10 +91,17 @@ class TemplatePanel extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              open ? Icons.expand_more : Icons.chevron_right,
-              size: 16,
-              color: _subheadingColor,
+            // A row centres a text by its line box, which leaves room for
+            // descenders, so its letters sit lower than the middle. The
+            // icons here and in the heading are moved down as far, measured
+            // on a screenshot, so they line up with the letters.
+            Transform.translate(
+              offset: const Offset(0, 2),
+              child: Icon(
+                open ? Icons.expand_more : Icons.chevron_right,
+                size: 16,
+                color: _subheadingColor,
+              ),
             ),
             const SizedBox(width: 2),
             Text(
@@ -144,16 +151,23 @@ class TemplatePanel extends StatelessWidget {
 
   /// Dragging the heading moves the panel to another edge of the window.
   Widget _heading() {
-    const label = SizedBox(
+    final label = SizedBox(
       height: _titleHeight,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(4, 0, 8, 0),
+        padding: const EdgeInsets.fromLTRB(4, 0, 8, 0),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.drag_indicator, size: 16, color: _subheadingColor),
-            SizedBox(width: 2),
-            Text(
+            Transform.translate(
+              offset: const Offset(0, 1),
+              child: const Icon(
+                Icons.drag_indicator,
+                size: 16,
+                color: _subheadingColor,
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Text(
               'Templates',
               style: TextStyle(
                 fontSize: 14,
@@ -174,13 +188,13 @@ class TemplatePanel extends StatelessWidget {
         dragAnchorStrategy: pointerDragAnchorStrategy,
         onDragStarted: onMoveStarted,
         onDragEnd: (_) => onMoveEnded(),
-        feedback: const Material(
+        feedback: Material(
           elevation: 4,
           color: background,
-          borderRadius: BorderRadius.all(Radius.circular(4)),
+          borderRadius: const BorderRadius.all(Radius.circular(4)),
           child: label,
         ),
-        childWhenDragging: const Opacity(opacity: 0.4, child: label),
+        childWhenDragging: Opacity(opacity: 0.4, child: label),
         child: label,
       ),
     );

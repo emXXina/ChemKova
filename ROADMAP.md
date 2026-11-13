@@ -88,6 +88,10 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Friday, 13 November 2026
+
+- [x] Icons in the Templates panel line up with their headings
+
 ### Tuesday, 10 November 2026
 
 - [x] Ring templates in a Templates panel, docked to the right and movable to any edge of the window by dragging its heading or from View → Templates Panel: three- to eight-membered rings, saturated and unsaturated, dragged onto an atom, a bond or empty space, or clicked for one in the middle of the canvas
