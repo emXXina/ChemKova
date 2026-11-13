@@ -6,22 +6,62 @@ import 'coordinates.dart';
 import 'geometry.dart';
 
 /// A ring of [size] atoms, saturated or with as many alternating double
-/// bonds as fit, such as benzene for six.
+/// bonds as fit, such as benzene for six, or a [conformation] such as the
+/// chair of cyclohexane.
 final class RingTemplate {
-  const RingTemplate(this.size, {this.unsaturated = false})
-    : assert(size >= 3 && size <= 8);
+  const RingTemplate(int size, {this.unsaturated = false})
+    : assert(size >= 3 && size <= 8),
+      _size = size,
+      conformation = null,
+      mirrored = false,
+      boldFront = false;
+
+  /// [mirrored] flips it left to right, for the shapes that aren't
+  /// symmetric. [boldFront] draws its front edge bold, with perspective
+  /// bonds widening towards it, as rings are often drawn in perspective.
+  const RingTemplate.conformation(
+    RingConformation this.conformation, {
+    this.mirrored = false,
+    this.boldFront = false,
+  }) : _size = 0,
+       unsaturated = false;
 
   static const benzene = RingTemplate(6, unsaturated: true);
 
-  final int size;
+  final int _size;
   final bool unsaturated;
+  final RingConformation? conformation;
+  final bool mirrored;
+  final bool boldFront;
+
+  int get size => conformation?.corners.length ?? _size;
+
+  /// The conformation's corners, flipped if [mirrored]. Empty for a
+  /// regular ring.
+  List<Point2> get corners => [
+    for (final corner in conformation?.corners ?? const <Point2>[])
+      mirrored ? Point2(-corner.x, corner.y) : corner,
+  ];
 
   /// The other variant of the same size, for pressing its key again.
   RingTemplate get toggled => RingTemplate(size, unsaturated: !unsaturated);
 
-  String get name => unsaturated
-      ? _unsaturatedNames[size - 3]
-      : 'Cyclo${_saturatedStems[size - 3]}ane';
+  String get name => switch (conformation) {
+    final conformation? => [
+      conformation.title,
+      if (mirrored) 'mirrored',
+      if (boldFront) 'bold front',
+    ].join(', '),
+    null =>
+      unsaturated
+          ? _unsaturatedNames[size - 3]
+          : 'Cyclo${_saturatedStems[size - 3]}ane',
+  };
+
+  /// From the centre to the farthest corner, in molfile coordinates.
+  double get radius => conformation == null
+      ? ringRadius(size)
+      : corners.map((corner) => corner.length).reduce(math.max);
 
   static const _saturatedStems = ['prop', 'but', 'pent', 'hex', 'hept', 'oct'];
 
@@ -38,10 +78,91 @@ final class RingTemplate {
   bool operator ==(Object other) =>
       other is RingTemplate &&
       other.size == size &&
-      other.unsaturated == unsaturated;
+      other.unsaturated == unsaturated &&
+      other.conformation == conformation &&
+      other.mirrored == mirrored &&
+      other.boldFront == boldFront;
 
   @override
-  int get hashCode => Object.hash(size, unsaturated);
+  int get hashCode =>
+      Object.hash(size, unsaturated, conformation, mirrored, boldFront);
+}
+
+/// A ring drawn in perspective, as textbooks show how it is folded in
+/// space. Unlike regular rings, these keep their shape: they are placed
+/// on their own, sharing at most an atom with the drawing, because fusing
+/// one onto a bond would bend it.
+///
+/// The corners are 3D models projected onto the page, so opposite bonds
+/// that are parallel in space stay parallel, as in hand-drawn chairs. They
+/// are in molfile coordinates around the ring's middle, with bonds 1.5 long
+/// on average; bonds that point into the page come out shorter.
+///
+/// [frontBond] is the bond nearest the viewer, by the index of the corner it
+/// starts at, going round: drawn bold for a bold front, with the bonds on
+/// either side widening towards it.
+enum RingConformation {
+  chair('Cyclohexane, chair', frontBond: 1, [
+    Point2(-1.77, 0.43),
+    Point2(-0.89, -0.83),
+    Point2(0.89, 0.03),
+    Point2(1.77, -0.43),
+    Point2(0.89, 0.83),
+    Point2(-0.89, -0.03),
+  ]),
+  boat('Cyclohexane, boat', frontBond: 1, symmetric: true, [
+    Point2(-1.76, 0.66),
+    Point2(-0.88, -0.85),
+    Point2(0.88, -0.85),
+    Point2(1.76, 0.66),
+    Point2(0.88, 0.19),
+    Point2(-0.88, 0.19),
+  ]),
+  envelope('Cyclopentane, envelope', frontBond: 1, [
+    Point2(-1.32, 0.95),
+    Point2(-0.87, -0.84),
+    Point2(1.02, -0.46),
+    Point2(1.41, 0.18),
+    Point2(-0.24, 0.18),
+  ]),
+
+  /// The tub of 1,5-cyclooctadiene as drawn bound to a metal, a bidentate
+  /// ligand: both double bonds at the bottom, facing the metal below.
+  cyclooctadiene(
+    '1,5-Cyclooctadiene, tub, as a ligand',
+    [
+      Point2(0.73, 1.92),
+      Point2(-0.73, 1.92),
+      Point2(-1.76, -0.16),
+      Point2(-1.76, -1.19),
+      Point2(-0.73, -0.57),
+      Point2(0.73, -0.57),
+      Point2(1.76, -1.19),
+      Point2(1.76, -0.16),
+    ],
+    doubleBonds: {2, 6},
+    frontBond: 4,
+    symmetric: true,
+  );
+
+  const RingConformation(
+    this.title,
+    this.corners, {
+    required this.frontBond,
+    this.doubleBonds = const {},
+    this.symmetric = false,
+  });
+
+  final String title;
+  final List<Point2> corners;
+  final int frontBond;
+
+  /// Whether it looks the same mirrored, so it needs no mirrored template.
+  final bool symmetric;
+
+  /// The bonds that are double, each by the index of the corner it starts
+  /// at, going round.
+  final Set<int> doubleBonds;
 }
 
 /// Where a ring goes: sharing an atom, sharing a bond, or on its own around
@@ -78,10 +199,127 @@ Molecule addRing(
   double rotation = 0,
   int doubleBondShift = 0,
 }) {
-  final (result, edges) = _build(molecule, template.size, target, rotation);
+  if (template.conformation != null) {
+    return _addConformation(molecule, template, target, rotation);
+  }
+  final (result, edges) = _build(
+    molecule,
+    _vertices(molecule, template.size, target, rotation),
+  );
   return template.unsaturated
       ? _alternate(result, edges, doubleBondShift)
       : result;
+}
+
+/// [template]'s conformation around [target]'s centre, which has to be in
+/// space.
+Molecule _addConformation(
+  Molecule molecule,
+  RingTemplate template,
+  RingTarget target,
+  double rotation,
+) {
+  final conformation = template.conformation!;
+  var (result, edges) = _build(molecule, [
+    for (final corner in _conformationCorners(
+      template.corners,
+      target.centre!,
+      rotation,
+    ))
+      (position: corner, atomId: null),
+  ]);
+  Molecule withBond(Molecule molecule, int id, Bond Function(Bond) change) {
+    final bond = molecule.bonds[id]!;
+    if (bond.order != BondOrder.single || bond.stereo != BondStereo.none) {
+      return molecule;
+    }
+    return molecule.replaceBond(id, change(bond));
+  }
+
+  for (final index in conformation.doubleBonds) {
+    if (!_canBeDouble(result, edges[index])) continue;
+    result = withBond(
+      result,
+      edges[index],
+      (bond) => Bond(bond.begin, bond.end, order: BondOrder.double),
+    );
+  }
+  if (template.boldFront) {
+    final size = edges.length;
+    final front = conformation.frontBond;
+    final frontBond = result.bonds[edges[front]]!;
+    result = withBond(
+      result,
+      edges[front],
+      (bond) => Bond(bond.begin, bond.end, stereo: BondStereo.bold),
+    );
+    // Each side widens towards the atom it shares with the front edge.
+    for (final side in [(front + size - 1) % size, (front + 1) % size]) {
+      result = withBond(result, edges[side], (bond) {
+        final shared =
+            bond.begin == frontBond.begin || bond.begin == frontBond.end;
+        return shared
+            ? Bond(bond.end, bond.begin, stereo: BondStereo.perspective)
+            : Bond(bond.begin, bond.end, stereo: BondStereo.perspective);
+      });
+    }
+  }
+  return result;
+}
+
+List<Point2> _conformationCorners(
+  List<Point2> corners,
+  Point2 centre,
+  double rotation,
+) {
+  final cos = math.cos(rotation);
+  final sin = math.sin(rotation);
+  return [
+    for (final corner in corners)
+      Point2(
+        centre.x + corner.x * cos - corner.y * sin,
+        centre.y + corner.x * sin + corner.y * cos,
+      ),
+  ];
+}
+
+/// Where [template], a conformation, goes around [centre]: in space, but
+/// moved so that a corner coming close to an atom lands on it and shares
+/// it. Failing that, the corner nearest [atomId], such as the atom under
+/// the pointer, goes there.
+RingTarget snapConformationTarget(
+  Molecule molecule,
+  RingTemplate template,
+  Point2 centre, {
+  double rotation = 0,
+  int? atomId,
+}) {
+  final corners = _conformationCorners(template.corners, centre, rotation);
+  Point2? shift;
+  var nearestDistance = _snapDistance;
+  for (final corner in corners) {
+    final id = _atomNear(
+      molecule,
+      corner,
+      const [],
+      maxDistance: _snapDistance,
+    );
+    if (id == null) continue;
+    final position = molecule.atoms[id]!.position;
+    final distance = position.distanceTo(corner);
+    if (distance < nearestDistance) {
+      shift = position - corner;
+      nearestDistance = distance;
+    }
+  }
+  if (shift == null && atomId != null) {
+    final position = molecule.atoms[atomId]!.position;
+    final nearest = corners.reduce(
+      (a, b) => a.distanceTo(position) <= b.distanceTo(position) ? a : b,
+    );
+    shift = position - nearest;
+  }
+  return RingTarget.space(shift == null ? centre : centre + shift);
 }
 
 /// How many different ways [template]'s double bonds fit at [target], such
@@ -93,18 +331,15 @@ int doubleBondArrangements(
   double rotation = 0,
 }) {
   if (!template.unsaturated) return 0;
-  final (result, edges) = _build(molecule, template.size, target, rotation);
+  final (result, edges) = _build(
+    molecule,
+    _vertices(molecule, template.size, target, rotation),
+  );
   return _arrangements(result, edges).length;
 }
 
-/// The saturated ring, and its bonds in order around it.
-(Molecule, List<int>) _build(
-  Molecule molecule,
-  int size,
-  RingTarget target,
-  double rotation,
-) {
-  final vertices = _vertices(molecule, size, target, rotation);
+/// The saturated ring through [vertices], and its bonds in order around it.
+(Molecule, List<int>) _build(Molecule molecule, List<_Vertex> vertices) {
   var result = molecule;
   final ids = <int>[];
   for (final vertex in vertices) {

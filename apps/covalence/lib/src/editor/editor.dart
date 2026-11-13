@@ -687,6 +687,7 @@ final class Editor {
     if (pagePosition == null || _gesture != null) return false;
     final last = _lastRing;
     if (last != null &&
+        last.template.conformation == null &&
         last.template.size == size &&
         identical(last.after, _molecule)) {
       final (template, shift) = _nextVariant(last);
@@ -703,7 +704,7 @@ final class Editor {
     _placeRing(
       _molecule,
       RingTemplate(size),
-      _ringTargetAt(pagePosition, size),
+      _ringTargetAt(pagePosition, RingTemplate(size)),
     );
     _ringKeyHeld = true;
     return true;
@@ -750,7 +751,7 @@ final class Editor {
     _molecule = last.before;
     final target = _ringTargetAt(
       pagePosition,
-      last.template.size,
+      last.template,
       rotation: last.rotation,
     );
     _molecule = last.after;
@@ -820,7 +821,7 @@ final class Editor {
   /// is already there, the ring goes to the right of all of it instead.
   void addRingAt(RingTemplate template, Point2 pagePosition) {
     var centre = pageToModel(pagePosition);
-    final clearance = ringRadius(template.size) + modelBondLength;
+    final clearance = template.radius + modelBondLength;
     final atoms = _molecule.atoms.values;
     if (atoms.any((atom) => atom.position.distanceTo(centre) < clearance)) {
       final right = atoms.map((atom) => atom.position.x).reduce(math.max);
@@ -886,7 +887,7 @@ final class Editor {
     if (drag == null || steps == 0) return false;
     final target = _ringTargetAt(
       drag.pagePosition,
-      drag.template.size,
+      drag.template,
       rotation: _ringDragRotation,
     );
     if (target.bondId != null) {
@@ -918,26 +919,41 @@ final class Editor {
     drag.template,
     _ringTargetAt(
       drag.pagePosition,
-      drag.template.size,
+      drag.template,
       rotation: _ringDragRotation,
     ),
     rotation: _ringDragRotation,
     doubleBondShift: _ringDragShift,
   );
 
-  /// The atom or bond under the pointer, or else what a ring of [size]
-  /// around it comes close to, so it joins the drawing at the usual angles
-  /// and bond lengths.
+  /// The atom or bond under the pointer, or else what [template] around it
+  /// comes close to, so it joins the drawing at the usual angles and bond
+  /// lengths. A conformation goes around the pointer, sharing at most an
+  /// atom.
   RingTarget _ringTargetAt(
     Point2 pagePosition,
-    int size, {
+    RingTemplate template, {
     double rotation = 0,
   }) {
     final (:atomId, :bondId) = itemAt(pagePosition);
     final position = pageToModel(pagePosition);
+    if (template.conformation != null) {
+      return snapConformationTarget(
+        _molecule,
+        template,
+        position,
+        rotation: rotation,
+        atomId: atomId,
+      );
+    }
     if (atomId != null) return RingTarget.atom(atomId);
     if (bondId != null) return RingTarget.bond(bondId, side: position);
-    return snapRingTarget(_molecule, size, position, rotation: rotation);
+    return snapRingTarget(
+      _molecule,
+      template.size,
+      position,
+      rotation: rotation,
+    );
   }
 
   /// Whether none of [ring]'s bonds is double.
@@ -1035,6 +1051,11 @@ final class Editor {
     );
   }
 
+  static bool _hasDirection(BondStereo stereo) =>
+      stereo == BondStereo.wedge ||
+      stereo == BondStereo.hash ||
+      stereo == BondStereo.perspective;
+
   static Molecule _withOrder(Molecule molecule, int bondId, BondOrder order) {
     final bond = molecule.bonds[bondId]!;
     if (bond.order == order && bond.stereo == BondStereo.none) return molecule;
@@ -1051,11 +1072,6 @@ final class Editor {
       atom.radical == Radical.none &&
       atom.explicitHydrogens == null &&
       atom.alias == null;
-  static bool _hasDirection(BondStereo stereo) =>
-      stereo == BondStereo.wedge ||
-      stereo == BondStereo.hash ||
-      stereo == BondStereo.perspective;
-
 
   /// Up and to the right from a lone atom, a zigzag from a chain end, and the
   /// middle of the widest gap between bonds otherwise.

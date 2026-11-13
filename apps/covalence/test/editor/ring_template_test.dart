@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:covalence/src/editor/coordinates.dart';
 import 'package:covalence/src/editor/drawing.dart';
 import 'package:covalence/src/editor/editor.dart';
@@ -298,6 +300,183 @@ void main() {
     expect(far.bondId, isNull);
   });
 
+  group('conformations', () {
+    test('are named and sized by their shape', () {
+      const chair = RingTemplate.conformation(RingConformation.chair);
+      expect(chair.name, 'Cyclohexane, chair');
+      expect(chair.size, 6);
+      expect(
+        const RingTemplate.conformation(RingConformation.envelope).size,
+        5,
+      );
+      expect(chair, isNot(const RingTemplate(6)));
+    });
+
+    for (final conformation in RingConformation.values) {
+      test('${conformation.title} keeps its shape and closes', () {
+        const centre = Point2(3, 1);
+        final molecule = addRing(
+          Molecule(),
+          RingTemplate.conformation(conformation),
+          const RingTarget.space(centre),
+        );
+        final size = conformation.corners.length;
+        expect(molecule.atoms, hasLength(size));
+        expect(molecule.bonds, hasLength(size));
+        final positions = [
+          for (final atom in molecule.atoms.values) atom.position,
+        ];
+        for (final corner in conformation.corners) {
+          expect(
+            positions.any((p) => p.distanceTo(centre + corner) < 1e-9),
+            isTrue,
+          );
+        }
+        var total = 0.0;
+        for (final bond in molecule.bonds.values) {
+          total += molecule.atoms[bond.begin]!.position.distanceTo(
+            molecule.atoms[bond.end]!.position,
+          );
+        }
+        expect(total / size, closeTo(modelBondLength, 0.01));
+      });
+    }
+
+    test('only cyclooctadiene has double bonds, two, not touching', () {
+      for (final conformation in RingConformation.values) {
+        final molecule = addRing(
+          Molecule(),
+          RingTemplate.conformation(conformation),
+          const RingTarget.space(origin),
+        );
+        expect(
+          doubleBonds(molecule),
+          conformation == RingConformation.cyclooctadiene ? 2 : 0,
+        );
+        expectNoAllenes(molecule);
+      }
+    });
+
+    test('opposite bonds of the chair are parallel', () {
+      final corners = RingConformation.chair.corners;
+      for (var i = 0; i < 3; i++) {
+        final a = corners[(i + 1) % 6] - corners[i];
+        final b = corners[(i + 4) % 6] - corners[(i + 3) % 6];
+        expect(a.cross(b).abs(), lessThan(0.02));
+      }
+    });
+
+    test('mirrored ones are flipped left to right and named so', () {
+      const mirrored = RingTemplate.conformation(
+        RingConformation.envelope,
+        mirrored: true,
+        boldFront: true,
+      );
+      expect(mirrored.name, 'Cyclopentane, envelope, mirrored, bold front');
+      expect(mirrored.corners.first.x, -RingConformation.envelope.corners[0].x);
+      expect(
+        mirrored,
+        isNot(const RingTemplate.conformation(RingConformation.envelope)),
+      );
+      expect(RingConformation.boat.symmetric, isTrue);
+      expect(RingConformation.chair.symmetric, isFalse);
+    });
+
+    for (final conformation in RingConformation.values) {
+      test('${conformation.title} with a bold front widens towards it', () {
+        final molecule = addRing(
+          Molecule(),
+          RingTemplate.conformation(conformation, boldFront: true),
+          const RingTarget.space(origin),
+        );
+        final bold = molecule.bonds.values
+            .where((bond) => bond.stereo == BondStereo.bold)
+            .single;
+        final perspective = molecule.bonds.values
+            .where((bond) => bond.stereo == BondStereo.perspective)
+            .toList();
+        expect(perspective, hasLength(2));
+        expect(perspective.map((bond) => bond.end).toSet(), {
+          bold.begin,
+          bold.end,
+        });
+        final corners = conformation.corners;
+        final front = conformation.frontBond;
+        final frontDepth =
+            (corners[front].y + corners[(front + 1) % corners.length].y) / 2;
+        // The front edge is the lowest of the ring's bonds on the page,
+        // or nearly, as it's nearest the viewer looking down on the ring.
+        final lowest = [
+          for (var i = 0; i < corners.length; i++)
+            (corners[i].y + corners[(i + 1) % corners.length].y) / 2,
+        ].reduce(math.min);
+        expect(frontDepth, closeTo(lowest, 0.7));
+        expect(writeSmiles(molecule), isNot(contains('@')));
+      });
+    }
+
+    test('turn around their centre', () {
+      const template = RingTemplate.conformation(RingConformation.boat);
+      final turned = addRing(
+        Molecule(),
+        template,
+        const RingTarget.space(origin),
+        rotation: math.pi,
+      );
+      final first = RingConformation.boat.corners.first;
+      expect(
+        turned.atoms.values.any(
+          (atom) => atom.position.distanceTo(origin - first) < 1e-9,
+        ),
+        isTrue,
+      );
+    });
+
+    test('snap a near corner onto an atom and share it', () {
+      final molecule = chain([const Point2(10, 0), const Point2(11.5, 0)]);
+      final corner = RingConformation.chair.corners.first;
+      final centre = const Point2(10.2, 0.1) - corner;
+      final target = snapConformationTarget(
+        molecule,
+        const RingTemplate.conformation(RingConformation.chair),
+        centre,
+      );
+      expect(target.atomId, isNull);
+      expect(target.bondId, isNull);
+      final result = addRing(
+        molecule,
+        const RingTemplate.conformation(RingConformation.chair),
+        target,
+      );
+      expect(result.atoms, hasLength(2 + 5));
+    });
+
+    test('put the corner nearest the atom under the pointer on it', () {
+      final molecule = chain([const Point2(10, 0)]);
+      final target = snapConformationTarget(
+        molecule,
+        const RingTemplate.conformation(RingConformation.envelope),
+        const Point2(10, 0),
+        atomId: molecule.atoms.keys.first,
+      );
+      final result = addRing(
+        molecule,
+        const RingTemplate.conformation(RingConformation.envelope),
+        target,
+      );
+      expect(result.atoms, hasLength(5));
+    });
+
+    test('stay where they are without an atom near', () {
+      final target = snapConformationTarget(
+        chain([const Point2(10, 0)]),
+        const RingTemplate.conformation(RingConformation.chair),
+        origin,
+      );
+      expect(target.centre, origin);
+    });
+  });
+
   group('rings in a drawing', () {
     final benzene = addRing(
       Molecule(),
@@ -406,6 +585,77 @@ void main() {
   });
 
   group('Editor', () {
+    test('a conformation is placed, dragged and turned like a ring', () {
+      const chair = RingTemplate.conformation(RingConformation.chair);
+      final editor = Editor()..addRingAt(chair, modelToPage(origin));
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(editor.ringInsideAt(modelToPage(origin)), hasLength(6));
+
+      final dragged = Editor()..dragRing(chair, modelToPage(origin));
+      expect(dragged.turnDraggedRing(1), isTrue);
+      dragged.dragRing(chair, modelToPage(origin));
+      expect(dragged.dropRing(), isTrue);
+      expect(dragged.molecule.atoms, hasLength(6));
+      final unturned = chair.radius;
+      final turned = dragged.molecule.atoms.values
+          .map((atom) => atom.position.distanceTo(origin))
+          .reduce(math.max);
+      expect(turned, closeTo(unturned, 1e-9));
+      expect(
+        dragged.molecule.atoms.values.any(
+          (atom) =>
+              atom.position.distanceTo(RingConformation.chair.corners.first) <
+              1e-9,
+        ),
+        isFalse,
+      );
+    });
+
+    test('a conformation dropped on a bond isn\'t fused onto it', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      final bond = editor.molecule.bonds.values.first;
+      final middle =
+          (editor.molecule.atoms[bond.begin]!.position +
+              editor.molecule.atoms[bond.end]!.position) *
+          0.5;
+      editor.dragRing(
+        const RingTemplate.conformation(RingConformation.boat),
+        modelToPage(middle),
+      );
+      final before = editor.molecule;
+      expect(editor.dropRing(), isTrue);
+      final added = [
+        for (final MapEntry(key: id, value: atom)
+            in editor.molecule.atoms.entries)
+          if (!before.atoms.containsKey(id)) atom.position,
+      ];
+      expect(added, hasLength(5));
+      // The boat's corners, moved but not bent, with one on benzene.
+      final corners = RingConformation.boat.corners;
+      expect(
+        corners.any((anchor) {
+          final shift = added.first - anchor;
+          return added.every(
+            (position) => corners.any(
+              (corner) => (corner + shift).distanceTo(position) < 1e-9,
+            ),
+          );
+        }),
+        isTrue,
+      );
+    });
+
+    test('a number key after a conformation places a new ring', () {
+      final editor = Editor()
+        ..addRingAt(
+          const RingTemplate.conformation(RingConformation.chair),
+          modelToPage(origin),
+        )
+        ..hover(modelToPage(const Point2(20, 0)));
+      expect(editor.placeRingAtPointer(6), isTrue);
+      expect(editor.molecule.atoms, hasLength(12));
+    });
     test('a key places the ring, again steps through its double bonds', () {
       final editor = Editor()..hover(modelToPage(origin));
 

@@ -1402,6 +1402,21 @@ void main() {
       expect(windowTitle, unsavedTitle);
     });
 
+    testWidgets('clicking a conformation places it on the canvas', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.ensureVisible(find.byTooltip('Cyclohexane, chair'));
+      await tester.tap(find.byTooltip('Cyclohexane, chair'));
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(6));
+
+      await tester.tap(find.text('Conformations'));
+      await tester.pump();
+      expect(find.byTooltip('Cyclohexane, boat'), findsNothing);
+      expect(find.byType(RingPicture), findsNWidgets(12));
+    });
+
     testWidgets('a ring dragged onto the canvas is placed where it drops', (
       tester,
     ) async {
@@ -1613,11 +1628,12 @@ void main() {
       await tester.pumpWidget(const CovalenceApp());
       await tester.tap(find.text('Rings'));
       await tester.pump();
-      expect(find.byType(RingPicture), findsNothing);
+      expect(find.byTooltip('Benzene'), findsNothing);
+      expect(find.byType(RingPicture), findsNWidgets(12));
 
       await tester.tap(find.text('Rings'));
       await tester.pump();
-      expect(find.byType(RingPicture), findsNWidgets(12));
+      expect(find.byType(RingPicture), findsNWidgets(24));
     });
 
     Rect panel(WidgetTester tester) =>
@@ -1631,7 +1647,13 @@ void main() {
       );
       expect(find.text('Templates'), findsOneWidget);
       expect(find.text('Rings'), findsOneWidget);
-      expect(find.byType(RingPicture), findsNWidgets(12));
+      expect(find.text('Conformations'), findsOneWidget);
+      expect(find.byType(RingPicture), findsNWidgets(24));
+      expect(
+        find.byTooltip('Cyclohexane, chair, mirrored, bold front'),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Cyclohexane, boat, mirrored'), findsNothing);
     });
 
     testWidgets('dragging its heading docks it to another edge', (

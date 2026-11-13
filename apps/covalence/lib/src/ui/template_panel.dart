@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:covalence_core/covalence_core.dart' show Point2;
 import 'package:material_ui/material_ui.dart';
 
 import '../editor/ring_template.dart';
@@ -27,6 +28,7 @@ class TemplatePanel extends StatelessWidget {
   });
 
   static const ringsSection = 'rings';
+  static const conformationsSection = 'conformations';
   static const _ringSizes = [3, 4, 5, 6, 7, 8];
   static const _buttonSize = 40.0;
 
@@ -56,7 +58,10 @@ class TemplatePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sections = [_section(ringsSection, 'Rings', _rings())];
+    final sections = [
+      _section(ringsSection, 'Rings', _rings()),
+      _section(conformationsSection, 'Conformations', _conformations()),
+    ];
     return ColoredBox(
       color: background,
       child: _vertical
@@ -148,6 +153,48 @@ class TemplatePanel extends StatelessWidget {
               ),
           ],
   );
+
+  /// Each shape plain beside the one with a bold front when the panel
+  /// stands upright, above it when it lies along the top or bottom, as the
+  /// rings are. Shapes that aren't symmetric come mirrored too.
+  Widget _conformations() {
+    final shapes = [
+      for (final conformation in RingConformation.values)
+        for (final mirrored in [false, if (!conformation.symmetric) true])
+          (conformation, mirrored),
+    ];
+    RingTemplate template(
+      (RingConformation, bool) shape, {
+      required bool boldFront,
+    }) => RingTemplate.conformation(
+      shape.$1,
+      mirrored: shape.$2,
+      boldFront: boldFront,
+    );
+    return Column(
+      children: _vertical
+          ? [
+              for (final shape in shapes)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _button(template(shape, boldFront: false)),
+                    _button(template(shape, boldFront: true)),
+                  ],
+                ),
+            ]
+          : [
+              for (final boldFront in [false, true])
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final shape in shapes)
+                      _button(template(shape, boldFront: boldFront)),
+                  ],
+                ),
+            ],
+    );
+  }
 
   /// Dragging the heading moves the panel to another edge of the window.
   Widget _heading() {
@@ -251,35 +298,103 @@ class _RingPainter extends CustomPainter {
 
   final RingTemplate template;
 
+  /// Thicker than ACS proportions would make them, which at this size
+  /// would hardly differ from plain bonds.
+  static const _lineWidth = 1.2;
+  static const _boldWidth = 3.0;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final n = template.size;
-    final step = 2 * math.pi / n;
-    // Turned like the ring it places, in y-down screen coordinates.
-    final start = n == 6 ? math.pi / 2 : math.pi / 2 + step / 2;
     final centre = size.center(Offset.zero);
-    final radius = size.shortestSide / 2 - 1;
-    final corners = [
-      for (var i = 0; i < n; i++)
-        centre + Offset.fromDirection(start + i * step, radius),
-    ];
+    final conformation = template.conformation;
+    final corners = conformation == null
+        ? _regularCorners(template.size, size, centre)
+        : _conformationCorners(template.corners, size, centre);
+    final doubleBonds =
+        conformation?.doubleBonds ??
+        (template.unsaturated
+            ? {for (var i = 0; i < 2 * (template.size ~/ 2); i += 2) i}
+            : const <int>{});
+    final n = corners.length;
     final paint = Paint()
       ..color = Colors.black
-      ..strokeWidth = 1.2
+      ..strokeWidth = _lineWidth
       ..style = PaintingStyle.stroke;
     canvas.drawPath(Path()..addPolygon(corners, true), paint);
-    if (!template.unsaturated) return;
-    for (var i = 0; i < 2 * (n ~/ 2); i += 2) {
+    final middle = corners.reduce((a, b) => a + b) / n.toDouble();
+    for (final i in doubleBonds) {
       final a = corners[i];
       final b = corners[(i + 1) % n];
       // Inner lines, shortened at both ends, as double bonds in rings are.
-      final inward = (centre - (a + b) / 2) * 0.25;
+      final towards = middle - (a + b) / 2;
+      final inward = towards / towards.distance * size.shortestSide * 0.09;
       canvas.drawLine(
         Offset.lerp(a, b, 0.2)! + inward,
         Offset.lerp(a, b, 0.8)! + inward,
         paint,
       );
     }
+    if (conformation == null || !template.boldFront) return;
+    final front = conformation.frontBond;
+    final fill = Paint()..color = Colors.black;
+    final frontStart = corners[front];
+    final frontEnd = corners[(front + 1) % n];
+    // Each side widens from its far corner towards the front edge.
+    for (final (from, to, wideFrom) in [
+      (corners[(front + n - 1) % n], frontStart, _lineWidth),
+      (frontStart, frontEnd, _boldWidth),
+      (corners[(front + 2) % n], frontEnd, _lineWidth),
+    ]) {
+      final normal = Offset(from.dy - to.dy, to.dx - from.dx);
+      final unit = normal / normal.distance / 2;
+      canvas.drawPath(
+        Path()..addPolygon([
+          from + unit * wideFrom,
+          to + unit * _boldWidth,
+          to - unit * _boldWidth,
+          from - unit * wideFrom,
+        ], true),
+        fill,
+      );
+    }
+    // Round joins, so the bold corners meet without notches.
+    canvas.drawCircle(frontStart, _boldWidth / 2, fill);
+    canvas.drawCircle(frontEnd, _boldWidth / 2, fill);
+  }
+
+  /// Turned like the ring it places, in y-down screen coordinates.
+  static List<Offset> _regularCorners(int n, Size size, Offset centre) {
+    final step = 2 * math.pi / n;
+    final start = n == 6 ? math.pi / 2 : math.pi / 2 + step / 2;
+    final radius = size.shortestSide / 2 - 1;
+    return [
+      for (var i = 0; i < n; i++)
+        centre + Offset.fromDirection(start + i * step, radius),
+    ];
+  }
+
+  /// Scaled to fill the picture's width or height, whichever it meets
+  /// first, with y flipped from molfile coordinates.
+  static List<Offset> _conformationCorners(
+    List<Point2> corners,
+    Size size,
+    Offset centre,
+  ) {
+    final xs = corners.map((corner) => corner.x);
+    final ys = corners.map((corner) => corner.y);
+    final left = xs.reduce(math.min);
+    final right = xs.reduce(math.max);
+    final bottom = ys.reduce(math.min);
+    final top = ys.reduce(math.max);
+    final scale = math.min(
+      (size.width - 2) / (right - left),
+      (size.height - 2) / (top - bottom),
+    );
+    final middle = Offset((left + right) / 2, (bottom + top) / 2);
+    return [
+      for (final corner in corners)
+        centre + Offset(corner.x - middle.dx, middle.dy - corner.y) * scale,
+    ];
   }
 
   @override

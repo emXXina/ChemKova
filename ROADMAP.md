@@ -31,9 +31,19 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 - [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
+- [ ] Haworth projections: furanose and pyranose rings as templates, lying flat with a bold front edge and perspective bonds beside it, the ring oxygen at the back right, and substituents as straight lines up or down. SMILES reads the stereo from up and down: α or β at the anomeric carbon from its OH, and an unknown anomer for a wavy bond there. Uses the bold and perspective bonds
+- [ ] Fischer projections: carbon chains drawn as crossing lines, as in ChemSketch's Carbohydrates templates, with D- and L-sugars as templates. SMILES reads the stereo from the convention that horizontal bonds point towards the viewer and vertical ones away
+- [ ] Marking which atoms Haworth and Fischer stereo applies to, instead of guessing from the drawing, since a quaternary carbon drawn at right angles or a flat ring with vertical substituents can look like a projection without being one, and one drawing can mix projections with wedges:
+  - Templates mark their atoms, the mark is saved in `.covalence` files, and SMILES reads only marked atoms by the projection's convention; all others keep being read from wedges
+  - Users can mark and unmark hand-drawn or opened structures, from the ring's popup (Read as Haworth Projection) and a carbon's popup (Read as Fischer Projection)
+  - Marks stay when atoms are dragged, but a marked projection that no longer fits, such as a Fischer centre whose bonds aren't at right angles any more or a wedge inside a Haworth ring, gets a warning with the reason, as ignored wedges do
+  - Possibly a quiet hint for structures that look like an unmarked projection, offering to mark them, if it turns out to help
+  - Molfile exports turn marked projections into wedges, as molfiles have no way to say a ring is a Haworth projection and other programs would read it as flat
 
 ### Interface
 
+- [ ] Show each ring template's key, 3 to 8, when hovering over it in the Templates panel, so the shortcuts are easy to discover
+- [ ] Rework the popup menus so they keep their shape instead of changing as options come and go, such as the ring popup offering only what the ring isn't yet, and try symbols for their commands, alongside or in place of text
 - [ ] A new drawing shouldn't be called "Untitled.covalence" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
 - [ ] Selectable warning texts, so users can copy them somewhere else, for example to look them up
 
@@ -79,6 +89,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Crossed double bonds (unknown E/Z) from molfiles are drawn as plain double bonds, and the bond popup can't make them; wavy single bonds are the way IUPAC recommends today.
 - ACS settings don't size wavy bonds, so their wave follows ChemDraw's look: as wide as a wedge's wide end, with crests about a hash spacing apart.
 - The Templates panel scrolls when the window is too small for it, and on touch screens a swipe there may scroll instead of dragging a ring.
+- Up and down on the chair, boat and envelope templates aren't read as stereo, so substituents drawn on them need wedges or hashes to count in SMILES.
 - Molfiles have no bold or perspective bonds, so molfile exports write them as plain bonds.
 - Ring templates are carbon only; heterocycles such as pyridine or furan need their atoms relabelled after placing.
 - Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup, so an atom can't be placed there with a click; dragging from the inside still draws a bond.
@@ -90,8 +101,10 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Friday, 13 November 2026
 
+- [x] Conformations in the Templates panel: the chair and boat of cyclohexane (Sessel, Wanne), the envelope of cyclopentane (Briefumschlag), and 1,5-cyclooctadiene drawn as a bidentate ligand, placed freely and sharing an atom they land on
 - [x] Icons in the Templates panel line up with their headings
 - [x] Bold and perspective bonds, from the bond's popup, that only show depth and carry no stereo: bold as wide as a wedge's wide end all along, perspective widening from a plain line towards the bold edge, turned around by clicking it
+- [x] Every conformation also with a bold front edge and perspective bonds beside it, as sugars are often drawn, and the chair and envelope mirrored too
 
 ### Tuesday, 10 November 2026
 
