@@ -13,7 +13,8 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
 - [ ] Bonds snapped to 15° steps as well, half the 30° steps allowed now
 - [ ] Save as a choice beside Cancel and Discard when New is chosen with unsaved changes
-- [ ] Zoom and pan
+- [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
+- [ ] Zoom, and moving the canvas (panning) to see other parts of a drawing
 - [ ] Free-text labels aligned by the direction of their bond instead of centred on the atom: when the bond goes to the right, the label sits to the left
 - [ ] While a label is typed, show subscript 1s that labels usually leave out, such as in BH1
 - [ ] Holding Delete or Backspace deletes every atom and bond the pointer passes over, like rubbing them out, in one undo step
@@ -27,7 +28,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] A gap in the back bond where two bonds cross
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
-- [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
 - [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 - [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
