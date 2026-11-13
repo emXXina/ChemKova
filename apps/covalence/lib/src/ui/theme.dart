@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Dark forest green, Covalence's accent colour.
 const covalenceGreen = Color(0xFF1E5631);

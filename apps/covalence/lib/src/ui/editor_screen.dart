@@ -5,8 +5,8 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence_core/covalence_core.dart' show Molecule, writeSmiles;
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../editor/editor.dart';
 import '../editor/file_format.dart';

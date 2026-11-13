@@ -1,5 +1,5 @@
 import 'package:covalence_core/covalence_core.dart' show Point2;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../editor/acs_style.dart';
 import '../editor/charge_layout.dart';

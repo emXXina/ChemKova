@@ -15,9 +15,9 @@ import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
     show Atom, BondOrder, BondStereo, ChemicalElement, Molecule, writeSmiles;
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Clicks and then waits past the double-click time, as a person drawing
 /// would, so the next click counts as a separate one.
