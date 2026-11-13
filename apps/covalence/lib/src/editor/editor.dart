@@ -432,14 +432,15 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  /// Makes a bond a single bond with [stereo]. Choosing the wedge or hash it
-  /// already is turns it around, so its point moves to the other atom; a
-  /// wavy bond looks the same both ways, so it stays.
+  /// Makes a bond a single bond with [stereo]. Choosing the wedge, hash or
+  /// perspective bond it already is turns it around, so its narrow end
+  /// moves to the other atom; wavy and bold bonds look the same both ways,
+  /// so they stay.
   void setBondStereo(int bondId, BondStereo stereo) {
     final bond = _molecule.bonds[bondId];
     if (bond == null) return;
     final unchanged = bond.order == BondOrder.single && bond.stereo == stereo;
-    if (unchanged && stereo == BondStereo.wavy) return;
+    if (unchanged && !_hasDirection(stereo)) return;
     final before = _molecule;
     _molecule = _molecule.replaceBond(
       bondId,
@@ -1011,14 +1012,14 @@ final class Editor {
     _molecule = _connect(withEnd, atomId, endId);
   }
 
-  /// Clicking a wedge or hash turns it around, the most common fix, as
-  /// users often draw it from the wrong atom. A wavy bond looks the same
-  /// both ways, so clicking it changes nothing. Bond orders are in the
-  /// popup, which makes a stereo bond plain.
+  /// Clicking a wedge, hash or perspective bond turns it around, the most
+  /// common fix, as users often draw it from the wrong atom. Wavy and bold
+  /// bonds look the same both ways, so clicking them changes nothing. Bond
+  /// orders are in the popup, which makes such a bond plain.
   void _cycleOrder(int bondId) {
     final bond = _molecule.bonds[bondId]!;
     if (bond.order == BondOrder.single && bond.stereo != BondStereo.none) {
-      if (bond.stereo != BondStereo.wavy) {
+      if (_hasDirection(bond.stereo)) {
         _molecule = _molecule.replaceBond(
           bondId,
           Bond(bond.end, bond.begin, stereo: bond.stereo),
@@ -1050,6 +1051,11 @@ final class Editor {
       atom.radical == Radical.none &&
       atom.explicitHydrogens == null &&
       atom.alias == null;
+  static bool _hasDirection(BondStereo stereo) =>
+      stereo == BondStereo.wedge ||
+      stereo == BondStereo.hash ||
+      stereo == BondStereo.perspective;
+
 
   /// Up and to the right from a lone atom, a zigzag from a chain end, and the
   /// middle of the widest gap between bonds otherwise.

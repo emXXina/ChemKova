@@ -857,6 +857,22 @@ void main() {
       expect(editor.molecule.bonds[0]!.begin, 0);
     });
 
+    test('perspective bonds turn around, bold ones stay', () {
+      final editor = bond();
+      editor
+        ..setBondStereo(0, BondStereo.perspective)
+        ..setBondStereo(0, BondStereo.perspective);
+      expect(editor.molecule.bonds[0]!.begin, 1);
+      click(editor, positionOf(editor, 1) * 0.5);
+      expect(editor.molecule.bonds[0]!.begin, 0);
+
+      editor.setBondStereo(0, BondStereo.bold);
+      final bold = editor.molecule;
+      editor.setBondStereo(0, BondStereo.bold);
+      click(editor, positionOf(editor, 1) * 0.5);
+      expect(editor.molecule, same(bold));
+    });
+
     test('clicking a wavy bond changes nothing', () {
       final editor = bond();
       editor.setBondStereo(0, BondStereo.wavy);

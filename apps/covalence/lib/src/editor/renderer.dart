@@ -96,7 +96,13 @@ ChargeObstacle? _obstacle(
   final halfWidth = switch (bond) {
     Bond(order: BondOrder.double) => AcsStyle.bondSpacing + halfLine,
     Bond(order: BondOrder.triple) => AcsStyle.bondSpacing + halfLine,
-    Bond(stereo: BondStereo.wedge || BondStereo.hash || BondStereo.wavy) =>
+    Bond(
+      stereo: BondStereo.wedge ||
+          BondStereo.hash ||
+          BondStereo.wavy ||
+          BondStereo.bold ||
+          BondStereo.perspective,
+    ) =>
       AcsStyle.boldWidth / 2,
     _ => halfLine,
   };
@@ -243,6 +249,50 @@ List<DrawOp> _bondLines(
         return _hashes(from, to, normal);
       case BondStereo.wavy:
         return _wave(from, to, normal);
+      case BondStereo.bold:
+        final (fromLeft, fromRight) = _boldEnd(
+          molecule,
+          bond,
+          bond.begin,
+          from,
+          normal,
+          positions,
+          labelled,
+        );
+        final (toLeft, toRight) = _boldEnd(
+          molecule,
+          bond,
+          bond.end,
+          to,
+          normal,
+          positions,
+          labelled,
+        );
+        return [
+          PolygonOp([fromLeft, toLeft, toRight, fromRight]),
+        ];
+      case BondStereo.perspective:
+        // From a plain line at the back to a bold bond's width at the front,
+        // so it joins the thin bonds behind and the bold edge in front.
+        // Unlike a wedge, it has no point, as it marks no stereocentre.
+        const narrow = AcsStyle.lineWidth / 2;
+        final (toLeft, toRight) = _boldEnd(
+          molecule,
+          bond,
+          bond.end,
+          to,
+          normal,
+          positions,
+          labelled,
+        );
+        return [
+          PolygonOp([
+            from + normal * narrow,
+            toLeft,
+            toRight,
+            from - normal * narrow,
+          ]),
+        ];
       case BondStereo.none || BondStereo.crossed:
     }
   }
@@ -316,6 +366,55 @@ double _innerLineInset(
 PolygonOp _wedge(Point2 from, Point2 to, Point2 normal) {
   const halfWidth = AcsStyle.boldWidth / 2;
   return PolygonOp([from, to + normal * halfWidth, to - normal * halfWidth]);
+}
+
+/// The corners of a bold end of [bond] at [atomId], on the side [normal]
+/// points to and the other: square across [end], or, where another bold
+/// end meets it, mitred, so their edges meet in a sharp corner as in
+/// ChemDraw, instead of the square ends leaving a notch or a step. Bonds
+/// stop short of labels, so there's no corner there.
+(Point2, Point2) _boldEnd(
+  Molecule molecule,
+  Bond bond,
+  int atomId,
+  Point2 end,
+  Point2 normal,
+  Map<int, Point2> positions,
+  Set<int> labelled,
+) {
+  const halfWidth = AcsStyle.boldWidth / 2;
+  final square = (end + normal * halfWidth, end - normal * halfWidth);
+  if (labelled.contains(atomId)) return square;
+  final corner = positions[atomId]!;
+  final along = (positions[bond.otherAtom(atomId)]! - corner).unit;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final other = molecule.bonds[bondId]!;
+    if (other.begin == bond.begin && other.end == bond.end) continue;
+    if (other.order != BondOrder.single) continue;
+    if (other.stereo != BondStereo.bold &&
+        !(other.stereo == BondStereo.perspective && other.end == atomId)) {
+      continue;
+    }
+    final offset = positions[other.otherAtom(atomId)]! - corner;
+    if (offset.length == 0) continue;
+    final otherAlong = offset.unit;
+    // Nearly in line, the edges meet far away or not at all.
+    if (along.cross(otherAlong).abs() < 0.05) return square;
+    final otherNormal = otherAlong.perpendicular;
+    // The other bond's edge on the same side of the bend as each of ours.
+    final otherSide = otherNormal.dot(along) > 0 ? 1.0 : -1.0;
+    final ourSide = normal.dot(otherAlong) > 0 ? 1.0 : -1.0;
+    Point2 mitred(double side) {
+      final sameBend = side == ourSide ? otherSide : -otherSide;
+      final ours = corner + normal * (side * halfWidth);
+      final theirs = corner + otherNormal * (sameBend * halfWidth);
+      final t = (theirs - ours).cross(otherAlong) / along.cross(otherAlong);
+      return ours + along * t;
+    }
+
+    return (mitred(1), mitred(-1));
+  }
+  return square;
 }
 
 /// Thin lines across the outline a wedge would have, [AcsStyle.hashSpacing]

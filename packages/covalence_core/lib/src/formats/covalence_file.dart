@@ -5,7 +5,10 @@ import '../molecule.dart';
 
 /// The version [writeCovalenceFile] writes. [readCovalenceFile] reads it and
 /// every earlier version, so new versions must keep old files readable.
-const covalenceFormatVersion = 1;
+///
+/// Version 2 added bold and perspective bonds, which version 1 readers
+/// don't know.
+const covalenceFormatVersion = 2;
 
 // The names of Radical and BondStereo values are written into files, so
 // renaming them breaks existing files.

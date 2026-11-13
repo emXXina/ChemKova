@@ -325,6 +325,8 @@ int _stereoCode(BondStereo stereo) => switch (stereo) {
   BondStereo.crossed => 3,
   BondStereo.wavy => 4,
   BondStereo.hash => 6,
+  // Molfiles have no way to show depth alone.
+  BondStereo.bold || BondStereo.perspective => 0,
 };
 
 String _pad(int value) => value.toString().padLeft(3);

@@ -11,7 +11,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 - [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
-- [ ] A wedge or hash that is wide at both ends, a rectangle, as a third choice beside pointing it either way
 - [ ] Bonds snapped to 15° steps as well, half the 30° steps allowed now
 - [ ] Save as a choice beside Cancel and Discard when New is chosen with unsaved changes
 - [ ] Zoom and pan
@@ -80,6 +79,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Crossed double bonds (unknown E/Z) from molfiles are drawn as plain double bonds, and the bond popup can't make them; wavy single bonds are the way IUPAC recommends today.
 - ACS settings don't size wavy bonds, so their wave follows ChemDraw's look: as wide as a wedge's wide end, with crests about a hash spacing apart.
 - The Templates panel scrolls when the window is too small for it, and on touch screens a swipe there may scroll instead of dragging a ring.
+- Molfiles have no bold or perspective bonds, so molfile exports write them as plain bonds.
 - Ring templates are carbon only; heterocycles such as pyridine or furan need their atoms relabelled after placing.
 - Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup, so an atom can't be placed there with a click; dragging from the inside still draws a bond.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
@@ -91,6 +91,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 ### Friday, 13 November 2026
 
 - [x] Icons in the Templates panel line up with their headings
+- [x] Bold and perspective bonds, from the bond's popup, that only show depth and carry no stereo: bold as wide as a wedge's wide end all along, perspective widening from a plain line towards the bold edge, turned around by clicking it
 
 ### Tuesday, 10 November 2026
 

@@ -67,8 +67,13 @@ enum BondOrder {
   final int value;
 }
 
-/// Wedge, hash and wavy bonds point from [Bond.begin] to [Bond.end].
-enum BondStereo { none, wedge, hash, wavy, crossed }
+/// Wedge, hash, wavy and perspective bonds point from [Bond.begin] to
+/// [Bond.end].
+///
+/// Bold and perspective bonds only show depth, as the front edge of a ring
+/// drawn in perspective and the bonds widening towards it, in Haworth
+/// projections and chair conformations. They carry no stereo.
+enum BondStereo { none, wedge, hash, wavy, crossed, bold, perspective }
 
 final class Bond {
   const Bond(

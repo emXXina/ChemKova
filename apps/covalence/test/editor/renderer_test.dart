@@ -416,6 +416,68 @@ void main() {
       expect(drawing.whereType<LineOp>(), hasLength(1));
     });
 
+    test('draws a bold bond as wide as a wedge all along', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.bold));
+
+      final bold = drawing.whereType<PolygonOp>().single;
+      final [a, b, c, d] = bold.points;
+      expect(b.distanceTo(c), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(d.distanceTo(a), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(a.distanceTo(b), closeTo(AcsStyle.bondLength, 1e-9));
+    });
+
+    test('draws a perspective bond widening from a plain line', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.perspective));
+
+      final perspective = drawing.whereType<PolygonOp>().single;
+      final [a, b, c, d] = perspective.points;
+      expect(d.distanceTo(a), closeTo(AcsStyle.lineWidth, 1e-9));
+      expect(b.distanceTo(c), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(
+        ((a + d) * 0.5).distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(0, 1e-9),
+      );
+    });
+
+    test('bold ends that meet share mitred corners, without a notch', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+          2: Atom(carbon, position: const Point2(modelBondLength * 1.5, 1.3)),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.perspective),
+          1: const Bond(1, 2, stereo: BondStereo.bold),
+        },
+      );
+      final [perspective, bold] = renderMolecule(molecule)
+          .whereType<PolygonOp>()
+          .toList();
+      final perspectiveCorners = [perspective.points[1], perspective.points[2]];
+      final boldCorners = [bold.points[0], bold.points[3]];
+      for (final corner in perspectiveCorners) {
+        expect(
+          boldCorners.any((other) => other.distanceTo(corner) < 1e-9),
+          isTrue,
+        );
+      }
+      // Each corner lies on both bonds' edges, half a bold width from them.
+      final atom = modelToPage(const Point2(modelBondLength, 0));
+      for (final corner in boldCorners) {
+        expect(corner.distanceTo(atom), greaterThan(AcsStyle.boldWidth / 2));
+      }
+    });
+
+    test('a bold end with no bold neighbour is square', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.bold));
+      final [a, _, _, d] = drawing.whereType<PolygonOp>().single.points;
+      expect(
+        ((a + d) * 0.5).distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(0, 1e-9),
+      );
+    });
+
     test('draws a hash as widening lines a hash spacing apart', () {
       final drawing = renderMolecule(stereoBond(BondStereo.hash));
 

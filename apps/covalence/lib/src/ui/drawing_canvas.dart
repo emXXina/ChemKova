@@ -558,36 +558,47 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Centred below the middle of the bond. Esc closes it, like the label.
-  /// Choosing the selected Wedge or Hash again turns it around.
+  /// Choosing the selected Wedge, Hash or Perspective again turns it around.
+  /// Bond orders and the trash can are on top, the kinds of single bond
+  /// below, as one row would be too wide for small windows.
   Widget _bondActions(int bondId) {
     final middle = _editor.pageMidpointOf(bondId);
     final bond = _editor.molecule.bonds[bondId]!;
     // Molfiles can give double bonds crossed lines, which are drawn plain.
     final plain =
         bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed;
-    return _actionBar(Offset(middle.x, middle.y) * _pixelsPerPoint, 12, [
-      for (final (option, name) in [
-        (BondOrder.single, 'Single'),
-        (BondOrder.double, 'Double'),
-        (BondOrder.triple, 'Triple'),
-      ])
-        _action(
-          name,
-          () => _setBondOrder(bondId, option),
-          selected: plain && option == bond.order,
-        ),
-      for (final (option, name) in [
-        (BondStereo.wedge, 'Wedge'),
-        (BondStereo.hash, 'Hash'),
-        (BondStereo.wavy, 'Wavy'),
-      ])
-        _action(
-          name,
-          () => _setBondStereo(bondId, option),
-          selected: bond.order == BondOrder.single && option == bond.stereo,
-        ),
-      _deleteAction(() => _deleteBond(bondId)),
-    ], takesFocus: true);
+    return _actionBar(
+      Offset(middle.x, middle.y) * _pixelsPerPoint,
+      12,
+      [
+        for (final (option, name) in [
+          (BondOrder.single, 'Single'),
+          (BondOrder.double, 'Double'),
+          (BondOrder.triple, 'Triple'),
+        ])
+          _action(
+            name,
+            () => _setBondOrder(bondId, option),
+            selected: plain && option == bond.order,
+          ),
+        _deleteAction(() => _deleteBond(bondId)),
+      ],
+      secondRow: [
+        for (final (option, name) in [
+          (BondStereo.wedge, 'Wedge'),
+          (BondStereo.hash, 'Hash'),
+          (BondStereo.wavy, 'Wavy'),
+          (BondStereo.bold, 'Bold'),
+          (BondStereo.perspective, 'Perspective'),
+        ])
+          _action(
+            name,
+            () => _setBondStereo(bondId, option),
+            selected: bond.order == BondOrder.single && option == bond.stereo,
+          ),
+      ],
+      takesFocus: true,
+    );
   }
 
   /// Below the ring, so it doesn't hide it. It stays open, except after
@@ -624,11 +635,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Centred [gap] logical pixels below [anchor], or above it when there's
   /// no room below, and moved sideways to stay inside the canvas. With
   /// [takesFocus], the bar has keyboard focus so Esc closes it; the atom's
-  /// bar leaves focus to the label field.
+  /// bar leaves focus to the label field. [secondRow] goes below the
+  /// actions, for bars too wide for one row.
   Widget _actionBar(
     Offset anchor,
     double gap,
     List<Widget> actions, {
+    List<Widget>? secondRow,
     bool takesFocus = false,
   }) => Positioned.fill(
     child: CustomSingleChildLayout(
@@ -642,7 +655,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           color: Colors.white,
           elevation: 2,
           borderRadius: BorderRadius.circular(4),
-          child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(mainAxisSize: MainAxisSize.min, children: actions),
+              if (secondRow != null)
+                Row(mainAxisSize: MainAxisSize.min, children: secondRow),
+            ],
+          ),
         ),
       ),
     ),

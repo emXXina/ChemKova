@@ -53,6 +53,20 @@ void main() {
     expect(bond.stereo, BondStereo.wedge);
   });
 
+  test('round-trips bold and perspective bonds', () {
+    final molecule = Molecule(
+      atoms: {0: Atom(carbon), 1: Atom(carbon), 2: Atom(carbon)},
+      bonds: {
+        0: const Bond(0, 1, stereo: BondStereo.bold),
+        1: const Bond(2, 1, stereo: BondStereo.perspective),
+      },
+    );
+    final read = readCovalenceFile(writeCovalenceFile(molecule));
+    expect(read.bonds[0]!.stereo, BondStereo.bold);
+    expect(read.bonds[1]!.stereo, BondStereo.perspective);
+    expect((read.bonds[1]!.begin, read.bonds[1]!.end), (2, 1));
+  });
+
   test('leaves out values that match the defaults', () {
     final molecule = Molecule(
       atoms: {0: Atom(carbon), 1: Atom(carbon)},
@@ -119,8 +133,8 @@ void main() {
 
     test('files from a newer version', () {
       expectRejected(
-        file({'atoms': [], 'bonds': []}, version: 2),
-        'The file needs a newer version of Covalence (format version 2)',
+        file({'atoms': [], 'bonds': []}, version: 3),
+        'The file needs a newer version of Covalence (format version 3)',
       );
     });
 

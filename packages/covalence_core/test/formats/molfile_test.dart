@@ -281,5 +281,24 @@ void main() {
       expect(restored.hydrogenCount(3), 0);
       expect(restored.bonds[0]!.stereo, BondStereo.wedge);
     });
+
+    test('writes bold and perspective bonds as plain ones', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(ChemicalElement.parse('C')),
+          1: Atom(ChemicalElement.parse('C'), position: const Point2(1.5, 0)),
+          2: Atom(ChemicalElement.parse('C'), position: const Point2(3, 0)),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.bold),
+          1: const Bond(1, 2, stereo: BondStereo.perspective),
+        },
+      );
+      final restored = readMolfile(writeMolfile(molecule));
+      expect(
+        restored.bonds.values.map((bond) => bond.stereo),
+        everyElement(BondStereo.none),
+      );
+    });
   });
 }

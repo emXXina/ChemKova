@@ -109,6 +109,14 @@ void main() {
       );
     });
 
+    test('bold and perspective bonds carry no stereo', () {
+      for (final stereo in [BondStereo.bold, BondStereo.perspective]) {
+        final drawing = chiralDrawing(stereo: stereo);
+        expect(writeSmiles(drawing), isNot(contains('@')));
+        expect(analyzeStereo(drawing).ignoredCentres, isEmpty);
+      }
+    });
+
     test('a wedge only describes the atom at its narrow end', () {
       final molecule = Molecule(
         atoms: {

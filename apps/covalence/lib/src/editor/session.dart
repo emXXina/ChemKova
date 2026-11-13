@@ -7,7 +7,9 @@ import 'warnings.dart';
 /// The version [Session.encode] writes. Molecules are embedded as in
 /// `.covalence` files, so this goes up whenever their format does, and
 /// [Session.decode] must keep reading every earlier version.
-const sessionFormatVersion = 1;
+///
+/// Version 2 came with version 2 of `.covalence` files.
+const sessionFormatVersion = 2;
 
 /// What Covalence reopens with: the drawing, its undo history and its file,
 /// and how warnings are shown. Unsaved changes are kept too, so closing
