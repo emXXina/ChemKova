@@ -127,12 +127,21 @@ String? _message(Molecule molecule, int atomId) {
         'Exports treat it as $symbol.';
   }
   final valences = typicalValences(atom.element, atom.charge);
+  // A charge changes how many bonds an atom forms, so it's named, or the
+  // limit would look wrong for the element.
+  final subject = switch (atom.charge) {
+    0 => symbol,
+    1 => '$symbol with a positive charge',
+    -1 => '$symbol with a negative charge',
+    final charge =>
+      '$symbol with a charge of ${charge.abs()}${charge > 0 ? '+' : '−'}',
+  };
   if (molecule.hasValenceProblem(atomId)) {
-    return '$symbol has ${_bonds(used)}, but can form at most '
+    return '$subject has ${_bonds(used)}, but can form at most '
         '${valences.last}.';
   }
   if (molecule.hasUnfilledValence(atomId)) {
-    return '$symbol has ${_bonds(used)}, but normally forms '
+    return '$subject has ${_bonds(used)}, but normally forms '
         '${_listOf(valences)}.';
   }
   return null;

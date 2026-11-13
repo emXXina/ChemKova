@@ -105,6 +105,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Icons in the Templates panel line up with their headings
 - [x] Bold and perspective bonds, from the bond's popup, that only show depth and carry no stereo: bold as wide as a wedge's wide end all along, perspective widening from a plain line towards the bold edge, turned around by clicking it
 - [x] Every conformation also with a bold front edge and perspective bonds beside it, as sugars are often drawn, and the chair and envelope mirrored too
+- [x] Warnings about the number of bonds name the atom's charge, such as "C with a charge of 2−", as it changes how many bonds the atom forms
 
 ### Tuesday, 10 November 2026
 

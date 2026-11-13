@@ -20,6 +20,27 @@ void main() {
     expect(warning.message, 'C has 5 bonds, but can form at most 4.');
   });
 
+  test('names the charge that changes how many bonds an atom forms', () {
+    Molecule charged(int charge) => Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('C'), charge: charge),
+        for (var i = 1; i <= 3; i++) i: carbon,
+      },
+      bonds: {for (var i = 1; i <= 3; i++) i: Bond(0, i)},
+    );
+
+    expect(
+      findWarnings(charged(-2)).single.message,
+      'C with a charge of 2− has 3 bonds, but can form at most 2.',
+    );
+    expect(findWarnings(charged(-1)), isEmpty);
+    expect(findWarnings(charged(1)), isEmpty);
+    expect(
+      findWarnings(charged(2)).single.message,
+      startsWith('C with a charge of 2+ has 3 bonds'),
+    );
+  });
+
   test('explains too few bonds from fixed hydrogens', () {
     final molecule = withEnd(
       Atom(ChemicalElement.parse('C'), explicitHydrogens: 2),
