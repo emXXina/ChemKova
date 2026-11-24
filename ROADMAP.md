@@ -13,7 +13,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 - [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
 - [ ] Bonds snapped to 15° steps as well, half the 30° steps allowed now. A bond joining a dragged selection to the rest snaps to the same steps as drawing (`Editor._attachmentShift`), so it should follow
-- [ ] Save as a choice beside Cancel and Discard when New is chosen with unsaved changes
 - [ ] Zoom, and moving the canvas (panning) to see other parts of a drawing. Dragged selections and templates, and the selection's rotation handle, stay inside the visible canvas now (`Editor.visiblePageSize`), which is right without panning; with panning, dragging something to the edge should probably scroll the canvas instead of stopping there, to be decided then
 - [ ] Free-text labels aligned by the direction of their bond instead of centred on the atom: when the bond goes to the right, the label sits to the left
 - [ ] While a label is typed, show subscript 1s that labels usually leave out, such as in BH1
@@ -111,6 +110,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
 - [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
+- [x] Save beside Don't Save and Cancel when New or Open would replace unsaved changes, in the same dialog as when closing
 - [x] Copy, cut and paste selections, within Covalence and between its windows: Copy and Cut in the selection's popup, Paste from holding or right-clicking empty canvas, and Ctrl+C, Ctrl+X and Ctrl+V; copies paste into Word and PowerPoint as pictures
 - [x] Element keys such as O or N change every selected atom at once, keeping their charges
 - [x] Bring to Front and Move to Back in the bond's popup, for a bond crossing others; otherwise the bond drawn later is in front

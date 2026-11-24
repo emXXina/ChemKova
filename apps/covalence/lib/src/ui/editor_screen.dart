@@ -298,13 +298,13 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_hasUnsavedChanges &&
         (!sessionKept || _settings.askAboutUnsavedChangesWhenClosing)) {
       switch (await _askToSaveOnClosing(sessionKept: sessionKept)) {
-        case _CloseChoice.save:
+        case _UnsavedChoice.save:
           // Cancelling the file dialog or failing to write keeps the window
           // open.
           if (!await _save()) return AppExitResponse.cancel;
-        case _CloseChoice.discard:
+        case _UnsavedChoice.discard:
           discarded = true;
-        case _CloseChoice.cancel || null:
+        case _UnsavedChoice.cancel || null:
           return AppExitResponse.cancel;
       }
     }
@@ -332,7 +332,7 @@ class _EditorScreenState extends State<EditorScreen> {
     return AppExitResponse.exit;
   }
 
-  Future<_CloseChoice?> _askToSaveOnClosing({required bool sessionKept}) {
+  Future<_UnsavedChoice?> _askToSaveOnClosing({required bool sessionKept}) {
     final unsaved = '$_fileName has changes that haven\'t been saved.';
     final String message;
     if (sessionKept) {
@@ -343,22 +343,26 @@ class _EditorScreenState extends State<EditorScreen> {
           : 'it couldn\'t save the current session';
       message = '$unsaved Covalence can\'t reopen with them, because $reason.';
     }
-    return showDialog<_CloseChoice>(
+    return _askToSave('Save changes before closing?', message);
+  }
+
+  Future<_UnsavedChoice?> _askToSave(String title, String message) {
+    return showDialog<_UnsavedChoice>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Save changes before closing?'),
+        title: Text(title),
         content: Text(message),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, _CloseChoice.cancel),
+            onPressed: () => Navigator.pop(context, _UnsavedChoice.cancel),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, _CloseChoice.discard),
+            onPressed: () => Navigator.pop(context, _UnsavedChoice.discard),
             child: const Text('Don\'t Save'),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, _CloseChoice.save),
+            onPressed: () => Navigator.pop(context, _UnsavedChoice.save),
             child: const Text('Save'),
           ),
         ],
@@ -451,7 +455,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (event is! KeyDownEvent) return false;
-    // Dialogs on top, such as "Discard unsaved changes?", pause shortcuts.
+    // Dialogs on top, such as "Save changes first?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     for (final MapEntry(key: activator, value: action) in _shortcuts.entries) {
       if (_textEditingShortcuts.contains(activator) && _isTyping) continue;
@@ -645,11 +649,11 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _new() async {
-    if (await _confirmDiscard()) _show(Molecule(), baseName: 'Untitled');
+    if (await _saveOrDiscardFirst()) _show(Molecule(), baseName: 'Untitled');
   }
 
   Future<void> _open() async {
-    if (!await _confirmDiscard()) return;
+    if (!await _saveOrDiscardFirst()) return;
     final file = await openFile(acceptedTypeGroups: _openTypes);
     if (file == null) return;
     final format = FileFormat.forPath(file.path);
@@ -880,26 +884,20 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<bool> _confirmDiscard() async {
+  /// Before New or Open replaces a drawing with unsaved changes: Save,
+  /// Don't Save or Cancel, as when closing. Returns whether to go on, which
+  /// a cancelled or failed save doesn't.
+  Future<bool> _saveOrDiscardFirst() async {
     if (!_hasUnsavedChanges) return true;
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard unsaved changes?'),
-        content: Text('$_fileName has changes that haven\'t been saved.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
+    final choice = await _askToSave(
+      'Save changes first?',
+      '$_fileName has changes that haven\'t been saved.',
     );
-    return discard ?? false;
+    return switch (choice) {
+      _UnsavedChoice.save => await _save(),
+      _UnsavedChoice.discard => true,
+      _UnsavedChoice.cancel || null => false,
+    };
   }
 
   void _showMessage(String message) {
@@ -1136,7 +1134,7 @@ final _elementKeys = {
   LogicalKeyboardKey.keyL: 'Cl',
 };
 
-enum _CloseChoice { save, discard, cancel }
+enum _UnsavedChoice { save, discard, cancel }
 
 /// Like a [SimpleDialog], but anchored at the top, so opening details only
 /// makes it grow downwards and every ⓘ stays where it was. When the options

@@ -1114,6 +1114,45 @@ void main() {
     expect(windowTitle, unsavedTitle);
   });
 
+  group('New with unsaved changes', () {
+    Future<void> chooseNew(WidgetTester tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New'));
+      await tester.pumpAndSettle();
+    }
+
+    DrawingCanvas canvas(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas));
+
+    testWidgets('offers Save, Don\'t Save and Cancel', (tester) async {
+      await chooseNew(tester);
+      expect(find.text('Save changes first?'), findsOneWidget);
+      for (final choice in ['Save', 'Don\'t Save', 'Cancel']) {
+        expect(find.widgetWithText(TextButton, choice), findsOneWidget);
+      }
+    });
+
+    testWidgets('Cancel keeps the drawing', (tester) async {
+      await chooseNew(tester);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(canvas(tester).editor.molecule.atoms, hasLength(1));
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('Don\'t Save starts a new drawing', (tester) async {
+      await chooseNew(tester);
+      await tester.tap(find.text('Don\'t Save'));
+      await tester.pumpAndSettle();
+      expect(canvas(tester).editor.molecule.atoms, isEmpty);
+      expect(windowTitle, savedTitle);
+    });
+  });
+
   testWidgets('the click that activates the window draws nothing', (
     tester,
   ) async {
