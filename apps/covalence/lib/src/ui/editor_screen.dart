@@ -476,7 +476,10 @@ class _EditorScreenState extends State<EditorScreen> {
         !keyboard.isMetaPressed;
     if (!drawingKey) return false;
     if (_elementKeys[event.logicalKey] case final symbol?) {
-      if (_editor.setHoveredElement(symbol)) {
+      // A selection wins over the atom under the pointer, which may be
+      // outside it.
+      if (_editor.setSelectedElement(symbol) ||
+          _editor.setHoveredElement(symbol)) {
         setState(() {});
         return true;
       }

@@ -110,6 +110,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
 - [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
+- [x] Element keys such as O or N change every selected atom at once, keeping their charges
 - [x] Bring to Front and Move to Back in the bond's popup, for a bond crossing others; otherwise the bond drawn later is in front
 - [x] 1,5-Cyclooctadiene template redrawn with both double bonds upright on the right, one behind the other, and mirrored too
 - [x] Delete a selection with its trash can, Delete or Backspace; nudge it with the arrow keys; Esc drops a drag in progress, then clears the selection; undo and redo keep it

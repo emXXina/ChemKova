@@ -434,6 +434,20 @@ final class Editor {
     return true;
   }
 
+  /// Changes every selected atom to the element [symbol], as typing it as
+  /// each one's label would, in one undo step. Returns whether anything was
+  /// selected.
+  bool setSelectedElement(String symbol) {
+    final ids = selectedAtomIds;
+    if (ids.isEmpty) return false;
+    final before = _molecule;
+    for (final id in ids) {
+      _applyLabel(id, symbol, keepCharge: true);
+    }
+    _recordChangeFrom(before);
+    return true;
+  }
+
   /// Adds [change] to the charge of the atom under the pointer, or of the
   /// charge under it. Returns whether there was one.
   bool changeHoveredCharge(int change) {

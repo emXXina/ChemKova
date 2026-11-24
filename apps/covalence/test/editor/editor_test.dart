@@ -773,6 +773,39 @@ void main() {
 
       expect(editor.molecule, same(before));
     });
+
+    test('changes every selected atom, keeping charges, in one step', () {
+      final editor = Editor();
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      drag(
+        editor,
+        const Point2(modelBondLength, 0),
+        const Point2(2 * modelBondLength, 0),
+      );
+      editor.setCharge(1, -1);
+      final before = editor.molecule;
+      editor.selectAll();
+
+      expect(editor.setSelectedElement('O'), isTrue);
+
+      expect(
+        [for (final atom in editor.molecule.atoms.values) atom.element.symbol],
+        ['O', 'O', 'O'],
+      );
+      expect(editor.molecule.atoms[1]!.charge, -1);
+      expect(editor.selectedAtomIds, {0, 1, 2});
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('changes nothing for the selection without one', () {
+      final editor = Editor();
+      click(editor, origin);
+      final before = editor.molecule;
+      expect(editor.setSelectedElement('O'), isFalse);
+      expect(editor.molecule, same(before));
+    });
   });
 
   test('finds the atom or bond at a point', () {
