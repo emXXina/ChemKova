@@ -96,6 +96,7 @@ final class ExportLayout {
     AtomHighlightOp() ||
     BondHighlightOp() ||
     RingHighlightOp() ||
+    SelectionOp() ||
     HoverLabelOp() => false,
   };
 }

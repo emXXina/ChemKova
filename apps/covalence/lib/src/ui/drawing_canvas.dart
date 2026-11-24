@@ -138,6 +138,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedAtomId != null || _editedBondId != null || _editedRing != null;
 
   void _onHover(PointerHoverEvent event) {
+    _readModifiers();
     if (!_isEditing && _editor.hover(_toPage(event.localPosition))) {
       widget.onChanged();
     }
@@ -183,6 +184,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     _activePointer = event.pointer;
     _activeDevice = event.device;
+    _readModifiers();
     _editor.press(_toPage(event.localPosition));
     final atomId = _editor.pressedAtomId;
     final bondId = _editor.pressedBondId;
@@ -207,7 +209,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _startEditing(atomId!);
       return;
     }
-    final ring = atomId == null && bondId == null
+    final ring =
+        atomId == null && bondId == null && !_editor.pressActsOnSelection
         ? _editor.ringInsideAt(_toPage(event.localPosition))
         : null;
     if (atomId != null || bondId != null || ring != null) {
@@ -257,8 +260,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
   }
 
+  /// Shift adds to the selection and turns snapping off, for bonds,
+  /// templates and selections. It's read with each pointer event, and
+  /// `EditorScreen` updates it when Shift alone is pressed or let go.
+  void _readModifiers() {
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    _editor
+      ..extendsSelection = shift
+      ..snaps = !shift;
+  }
+
   void _onMove(PointerMoveEvent event) {
     if (event.pointer != _activePointer) return;
+    _readModifiers();
     _editor.move(_toPage(event.localPosition));
     widget.onChanged();
   }
@@ -273,7 +287,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final wasClick = !_editor.isDragging && _editor.hasPress;
     final position = _toPage(event.localPosition);
     final clickedRing =
-        wasClick && clickedAtomId == null && clickedBondId == null
+        wasClick &&
+            clickedAtomId == null &&
+            clickedBondId == null &&
+            !_editor.pressActsOnSelection
         ? _editor.ringInsideAt(position)
         : null;
     _editor.release(position);
@@ -294,13 +311,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// While a number key holds a ring, or one is dragged from the Templates
-  /// panel, the wheel turns it.
+  /// panel, the wheel turns it, and over the selection it turns that.
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
       // Down turns clockwise, like a dial under the finger.
       final steps = (event as PointerScrollEvent).scrollDelta.dy > 0 ? -1 : 1;
-      if (_editor.turnHeldRing(steps) || _editor.turnDraggedRing(steps)) {
+      if (_editor.turnHeldRing(steps) ||
+          _editor.turnDraggedRing(steps) ||
+          _editor.turnSelectionAt(_toPage(event.localPosition), steps)) {
         widget.onChanged();
       }
     });
@@ -330,6 +349,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editedAtomId != null) _applyLabel();
     if (_editedBondId != null) _stopEditing();
     widget.ringDragOverCanvas.value = true;
+    _readModifiers();
     _editor.dragRing(details.data, _toPage(box.globalToLocal(details.offset)));
     widget.onChanged();
   }
@@ -349,7 +369,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _startEditing(int atomId) {
     if (!mounted) return;
-    _editor.hover(null);
+    _editor
+      ..hover(null)
+      ..clearSelection();
     final text = _editor.labelText(atomId);
     _labelController.value = TextEditingValue(
       text: text,
@@ -361,14 +383,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _startEditingBond(int bondId) {
     if (!mounted) return;
-    _editor.hover(null);
+    _editor
+      ..hover(null)
+      ..clearSelection();
     setState(() => _editedBondId = bondId);
     widget.onChanged();
   }
 
   void _startEditingRing(List<int> ring) {
     if (!mounted) return;
-    _editor.hover(null);
+    _editor
+      ..hover(null)
+      ..clearSelection();
     setState(() => _editedRing = ring);
     widget.onChanged();
   }
@@ -430,6 +456,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _deleteSelection() {
+    _editor.deleteSelection();
+    widget.onChanged();
+  }
+
   void _deleteBond(int bondId) {
     _editor.deleteBond(bondId);
     _stopEditing();
@@ -470,6 +501,27 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final editedAtomId = _editedAtomId;
     final editedBondId = _editedBondId;
     final editedRing = _editedRing;
+    final selectionBounds = _isEditing || _editor.hasPress
+        ? null
+        : _editor.selectionBounds;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Templates and dragged selections stay on it, and the rotation
+        // handle moves aside at its edges.
+        _editor.visiblePageSize = _toPage(
+          constraints.biggest.bottomRight(Offset.zero),
+        );
+        return _layers(editedAtomId, editedBondId, editedRing, selectionBounds);
+      },
+    );
+  }
+
+  Widget _layers(
+    int? editedAtomId,
+    int? editedBondId,
+    List<int>? editedRing,
+    ({Point2 topLeft, Point2 bottomRight})? selectionBounds,
+  ) {
     return Stack(
       children: [
         DragTarget<RingTemplate>(
@@ -478,6 +530,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           onAcceptWithDetails: _onRingDrop,
           builder: (context, candidates, rejected) => MouseRegion(
             onExit: _onExit,
+            cursor: switch (_editor.hoveredSelectionPart) {
+              SelectionPart.body => SystemMouseCursors.move,
+              // Windows has no grab cursor, but a hand for clicking.
+              SelectionPart.rotationHandle => SystemMouseCursors.click,
+              SelectionPart.none => MouseCursor.defer,
+            },
             child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerHover: _onHover,
@@ -514,9 +572,23 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ],
         if (editedBondId != null) _bondActions(editedBondId),
         if (editedRing != null) _ringActions(editedRing),
+        if (selectionBounds != null) _selectionActions(selectionBounds),
       ],
     );
   }
+
+  /// Below the selection, so it can be deleted without a keyboard. The
+  /// rotation handle is above it.
+  Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) =>
+      _actionBar(
+        Offset(
+              (bounds.topLeft.x + bounds.bottomRight.x) / 2,
+              bounds.bottomRight.y,
+            ) *
+            _pixelsPerPoint,
+        8,
+        [_deleteAction(_deleteSelection)],
+      );
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.

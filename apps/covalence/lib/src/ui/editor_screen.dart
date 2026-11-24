@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
-import 'package:covalence_core/covalence_core.dart' show Molecule, writeSmiles;
+import 'package:covalence_core/covalence_core.dart'
+    show Molecule, Point2, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -122,6 +123,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _undoShortcut: _undo,
     _redoShortcut: _redo,
     _redoAlternativeShortcut: _redo,
+    _selectAllShortcut: _selectAll,
     _deleteShortcut: _deleteHovered,
     _backspaceShortcut: _deleteHovered,
   };
@@ -132,6 +134,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _undoShortcut,
     _redoShortcut,
     _redoAlternativeShortcut,
+    _selectAllShortcut,
     _deleteShortcut,
     _backspaceShortcut,
   };
@@ -423,6 +426,24 @@ class _EditorScreenState extends State<EditorScreen> {
       _editor.releaseRingKey();
       return true;
     }
+    if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
+        event.logicalKey == LogicalKeyboardKey.shiftRight) {
+      // Shows a dragged selection with or without snapping at once, without
+      // waiting for the pointer to move.
+      final snaps = !HardwareKeyboard.instance.isShiftPressed;
+      if (_editor.snaps != snaps) setState(() => _editor.snaps = snaps);
+      return false;
+    }
+    if (_nudges[event.logicalKey] case final offset?
+        when event is! KeyUpEvent &&
+            !_isTyping &&
+            !_menuOpen &&
+            ModalRoute.of(context)?.isCurrent != false) {
+      if (_editor.nudgeSelection(offset)) {
+        setState(() {});
+        return true;
+      }
+    }
     if (event is! KeyDownEvent) return false;
     // Dialogs on top, such as "Discard unsaved changes?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
@@ -433,6 +454,19 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
+    if (event.logicalKey == LogicalKeyboardKey.escape && !_isTyping) {
+      // Drops what's being dragged, such as a bond or a moved selection,
+      // leaving the drawing as it was, and otherwise the selection.
+      if (_editor.hasPress) {
+        setState(_editor.cancel);
+        return true;
+      }
+      if (_editor.clearSelection()) {
+        setState(() {});
+        return true;
+      }
+    }
+
     final keyboard = HardwareKeyboard.instance;
     final drawingKey =
         !_isTyping &&
@@ -462,6 +496,15 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     return false;
   }
+
+  /// The arrow keys move the selection by a point on the page, and repeat
+  /// while held.
+  static final _nudges = {
+    LogicalKeyboardKey.arrowLeft: const Point2(-1, 0),
+    LogicalKeyboardKey.arrowRight: const Point2(1, 0),
+    LogicalKeyboardKey.arrowUp: const Point2(0, -1),
+    LogicalKeyboardKey.arrowDown: const Point2(0, 1),
+  };
 
   /// + and − change the charge of the atom under the pointer, whichever key
   /// types them on the keyboard's layout, and on the number pad.
@@ -521,6 +564,8 @@ class _EditorScreenState extends State<EditorScreen> {
   void _undo() => setState(_editor.undo);
 
   void _redo() => setState(_editor.redo);
+
+  void _selectAll() => setState(_editor.selectAll);
 
   void _deleteHovered() {
     if (_canvasKey.currentState?.deleteEdited() ?? false) return;
@@ -1016,6 +1061,10 @@ const _saveAsShortcut = SingleActivator(
 );
 const _undoShortcut = SingleActivator(LogicalKeyboardKey.keyZ, control: true);
 const _redoShortcut = SingleActivator(LogicalKeyboardKey.keyY, control: true);
+const _selectAllShortcut = SingleActivator(
+  LogicalKeyboardKey.keyA,
+  control: true,
+);
 const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
 const _backspaceShortcut = SingleActivator(LogicalKeyboardKey.backspace);
 const _redoAlternativeShortcut = SingleActivator(

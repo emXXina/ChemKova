@@ -10,6 +10,7 @@ import 'drawing.dart';
 import 'geometry.dart';
 import 'renderer.dart';
 import 'ring_template.dart';
+import 'snapping.dart';
 import 'warnings.dart';
 
 /// Draws atoms and bonds from press, move and release events, so mouse, pen
@@ -18,6 +19,7 @@ final class Editor {
   static const _atomHitRadius = 0.3 * modelBondLength;
   static const _bondHitDistance = 0.2 * modelBondLength;
   static const _dragThreshold = 0.25 * modelBondLength;
+
   static const _angleStep = math.pi / 6;
   static final _carbon = ChemicalElement.parse('C');
 
@@ -52,6 +54,51 @@ final class Editor {
   double _ringDragRotation = 0;
   int _ringDragShift = 0;
 
+  /// The selected atoms. A bond counts as selected when both its atoms are.
+  var _selection = <int>{};
+
+  /// What the last wheel turn or arrow key nudge of the selection made, and
+  /// the point a turn turned around, so further ones join its undo step and
+  /// turns keep that point.
+  ({Molecule after, Point2? centre})? _selectionStep;
+
+  SelectionPart _hoveredSelectionPart = SelectionPart.none;
+
+  /// Whether what's drawn or placed snaps: bonds being drawn to 30° steps
+  /// and onto atoms where they end, templates and dragged selections onto
+  /// atoms and bonds, and the rotation handle to steps of [ringTurnStep].
+  /// The UI turns this off while Shift is held. Changing it updates a bond
+  /// being drawn, a selection being dragged and a ring held by its key at
+  /// once.
+  bool get snaps => _snaps;
+  var _snaps = true;
+
+  set snaps(bool snaps) {
+    if (snaps == _snaps) return;
+    _snaps = snaps;
+    if (_gesture?.lastPosition case final position?) move(position);
+    if (_gesture == null && _ringKeyHeld) {
+      if (_hoverPosition case final position?) _moveHeldRing(position);
+    }
+  }
+
+  /// Whether presses add to the selection instead of replacing it, as while
+  /// Shift is held: a click on an atom or bond adds it, or takes it out if
+  /// it's selected, and a drag from empty space adds what it encloses.
+  bool extendsSelection = false;
+
+  /// The size of the page in view, in points, so a dragged selection stays
+  /// on it, below the menus and panels around it. Null for no limit.
+  Point2? visiblePageSize;
+
+  /// The part of the selection under the pointer, or being dragged, for the
+  /// pointer's shape.
+  SelectionPart get hoveredSelectionPart => switch (_gesture?.kind) {
+    _PressKind.selection => SelectionPart.body,
+    _PressKind.rotationHandle => SelectionPart.rotationHandle,
+    _PressKind.item || null => _hoveredSelectionPart,
+  };
+
   /// Earlier drawings, most recent last. Molecules are immutable, so keeping
   /// them is cheap and needs no undo code for each kind of edit.
   final _undoStack = <Molecule>[];
@@ -84,6 +131,8 @@ final class Editor {
     return true;
   }
 
+  /// Keeps the selection, so undoing a move leaves the same atoms selected
+  /// where they were; atoms that undo removes drop out of it.
   void _restore(Molecule molecule) {
     _molecule = molecule;
     _gesture = null;
@@ -93,6 +142,7 @@ final class Editor {
   }
 
   void _clearHover() {
+    _hoveredSelectionPart = SelectionPart.none;
     _hoveredAtomId = null;
     _hoveredBondId = null;
     _hoveredChargeAtomId = null;
@@ -139,8 +189,9 @@ final class Editor {
     final previewLabel = atomId != null && atomLabel(_molecule, atomId) == null
         ? fullLabel(_molecule, atomId)
         : null;
+    final pending = _pendingMolecule();
     final ops = [
-      for (final op in _render(_pendingMolecule()))
+      for (final op in _render(pending))
         // A charge beside a bare atom moves out of the way of its preview.
         if (op is ChargeOp && previewLabel != null && op.atomId == atomId)
           op.withLabel(previewLabel)
@@ -148,6 +199,7 @@ final class Editor {
           op,
     ];
     return [
+      ..._selectionOps(pending),
       if (ring != null && isRing(_molecule, ring))
         ringHighlight(_molecule, ring),
       if (atomId != null && previewLabel == null)
@@ -223,16 +275,31 @@ final class Editor {
 
   bool get hasPress => _gesture != null;
 
-  bool get isDragging => _gesture?.end != null || _gesture?.chargeAngle != null;
+  bool get isDragging => _gesture?.isDragging ?? false;
 
   /// The atom under the current press, until the press turns into a drag.
   int? get pressedAtomId {
     final gesture = _gesture;
-    return gesture == null || gesture.end != null ? null : gesture.atomId;
+    return gesture == null || gesture.isDragging ? null : gesture.atomId;
   }
 
-  /// The bond under the current press. Moving away from it ends the press.
-  int? get pressedBondId => _gesture?.bondId;
+  /// The bond under the current press, until the press turns into a drag.
+  /// Moving away from an unselected bond ends the press.
+  int? get pressedBondId {
+    final gesture = _gesture;
+    return gesture == null || gesture.isDragging ? null : gesture.bondId;
+  }
+
+  /// Whether a click with the current press is about the selection: it only
+  /// clears it, or, on its rotation handle, does nothing. Such a click opens
+  /// no popup.
+  bool get pressActsOnSelection {
+    final gesture = _gesture;
+    return gesture != null &&
+        (gesture.clearedSelection ||
+            gesture.extending ||
+            gesture.kind != _PressKind.item);
+  }
 
   /// Tracks the atom or bond under a pointer that isn't pressed, or none for
   /// null. Returns whether that changed.
@@ -245,18 +312,31 @@ final class Editor {
       return _moveHeldRing(pagePosition);
     }
     List<int>? ring;
+    var part = SelectionPart.none;
     if (pagePosition != null && _gesture == null) {
       (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
-      if (atomId == null && bondId == null && chargeAtomId == null) {
+      part = _selectionPartAt(pagePosition, atomId, bondId, chargeAtomId);
+      if (part == SelectionPart.rotationHandle) {
+        atomId = null;
+        bondId = null;
+        chargeAtomId = null;
+      } else if (part == SelectionPart.none &&
+          atomId == null &&
+          bondId == null &&
+          chargeAtomId == null) {
+        // Inside a selection, a click only clears it, so the ring's popup
+        // isn't offered there.
         ring = ringAt(_molecule, pageToModel(pagePosition));
       }
     }
     if (atomId == _hoveredAtomId &&
         bondId == _hoveredBondId &&
         chargeAtomId == _hoveredChargeAtomId &&
+        part == _hoveredSelectionPart &&
         _sameRing(ring, _hoveredRing)) {
       return false;
     }
+    _hoveredSelectionPart = part;
     _hoveredAtomId = atomId;
     _hoveredBondId = bondId;
     _hoveredChargeAtomId = chargeAtomId;
@@ -322,6 +402,7 @@ final class Editor {
   /// Deletes the atom, bond or charge under the pointer. Returns whether
   /// there was one.
   bool deleteHovered() {
+    if (deleteSelection()) return true;
     if (_hoveredChargeAtomId case final atomId?) {
       setCharge(atomId, 0);
       _clearHover();
@@ -385,9 +466,16 @@ final class Editor {
     );
   }
 
-  static Atom _copyAtom(Atom atom, {int? charge, double? chargeAngle}) => Atom(
+  /// Takes [chargeAngle] as given, so null forgets where the charge was
+  /// turned to.
+  static Atom _copyAtom(
+    Atom atom, {
+    int? charge,
+    double? chargeAngle,
+    Point2? position,
+  }) => Atom(
     atom.element,
-    position: atom.position,
+    position: position ?? atom.position,
     charge: charge ?? atom.charge,
     isotope: atom.isotope,
     radical: atom.radical,
@@ -572,25 +660,70 @@ final class Editor {
       a.alias == b.alias &&
       a.chargeAngle == b.chargeAngle;
 
+  /// A press on the selection moves it, and one on its rotation handle
+  /// turns it. Any other press clears it, unless [extendsSelection], and a
+  /// click then does nothing else, while a drag draws as usual.
   void press(Point2 pagePosition) {
     _clearHover();
     _ringKeyHeld = false;
     final position = pageToModel(pagePosition);
     final (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
+    switch (_selectionPartAt(pagePosition, atomId, bondId, chargeAtomId)) {
+      case SelectionPart.rotationHandle:
+        _gesture = _Gesture(
+          position,
+          null,
+          null,
+          kind: _PressKind.rotationHandle,
+          centre: _selectionCentre(),
+        );
+        return;
+      case SelectionPart.body:
+        _gesture = _Gesture(
+          position,
+          atomId,
+          bondId,
+          kind: _PressKind.selection,
+          extending: extendsSelection,
+        );
+        return;
+      case SelectionPart.none:
+    }
+    final extending = extendsSelection;
+    final clearedSelection = !extending && clearSelection();
     if (chargeAtomId != null) {
-      _gesture = _Gesture(position, null, null, chargeAtomId: chargeAtomId);
+      _gesture = _Gesture(
+        position,
+        null,
+        null,
+        chargeAtomId: chargeAtomId,
+        clearedSelection: clearedSelection,
+        extending: extending,
+      );
       return;
     }
-    _gesture = _Gesture(position, atomId, bondId);
+    _gesture = _Gesture(
+      position,
+      atomId,
+      bondId,
+      clearedSelection: clearedSelection,
+      extending: extending,
+    );
   }
 
   void move(Point2 pagePosition) {
     final gesture = _gesture;
     if (gesture == null) return;
+    gesture.lastPosition = pagePosition;
     final position = pageToModel(pagePosition);
-    if (gesture.end == null &&
-        gesture.chargeAngle == null &&
+    if (!gesture.isDragging &&
         position.distanceTo(gesture.pressedAt) < _dragThreshold) {
+      return;
+    }
+    // From empty space, a drag selects what it encloses; only one from an
+    // atom draws a bond.
+    if (gesture.kind != _PressKind.item || gesture.pressesNothing) {
+      gesture.current = position;
       return;
     }
     if (gesture.chargeAtomId case final atomId?) {
@@ -614,9 +747,12 @@ final class Editor {
       return;
     }
     final start = _startOf(gesture);
-    final angle = ((position - start).angle / _angleStep).round() * _angleStep;
+    final pointing = (position - start).angle;
+    final angle = snaps
+        ? (pointing / _angleStep).round() * _angleStep
+        : pointing;
     final end = start + unitAt(angle) * modelBondLength;
-    final snappedId = _atomAt(end, excluding: gesture.atomId);
+    final snappedId = snaps ? _atomAt(end, excluding: gesture.atomId) : null;
     gesture
       ..end = snappedId == null ? end : _molecule.atoms[snappedId]!.position
       ..endAtomId = snappedId;
@@ -629,6 +765,36 @@ final class Editor {
     if (gesture == null) return;
 
     final before = _molecule;
+    final current = gesture.current;
+    if (gesture.kind != _PressKind.item) {
+      if (current != null) {
+        final moved = _withSelectionTransformed(_molecule, gesture);
+        final selected = _selectedIn(moved);
+        final landings = _landings(moved, selected);
+        _molecule = _merged(moved, landings);
+        _selection = {
+          ...selected.difference(landings.keys.toSet()),
+          ...landings.values,
+        };
+        _recordChangeFrom(before);
+      } else if (gesture.kind == _PressKind.selection) {
+        if (gesture.extending) {
+          _toggleSelected(gesture.atomId, gesture.bondId);
+        } else {
+          _selection = {};
+        }
+      }
+      return;
+    }
+    if (current != null) {
+      _selection = _enclosed(_molecule, gesture, current);
+      return;
+    }
+    if (!gesture.isDragging && gesture.extending) {
+      _toggleSelected(gesture.atomId ?? gesture.chargeAtomId, gesture.bondId);
+      return;
+    }
+    if (gesture.clearedSelection && !gesture.isDragging) return;
     final end = gesture.end;
     final atomId = gesture.atomId;
     final bondId = gesture.bondId;
@@ -653,6 +819,7 @@ final class Editor {
   /// undo history.
   void load(Molecule molecule) {
     _restore(molecule);
+    _selection = {};
     _undoStack.clear();
     _redoStack.clear();
   }
@@ -929,31 +1096,54 @@ final class Editor {
   /// The atom or bond under the pointer, or else what [template] around it
   /// comes close to, so it joins the drawing at the usual angles and bond
   /// lengths. A conformation goes around the pointer, sharing at most an
-  /// atom.
+  /// atom. Without [snaps], it goes around the pointer, joining only atoms
+  /// its corners land right on. In space, it stays on the page in view, as
+  /// a dragged selection does.
   RingTarget _ringTargetAt(
     Point2 pagePosition,
     RingTemplate template, {
     double rotation = 0,
   }) {
-    final (:atomId, :bondId) = itemAt(pagePosition);
     final position = pageToModel(pagePosition);
-    if (template.conformation != null) {
-      return snapConformationTarget(
+    final RingTarget target;
+    if (!snaps) {
+      target = RingTarget.space(position);
+    } else if (template.conformation != null) {
+      target = snapConformationTarget(
         _molecule,
         template,
         position,
         rotation: rotation,
-        atomId: atomId,
+        atomId: itemAt(pagePosition).atomId,
+      );
+    } else {
+      final (:atomId, :bondId) = itemAt(pagePosition);
+      if (atomId != null) return RingTarget.atom(atomId);
+      if (bondId != null) return RingTarget.bond(bondId, side: position);
+      target = snapRingTarget(
+        _molecule,
+        template.size,
+        position,
+        rotation: rotation,
       );
     }
-    if (atomId != null) return RingTarget.atom(atomId);
-    if (bondId != null) return RingTarget.bond(bondId, side: position);
-    return snapRingTarget(
-      _molecule,
-      template.size,
-      position,
-      rotation: rotation,
-    );
+    final centre = target.centre;
+    final size = visiblePageSize;
+    if (centre == null ||
+        size == null ||
+        target.atomId != null ||
+        target.bondId != null) {
+      return target;
+    }
+    final page = modelToPage(centre);
+    final reach =
+        modelToPage(Point2(template.radius, 0)).x +
+        HighlightLayout.unlabelledHalfSize;
+    final shift = shiftIntoView((
+      topLeft: page - Point2(reach, reach),
+      bottomRight: page + Point2(reach, reach),
+    ), size);
+    return RingTarget.space(pageToModel(page + shift));
   }
 
   /// Whether none of [ring]'s bonds is double.
@@ -986,10 +1176,589 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// The selected atoms that are still in the drawing.
+  Set<int> get selectedAtomIds => _selectedIn(_molecule);
+
+  Set<int> _selectedIn(Molecule molecule) => {
+    for (final id in _selection)
+      if (molecule.atoms.containsKey(id)) id,
+  };
+
+  /// Selects every atom and bond. Returns whether there are any.
+  bool selectAll() {
+    _selection = _molecule.atoms.keys.toSet();
+    _clearHoverIds();
+    return _selection.isNotEmpty;
+  }
+
+  /// Returns whether anything was selected.
+  bool clearSelection() {
+    final hadSelection = selectedAtomIds.isNotEmpty;
+    _selection = {};
+    _hoveredSelectionPart = SelectionPart.none;
+    return hadSelection;
+  }
+
+  /// Deletes the selected atoms with their bonds. Neighbours outside the
+  /// selection stay, as when deleting a single atom. Returns whether
+  /// anything was selected.
+  bool deleteSelection() {
+    final ids = selectedAtomIds;
+    if (ids.isEmpty) return false;
+    final before = _molecule;
+    for (final id in ids) {
+      _molecule = _molecule.removeAtom(id);
+    }
+    _selection = {};
+    _clearHover();
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// The box around the selected atoms and their labels on the page, or
+  /// null when nothing is selected.
+  ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
+      _boundsOf(_molecule, selectedAtomIds);
+
+  static ({Point2 topLeft, Point2 bottomRight})? _boundsOf(
+    Molecule molecule,
+    Set<int> ids,
+  ) {
+    if (ids.isEmpty) return null;
+    var left = double.infinity;
+    var top = double.infinity;
+    var right = double.negativeInfinity;
+    var bottom = double.negativeInfinity;
+    const half = Point2(
+      HighlightLayout.unlabelledHalfSize,
+      HighlightLayout.unlabelledHalfSize,
+    );
+    for (final id in ids) {
+      final position = modelToPage(molecule.atoms[id]!.position);
+      final (topLeft, bottomRight) = switch (atomLabel(molecule, id)) {
+        null => (position - half, position + half),
+        final label => estimateLabelBounds(label),
+      };
+      left = math.min(left, topLeft.x);
+      top = math.min(top, topLeft.y);
+      right = math.max(right, bottomRight.x);
+      bottom = math.max(bottom, bottomRight.y);
+    }
+    const padding = HighlightLayout.padding;
+    return (
+      topLeft: Point2(left - padding, top - padding),
+      bottomRight: Point2(right + padding, bottom + padding),
+    );
+  }
+
+  /// How far above the selection its rotation handle sits, and how close to
+  /// it a press grabs it, in points.
+  static const _handleDistance = RotationHandleOp.radius + 4;
+  static const _handleGrabRadius = RotationHandleOp.radius + 2;
+
+  /// Above the middle of the selection, or where that's off the page in
+  /// view, such as at its top edge, to its right, its left or below it.
+  RotationHandleOp? _rotationHandleOf(Molecule molecule, Set<int> ids) {
+    final bounds = _boundsOf(molecule, ids);
+    if (bounds == null) return null;
+    final (:topLeft, :bottomRight) = bounds;
+    final middle = (topLeft + bottomRight) * 0.5;
+    final places = [
+      Point2(middle.x, topLeft.y - _handleDistance),
+      Point2(bottomRight.x + _handleDistance, middle.y),
+      Point2(topLeft.x - _handleDistance, middle.y),
+      Point2(middle.x, bottomRight.y + _handleDistance),
+    ];
+    final size = visiblePageSize;
+    const radius = RotationHandleOp.radius;
+    bool inView(Point2 place) =>
+        size == null ||
+        (place.x >= radius &&
+            place.y >= radius &&
+            place.x <= size.x - radius &&
+            place.y <= size.y - radius);
+    return RotationHandleOp(
+      places.firstWhere(inView, orElse: () => places.first),
+    );
+  }
+
+  /// The middle of [selectionBounds], in molfile coordinates.
+  Point2? _selectionCentre() {
+    final bounds = selectionBounds;
+    if (bounds == null) return null;
+    return pageToModel((bounds.topLeft + bounds.bottomRight) * 0.5);
+  }
+
+  /// Selected atoms and bonds count as the selection, and so does empty
+  /// space inside its box, so it can be dragged from anywhere inside.
+  /// Charges don't, so they can still be dragged around their atoms.
+  SelectionPart _selectionPartAt(
+    Point2 pagePosition,
+    int? atomId,
+    int? bondId,
+    int? chargeAtomId,
+  ) {
+    final selected = selectedAtomIds;
+    final handle = _rotationHandleOf(_molecule, selected);
+    if (handle == null) return SelectionPart.none;
+    if (pagePosition.distanceTo(handle.centre) <= _handleGrabRadius) {
+      return SelectionPart.rotationHandle;
+    }
+    if (chargeAtomId != null) return SelectionPart.none;
+    final bool onSelection;
+    if (atomId != null) {
+      onSelection = selected.contains(atomId);
+    } else if (bondId != null) {
+      final bond = _molecule.bonds[bondId]!;
+      onSelection =
+          selected.contains(bond.begin) && selected.contains(bond.end);
+    } else {
+      final bounds = selectionBounds!;
+      onSelection =
+          pagePosition.x >= bounds.topLeft.x &&
+          pagePosition.x <= bounds.bottomRight.x &&
+          pagePosition.y >= bounds.topLeft.y &&
+          pagePosition.y <= bounds.bottomRight.y;
+    }
+    return onSelection ? SelectionPart.body : SelectionPart.none;
+  }
+
+  /// The atoms inside the rectangle with corners [a] and [b], in molfile
+  /// coordinates.
+  static Set<int> _atomsIn(Molecule molecule, Point2 a, Point2 b) {
+    final left = math.min(a.x, b.x);
+    final right = math.max(a.x, b.x);
+    final low = math.min(a.y, b.y);
+    final high = math.max(a.y, b.y);
+    return {
+      for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+        if (atom.position.x >= left &&
+            atom.position.x <= right &&
+            atom.position.y >= low &&
+            atom.position.y <= high)
+          id,
+    };
+  }
+
+  /// What the rectangle [gesture] drags to [current] selects: the atoms
+  /// inside, and with [_Gesture.extending] those selected already.
+  Set<int> _enclosed(Molecule molecule, _Gesture gesture, Point2 current) => {
+    if (gesture.extending) ..._selectedIn(molecule),
+    ..._atomsIn(molecule, gesture.pressedAt, current),
+  };
+
+  /// Adds [atomId], or both atoms of [bondId], to the selection, or takes
+  /// them out when they're all selected.
+  void _toggleSelected(int? atomId, int? bondId) {
+    final bond = _molecule.bonds[bondId];
+    final ids = {
+      if (atomId != null && _molecule.atoms.containsKey(atomId)) atomId,
+      if (atomId == null && bond != null) ...[bond.begin, bond.end],
+    };
+    if (ids.isEmpty) return;
+    final selected = selectedAtomIds;
+    _selection = selected.containsAll(ids)
+        ? selected.difference(ids)
+        : {...selected, ...ids};
+  }
+
+  /// Highlights the selection, or what the rectangle being dragged would
+  /// select, and draws the rotation handle.
+  List<DrawOp> _selectionOps(Molecule molecule) {
+    final gesture = _gesture;
+    final current = gesture?.current;
+    final box = gesture != null && current != null
+        ? gesture.kind == _PressKind.item
+              ? (gesture.pressedAt, current)
+              : null
+        : null;
+    final selected = box == null
+        ? _selectedIn(molecule)
+        : _enclosed(molecule, gesture!, box.$2);
+    final ops = <DrawOp>[
+      for (final id in selected)
+        SelectedAtomOp(atomHighlight(molecule, id).frame),
+      for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+        if (selected.contains(bond.begin) && selected.contains(bond.end))
+          _selectedBond(molecule, id),
+    ];
+    if (gesture != null && current != null && box == null) {
+      for (final target in _landings(molecule, selected).values) {
+        ops.add(atomHighlight(molecule, target));
+      }
+    }
+    if (box != null) {
+      final a = modelToPage(box.$1);
+      final b = modelToPage(box.$2);
+      ops.add(
+        SelectionBoxOp(
+          Point2(math.min(a.x, b.x), math.min(a.y, b.y)),
+          Point2(math.max(a.x, b.x), math.max(a.y, b.y)),
+        ),
+      );
+    } else if (gesture?.kind == _PressKind.rotationHandle) {
+      // Where it was before the drag, turned with the selection, so it
+      // stays under the pointer.
+      final (:move, :turn) = _selectionTransform(gesture!);
+      final handle = _rotationHandleOf(_molecule, _selectedIn(_molecule))!;
+      ops.add(
+        RotationHandleOp(
+          modelToPage(move(pageToModel(handle.centre))),
+          // Page y points down, so the turn goes the other way there.
+          angle: -turn,
+        ),
+      );
+    } else if (_rotationHandleOf(molecule, selected) case final handle?) {
+      final turn = gesture == null ? 0.0 : _selectionTransform(gesture).turn;
+      ops.add(RotationHandleOp(handle.centre, angle: -turn));
+    }
+    return ops;
+  }
+
+  /// The atoms outside the selection that selected atoms of [moved] landed
+  /// on, close enough to merge when dropped: for each selected atom the
+  /// nearest, and each only once, to the closest.
+  static Map<int, int> _landings(Molecule moved, Set<int> selected) {
+    final candidates = <({int id, int target, double distance})>[];
+    for (final id in selected) {
+      final position = moved.atoms[id]!.position;
+      for (final MapEntry(key: target, value: atom) in moved.atoms.entries) {
+        if (selected.contains(target)) continue;
+        final distance = atom.position.distanceTo(position);
+        if (distance <= mergeDistance) {
+          candidates.add((id: id, target: target, distance: distance));
+        }
+      }
+    }
+    candidates.sort((a, b) => a.distance.compareTo(b.distance));
+    final landings = <int, int>{};
+    final taken = <int>{};
+    for (final (:id, :target, distance: _) in candidates) {
+      if (landings.containsKey(id) || !taken.add(target)) continue;
+      landings[id] = target;
+    }
+    return landings;
+  }
+
+  /// Merges each landed atom into the one it landed on, which keeps its
+  /// place, and its element and label unless it's a plain carbon and the
+  /// landed one isn't, as when an OH is dropped onto a chain end. Bonds move
+  /// over to it, keeping their direction for wedges, except ones that would
+  /// join it to itself or double a bond it has.
+  static Molecule _merged(Molecule molecule, Map<int, int> landings) {
+    var result = molecule;
+    for (final MapEntry(key: id, value: target) in landings.entries) {
+      final atom = result.atoms[id]!;
+      final kept = result.atoms[target]!;
+      if (_isPlainCarbon(kept) && !_isPlainCarbon(atom)) {
+        result = result.replaceAtom(
+          target,
+          _copyAtom(
+            atom,
+            position: kept.position,
+            chargeAngle: atom.chargeAngle,
+          ),
+        );
+      }
+      final bonds = [
+        for (final bondId in result.bondIdsOf(id)) result.bonds[bondId]!,
+      ];
+      result = result.removeAtom(id);
+      for (final bond in bonds) {
+        final other = bond.otherAtom(id);
+        if (other == target || _bonded(result, target, other)) continue;
+        final (begin, end) = bond.begin == id
+            ? (target, other)
+            : (other, target);
+        result = result
+            .addBond(Bond(begin, end, order: bond.order, stereo: bond.stereo))
+            .$1;
+      }
+    }
+    return result;
+  }
+
+  static bool _bonded(Molecule molecule, int a, int b) =>
+      molecule.bondIdsOf(a).any((id) => molecule.bonds[id]!.otherAtom(a) == b);
+
+  /// From atom to atom, even at labels, so the band runs into the label's
+  /// highlight without a gap.
+  static SelectedBondOp _selectedBond(Molecule molecule, int bondId) {
+    final bond = molecule.bonds[bondId]!;
+    return SelectedBondOp(
+      modelToPage(molecule.atoms[bond.begin]!.position),
+      modelToPage(molecule.atoms[bond.end]!.position),
+      HighlightLayout.bandWidth,
+    );
+  }
+
+  Molecule _withSelectionTransformed(Molecule molecule, _Gesture gesture) {
+    final (:move, :turn) = _selectionTransform(gesture);
+    return _transformed(molecule, _selectedIn(molecule), move, turn);
+  }
+
+  /// How [gesture] moves the selected atoms, in molfile coordinates, and
+  /// how far it turns them, counterclockwise in radians. The rotation handle
+  /// turns in steps of [ringTurnStep], like the wheel. A dragged selection
+  /// turns by the wheel around what was grabbed, so that stays under the
+  /// pointer, and snaps as ring templates do, keeping bond lengths and
+  /// angles: onto a bond outside it that one of its bonds comes near, or
+  /// else so that its atom nearest to an atom outside it lands on it, or
+  /// else so that a bond joining it to the rest gets the usual length and
+  /// angle. It
+  /// stays on the page in view. Without [snaps], it neither snaps nor turns
+  /// in steps.
+  ({Point2 Function(Point2) move, double turn}) _selectionTransform(
+    _Gesture gesture,
+  ) {
+    final current = gesture.current;
+    if (current == null || gesture.kind == _PressKind.item) {
+      return (move: (point) => point, turn: 0);
+    }
+    if (gesture.kind == _PressKind.rotationHandle) {
+      final centre = gesture.centre!;
+      final angle =
+          (current - centre).angle - (gesture.pressedAt - centre).angle;
+      final turn = snaps
+          ? (angle / ringTurnStep).round() * ringTurnStep
+          : angle;
+      return _keptInView((
+        move: (point) => _turned(point, centre, turn),
+        turn: turn,
+      ));
+    }
+    final turn = gesture.wheelTurn;
+    final grabbed = _molecule.atoms[gesture.atomId]?.position;
+    final pivot = grabbed ?? gesture.pressedAt;
+    final offset = current - gesture.pressedAt;
+    Point2 placed(Point2 point) => _turned(point, pivot, turn) + offset;
+    if (!snaps) return _keptInView((move: placed, turn: turn));
+    if (_bondSnap(placed) case (:final move, turn: final extra)?) {
+      return _keptInView((move: move, turn: turn + extra));
+    }
+    final selected = selectedAtomIds;
+    final snap =
+        snapShift(_molecule, [
+          for (final id in selected) placed(_molecule.atoms[id]!.position),
+        ], excluding: selected) ??
+        _attachmentShift(placed, selected) ??
+        const Point2(0, 0);
+    return _keptInView((move: (point) => placed(point) + snap, turn: turn));
+  }
+
+  /// How far to shift the selection, once [placed], so a bond joining it to
+  /// an atom outside it gets the usual length and points in a 30° step from
+  /// that atom's other bonds, as a bond being drawn does: the bond whose end
+  /// comes nearest to such a place, within [snapDistance]. Null when none
+  /// does.
+  Point2? _attachmentShift(Point2 Function(Point2) placed, Set<int> selected) {
+    Point2? shift;
+    var nearest = snapDistance;
+    for (final bond in _molecule.bonds.values) {
+      final beginSelected = selected.contains(bond.begin);
+      if (beginSelected == selected.contains(bond.end)) continue;
+      final (inside, outside) = beginSelected
+          ? (bond.begin, bond.end)
+          : (bond.end, bond.begin);
+      final anchor = _molecule.atoms[outside]!.position;
+      final end = placed(_molecule.atoms[inside]!.position);
+      final pointing = end - anchor;
+      if (pointing.length == 0) continue;
+      // Measured from a bond that stays, so the angles fit drawings that
+      // aren't lined up with the page, such as ones from molfiles.
+      final reference =
+          _neighbours(outside)
+              .where((id) => !selected.contains(id))
+              .map((id) => (_molecule.atoms[id]!.position - anchor).angle)
+              .firstOrNull ??
+          0.0;
+      final angle =
+          reference +
+          ((pointing.angle - reference) / _angleStep).round() * _angleStep;
+      final target = anchor + unitAt(angle) * modelBondLength;
+      final distance = target.distanceTo(end);
+      if (distance < nearest) {
+        nearest = distance;
+        shift = target - end;
+      }
+    }
+    return shift;
+  }
+
+  /// Where the selection, once [placed], goes to lay one of its bonds onto
+  /// a bond outside it whose atoms its ends both come near, as a ring
+  /// template fuses onto a bond, and how much further that turns it: the
+  /// nearest such pair, or null when there's none.
+  ({Point2 Function(Point2) move, double turn})? _bondSnap(
+    Point2 Function(Point2) placed,
+  ) {
+    final selected = selectedAtomIds;
+    Point2 at(int id) => _molecule.atoms[id]!.position;
+    ({Point2 from, Point2 to, Point2 onto, Point2 ontoEnd})? best;
+    var bestDistance = double.infinity;
+    for (final bond in _molecule.bonds.values) {
+      if (!selected.contains(bond.begin) || !selected.contains(bond.end)) {
+        continue;
+      }
+      final from = placed(at(bond.begin));
+      final to = placed(at(bond.end));
+      for (final other in _molecule.bonds.values) {
+        if (selected.contains(other.begin) || selected.contains(other.end)) {
+          continue;
+        }
+        for (final (onto, ontoEnd) in [
+          (at(other.begin), at(other.end)),
+          (at(other.end), at(other.begin)),
+        ]) {
+          final near = from.distanceTo(onto);
+          final far = to.distanceTo(ontoEnd);
+          if (near < snapDistance &&
+              far < snapDistance &&
+              near + far < bestDistance) {
+            bestDistance = near + far;
+            best = (from: from, to: to, onto: onto, ontoEnd: ontoEnd);
+          }
+        }
+      }
+    }
+    if (best == null) return null;
+    final turn = (best.ontoEnd - best.onto).angle - (best.to - best.from).angle;
+    final shift = best.onto - best.from;
+    return (
+      move: (point) => _turned(placed(point), best!.from, turn) + shift,
+      turn: turn,
+    );
+  }
+
+  /// [placement] shifted as little as needed to keep the selection on the
+  /// page in view. The rotation handle moves aside at the edges instead.
+  ({Point2 Function(Point2) move, double turn}) _keptInView(
+    ({Point2 Function(Point2) move, double turn}) placement,
+  ) {
+    final size = visiblePageSize;
+    final selected = selectedAtomIds;
+    final bounds = size == null
+        ? null
+        : _boundsOf(
+            _transformed(_molecule, selected, placement.move, placement.turn),
+            selected,
+          );
+    if (size == null || bounds == null) return placement;
+    final shift = shiftIntoView(bounds, size);
+    if (shift.x == 0 && shift.y == 0) return placement;
+    final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
+    return (
+      move: (point) => placement.move(point) + delta,
+      turn: placement.turn,
+    );
+  }
+
+  static Point2 _turned(Point2 point, Point2 centre, double angle) {
+    final d = point - centre;
+    final cos = math.cos(angle);
+    final sin = math.sin(angle);
+    return Point2(
+      centre.x + d.x * cos - d.y * sin,
+      centre.y + d.x * sin + d.y * cos,
+    );
+  }
+
+  /// Charges turned by hand turn with their atoms; ones placed automatically
+  /// find their place again.
+  static Molecule _transformed(
+    Molecule molecule,
+    Set<int> ids,
+    Point2 Function(Point2) move,
+    double turn,
+  ) {
+    var result = molecule;
+    for (final id in ids) {
+      final atom = molecule.atoms[id]!;
+      final angle = atom.chargeAngle;
+      result = result.replaceAtom(
+        id,
+        _copyAtom(
+          atom,
+          position: move(atom.position),
+          chargeAngle: angle == null ? null : _degrees(angle, turn),
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// [degrees] turned by [turn] radians, between -180 and 180, in whole
+  /// degrees like charges dragged by hand.
+  static double _degrees(double degrees, double turn) {
+    final turned = (degrees + turn * 180 / math.pi) % 360;
+    return (turned > 180 ? turned - 360 : turned).roundToDouble();
+  }
+
+  /// Turns the selection by [steps] of [ringTurnStep], as the wheel turns a
+  /// ring, while [pagePosition] is on it. Turns in a row are one undo step
+  /// and keep the point they turn around, so turning back restores the
+  /// drawing. Returns whether it turned.
+  /// While the selection is dragged, it turns around what was grabbed, in
+  /// the same step as the drag, wherever the pointer is.
+  bool turnSelectionAt(Point2 pagePosition, int steps) {
+    if (steps == 0) return false;
+    if (_gesture case final gesture?) {
+      if (gesture.kind != _PressKind.selection) return false;
+      gesture
+        ..wheelTurn -= steps * ringTurnStep
+        ..current ??= gesture.pressedAt;
+      return true;
+    }
+    final (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
+    final part = _selectionPartAt(pagePosition, atomId, bondId, chargeAtomId);
+    if (part == SelectionPart.none) return false;
+    final last = _selectionStep;
+    final centre = last != null && identical(last.after, _molecule)
+        ? last.centre ?? _selectionCentre()!
+        : _selectionCentre()!;
+    final turn = -steps * ringTurnStep;
+    _stepSelection((point) => _turned(point, centre, turn), turn, centre);
+    return true;
+  }
+
+  /// Moves the selection by [pageOffset], such as a point for each press of
+  /// an arrow key, keeping it on the page in view. Presses in a row are one
+  /// undo step. Returns whether anything is selected.
+  bool nudgeSelection(Point2 pageOffset) {
+    if (_gesture != null || selectedAtomIds.isEmpty) return false;
+    final offset = pageToModel(pageOffset) - pageToModel(const Point2(0, 0));
+    _stepSelection((point) => point + offset, 0, null);
+    return true;
+  }
+
+  /// Applies a wheel turn or nudge of the selection, kept on the page in
+  /// view, joining the undo step of the one before it.
+  void _stepSelection(
+    Point2 Function(Point2) move,
+    double turn,
+    Point2? centre,
+  ) {
+    final last = _selectionStep;
+    final continues = last != null && identical(last.after, _molecule);
+    final placement = _keptInView((move: move, turn: turn));
+    final before = _molecule;
+    _molecule = _transformed(
+      _molecule,
+      selectedAtomIds,
+      placement.move,
+      placement.turn,
+    );
+    if (!continues) _recordChangeFrom(before);
+    _selectionStep = (after: _molecule, centre: centre);
+  }
+
   Molecule _pendingMolecule() {
     if (_ringDrag case final drag?) return _withDraggedRing(_molecule, drag);
     final gesture = _gesture;
     if (gesture == null) return _molecule;
+    if (gesture.kind != _PressKind.item) {
+      return _withSelectionTransformed(_molecule, gesture);
+    }
     if (gesture.chargeAtomId != null) return _pendingCharge(_molecule, gesture);
     final end = gesture.end;
     return end == null ? _molecule : _withBond(gesture, end);
@@ -1201,12 +1970,10 @@ final class Editor {
       ? (molecule, existing)
       : molecule.addAtom(_newCarbon(position));
 
-  static Molecule _connect(Molecule molecule, int a, int b) {
-    final bonded = molecule
-        .bondIdsOf(a)
-        .any((id) => molecule.bonds[id]!.otherAtom(a) == b);
-    return a == b || bonded ? molecule : molecule.addBond(Bond(a, b)).$1;
-  }
+  static Molecule _connect(Molecule molecule, int a, int b) =>
+      a == b || _bonded(molecule, a, b)
+      ? molecule
+      : molecule.addBond(Bond(a, b)).$1;
 }
 
 final class _PlacedRing {
@@ -1236,12 +2003,61 @@ final class _PlacedRing {
   );
 }
 
+/// Which part of the selection is at a point.
+enum SelectionPart { none, body, rotationHandle }
+
+enum _PressKind {
+  /// On an atom, bond or charge, or on empty space.
+  item,
+
+  /// On the selection, which a drag moves.
+  selection,
+
+  /// On the selection's rotation handle.
+  rotationHandle,
+}
+
 final class _Gesture {
-  _Gesture(this.pressedAt, this.atomId, this.bondId, {this.chargeAtomId});
+  _Gesture(
+    this.pressedAt,
+    this.atomId,
+    this.bondId, {
+    this.chargeAtomId,
+    this.kind = _PressKind.item,
+    this.clearedSelection = false,
+    this.extending = false,
+    this.centre,
+  });
 
   final Point2 pressedAt;
   final int? atomId;
   final int? bondId;
+  final _PressKind kind;
+
+  /// Whether the press cleared a selection, so a click does nothing else.
+  final bool clearedSelection;
+
+  /// Whether the press adds to the selection, as [Editor.extendsSelection].
+  final bool extending;
+
+  /// What a [_PressKind.rotationHandle] press turns the selection around.
+  final Point2? centre;
+
+  /// Where the pointer is, once a drag selects, moves or turns.
+  Point2? current;
+
+  /// Where the pointer last moved to, on the page, so the gesture can be
+  /// updated when [Editor.snaps] changes.
+  Point2? lastPosition;
+
+  /// How far the wheel turned the selection while it's dragged,
+  /// counterclockwise in radians.
+  double wheelTurn = 0;
+
+  bool get pressesNothing =>
+      atomId == null && bondId == null && chargeAtomId == null;
+
+  bool get isDragging => end != null || chargeAngle != null || current != null;
 
   /// The atom whose charge is pressed, to turn it around the atom.
   final int? chargeAtomId;

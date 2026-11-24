@@ -7,14 +7,15 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
+- [ ] Copy, cut and paste selections, within Covalence and between its windows
+- [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 - [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
-- [ ] Bonds snapped to 15° steps as well, half the 30° steps allowed now
+- [ ] Bonds snapped to 15° steps as well, half the 30° steps allowed now. A bond joining a dragged selection to the rest snaps to the same steps as drawing (`Editor._attachmentShift`), so it should follow
 - [ ] Save as a choice beside Cancel and Discard when New is chosen with unsaved changes
-- [ ] Select, move and rotate parts of a drawing. Selecting several atoms and bonds should allow deleting them all at once and moving them together
-- [ ] Zoom, and moving the canvas (panning) to see other parts of a drawing
+- [ ] Zoom, and moving the canvas (panning) to see other parts of a drawing. Dragged selections and templates, and the selection's rotation handle, stay inside the visible canvas now (`Editor.visiblePageSize`), which is right without panning; with panning, dragging something to the edge should probably scroll the canvas instead of stopping there, to be decided then
 - [ ] Free-text labels aligned by the direction of their bond instead of centred on the atom: when the bond goes to the right, the label sits to the left
 - [ ] While a label is typed, show subscript 1s that labels usually leave out, such as in BH1
 - [ ] Holding Delete or Backspace deletes every atom and bond the pointer passes over, like rubbing them out, in one undo step
@@ -28,7 +29,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] A gap in the back bond where two bonds cross
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
-- [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 - [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
 - [ ] Haworth projections: furanose and pyranose rings as templates, lying flat with a bold front edge and perspective bonds beside it, the ring oxygen at the back right, and substituents as straight lines up or down. SMILES reads the stereo from up and down: α or β at the anomeric carbon from its OH, and an unknown anomer for a wavy bond there. Uses the bold and perspective bonds
@@ -42,6 +42,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ### Interface
 
+- [ ] A way to add to the selection and take out of it on touch screens, the touch counterpart of Shift+click and Shift+drag with a keyboard
 - [ ] Show each ring template's key, 3 to 8, when hovering over it in the Templates panel, so the shortcuts are easy to discover
 - [ ] Rework the popup menus so they keep their shape instead of changing as options come and go, such as the ring popup offering only what the ring isn't yet, and try symbols for their commands, alongside or in place of text
 - [ ] A new drawing shouldn't be called "Untitled.covalence" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
@@ -68,7 +69,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ### Platforms and release
 
 - [ ] Touch support
-- [ ] Two-finger rotation on touch screens to turn a template while placing it, as the mouse wheel does with a number key held or while dragging
+- [ ] Two-finger rotation on touch screens to turn a template while placing it, as the mouse wheel does with a number key held or while dragging, and a selection the same way, as the wheel turns it
 - [ ] Platforms beyond Windows
 - [ ] Windows installer
 - [ ] Machine-wide default for Ask About Unsaved Changes When Closing (registry under `HKEY_LOCAL_MACHINE\Software\Covalence`), so IT can turn it on for lab PCs that wipe the user's profile, and with it the per-user setting, at logout
@@ -93,11 +94,22 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Molfiles have no bold or perspective bonds, so molfile exports write them as plain bonds.
 - Ring templates are carbon only; heterocycles such as pyridine or furan need their atoms relabelled after placing.
 - Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup, so an atom can't be placed there with a click; dragging from the inside still draws a bond.
+- Turning a selection with the mouse wheel doesn't merge atoms it turns onto, as dropping it does, so two atoms can end up on top of each other.
+- Dragging the charge of a selected atom clears the selection, because charges don't count as part of it.
+- The selection's box, and with it where its handle and popup go, is estimated from label sizes like hit testing, and leaves charges out.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Tuesday, 24 November 2026
+
+- [x] Select parts of a drawing by dragging a rectangle from empty space, adding to the selection with Shift, or everything with Ctrl+A, highlighted as one smooth light blue shape
+- [x] Move a selection by dragging it, snapping like ring templates onto nearby bonds and atoms and giving bonds to the rest of the drawing the usual length and angle; atoms dropped onto atoms merge with them, and the selection stays on the canvas
+- [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
+- [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
+- [x] Delete a selection with its trash can, Delete or Backspace; nudge it with the arrow keys; Esc drops a drag in progress, then clears the selection; undo and redo keep it
 
 ### Friday, 13 November 2026
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:covalence_core/covalence_core.dart' show Point2;
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +18,22 @@ class DrawingPainter extends CustomPainter {
   static final _warningFill = Paint()..color = warningBackground;
   static const _previewColor = covalenceGreen;
   static final _highlightFill = Paint()..color = hoverHighlight;
+  static final _selectionFill = Paint()..color = selectionHighlight;
+  static final _selectionBand = Paint()
+    ..color = selectionHighlight
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  static final _selectionBoxFill = Paint()
+    ..color = selectionHighlight.withValues(alpha: 0.35);
+  static final _selectionEdge = Paint()
+    ..color = selectionEdge
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.5;
+  static final _handleArrow = Paint()
+    ..color = selectionEdge
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.9;
+  static final _handleArrowHead = Paint()..color = selectionEdge;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -82,11 +100,72 @@ class DrawingPainter extends CustomPainter {
           );
         case BondWarningOp(:final from, :final to, :final width):
           _paintBand(canvas, from, to, width, _warningFill);
+        case SelectedAtomOp(:final frame) when frame.label == null:
+          canvas.drawCircle(
+            _offset(frame.position),
+            HighlightLayout.bandWidth / 2,
+            _selectionFill,
+          );
+        case SelectedAtomOp(:final frame):
+          // The hover highlight's frame, with corners as round as the bands'
+          // ends, which run into it from the atom's centre.
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              _labelBox(frame.label!).inflate(HighlightLayout.padding),
+              const Radius.circular(HighlightLayout.bandWidth / 2),
+            ),
+            _selectionFill,
+          );
+        case SelectedBondOp(:final from, :final to, :final width):
+          canvas.drawLine(
+            _offset(from),
+            _offset(to),
+            _selectionBand..strokeWidth = width,
+          );
+        case SelectionBoxOp(:final topLeft, :final bottomRight):
+          final rect = Rect.fromPoints(_offset(topLeft), _offset(bottomRight));
+          canvas
+            ..drawRect(rect, _selectionBoxFill)
+            ..drawRect(rect, _selectionEdge);
+        case RotationHandleOp(:final centre, :final angle):
+          _paintRotationHandle(canvas, _offset(centre), angle);
       }
     }
   }
 
   static Offset _offset(Point2 point) => Offset(point.x, point.y);
+
+  /// A curved arrow, a third of a circle with a head at both ends, as it
+  /// turns either way. The arc's circle sits lower, so the arrow itself is
+  /// centred on [centre].
+  static void _paintRotationHandle(Canvas canvas, Offset centre, double angle) {
+    const radius = RotationHandleOp.radius;
+    final down = Offset(-math.sin(angle), math.cos(angle));
+    final middle = centre + down * (0.75 * radius);
+    final start = angle - math.pi / 2 - math.pi / 3;
+    final end = start + 2 * math.pi / 3;
+    canvas.drawArc(
+      Rect.fromCircle(center: middle, radius: radius),
+      start,
+      end - start,
+      false,
+      _handleArrow,
+    );
+    // Clockwise along the arc at its end, and back at its start.
+    for (final (at, direction) in [(end, 1.0), (start, -1.0)]) {
+      final along = Offset(-math.sin(at), math.cos(at)) * direction;
+      final outwards = Offset(math.cos(at), math.sin(at));
+      final base = middle + outwards * radius;
+      canvas.drawPath(
+        Path()..addPolygon([
+          base + along * 2.2,
+          base + outwards * 1.5,
+          base - outwards * 1.5,
+        ], true),
+        _handleArrowHead,
+      );
+    }
+  }
 
   static void _paintFrame(Canvas canvas, AtomFrame frame, Paint fill) {
     final position = _offset(frame.position);

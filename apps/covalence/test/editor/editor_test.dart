@@ -84,12 +84,38 @@ void main() {
 
   test('drags snap to 30° steps at the standard bond length', () {
     final editor = Editor();
+    click(editor, origin);
 
     drag(editor, origin, const Point2(2, 0.3));
 
     expect(editor.molecule.bonds, hasLength(1));
     expectPoint(positionOf(editor, 0), origin);
     expectPoint(positionOf(editor, 1), const Point2(modelBondLength, 0));
+  });
+
+  test('without snapping, as with Shift, bonds point anywhere', () {
+    final editor = Editor()..snaps = false;
+    click(editor, origin);
+
+    drag(editor, origin, const Point2(2, 0.3));
+
+    expectPoint(
+      positionOf(editor, 1),
+      unitAt(math.atan2(0.3, 2)) * modelBondLength,
+    );
+  });
+
+  test('turning snapping off updates the bond being drawn at once', () {
+    final editor = Editor();
+    click(editor, origin);
+    editor
+      ..press(modelToPage(origin))
+      ..move(modelToPage(const Point2(2, 0.3)));
+
+    editor.snaps = false;
+    editor.release(modelToPage(const Point2(2, 0.3)));
+
+    expect(positionOf(editor, 1).y, greaterThan(0.1));
   });
 
   test('a short drag counts as a click', () {
@@ -452,12 +478,13 @@ void main() {
 
   test('shows the bond being dragged before it is added', () {
     final editor = Editor();
+    click(editor, origin);
 
     editor
       ..press(modelToPage(origin))
       ..move(modelToPage(const Point2(modelBondLength, 0)));
 
-    expect(editor.molecule.atoms, isEmpty);
+    expect(editor.molecule.atoms, hasLength(1));
     expect(editor.drawing.whereType<LineOp>(), hasLength(1));
     expect(editor.drawing.whereType<LabelOp>(), isEmpty);
   });
@@ -465,6 +492,7 @@ void main() {
   test('loading replaces the drawing and drops the bond being dragged', () {
     final editor = Editor();
     final loaded = Molecule(atoms: {0: Atom(ChemicalElement.parse('O'))});
+    click(editor, const Point2(5, 5));
     editor
       ..press(modelToPage(const Point2(5, 5)))
       ..move(modelToPage(const Point2(5 + modelBondLength, 5)));
@@ -477,14 +505,16 @@ void main() {
 
   test('cancelling drops the bond being dragged', () {
     final editor = Editor();
+    click(editor, origin);
+    final methane = editor.molecule;
 
     editor
       ..press(modelToPage(origin))
       ..move(modelToPage(const Point2(modelBondLength, 0)))
       ..cancel();
 
-    expect(editor.molecule.atoms, isEmpty);
-    expect(editor.drawing, isEmpty);
+    expect(editor.molecule, same(methane));
+    expect(editor.drawing.whereType<LineOp>(), isEmpty);
   });
 
   group('undo and redo', () {
@@ -890,6 +920,531 @@ void main() {
       editor.setBondOrder(0, BondOrder.single);
 
       expect(editor.molecule.bonds[0]!.stereo, BondStereo.none);
+    });
+  });
+
+  group('selection', () {
+    /// Ethane, with the second carbon up and to the right of the first, and
+    /// a lone carbon far below.
+    Editor ethaneAndMethane() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, const Point2(0, -6));
+      return editor;
+    }
+
+    void selectEthane(Editor editor) =>
+        drag(editor, const Point2(-1, -1), const Point2(3, 2));
+
+    Point2 pageCentreOfSelection(Editor editor) {
+      final bounds = editor.selectionBounds!;
+      return (bounds.topLeft + bounds.bottomRight) * 0.5;
+    }
+
+    test('a drag from empty space selects the atoms inside', () {
+      final editor = ethaneAndMethane();
+      final before = editor.molecule;
+
+      selectEthane(editor);
+
+      expect(editor.molecule, same(before));
+      expect(editor.selectedAtomIds, {0, 1});
+      expect(editor.drawing.whereType<SelectedAtomOp>(), hasLength(2));
+      expect(editor.drawing.whereType<SelectedBondOp>(), hasLength(1));
+      expect(editor.drawing.whereType<RotationHandleOp>(), hasLength(1));
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(2));
+    });
+
+    test('shows the rectangle and what it would select while dragging', () {
+      final editor = ethaneAndMethane();
+
+      editor
+        ..press(modelToPage(const Point2(-1, -1)))
+        ..move(modelToPage(const Point2(3, 2)));
+
+      expect(editor.drawing.whereType<SelectionBoxOp>(), hasLength(1));
+      expect(editor.drawing.whereType<SelectedAtomOp>(), hasLength(2));
+      expect(editor.drawing.whereType<LineOp>(), hasLength(1));
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
+    test('dragging a selected atom moves the selection in one step', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final before = editor.molecule;
+      final second = positionOf(editor, 1);
+
+      drag(editor, origin, const Point2(2, 1));
+
+      expectPoint(positionOf(editor, 0), const Point2(2, 1));
+      expectPoint(positionOf(editor, 1), second + const Point2(2, 1));
+      expectPoint(positionOf(editor, 2), const Point2(0, -6));
+      expect(editor.molecule.bonds, hasLength(1));
+      expect(editor.selectedAtomIds, {0, 1});
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('dragging from empty space inside its box moves it too', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final inside = editor.selectionBounds!.topLeft + const Point2(1, 1);
+      expect(editor.itemAt(inside), (atomId: null, bondId: null));
+
+      editor
+        ..press(inside)
+        ..move(inside + const Point2(30, 0))
+        ..release(inside + const Point2(30, 0));
+
+      expect(
+        positionOf(editor, 0).x,
+        closeTo(pageToModel(const Point2(30, 0)).x, 1e-9),
+      );
+    });
+
+    test('a click on the selection or away from it only clears it', () {
+      final editor = ethaneAndMethane();
+      final before = editor.molecule;
+
+      selectEthane(editor);
+      click(editor, origin);
+      expect(editor.selectedAtomIds, isEmpty);
+
+      selectEthane(editor);
+      click(editor, const Point2(10, 10));
+      expect(editor.selectedAtomIds, isEmpty);
+
+      selectEthane(editor);
+      click(editor, const Point2(0, -6));
+      expect(editor.selectedAtomIds, isEmpty);
+
+      expect(editor.molecule, same(before));
+    });
+
+    test('a drag from an atom outside it draws a bond and clears it', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+
+      drag(editor, const Point2(0, -6), const Point2(3, -6));
+
+      expect(editor.molecule.bonds, hasLength(2));
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
+    test('Delete deletes it in one step, keeping what is outside', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final before = editor.molecule;
+
+      expect(editor.deleteHovered(), isTrue);
+
+      expect(editor.molecule.atoms.keys, [2]);
+      expect(editor.selectedAtomIds, isEmpty);
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('Select All selects every atom, and clearing it changes nothing', () {
+      final editor = ethaneAndMethane();
+      final before = editor.molecule;
+
+      expect(editor.selectAll(), isTrue);
+      expect(editor.selectedAtomIds, {0, 1, 2});
+      expect(editor.clearSelection(), isTrue);
+      expect(editor.clearSelection(), isFalse);
+
+      expect(editor.molecule, same(before));
+      expect(Editor().selectAll(), isFalse);
+    });
+
+    test('the rotation handle turns it in 15° steps around its middle', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      final centre = pageToModel(pageCentreOfSelection(editor));
+      final first = positionOf(editor, 0);
+      final second = positionOf(editor, 1);
+
+      // The handle is straight above the middle; a quarter turn clockwise,
+      // and a little more, puts the pointer to its right.
+      editor
+        ..press(handle.centre)
+        ..move(modelToPage(centre + const Point2(3, -0.1)))
+        ..release(modelToPage(centre + const Point2(3, -0.1)));
+
+      Point2 turned(Point2 point) {
+        final d = point - centre;
+        return Point2(centre.x + d.y, centre.y - d.x);
+      }
+
+      expectPoint(positionOf(editor, 0), turned(first));
+      expectPoint(positionOf(editor, 1), turned(second));
+      expectPoint(positionOf(editor, 2), const Point2(0, -6));
+      expect(editor.selectedAtomIds, {0, 1});
+      expect(editor.drawing.whereType<SelectionOp>(), isNotEmpty);
+    });
+
+    test('a click on the rotation handle keeps it', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      final before = editor.molecule;
+
+      editor
+        ..press(handle.centre)
+        ..release(handle.centre);
+
+      expect(editor.molecule, same(before));
+      expect(editor.selectedAtomIds, {0, 1});
+    });
+
+    test('wheel turns in a row are one step, and turning back undoes them', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final before = editor.molecule;
+      final middle = pageCentreOfSelection(editor);
+
+      expect(editor.turnSelectionAt(middle, 1), isTrue);
+      expect(editor.turnSelectionAt(middle, 1), isTrue);
+      expect(editor.turnSelectionAt(middle, -2), isTrue);
+
+      expectPoint(positionOf(editor, 0), origin);
+      editor.undo();
+      expect(editor.molecule, same(before));
+      expect(
+        editor.turnSelectionAt(modelToPage(const Point2(20, 20)), 1),
+        isFalse,
+      );
+    });
+
+    test('turns charges dragged by hand with their atoms', () {
+      final editor = Editor();
+      click(editor, origin);
+      final atom = editor.molecule.atoms[0]!;
+      editor.load(
+        editor.molecule.replaceAtom(
+          0,
+          Atom(
+            atom.element,
+            position: atom.position,
+            charge: 1,
+            chargeAngle: 170,
+          ),
+        ),
+      );
+      editor.selectAll();
+
+      editor.turnSelectionAt(pageCentreOfSelection(editor), -2);
+
+      expect(editor.molecule.atoms[0]!.chargeAngle, -160);
+    });
+
+    void selectAround(Editor editor, Point2 from, Point2 to) =>
+        drag(editor, from, to);
+
+    test('dropped onto an atom, a selected atom merges into it', () {
+      final editor = ethaneAndMethane();
+      selectAround(editor, const Point2(-1, -7), const Point2(1, -5));
+      expect(editor.selectedAtomIds, {2});
+
+      editor
+        ..press(modelToPage(const Point2(0, -6)))
+        ..move(modelToPage(const Point2(0.1, 0.1)));
+      expect(editor.drawing.whereType<AtomHighlightOp>(), hasLength(1));
+      editor.release(modelToPage(const Point2(0.1, 0.1)));
+
+      expect(editor.molecule.atoms.keys, unorderedEquals([0, 1]));
+      expectPoint(positionOf(editor, 0), origin);
+      expect(editor.selectedAtomIds, {0});
+    });
+
+    test('a bond dropped onto a bond merges both ends, keeping one bond', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, const Point2(0, -6));
+      click(editor, const Point2(0, -6));
+      selectAround(editor, const Point2(-1, -7), const Point2(3, -4));
+      expect(editor.selectedAtomIds, {2, 3});
+
+      drag(editor, const Point2(0, -6), const Point2(0.05, 0));
+
+      expect(editor.molecule.atoms.keys, unorderedEquals([0, 1]));
+      expect(editor.molecule.bonds, hasLength(1));
+      expect(editor.selectedAtomIds, {0, 1});
+    });
+
+    test('a labelled atom dropped onto a plain carbon keeps its label', () {
+      final editor = ethaneAndMethane();
+      editor.setAtomLabel(2, 'OH');
+      selectAround(editor, const Point2(-1, -7), const Point2(1, -5));
+
+      drag(editor, const Point2(0, -6), positionOf(editor, 1));
+
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.molecule.atoms[1]!.element.symbol, 'O');
+      expect(editor.molecule.bonds.values.single.otherAtom(1), 0);
+    });
+
+    test('a dragged selection snaps onto an atom it comes near', () {
+      final editor = ethaneAndMethane();
+      selectAround(editor, const Point2(-1, -7), const Point2(1, -5));
+
+      editor
+        ..press(modelToPage(const Point2(0, -6)))
+        ..move(modelToPage(const Point2(0.6, 0.2)));
+      final preview = editor.drawing.whereType<SelectedAtomOp>().single;
+      expectPoint(preview.frame.position, modelToPage(origin));
+      editor.release(modelToPage(const Point2(0.6, 0.2)));
+
+      expect(editor.molecule.atoms.keys, unorderedEquals([0, 1]));
+      expectPoint(positionOf(editor, 0), origin);
+    });
+
+    test('the wheel turns a dragged selection around what was grabbed', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final before = editor.molecule;
+
+      editor
+        ..press(modelToPage(origin))
+        ..move(modelToPage(const Point2(5, 0)));
+      expect(
+        editor.turnSelectionAt(modelToPage(const Point2(20, 20)), 2),
+        isTrue,
+      );
+      expect(editor.hoveredSelectionPart, SelectionPart.body);
+      editor.release(modelToPage(const Point2(5, 0)));
+
+      expectPoint(positionOf(editor, 0), const Point2(5, 0));
+      expectPoint(positionOf(editor, 1), const Point2(5 + modelBondLength, 0));
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('the wheel before the drag starts turns it in place', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+
+      editor.press(modelToPage(origin));
+      editor.turnSelectionAt(modelToPage(origin), 2);
+      editor.release(modelToPage(origin));
+
+      expectPoint(positionOf(editor, 0), origin);
+      expectPoint(positionOf(editor, 1), const Point2(modelBondLength, 0));
+      expect(editor.selectedAtomIds, {0, 1});
+    });
+
+    test('without snapping, as with Shift, it lands where it is dropped', () {
+      final editor = ethaneAndMethane();
+      selectAround(editor, const Point2(-1, -7), const Point2(1, -5));
+      editor.snaps = false;
+
+      drag(editor, const Point2(0, -6), const Point2(0.6, 0.2));
+
+      expect(editor.molecule.atoms, hasLength(3));
+      expectPoint(positionOf(editor, 2), const Point2(0.6, 0.2));
+    });
+
+    test('without snapping, its handle turns it freely', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      final centre = pageToModel(pageCentreOfSelection(editor));
+      final first = positionOf(editor, 0);
+      editor.snaps = false;
+
+      // A tenth of a radian clockwise from straight up.
+      final to = centre + unitAt(math.pi / 2 - 0.1) * 3;
+      editor
+        ..press(handle.centre)
+        ..move(modelToPage(to))
+        ..release(modelToPage(to));
+
+      expect(
+        positionOf(editor, 0).distanceTo(centre),
+        closeTo(first.distanceTo(centre), 1e-9),
+      );
+      expect(
+        (positionOf(editor, 0) - centre).angle - (first - centre).angle,
+        closeTo(-0.1, 0.01),
+      );
+    });
+
+    test('with Shift, a drag from empty space adds to it', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      editor.extendsSelection = true;
+
+      selectAround(editor, const Point2(-1, -7), const Point2(1, -5));
+
+      expect(editor.selectedAtomIds, {0, 1, 2});
+    });
+
+    test('with Shift, a click adds an atom or bond, or takes it out', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final before = editor.molecule;
+      editor.extendsSelection = true;
+
+      click(editor, const Point2(0, -6));
+      expect(editor.selectedAtomIds, {0, 1, 2});
+      click(editor, origin);
+      expect(editor.selectedAtomIds, {1, 2});
+      click(editor, positionOf(editor, 1) * 0.5);
+      expect(editor.selectedAtomIds, {0, 1, 2});
+      click(editor, positionOf(editor, 1) * 0.5);
+      expect(editor.selectedAtomIds, {2});
+      click(editor, const Point2(10, 10));
+      expect(editor.selectedAtomIds, {2});
+
+      expect(editor.molecule, same(before));
+    });
+
+    test('a selected bond snaps onto a bond its ends come near', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, const Point2(0, -6));
+      drag(editor, const Point2(0, -6), const Point2(modelBondLength, -6));
+      selectAround(editor, const Point2(-1, -7), const Point2(3, -5));
+      expect(editor.selectedAtomIds, {2, 3});
+
+      drag(editor, const Point2(0, -6), const Point2(0.1, 0.1));
+
+      expect(editor.molecule.atoms.keys, unorderedEquals([0, 1]));
+      expect(editor.molecule.bonds, hasLength(1));
+    });
+
+    test('a dragged selection stays on the page in view', () {
+      final editor = ethaneAndMethane();
+      editor.visiblePageSize = const Point2(400, 300);
+      final start = modelToPage(origin);
+      // Moves the drawing into view first, as the page starts at 0, 0.
+      editor.selectAll();
+      editor
+        ..press(start)
+        ..move(start + const Point2(100, 150))
+        ..release(start + const Point2(100, 150));
+      final ethane = modelToPage(positionOf(editor, 0));
+
+      editor
+        ..press(ethane)
+        ..move(ethane + const Point2(-500, -500))
+        ..release(ethane + const Point2(-500, -500));
+
+      final bounds = editor.selectionBounds!;
+      expect(bounds.topLeft.x, closeTo(0, 1e-9));
+      expect(bounds.topLeft.y, closeTo(0, 1e-9));
+      // No room above, so the handle moves to its right.
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      expect(handle.centre.x, greaterThan(bounds.bottomRight.x));
+      editor.hover(handle.centre);
+      expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
+    });
+
+    test('a bond joining it to the rest snaps to length and angle', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, positionOf(editor, 1));
+      final end = positionOf(editor, 2);
+      final anchor = positionOf(editor, 1);
+      selectAround(
+        editor,
+        end - const Point2(0.6, 0.6),
+        end + const Point2(0.6, 0.6),
+      );
+
+      drag(editor, end, anchor + const Point2(1.6, 0.05));
+
+      expectPoint(positionOf(editor, 2), anchor + const Point2(1.5, 0));
+
+      editor.snaps = false;
+      drag(editor, positionOf(editor, 2), anchor + const Point2(1.9, 0.6));
+      expectPoint(positionOf(editor, 2), anchor + const Point2(1.9, 0.6));
+    });
+
+    test('a press on the drawn rotation handle grabs it', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+
+      editor.hover(handle.centre);
+
+      expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
+    });
+
+    test('exports leave it out', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+
+      expect(editor.exportDrawing.whereType<SelectionOp>(), isEmpty);
+    });
+
+    test('undo and redo keep it, without atoms they take away', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      drag(editor, origin, const Point2(2, 1));
+
+      editor.undo();
+      expect(editor.selectedAtomIds, {0, 1});
+      editor.redo();
+      expect(editor.selectedAtomIds, {0, 1});
+
+      editor
+        ..selectAll()
+        ..undo()
+        ..undo();
+      expect(editor.selectedAtomIds, {0, 1});
+      editor.load(Molecule());
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
+    test('arrow key nudges move it, in one undo step', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final before = editor.molecule;
+      final start = modelToPage(origin);
+
+      expect(editor.nudgeSelection(const Point2(1, 0)), isTrue);
+      expect(editor.nudgeSelection(const Point2(1, 0)), isTrue);
+
+      expectPoint(
+        modelToPage(positionOf(editor, 0)),
+        start + const Point2(2, 0),
+      );
+      expectPoint(positionOf(editor, 2), const Point2(0, -6));
+      editor.undo();
+      expect(editor.molecule, same(before));
+      editor.clearSelection();
+      expect(editor.nudgeSelection(const Point2(1, 0)), isFalse);
+    });
+
+    test('turning keeps it on the page in view', () {
+      final editor = Editor()..visiblePageSize = const Point2(400, 300);
+      click(editor, const Point2(5, -2));
+      drag(editor, const Point2(5, -2), const Point2(5 + modelBondLength, -2));
+      editor.selectAll();
+      // A long bond near the top, turned upright, would reach above it.
+      for (var i = 0; i < 3; i++) {
+        editor.nudgeSelection(const Point2(0, -10));
+      }
+      expect(editor.selectionBounds!.topLeft.y, closeTo(0, 1e-9));
+
+      editor.turnSelectionAt(pageCentreOfSelection(editor), 6);
+      expect(editor.selectionBounds!.topLeft.y, greaterThanOrEqualTo(-1e-9));
+
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      final centre = pageToModel(pageCentreOfSelection(editor));
+      editor
+        ..press(handle.centre)
+        ..move(modelToPage(centre + const Point2(3, 0)))
+        ..release(modelToPage(centre + const Point2(3, 0)));
+      expect(editor.selectionBounds!.topLeft.y, greaterThanOrEqualTo(-1e-9));
+      expect(editor.selectionBounds!.topLeft.x, greaterThanOrEqualTo(-1e-9));
     });
   });
 }

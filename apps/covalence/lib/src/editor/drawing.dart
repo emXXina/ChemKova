@@ -150,6 +150,9 @@ abstract final class HighlightLayout {
 
   /// Half the side of the square around an atom drawn without a label.
   static const unlabelledHalfSize = 5.0;
+
+  /// Bands behind bonds cover all lines of a triple bond with some room.
+  static const bandWidth = 2 * AcsStyle.bondSpacing + 2 * padding;
 }
 
 /// Highlights the bond under the pointer as a band [width] wide behind its
@@ -169,6 +172,50 @@ final class RingHighlightOp extends DrawOp {
   const RingHighlightOp(this.points);
 
   final List<Point2> points;
+}
+
+/// Marks what's selected, and the controls that act on it. Shown on screen
+/// only; exports leave it out.
+sealed class SelectionOp extends DrawOp {
+  const SelectionOp();
+}
+
+/// Behind a selected atom: its label's frame, or for an atom drawn without
+/// one, a dot as wide as [SelectedBondOp]'s band, so the bands of a selected
+/// structure join into one smooth shape.
+final class SelectedAtomOp extends SelectionOp {
+  const SelectedAtomOp(this.frame);
+
+  final AtomFrame frame;
+}
+
+/// Behind a selected bond: a band like [BondHighlightOp], with round ends.
+final class SelectedBondOp extends SelectionOp {
+  const SelectedBondOp(this.from, this.to, this.width);
+
+  final Point2 from;
+  final Point2 to;
+  final double width;
+}
+
+/// The rectangle being dragged to select what's inside it.
+final class SelectionBoxOp extends SelectionOp {
+  const SelectionBoxOp(this.topLeft, this.bottomRight);
+
+  final Point2 topLeft;
+  final Point2 bottomRight;
+}
+
+/// The handle that turns the selection: a round button at [centre] with a
+/// circular arrow, turned by [angle] radians on the page (clockwise, as y
+/// points down) while it turns the selection.
+final class RotationHandleOp extends SelectionOp {
+  const RotationHandleOp(this.centre, {this.angle = 0});
+
+  final Point2 centre;
+  final double angle;
+
+  static const radius = 5.0;
 }
 
 /// Previews the label of an atom normally drawn without one, such as a

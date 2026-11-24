@@ -4,3 +4,36 @@ build/
 packages/covalence_core/pubspec.lock
 .venv/
 __pycache__/
+
+# Placeholders the Claude Code sandbox mounts over these paths while it runs.
+# They exist only inside the sandbox, never for git on Windows. Shell
+# dotfiles never belong in the project, so they're ignored outright.
+/.bash_profile
+/.bashrc
+/.gitconfig
+/.profile
+/.ripgreprc
+/.zprofile
+/.zshrc
+# A rule ending in / matches only directories, so a real folder here is
+# included again, while the sandbox's placeholder file stays ignored. Files
+# such as .mcp.json or .gitmodules can't be told apart from their
+# placeholders this way, so they aren't listed.
+/.idea
+!/.idea/
+/.vscode
+!/.vscode/
+/.claude/agents
+!/.claude/agents/
+/.claude/commands
+!/.claude/commands/
+/.claude/hooks
+!/.claude/hooks/
+/.claude/output-styles
+!/.claude/output-styles/
+/.claude/routines
+!/.claude/routines/
+/.claude/skills
+!/.claude/skills/
+/.claude/workflows
+!/.claude/workflows/

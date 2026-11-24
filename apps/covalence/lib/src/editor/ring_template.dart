@@ -4,6 +4,7 @@ import 'package:covalence_core/covalence_core.dart';
 
 import 'coordinates.dart';
 import 'geometry.dart';
+import 'snapping.dart';
 
 /// A ring of [size] atoms, saturated or with as many alternating double
 /// bonds as fit, such as benzene for six, or a [conformation] such as the
@@ -295,23 +296,7 @@ RingTarget snapConformationTarget(
   int? atomId,
 }) {
   final corners = _conformationCorners(template.corners, centre, rotation);
-  Point2? shift;
-  var nearestDistance = _snapDistance;
-  for (final corner in corners) {
-    final id = _atomNear(
-      molecule,
-      corner,
-      const [],
-      maxDistance: _snapDistance,
-    );
-    if (id == null) continue;
-    final position = molecule.atoms[id]!.position;
-    final distance = position.distanceTo(corner);
-    if (distance < nearestDistance) {
-      shift = position - corner;
-      nearestDistance = distance;
-    }
-  }
+  var shift = snapShift(molecule, corners);
   if (shift == null && atomId != null) {
     final position = molecule.atoms[atomId]!.position;
     final nearest = corners.reduce(
@@ -343,7 +328,8 @@ int doubleBondArrangements(
   var result = molecule;
   final ids = <int>[];
   for (final vertex in vertices) {
-    final existing = _atomNear(result, vertex.position, ids) ?? vertex.atomId;
+    final existing =
+        atomNear(result, vertex.position, excluding: ids) ?? vertex.atomId;
     if (existing != null) {
       ids.add(existing);
     } else {
@@ -369,10 +355,6 @@ int doubleBondArrangements(
   return (result, edges);
 }
 
-/// How close, in molfile coordinates, a ring's corner has to come to an
-/// atom to snap onto it.
-const _snapDistance = 0.5 * modelBondLength;
-
 /// Where a ring of [size] around [centre] goes, snapped to the drawing so
 /// its bonds keep their usual angles and lengths: fused onto a bond if
 /// [centre] is close to where the fused ring's centre would be, or sharing
@@ -393,7 +375,7 @@ RingTarget snapRingTarget(
       vertex.position,
   ];
   int? nearestBond;
-  var nearestBondDistance = _snapDistance;
+  var nearestBondDistance = snapDistance;
   for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
     final a = molecule.atoms[bond.begin]!.position;
     final b = molecule.atoms[bond.end]!.position;
@@ -413,7 +395,7 @@ RingTarget snapRingTarget(
   if (nearestBond != null) return RingTarget.bond(nearestBond, side: centre);
   final near = [
     for (final corner in corners)
-      _atomNear(molecule, corner, const [], maxDistance: _snapDistance),
+      atomNear(molecule, corner, maxDistance: snapDistance),
   ];
   int? nearest;
   var nearestDistance = double.infinity;
@@ -433,9 +415,6 @@ RingTarget snapRingTarget(
 double ringRadius(int size) => modelBondLength / (2 * math.sin(math.pi / size));
 
 final _carbon = ChemicalElement.parse('C');
-
-/// Close enough to count as the same place, as when fused rings share atoms.
-const _mergeDistance = 0.3 * modelBondLength;
 
 typedef _Vertex = ({Point2 position, int? atomId});
 
@@ -542,25 +521,6 @@ double _freeDirection(Molecule molecule, int atomId) {
     }
   }
   return gapStart + widestGap / 2;
-}
-
-int? _atomNear(
-  Molecule molecule,
-  Point2 position,
-  List<int> excluding, {
-  double maxDistance = _mergeDistance,
-}) {
-  int? nearest;
-  var nearestDistance = maxDistance;
-  for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
-    if (excluding.contains(id)) continue;
-    final distance = atom.position.distanceTo(position);
-    if (distance <= nearestDistance) {
-      nearest = id;
-      nearestDistance = distance;
-    }
-  }
-  return nearest;
 }
 
 int? _bondBetween(Molecule molecule, int a, int b) {

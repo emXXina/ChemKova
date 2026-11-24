@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence/main.dart';
+import 'package:covalence/src/editor/editor.dart';
 import 'package:covalence/src/editor/session.dart';
 import 'package:covalence/src/editor/settings.dart';
 import 'package:covalence/src/editor/warnings.dart';
@@ -1710,6 +1711,69 @@ void main() {
         panel(tester).top,
         greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).bottom),
       );
+    });
+  });
+
+  group('selection', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    /// Ethane in the middle of the canvas, and the canvas's middle.
+    Future<Offset> drawEthane(WidgetTester tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      return centre;
+    }
+
+    testWidgets('a drag from empty space selects, and its trash can deletes', (
+      tester,
+    ) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+
+      final gesture = await tester.startGesture(centre - const Offset(60, 120));
+      await gesture.moveBy(const Offset(20, 20));
+      await gesture.moveTo(centre + const Offset(120, 60));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(editor.selectedAtomIds, {0, 1});
+      expect(editor.molecule.atoms, hasLength(2));
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(editor.molecule.atoms, isEmpty);
+      expect(find.byTooltip('Delete'), findsNothing);
+    });
+
+    testWidgets('Ctrl+A selects everything, and Esc clears it', (tester) async {
+      await drawEthane(tester);
+      final editor = editorOf(tester);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(editor.selectedAtomIds, {0, 1});
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
+    testWidgets('a click away clears it without drawing', (tester) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+      editor.selectAll();
+      await tester.pump();
+
+      await click(tester, centre + const Offset(150, 80));
+      await tester.pumpAndSettle();
+
+      expect(editor.selectedAtomIds, isEmpty);
+      expect(editor.molecule.atoms, hasLength(2));
     });
   });
 }

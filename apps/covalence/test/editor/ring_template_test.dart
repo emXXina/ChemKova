@@ -943,4 +943,48 @@ void main() {
       expect(xs[6] - xs[5], greaterThan(modelBondLength));
     });
   });
+
+  group('without snapping, as with Shift', () {
+    Editor withAtom() => Editor()
+      ..press(modelToPage(origin))
+      ..release(modelToPage(origin));
+
+    test('a ring goes around the pointer instead of onto an atom', () {
+      final snapped = withAtom()..hover(modelToPage(origin));
+      snapped.placeRingAtPointer(6);
+      expect(snapped.molecule.atoms, hasLength(6));
+
+      final free = withAtom()
+        ..snaps = false
+        ..hover(modelToPage(origin));
+      free.placeRingAtPointer(6);
+      expect(free.molecule.atoms, hasLength(7));
+    });
+
+    test('turning it off moves a ring held by its key at once', () {
+      final editor = withAtom()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(6);
+
+      editor.snaps = false;
+
+      expect(editor.molecule.atoms, hasLength(7));
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(1));
+    });
+  });
+
+  test('a ring dragged to the edge stays on the page in view', () {
+    final editor = Editor()..visiblePageSize = const Point2(400, 300);
+
+    editor
+      ..dragRing(RingTemplate.benzene, const Point2(0, 0))
+      ..dropRing();
+
+    expect(editor.molecule.atoms, hasLength(6));
+    for (final atom in editor.molecule.atoms.values) {
+      final page = modelToPage(atom.position);
+      expect(page.x, greaterThan(0));
+      expect(page.y, greaterThan(0));
+    }
+  });
 }

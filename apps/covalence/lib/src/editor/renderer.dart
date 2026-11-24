@@ -135,10 +135,9 @@ RingHighlightOp ringHighlight(Molecule molecule, List<int> ring) {
 
 const _ringInset = 0.75;
 
-/// Wide enough to cover all lines of a triple bond with some room. Its ends,
-/// which reach half the width past the atoms, stay clear of labels.
-const _bondHighlightWidth =
-    2 * AcsStyle.bondSpacing + 2 * HighlightLayout.padding;
+/// Its ends, which reach half the width past the atoms, stay clear of
+/// labels.
+const _bondHighlightWidth = HighlightLayout.bandWidth;
 
 BondHighlightOp bondHighlight(Molecule molecule, int bondId) {
   final (from, to) = _band(molecule, bondId);
