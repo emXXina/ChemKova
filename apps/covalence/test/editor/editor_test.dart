@@ -82,15 +82,30 @@ void main() {
     );
   });
 
-  test('drags snap to 30° steps at the standard bond length', () {
+  test('drags snap to 15° steps at the standard bond length', () {
     final editor = Editor();
     click(editor, origin);
 
-    drag(editor, origin, const Point2(2, 0.3));
+    drag(editor, origin, const Point2(2, 0.2));
 
     expect(editor.molecule.bonds, hasLength(1));
     expectPoint(positionOf(editor, 0), origin);
     expectPoint(positionOf(editor, 1), const Point2(modelBondLength, 0));
+  });
+
+  test('drags snap to 15° and 45° as well as 30° steps', () {
+    for (final degrees in [15, 45, 30]) {
+      final editor = Editor();
+      click(editor, origin);
+      final angle = (degrees + 4) * math.pi / 180;
+
+      drag(editor, origin, unitAt(angle) * 2);
+
+      expectPoint(
+        positionOf(editor, 1),
+        unitAt(degrees * math.pi / 180) * modelBondLength,
+      );
+    }
   });
 
   test('without snapping, as with Shift, bonds point anywhere', () {

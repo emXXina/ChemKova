@@ -20,7 +20,10 @@ final class Editor {
   static const _bondHitDistance = 0.2 * modelBondLength;
   static const _dragThreshold = 0.25 * modelBondLength;
 
-  static const _angleStep = math.pi / 6;
+  /// Bonds being drawn, and ones joining a dragged selection to the rest,
+  /// point in steps of 15°, as in ChemDraw: the 30° of chains and six-rings
+  /// and the 45° and 90° between them.
+  static const _angleStep = math.pi / 12;
   static final _carbon = ChemicalElement.parse('C');
 
   Molecule get molecule => _molecule;
@@ -64,7 +67,7 @@ final class Editor {
 
   SelectionPart _hoveredSelectionPart = SelectionPart.none;
 
-  /// Whether what's drawn or placed snaps: bonds being drawn to 30° steps
+  /// Whether what's drawn or placed snaps: bonds being drawn to 15° steps
   /// and onto atoms where they end, templates and dragged selections onto
   /// atoms and bonds, and the rotation handle to steps of [ringTurnStep].
   /// The UI turns this off while Shift is held. Changing it updates a bond
@@ -1699,7 +1702,7 @@ final class Editor {
   }
 
   /// How far to shift the selection, once [placed], so a bond joining it to
-  /// an atom outside it gets the usual length and points in a 30° step from
+  /// an atom outside it gets the usual length and points in a 15° step from
   /// that atom's other bonds, as a bond being drawn does: the bond whose end
   /// comes nearest to such a place, within [snapDistance]. Null when none
   /// does.
@@ -1999,7 +2002,7 @@ final class Editor {
   Point2 _freeDirection(int atomId) {
     final centre = _molecule.atoms[atomId]!.position;
     final neighbours = _neighbours(atomId);
-    if (neighbours.isEmpty) return unitAt(_angleStep);
+    if (neighbours.isEmpty) return unitAt(math.pi / 6);
 
     if (neighbours.length == 1) {
       final neighbourId = neighbours.single;
