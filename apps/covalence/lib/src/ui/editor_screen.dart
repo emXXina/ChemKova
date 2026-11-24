@@ -124,6 +124,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _redoShortcut: _redo,
     _redoAlternativeShortcut: _redo,
     _selectAllShortcut: _selectAll,
+    _copyShortcut: _copy,
+    _cutShortcut: _cut,
+    _pasteShortcut: _paste,
     _deleteShortcut: _deleteHovered,
     _backspaceShortcut: _deleteHovered,
   };
@@ -135,6 +138,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _redoShortcut,
     _redoAlternativeShortcut,
     _selectAllShortcut,
+    _copyShortcut,
+    _cutShortcut,
+    _pasteShortcut,
     _deleteShortcut,
     _backspaceShortcut,
   };
@@ -570,6 +576,37 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _selectAll() => setState(_editor.selectAll);
 
+  /// Returns whether the selection is on the clipboard.
+  Future<bool> _copy() async {
+    final part = _editor.selectedPart;
+    if (part == null) return false;
+    try {
+      await copyPart(
+        part,
+        circledCharges: _settings.circledCharges,
+        whiteBackground: _settings.whiteExportBackground,
+      );
+      return true;
+    } on PlatformException catch (error) {
+      _showMessage('Couldn\'t copy: ${error.message}');
+      return false;
+    }
+  }
+
+  /// Deletes the selection only once it's on the clipboard, so a failed
+  /// copy loses nothing.
+  Future<void> _cut() async {
+    if (await _copy()) setState(() => _editor.deleteSelection());
+  }
+
+  /// [at] is where the canvas's popup was opened; without it, the copy goes
+  /// to the pointer, or where a ring chosen without a place does.
+  Future<void> _paste([Point2? at]) async {
+    final part = await readCopiedPart();
+    if (part == null || !mounted) return;
+    setState(() => _editor.paste(part, at: at));
+  }
+
   void _deleteHovered() {
     if (_canvasKey.currentState?.deleteEdited() ?? false) return;
     if (_editor.deleteHovered()) setState(() {});
@@ -946,6 +983,10 @@ class _EditorScreenState extends State<EditorScreen> {
         onChanged: () => setState(() {}),
         isInputBlocked: () => _menuOpen,
         ringDragOverCanvas: _ringDragOverCanvas,
+        onCopy: _copy,
+        onCut: _cut,
+        onPaste: _paste,
+        canPaste: () async => await readCopiedPart() != null,
       ),
     );
     final docked = switch (side) {
@@ -1068,6 +1109,9 @@ const _selectAllShortcut = SingleActivator(
   LogicalKeyboardKey.keyA,
   control: true,
 );
+const _copyShortcut = SingleActivator(LogicalKeyboardKey.keyC, control: true);
+const _cutShortcut = SingleActivator(LogicalKeyboardKey.keyX, control: true);
+const _pasteShortcut = SingleActivator(LogicalKeyboardKey.keyV, control: true);
 const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
 const _backspaceShortcut = SingleActivator(LogicalKeyboardKey.backspace);
 const _redoAlternativeShortcut = SingleActivator(

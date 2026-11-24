@@ -1814,6 +1814,118 @@ void main() {
       expect(editor.selectedAtomIds, isEmpty);
     });
 
+    /// What the stand-in for the Windows runner's clipboard holds.
+    Map<Object?, Object?>? clipboard;
+
+    void mockClipboard() {
+      clipboard = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(clipboardChannel, (call) async {
+            if (call.method == 'copyImage') {
+              clipboard = call.arguments as Map<Object?, Object?>;
+            }
+            if (call.method == 'readDrawing') return clipboard?['drawing'];
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(clipboardChannel, null),
+      );
+    }
+
+    /// Drawing the PNG and reading the clipboard take real time, which
+    /// pumping doesn't give, and the code around them only runs while
+    /// pumping.
+    Future<void> waitFor(
+      WidgetTester tester,
+      bool Function() done, {
+      int tries = 100,
+    }) async {
+      for (var i = 0; i < tries && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Copy, then Paste on empty canvas, adds a selected copy', (
+      tester,
+    ) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+      mockClipboard();
+      // Through the keys, so the canvas shows the selection's popup.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      await tester.tap(find.text('Copy'));
+      await waitFor(tester, () => clipboard != null);
+      expect(clipboard!['emf'], isNotNull);
+      expect(clipboard!['png'], isNotNull);
+      final paste = centre + const Offset(0, 150);
+      await tester.tapAt(
+        paste,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      final button = find.widgetWithText(TextButton, 'Paste');
+      await waitFor(
+        tester,
+        () => tester.widget<TextButton>(button).onPressed != null,
+      );
+      await tester.tap(button);
+      await waitFor(tester, () => editor.molecule.atoms.length == 4);
+
+      expect(editor.molecule.atoms, hasLength(4));
+      expect(editor.molecule.bonds, hasLength(2));
+      expect(editor.selectedAtomIds, {2, 3});
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('Ctrl+X cuts the selection, Ctrl+V pastes it back', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+      final editor = editorOf(tester);
+      mockClipboard();
+      // Through the keys, so the canvas shows the selection's popup.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await waitFor(tester, () => editor.molecule.atoms.isEmpty);
+      expect(editor.molecule.atoms, isEmpty);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await waitFor(tester, () => editor.molecule.atoms.isNotEmpty);
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.selectedAtomIds, hasLength(2));
+    });
+
+    testWidgets('Paste is greyed out without a copied drawing', (tester) async {
+      final centre = await drawEthane(tester);
+      mockClipboard();
+      await tester.tapAt(
+        centre + const Offset(0, 150),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await waitFor(tester, () => false, tries: 10);
+      final button = find.widgetWithText(TextButton, 'Paste');
+      expect(tester.widget<TextButton>(button).onPressed, isNull);
+    });
+
     testWidgets('a click away clears it without drawing', (tester) async {
       final centre = await drawEthane(tester);
       final editor = editorOf(tester);

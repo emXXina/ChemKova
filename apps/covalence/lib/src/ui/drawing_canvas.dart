@@ -35,6 +35,10 @@ class DrawingCanvas extends StatefulWidget {
     required this.onChanged,
     required this.isInputBlocked,
     required this.ringDragOverCanvas,
+    required this.onCopy,
+    required this.onCut,
+    required this.onPaste,
+    required this.canPaste,
   });
 
   /// The middle of a canvas of [size], in page coordinates.
@@ -56,6 +60,16 @@ class DrawingCanvas extends StatefulWidget {
   /// Set while a ring from the ring bar is dragged over the canvas, which
   /// then draws it where it would go.
   final ValueNotifier<bool> ringDragOverCanvas;
+
+  /// Copy and Cut in the selection's popup, and Paste in the popup of empty
+  /// canvas, which pastes where that popup was opened. The parent does the
+  /// clipboard work, as it also does it for the shortcuts.
+  final VoidCallback onCopy;
+  final VoidCallback onCut;
+  final void Function(Point2 at) onPaste;
+
+  /// Whether the clipboard holds a copied drawing, so Paste can be offered.
+  final Future<bool> Function() canPaste;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -97,6 +111,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The atoms of the ring whose popup is open, opened from its inside.
   List<int>? _editedRing;
 
+  /// Where on the page the popup of empty canvas was opened, which offers
+  /// Paste, and whether there's anything to paste.
+  Point2? _pastePoint;
+  var _canPaste = false;
+
   /// Where the click that opened the ring's popup was, while a second click
   /// there would make it a double click, which leaves the popup open.
   Offset? _ringOpeningClick;
@@ -135,7 +154,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       Point2(position.dx / _pixelsPerPoint, position.dy / _pixelsPerPoint);
 
   bool get _isEditing =>
-      _editedAtomId != null || _editedBondId != null || _editedRing != null;
+      _editedAtomId != null ||
+      _editedBondId != null ||
+      _editedRing != null ||
+      _pastePoint != null;
 
   void _onHover(PointerHoverEvent event) {
     _readModifiers();
@@ -171,7 +193,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _ringOpeningClick = null;
       return;
     }
-    if (_editedBondId != null || _editedRing != null) {
+    if (_editedBondId != null || _editedRing != null || _pastePoint != null) {
       _stopEditing();
       return;
     }
@@ -213,7 +235,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         atomId == null && bondId == null && !_editor.pressActsOnSelection
         ? _editor.ringInsideAt(_toPage(event.localPosition))
         : null;
-    if (atomId != null || bondId != null || ring != null) {
+    final position = _toPage(event.localPosition);
+    if (_editor.pressIsOnEmptyCanvas &&
+        _editor.ringInsideAt(position) == null) {
+      _longPress = Timer(kLongPressTimeout, () {
+        if (_editor.isDragging || !_editor.hasPress) return;
+        _editor.cancel();
+        _startPasting(position);
+      });
+    } else if (atomId != null || bondId != null || ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
         // Dragging away ends the chance of a long press.
         if (_editor.pressedAtomId != atomId ||
@@ -235,7 +265,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Opens the same popup as holding or double-clicking, as a shortcut for
-  /// mouse users. Elsewhere it only closes an open popup.
+  /// mouse users, and on empty canvas the one with Paste, as holding there
+  /// does. On the selection it only closes an open popup.
   void _onRightClick(PointerDownEvent event) {
     if (_isActivationClick || widget.isInputBlocked()) return;
     if (_activePointer != null) return;
@@ -255,6 +286,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _startEditingBond(bondId);
     } else if (ring != null) {
       _startEditingRing(ring);
+    } else if (!_editor.isOnSelection(position)) {
+      _startPasting(position);
     } else if (wasEditing) {
       widget.onChanged();
     }
@@ -399,6 +432,30 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// Paste is offered at once, and enabled as soon as the clipboard has been
+  /// read, which takes a moment.
+  void _startPasting(Point2 position) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    setState(() {
+      _pastePoint = position;
+      _canPaste = false;
+    });
+    widget.onChanged();
+    widget.canPaste().then((canPaste) {
+      if (mounted && _pastePoint == position) {
+        setState(() => _canPaste = canPaste);
+      }
+    });
+  }
+
+  void _pasteHere(Point2 position) {
+    _stopEditing();
+    widget.onPaste(position);
+  }
+
   void _rotateDoubleBonds(List<int> ring) {
     _editor.rotateRingDoubleBonds(ring);
     setState(() {});
@@ -435,6 +492,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editedAtomId = null;
     _editedBondId = null;
     _editedRing = null;
+    _pastePoint = null;
     _ringOpeningClick = null;
   });
 
@@ -585,12 +643,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (editedBondId != null) _bondActions(editedBondId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
+        if (_pastePoint case final position?) _pasteActions(position),
       ],
     );
   }
 
-  /// Below the selection, so it can be deleted without a keyboard. The
-  /// rotation handle is above it.
+  /// Below the selection, so it can be copied, cut and deleted without a
+  /// keyboard. The rotation handle is above it.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) =>
       _actionBar(
         Offset(
@@ -599,8 +658,22 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             ) *
             _pixelsPerPoint,
         8,
-        [_deleteAction(_deleteSelection)],
+        [
+          _action('Copy', widget.onCopy),
+          _action('Cut', widget.onCut),
+          _deleteAction(_deleteSelection),
+        ],
       );
+
+  /// Opened by holding or right-clicking empty canvas, just below that
+  /// point, where Paste puts the copy. Paste stays greyed out while the
+  /// clipboard holds no drawing, so it's clear where pasting is.
+  Widget _pasteActions(Point2 position) => _actionBar(
+    Offset(position.x, position.y) * _pixelsPerPoint,
+    8,
+    [_action('Paste', _canPaste ? () => _pasteHere(position) : null)],
+    takesFocus: true,
+  );
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.

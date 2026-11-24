@@ -7,7 +7,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Copy, cut and paste selections, within Covalence and between its windows
 - [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
@@ -97,6 +96,8 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Dragging the charge of a selected atom clears the selection, because charges don't count as part of it.
 - The selection's box, and with it where its handle and popup go, is estimated from label sizes like hit testing, and leaves charges out.
 - The gap where bonds cross is as wide as the front bond at its widest, so a wedge in front leaves the gap its wide end needs all along.
+- Copying a selection carries the structure and a picture only on Windows so far. Every platform's clipboard takes PNG, which Covalence already makes in shared Dart code, but Flutter's clipboard only takes text, so each platform's runner needs a few lines of native code to put the PNG and Covalence's own format there, as `windows/runner/clipboard_image.cpp` does. Until then, a copy goes on as plain text, which only Covalence can paste.
+- Atoms pasted onto atoms don't merge with them, unlike a dragged selection that's dropped; dragging the pasted copy a little merges it.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
@@ -110,6 +111,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
 - [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
+- [x] Copy, cut and paste selections, within Covalence and between its windows: Copy and Cut in the selection's popup, Paste from holding or right-clicking empty canvas, and Ctrl+C, Ctrl+X and Ctrl+V; copies paste into Word and PowerPoint as pictures
 - [x] Element keys such as O or N change every selected atom at once, keeping their charges
 - [x] Bring to Front and Move to Back in the bond's popup, for a bond crossing others; otherwise the bond drawn later is in front
 - [x] 1,5-Cyclooctadiene template redrawn with both double bonds upright on the right, one behind the other, and mirrored too

@@ -301,6 +301,24 @@ final class Editor {
             gesture.kind != _PressKind.item);
   }
 
+  /// Whether the current press is on empty canvas, outside the selection,
+  /// where holding it still opens the popup with Paste.
+  bool get pressIsOnEmptyCanvas {
+    final gesture = _gesture;
+    return gesture != null &&
+        gesture.kind == _PressKind.item &&
+        gesture.pressesNothing &&
+        !gesture.extending;
+  }
+
+  /// Whether [pagePosition] is on the selection, its handle or empty space
+  /// inside its box.
+  bool isOnSelection(Point2 pagePosition) {
+    final (:atomId, :bondId, :chargeAtomId) = _itemAt(pagePosition);
+    return _selectionPartAt(pagePosition, atomId, bondId, chargeAtomId) !=
+        SelectionPart.none;
+  }
+
   /// Tracks the atom or bond under a pointer that isn't pressed, or none for
   /// null. Returns whether that changed.
   bool hover(Point2? pagePosition) {
@@ -1234,6 +1252,89 @@ final class Editor {
     for (final id in _selection)
       if (molecule.atoms.containsKey(id)) id,
   };
+
+  /// The selected atoms with the bonds between them, for copying, or null
+  /// when nothing is selected. Bonds keep their order, so the copy's
+  /// crossings keep which bond is in front.
+  Molecule? get selectedPart {
+    final ids = selectedAtomIds;
+    if (ids.isEmpty) return null;
+    return Molecule(
+      atoms: {for (final id in ids) id: _molecule.atoms[id]!},
+      bonds: {
+        for (final MapEntry(key: id, value: bond) in _molecule.bonds.entries)
+          if (ids.contains(bond.begin) && ids.contains(bond.end)) id: bond,
+      },
+    );
+  }
+
+  /// Adds [part], such as one copied, and selects it instead of what was
+  /// selected, so it can be moved, turned or deleted at once. Its middle
+  /// goes to [at], such as where a popup was opened, or else to the
+  /// pointer. Without either, it goes where a ring chosen without a place
+  /// does: the middle of the page in view, or to the right of the drawing
+  /// if that's taken. It stays on the page in view, and merges with nothing.
+  /// Returns whether anything was added.
+  bool paste(Molecule part, {Point2? at}) {
+    if (part.atoms.isEmpty || _gesture != null) return false;
+    final bounds = _boundsOf(part, part.atoms.keys.toSet())!;
+    final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
+    final placed = at ?? _hoverPosition;
+    final size = visiblePageSize;
+    var shift = (placed ?? (size == null ? middle : size * 0.5)) - middle;
+    if (placed == null) {
+      const clearance = Point2(AcsStyle.bondLength, AcsStyle.bondLength);
+      final taken = [
+        for (final atom in _molecule.atoms.values) modelToPage(atom.position),
+      ];
+      final from = bounds.topLeft + shift - clearance;
+      final to = bounds.bottomRight + shift + clearance;
+      if (taken.any(
+        (p) => p.x >= from.x && p.x <= to.x && p.y >= from.y && p.y <= to.y,
+      )) {
+        final right = taken.map((p) => p.x).reduce(math.max);
+        shift = Point2(right + AcsStyle.bondLength - bounds.topLeft.x, shift.y);
+      }
+    }
+    if (size != null) {
+      shift =
+          shift +
+          shiftIntoView((
+            topLeft: bounds.topLeft + shift,
+            bottomRight: bounds.bottomRight + shift,
+          ), size);
+    }
+    final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
+    final before = _molecule;
+    var molecule = _molecule;
+    final ids = <int, int>{};
+    for (final MapEntry(key: id, value: atom) in part.atoms.entries) {
+      final int newId;
+      (molecule, newId) = molecule.addAtom(
+        _copyAtom(
+          atom,
+          position: atom.position + delta,
+          chargeAngle: atom.chargeAngle,
+        ),
+      );
+      ids[id] = newId;
+    }
+    for (final bond in part.bonds.values) {
+      (molecule, _) = molecule.addBond(
+        Bond(
+          ids[bond.begin]!,
+          ids[bond.end]!,
+          order: bond.order,
+          stereo: bond.stereo,
+        ),
+      );
+    }
+    _molecule = molecule;
+    _selection = ids.values.toSet();
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    return true;
+  }
 
   /// Selects every atom and bond. Returns whether there are any.
   bool selectAll() {

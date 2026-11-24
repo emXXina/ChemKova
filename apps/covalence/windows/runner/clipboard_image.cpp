@@ -16,10 +16,13 @@ bool OpenClipboardWithRetries(HWND owner) {
   return false;
 }
 
+// Every Covalence window registers the same name, so they get the same
+// format number and can paste each other's drawings.
+UINT DrawingFormat() { return RegisterClipboardFormat(L"Covalence Drawing"); }
+
 // The clipboard owns the memory once SetClipboardData succeeds.
-bool SetPng(const std::vector<uint8_t>& png) {
-  UINT format = RegisterClipboardFormat(L"PNG");
-  HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, png.size());
+bool SetBytes(UINT format, const void* data, size_t size) {
+  HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, size);
   if (format == 0 || memory == nullptr) {
     if (memory != nullptr) {
       GlobalFree(memory);
@@ -31,7 +34,7 @@ bool SetPng(const std::vector<uint8_t>& png) {
     GlobalFree(memory);
     return false;
   }
-  std::memcpy(bytes, png.data(), png.size());
+  std::memcpy(bytes, data, size);
   GlobalUnlock(memory);
   if (SetClipboardData(format, memory) == nullptr) {
     GlobalFree(memory);
@@ -44,7 +47,7 @@ bool SetPng(const std::vector<uint8_t>& png) {
 
 std::optional<std::string> CopyImageToClipboard(
     HWND owner, const std::vector<uint8_t>& emf,
-    const std::vector<uint8_t>& png) {
+    const std::vector<uint8_t>& png, const std::string* drawing) {
   HENHMETAFILE metafile =
       SetEnhMetaFileBits(static_cast<UINT>(emf.size()), emf.data());
   if (metafile == nullptr) {
@@ -64,8 +67,34 @@ std::optional<std::string> CopyImageToClipboard(
   } else {
     // A failure here leaves the vector image, which most programs paste, so
     // it isn't reported.
-    SetPng(png);
+    SetBytes(RegisterClipboardFormat(L"PNG"), png.data(), png.size());
+    // The terminating zero marks the end, as Windows may round the memory's
+    // size up.
+    if (drawing != nullptr &&
+        (DrawingFormat() == 0 ||
+         !SetBytes(DrawingFormat(), drawing->c_str(), drawing->size() + 1))) {
+      error = "The clipboard didn't take the drawing.";
+    }
   }
   CloseClipboard();
   return error;
+}
+
+std::optional<std::string> ReadDrawingFromClipboard(HWND owner) {
+  UINT format = DrawingFormat();
+  if (format == 0 || !IsClipboardFormatAvailable(format) ||
+      !OpenClipboardWithRetries(owner)) {
+    return std::nullopt;
+  }
+  std::optional<std::string> drawing;
+  HANDLE memory = GetClipboardData(format);
+  if (memory != nullptr) {
+    const char* bytes = static_cast<const char*>(GlobalLock(memory));
+    if (bytes != nullptr) {
+      drawing = std::string(bytes, strnlen(bytes, GlobalSize(memory)));
+      GlobalUnlock(memory);
+    }
+  }
+  CloseClipboard();
+  return drawing;
 }

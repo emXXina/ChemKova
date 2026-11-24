@@ -863,6 +863,90 @@ void main() {
     );
   });
 
+  group('copy and paste', () {
+    /// Ethane, and a lone carbon away from it.
+    Editor drawn() {
+      final editor = Editor()..visiblePageSize = const Point2(400, 300);
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      click(editor, const Point2(0, -5));
+      return editor;
+    }
+
+    test('copies the selected atoms with the bonds between them', () {
+      final editor = drawn();
+      expect(editor.selectedPart, isNull);
+      editor.selectAll();
+      expect(editor.selectedPart!.atoms, hasLength(3));
+      expect(editor.selectedPart!.bonds, hasLength(1));
+    });
+
+    test('pastes a copy around the pointer, selected, in one step', () {
+      final editor = drawn()..selectAll();
+      final part = editor.selectedPart!;
+      final before = editor.molecule;
+      const pointer = Point2(300, 200);
+      editor.hover(pointer);
+
+      expect(editor.paste(part), isTrue);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(editor.molecule.bonds, hasLength(2));
+      final pasted = editor.selectedAtomIds;
+      expect(pasted, hasLength(3));
+      expect(pasted.intersection(before.atoms.keys.toSet()), isEmpty);
+      final bounds = editor.selectionBounds!;
+      final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
+      expect(middle.x, closeTo(pointer.x, 1e-9));
+      expect(middle.y, closeTo(pointer.y, 1e-9));
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('pastes where it is told to, such as a popup', () {
+      final editor = drawn()..selectAll();
+      final part = editor.selectedPart!;
+      editor.paste(part, at: const Point2(100, 250));
+      final bounds = editor.selectionBounds!;
+      expect((bounds.topLeft.x + bounds.bottomRight.x) / 2, closeTo(100, 1e-9));
+    });
+
+    test('without a pointer, pastes beside the drawing, in view', () {
+      final editor = Editor()..visiblePageSize = const Point2(400, 300);
+      click(editor, pageToModel(const Point2(200, 150)));
+      editor.selectAll();
+      final part = editor.selectedPart!;
+      editor.hover(null);
+
+      editor.paste(part);
+
+      final pasted = editor.molecule.atoms[editor.selectedAtomIds.single]!;
+      final page = modelToPage(pasted.position);
+      expect(page.x, greaterThan(200));
+      expect(page.x, lessThan(400));
+      // A lone carbon's label, CH₄, reaches lower for its subscript.
+      expect(page.y, closeTo(150, 2));
+    });
+
+    test('keeps charges, labels and stereo bonds', () {
+      final editor = drawn()
+        ..setAtomLabel(0, 'O-')
+        ..setBondStereo(0, BondStereo.wedge)
+        ..selectAll();
+      final part = editor.selectedPart!;
+      editor.paste(part, at: const Point2(200, 200));
+      final ids = editor.selectedAtomIds;
+      final atoms = [for (final id in ids) editor.molecule.atoms[id]!];
+      expect(
+        atoms.where((atom) => atom.element.symbol == 'O').single.charge,
+        -1,
+      );
+      final bond = editor.molecule.bonds.values.last;
+      expect(bond.stereo, BondStereo.wedge);
+      expect(ids, containsAll([bond.begin, bond.end]));
+    });
+  });
+
   group('crossing bonds', () {
     Editor crossing() {
       final carbon = ChemicalElement.parse('C');

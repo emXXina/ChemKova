@@ -64,6 +64,12 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "readDrawing") {
+          auto drawing = ReadDrawingFromClipboard(GetHandle());
+          result->Success(drawing ? flutter::EncodableValue(*drawing)
+                                  : flutter::EncodableValue());
+          return;
+        }
         const auto* arguments =
             std::get_if<flutter::EncodableMap>(call.arguments());
         if (call.method_name() != "copyImage" || arguments == nullptr) {
@@ -82,7 +88,13 @@ bool FlutterWindow::OnCreate() {
           result->Error("bad_arguments", "The image is missing.");
           return;
         }
-        if (auto error = CopyImageToClipboard(GetHandle(), *emf, *png)) {
+        const std::string* drawing = nullptr;
+        auto entry = arguments->find(flutter::EncodableValue("drawing"));
+        if (entry != arguments->end()) {
+          drawing = std::get_if<std::string>(&entry->second);
+        }
+        if (auto error =
+                CopyImageToClipboard(GetHandle(), *emf, *png, drawing)) {
           result->Error("clipboard", *error);
           return;
         }
