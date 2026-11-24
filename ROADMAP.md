@@ -26,7 +26,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - [ ] Free-text labels on the side away from the bonds, such as COOH drawn as HOOC
 - [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
-- [ ] A gap in the back bond where two bonds cross
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
@@ -97,6 +96,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Turning a selection with the mouse wheel doesn't merge atoms it turns onto, as dropping it does, so two atoms can end up on top of each other.
 - Dragging the charge of a selected atom clears the selection, because charges don't count as part of it.
 - The selection's box, and with it where its handle and popup go, is estimated from label sizes like hit testing, and leaves charges out.
+- The gap where bonds cross is as wide as the front bond at its widest, so a wedge in front leaves the gap its wide end needs all along.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
@@ -109,6 +109,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Move a selection by dragging it, snapping like ring templates onto nearby bonds and atoms and giving bonds to the rest of the drawing the usual length and angle; atoms dropped onto atoms merge with them, and the selection stays on the canvas
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
+- [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
+- [x] Bring to Front and Move to Back in the bond's popup, for a bond crossing others; otherwise the bond drawn later is in front
 - [x] 1,5-Cyclooctadiene template redrawn with both double bonds upright on the right, one behind the other, and mirrored too
 - [x] Delete a selection with its trash can, Delete or Backspace; nudge it with the arrow keys; Esc drops a drag in progress, then clears the selection; undo and redo keep it
 

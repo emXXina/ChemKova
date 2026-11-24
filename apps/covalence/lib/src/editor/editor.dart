@@ -539,6 +539,43 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// Whether a bond crossing [bondId] is drawn in front of it.
+  bool canBringBondToFront(int bondId) =>
+      _crossing(bondId, inFront: true).isNotEmpty;
+
+  /// Whether [bondId] is drawn in front of a bond crossing it.
+  bool canMoveBondToBack(int bondId) =>
+      _crossing(bondId, inFront: false).isNotEmpty;
+
+  Iterable<int> _crossing(int bondId, {required bool inFront}) {
+    if (!_molecule.bonds.containsKey(bondId)) return const [];
+    final ids = _molecule.bonds.keys.toList();
+    final index = ids.indexOf(bondId);
+    return [
+      for (final (i, other) in ids.indexed)
+        if (i != index &&
+            (i > index) == inFront &&
+            bondsCross(_molecule, bondId, other))
+          other,
+    ];
+  }
+
+  /// Draws [bondId] in front of every bond it crosses.
+  void bringBondToFront(int bondId) {
+    if (!canBringBondToFront(bondId)) return;
+    final before = _molecule;
+    _molecule = _molecule.moveBondToEnd(bondId);
+    _recordChangeFrom(before);
+  }
+
+  /// Draws [bondId] behind every bond it crosses.
+  void moveBondToBack(int bondId) {
+    if (!canMoveBondToBack(bondId)) return;
+    final before = _molecule;
+    _molecule = _molecule.moveBondToStart(bondId);
+    _recordChangeFrom(before);
+  }
+
   Point2 pageMidpointOf(int bondId) {
     final bond = _molecule.bonds[bondId]!;
     final begin = _molecule.atoms[bond.begin]!.position;

@@ -5,6 +5,7 @@ import 'package:covalence/src/editor/coordinates.dart';
 import 'package:covalence/src/editor/drawing.dart';
 import 'package:covalence/src/editor/geometry.dart';
 import 'package:covalence/src/editor/renderer.dart';
+import 'package:covalence/src/editor/ring_template.dart';
 import 'package:covalence_core/covalence_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -539,6 +540,96 @@ void main() {
       final wedge = renderMolecule(labelled).whereType<PolygonOp>().single;
 
       expect(wedge.points[1].x, closeTo(plain.to.x, 1e-9));
+    });
+  });
+
+  group('crossing bonds', () {
+    // Two bonds crossing in an X, the second drawn later.
+    Molecule cross({
+      BondStereo first = BondStereo.none,
+      BondOrder firstOrder = BondOrder.single,
+    }) => Molecule(
+      atoms: {
+        0: Atom(carbon, position: const Point2(-1, -1)),
+        1: Atom(carbon, position: const Point2(1, 1)),
+        2: Atom(carbon, position: const Point2(-1, 1)),
+        3: Atom(carbon, position: const Point2(1, -1)),
+      },
+      bonds: {
+        0: Bond(0, 1, order: firstOrder, stereo: first),
+        1: const Bond(2, 3),
+      },
+    );
+
+    // How far a point is from the line through the second bond.
+    double fromSecond(Point2 point) {
+      final from = modelToPage(const Point2(-1, 1));
+      final to = modelToPage(const Point2(1, -1));
+      return (point - from).cross((to - from).unit).abs();
+    }
+
+    test('leave a gap in the bond drawn first, clear of the other', () {
+      final lines = renderMolecule(cross()).cast<LineOp>().toList();
+      expect(lines, hasLength(3));
+      final behind = lines.where((line) => fromSecond(line.from) > 1).toList();
+      expect(behind, hasLength(2));
+      const clear = AcsStyle.marginWidth + AcsStyle.lineWidth;
+      for (final line in behind) {
+        final ends = [line.from, line.to]
+          ..sort((a, b) => fromSecond(a).compareTo(fromSecond(b)));
+        expect(fromSecond(ends.first), closeTo(clear, 1e-9));
+      }
+    });
+
+    test('put the bond later in the molecule in front, bold or not', () {
+      final boldBehind = renderMolecule(cross(first: BondStereo.bold));
+      expect(boldBehind.whereType<PolygonOp>(), hasLength(2));
+      expect(boldBehind.whereType<LineOp>(), hasLength(1));
+
+      final boldInFront = renderMolecule(
+        cross(first: BondStereo.bold).moveBondToEnd(0),
+      );
+      expect(boldInFront.whereType<PolygonOp>(), hasLength(1));
+      expect(boldInFront.whereType<LineOp>(), hasLength(2));
+    });
+
+    test('cut both lines of a double bond behind', () {
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: cross().atoms,
+          bonds: {
+            0: const Bond(0, 1, order: BondOrder.double),
+            1: const Bond(2, 3),
+          },
+        ),
+      );
+      expect(drawing.whereType<LineOp>(), hasLength(5));
+    });
+
+    test('cut a bold bond behind into two pieces', () {
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: cross().atoms,
+          bonds: {
+            0: const Bond(2, 3, stereo: BondStereo.bold),
+            1: const Bond(0, 1, stereo: BondStereo.bold),
+          },
+        ),
+      );
+      expect(drawing.whereType<PolygonOp>(), hasLength(3));
+    });
+
+    test('pass the cyclooctadiene template\'s front double bond in front', () {
+      final drawing = renderMolecule(
+        addRing(
+          Molecule(),
+          const RingTemplate.conformation(RingConformation.cyclooctadiene),
+          const RingTarget.space(Point2(0, 0)),
+        ),
+      );
+      // Six single bonds and two double bonds of two lines each, with one
+      // single bond cut in two behind the front double bond.
+      expect(drawing.whereType<LineOp>(), hasLength(6 + 4 + 1));
     });
   });
 }

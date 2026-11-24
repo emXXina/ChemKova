@@ -246,6 +246,21 @@ final class Molecule {
     return _copy(bonds: {...bonds}..remove(id));
   }
 
+  /// Bond [id] moved to the end of [bonds], keeping its id. Drawings draw
+  /// bonds in this order, so where bonds cross, a later one is in front.
+  Molecule moveBondToEnd(int id) => _moveBond(id, toEnd: true);
+
+  /// Bond [id] moved to the start of [bonds], keeping its id, so it's drawn
+  /// behind every bond it crosses.
+  Molecule moveBondToStart(int id) => _moveBond(id, toEnd: false);
+
+  Molecule _moveBond(int id, {required bool toEnd}) {
+    final bond = bonds[id];
+    if (bond == null) throw ArgumentError.value(id, 'id', 'No such bond');
+    final others = {...bonds}..remove(id);
+    return _copy(bonds: toEnd ? {...others, id: bond} : {id: bond, ...others});
+  }
+
   Molecule _copy({
     Map<int, Atom>? atoms,
     Map<int, Bond>? bonds,

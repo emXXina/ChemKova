@@ -830,6 +830,57 @@ void main() {
     );
   });
 
+  group('crossing bonds', () {
+    Editor crossing() {
+      final carbon = ChemicalElement.parse('C');
+      return Editor()..load(
+        Molecule(
+          atoms: {
+            0: Atom(carbon, position: const Point2(-1, -1)),
+            1: Atom(carbon, position: const Point2(1, 1)),
+            2: Atom(carbon, position: const Point2(-1, 1)),
+            3: Atom(carbon, position: const Point2(1, -1)),
+            4: Atom(carbon, position: const Point2(3, 0)),
+          },
+          bonds: {
+            0: const Bond(0, 1),
+            1: const Bond(2, 3),
+            2: const Bond(1, 4),
+          },
+        ),
+      );
+    }
+
+    test('Bring to Front draws a bond in front of those it crosses', () {
+      final editor = crossing();
+      expect(editor.canBringBondToFront(0), isTrue);
+      expect(editor.canMoveBondToBack(0), isFalse);
+
+      editor.bringBondToFront(0);
+
+      expect(editor.molecule.bonds.keys, [1, 2, 0]);
+      expect(editor.canBringBondToFront(0), isFalse);
+      expect(editor.canMoveBondToBack(0), isTrue);
+      editor.undo();
+      expect(editor.molecule.bonds.keys, [0, 1, 2]);
+    });
+
+    test('Move to Back draws a bond behind those it crosses', () {
+      final editor = crossing();
+      editor.moveBondToBack(1);
+      expect(editor.molecule.bonds.keys, [1, 0, 2]);
+    });
+
+    test('a bond crossing nothing offers neither', () {
+      final editor = crossing();
+      expect(editor.canBringBondToFront(2), isFalse);
+      expect(editor.canMoveBondToBack(2), isFalse);
+      final before = editor.molecule;
+      editor.bringBondToFront(2);
+      expect(editor.molecule, same(before));
+    });
+  });
+
   group('wedges', () {
     Editor bond() {
       final editor = Editor();

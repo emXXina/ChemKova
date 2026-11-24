@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence/main.dart';
+import 'package:covalence/src/editor/coordinates.dart';
 import 'package:covalence/src/editor/editor.dart';
 import 'package:covalence/src/editor/session.dart';
 import 'package:covalence/src/editor/settings.dart';
@@ -14,7 +15,15 @@ import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/template_panel.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
-    show Atom, BondOrder, BondStereo, ChemicalElement, Molecule, writeSmiles;
+    show
+        Atom,
+        Bond,
+        BondOrder,
+        BondStereo,
+        ChemicalElement,
+        Molecule,
+        Point2,
+        writeSmiles;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -829,6 +838,48 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('a bond crossing another can go in front or behind', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      // An X of two bonds crossing at (100, 100) on the page.
+      Atom at(double x, double y) =>
+          Atom(ChemicalElement.parse('C'), position: pageToModel(Point2(x, y)));
+      editor.load(
+        Molecule(
+          atoms: {
+            0: at(70, 70),
+            1: at(130, 130),
+            2: at(70, 130),
+            3: at(130, 70),
+          },
+          bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+        ),
+      );
+      await tester.pump();
+      final firstBond = origin + const Offset(85, 85) * pixelsPerPoint;
+
+      await rightClick(tester, firstBond);
+      expect(find.text('Move to Back'), findsNothing);
+      await tester.tap(find.text('Bring to Front'));
+      await tester.pumpAndSettle();
+      expect(editor.molecule.bonds.keys, [1, 0]);
+
+      await rightClick(tester, firstBond);
+      expect(find.text('Bring to Front'), findsNothing);
+      await tester.tap(find.text('Move to Back'));
+      await tester.pumpAndSettle();
+      expect(editor.molecule.bonds.keys, [0, 1]);
+
+      editor.undo();
+      expect(editor.molecule.bonds.keys, [1, 0]);
+    });
 
     testWidgets('right-clicking opens the atom and bond popups', (
       tester,

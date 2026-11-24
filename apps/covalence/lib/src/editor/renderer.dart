@@ -41,8 +41,8 @@ List<DrawOp> renderMolecule(
           )
         else
           for (final bondId in warning.bondIds) _bondWarning(molecule, bondId),
-    for (final bond in molecule.bonds.values)
-      ..._bondLines(molecule, bond, positions, labelled),
+    for (final ops in _bondsWithGaps(molecule, positions, labelled).values)
+      ...ops,
     for (final id in labelled)
       if (id != editedAtomId) atomLabel(molecule, id)!,
     for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
@@ -222,6 +222,156 @@ List<LabelSpan> _aliasSpans(String alias) => [
   for (final match in _digitsOrNot.allMatches(alias))
     LabelSpan(match[0]!, subscript: match[0]!.startsWith(RegExp(r'\d'))),
 ];
+
+/// Each bond's drawing, where bonds that cross leave a gap in the one behind,
+/// the ACS margin width on either side of the one in front, as in ChemDraw,
+/// so they read as passing over each other rather than meeting at an atom.
+/// The bond later in [Molecule.bonds] is in front: the one drawn later,
+/// unless Bring to Front or Move to Back changed that.
+Map<int, List<DrawOp>> _bondsWithGaps(
+  Molecule molecule,
+  Map<int, Point2> positions,
+  Set<int> labelled,
+) {
+  final drawn = {
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      id: _bondLines(molecule, bond, positions, labelled),
+  };
+  final ids = molecule.bonds.keys.toList();
+  for (var i = 0; i < ids.length; i++) {
+    for (var j = i + 1; j < ids.length; j++) {
+      if (!bondsCross(molecule, ids[i], ids[j])) continue;
+      final front = molecule.bonds[ids[j]]!;
+      drawn[ids[i]] = _cutAround(
+        drawn[ids[i]]!,
+        drawn[ids[j]]!,
+        positions[front.begin]!,
+        positions[front.end]!,
+      );
+    }
+  }
+  return drawn;
+}
+
+/// Whether bonds [a] and [b] cross on the page, each passing from one side of
+/// the other to the other side. Bonds that share an atom meet there instead.
+bool bondsCross(Molecule molecule, int a, int b) {
+  final first = molecule.bonds[a]!;
+  final second = molecule.bonds[b]!;
+  if ({
+    first.begin,
+    first.end,
+  }.intersection({second.begin, second.end}).isNotEmpty) {
+    return false;
+  }
+  Point2 at(int atomId) => molecule.atoms[atomId]!.position;
+  double side(Point2 from, Point2 to, Point2 point) =>
+      (to - from).cross(point - from);
+  final (a1, a2) = (at(first.begin), at(first.end));
+  final (b1, b2) = (at(second.begin), at(second.end));
+  return side(a1, a2, b1) * side(a1, a2, b2) < 0 &&
+      side(b1, b2, a1) * side(b1, b2, a2) < 0;
+}
+
+/// [back] with the strip along [frontFrom]–[frontTo] that [front] covers cut
+/// out of it, widened by the ACS margin on both sides. The strip runs along
+/// the whole front bond, which only matters where the back bond crosses it.
+List<DrawOp> _cutAround(
+  List<DrawOp> back,
+  List<DrawOp> front,
+  Point2 frontFrom,
+  Point2 frontTo,
+) {
+  final normal = (frontTo - frontFrom).unit.perpendicular;
+  double across(Point2 point) => (point - frontFrom).dot(normal);
+  var low = double.infinity;
+  var high = double.negativeInfinity;
+  void cover(double offset, double halfWidth) {
+    low = math.min(low, offset - halfWidth);
+    high = math.max(high, offset + halfWidth);
+  }
+
+  for (final op in front) {
+    switch (op) {
+      case LineOp(:final from, :final to, :final width):
+        cover(across(from), width / 2);
+        cover(across(to), width / 2);
+      case PolygonOp(:final points):
+        for (final point in points) {
+          cover(across(point), 0);
+        }
+      default:
+    }
+  }
+  if (low > high) return back;
+  low -= AcsStyle.marginWidth;
+  high += AcsStyle.marginWidth;
+  return [
+    for (final op in back)
+      ...switch (op) {
+        // Round caps reach half a line width past the ends.
+        LineOp(:final from, :final to, :final width) => [
+          for (final (keepBelow, limit) in [
+            (true, low - width / 2),
+            (false, high + width / 2),
+          ])
+            ?_clipLine(op, across(from), across(to), limit, keepBelow),
+        ],
+        PolygonOp(:final points) => [
+          for (final (keepBelow, limit) in [(true, low), (false, high)])
+            ?_clipPolygon(points, across, limit, keepBelow),
+        ],
+        _ => [op],
+      },
+  ];
+}
+
+/// The part of [line] on one side of [limit], given how far across its ends
+/// are, or null if too little of it is left to show.
+LineOp? _clipLine(
+  LineOp line,
+  double fromAcross,
+  double toAcross,
+  double limit,
+  bool keepBelow,
+) {
+  bool kept(double value) => keepBelow ? value <= limit : value >= limit;
+  final keepFrom = kept(fromAcross);
+  final keepTo = kept(toAcross);
+  if (keepFrom && keepTo) return line;
+  if (!keepFrom && !keepTo) return null;
+  final t = (limit - fromAcross) / (toAcross - fromAcross);
+  final cut = line.from + (line.to - line.from) * t;
+  final clipped = keepFrom
+      ? LineOp(line.from, cut, width: line.width)
+      : LineOp(cut, line.to, width: line.width);
+  return clipped.from.distanceTo(clipped.to) < _shortestPiece ? null : clipped;
+}
+
+/// Shorter pieces left at a gap would show as dots.
+const _shortestPiece = 0.05;
+
+/// The part of a convex polygon on one side of [limit], or null if none is.
+PolygonOp? _clipPolygon(
+  List<Point2> points,
+  double Function(Point2) across,
+  double limit,
+  bool keepBelow,
+) {
+  bool kept(Point2 point) =>
+      keepBelow ? across(point) <= limit : across(point) >= limit;
+  final result = <Point2>[];
+  for (var i = 0; i < points.length; i++) {
+    final current = points[i];
+    final next = points[(i + 1) % points.length];
+    if (kept(current)) result.add(current);
+    if (kept(current) != kept(next)) {
+      final t = (limit - across(current)) / (across(next) - across(current));
+      result.add(current + (next - current) * t);
+    }
+  }
+  return result.length < 3 ? null : PolygonOp(result);
+}
 
 List<DrawOp> _bondLines(
   Molecule molecule,

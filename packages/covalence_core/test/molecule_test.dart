@@ -70,6 +70,20 @@ void main() {
       expect(secondId, isNot(firstId));
     });
 
+    test('moves a bond to the end or start, keeping its id', () {
+      final molecule = Molecule(
+        atoms: {0: carbon, 1: carbon, 2: carbon, 3: carbon},
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2), 2: const Bond(2, 3)},
+      );
+
+      expect(molecule.moveBondToEnd(0).bonds.keys, [1, 2, 0]);
+      expect(molecule.moveBondToStart(2).bonds.keys, [2, 0, 1]);
+      expect(molecule.moveBondToEnd(0).bonds[0], const Bond(0, 1));
+      final (_, id) = molecule.moveBondToStart(2).addBond(const Bond(0, 3));
+      expect(id, 3);
+      expect(() => molecule.moveBondToEnd(5), throwsArgumentError);
+    });
+
     test('replacing a missing atom or bond is an error', () {
       expect(() => Molecule().replaceAtom(0, carbon), throwsArgumentError);
       expect(
