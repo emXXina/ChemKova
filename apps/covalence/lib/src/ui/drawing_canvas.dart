@@ -787,7 +787,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _action('Show Drawing', showDrawing),
           _zoomButton(
             Icons.remove,
-            'Zoom Out',
+            'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)',
             view.zoom > CanvasView.minZoom ? zoomOut : null,
           ),
           SizedBox(
@@ -800,7 +800,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           ),
           _zoomButton(
             Icons.add,
-            'Zoom In',
+            'Zoom In (Ctrl+Plus or Ctrl+Wheel Up)',
             view.zoom < CanvasView.maxZoom ? zoomIn : null,
           ),
         ],
@@ -808,10 +808,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  Widget _zoomButton(IconData icon, String name, VoidCallback? onPressed) =>
+  Widget _zoomButton(IconData icon, String tooltip, VoidCallback? onPressed) =>
       IconButton(
         onPressed: onPressed,
-        tooltip: name,
+        tooltip: tooltip,
         iconSize: 18,
         visualDensity: VisualDensity.compact,
         icon: Icon(icon),

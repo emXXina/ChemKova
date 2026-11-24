@@ -1806,6 +1806,9 @@ void main() {
   });
 
   group('zoom and moving the view', () {
+    const zoomIn = 'Zoom In (Ctrl+Plus or Ctrl+Wheel Up)';
+    const zoomOut = 'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)';
+
     Editor editorOf(WidgetTester tester) =>
         tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
 
@@ -1813,19 +1816,19 @@ void main() {
       await tester.pumpWidget(const CovalenceApp());
       expect(find.text('200%'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Zoom In'));
+      await tester.tap(find.byTooltip(zoomIn));
       await tester.pump();
       expect(find.text('300%'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Zoom Out'));
-      await tester.tap(find.byTooltip('Zoom Out'));
+      await tester.tap(find.byTooltip(zoomOut));
+      await tester.tap(find.byTooltip(zoomOut));
       await tester.pump();
       expect(find.text('150%'), findsOneWidget);
     });
 
     testWidgets('drawing still works at another zoom', (tester) async {
       await tester.pumpWidget(const CovalenceApp());
-      await tester.tap(find.byTooltip('Zoom In'));
+      await tester.tap(find.byTooltip(zoomIn));
       await tester.pump();
       final centre = tester.getCenter(find.byType(DrawingCanvas));
 
