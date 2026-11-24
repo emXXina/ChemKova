@@ -395,13 +395,18 @@ void main() {
         final perspective = molecule.bonds.values
             .where((bond) => bond.stereo == BondStereo.perspective)
             .toList();
-        expect(perspective, hasLength(2));
-        expect(perspective.map((bond) => bond.end).toSet(), {
-          bold.begin,
-          bold.end,
-        });
         final corners = conformation.corners;
         final front = conformation.frontBond;
+        // A double bond beside the front edge stays double, as in
+        // cyclooctadiene.
+        final sides = [
+          (front + corners.length - 1) % corners.length,
+          (front + 1) % corners.length,
+        ].where((side) => !conformation.doubleBonds.contains(side));
+        expect(perspective, hasLength(sides.length));
+        for (final bond in perspective) {
+          expect([bold.begin, bold.end], contains(bond.end));
+        }
         final frontDepth =
             (corners[front].y + corners[(front + 1) % corners.length].y) / 2;
         // The front edge is the lowest of the ring's bonds on the page,

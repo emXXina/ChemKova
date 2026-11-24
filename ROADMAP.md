@@ -109,6 +109,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Move a selection by dragging it, snapping like ring templates onto nearby bonds and atoms and giving bonds to the rest of the drawing the usual length and angle; atoms dropped onto atoms merge with them, and the selection stays on the canvas
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
+- [x] 1,5-Cyclooctadiene template redrawn with both double bonds upright on the right, one behind the other, and mirrored too
 - [x] Delete a selection with its trash can, Delete or Backspace; nudge it with the arrow keys; Esc drops a drag in progress, then clears the selection; undo and redo keep it
 
 ### Friday, 13 November 2026

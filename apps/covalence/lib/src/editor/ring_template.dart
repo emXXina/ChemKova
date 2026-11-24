@@ -128,22 +128,24 @@ enum RingConformation {
   ]),
 
   /// The tub of 1,5-cyclooctadiene as drawn bound to a metal, a bidentate
-  /// ligand: both double bonds at the bottom, facing the metal below.
+  /// ligand: both double bonds upright on the right, one behind the other,
+  /// facing the metal to their right. The front edge is the bottom one, and
+  /// with a bold front only the bond on its left widens, as the bond on its
+  /// right is the front double bond.
   cyclooctadiene(
     '1,5-Cyclooctadiene, tub, as a ligand',
     [
-      Point2(0.73, 1.92),
-      Point2(-0.73, 1.92),
-      Point2(-1.76, -0.16),
-      Point2(-1.76, -1.19),
-      Point2(-0.73, -0.57),
-      Point2(0.73, -0.57),
-      Point2(1.76, -1.19),
-      Point2(1.76, -0.16),
+      Point2(-0.39, 1.24),
+      Point2(1.08, 1.15),
+      Point2(1.08, -0.59),
+      Point2(-0.72, -0.4),
+      Point2(-1.14, -0.91),
+      Point2(0.64, -1.2),
+      Point2(0.64, 0.3),
+      Point2(-1.19, 0.4),
     ],
-    doubleBonds: {2, 6},
+    doubleBonds: {1, 5},
     frontBond: 4,
-    symmetric: true,
   );
 
   const RingConformation(

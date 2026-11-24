@@ -1630,11 +1630,11 @@ void main() {
       await tester.tap(find.text('Rings'));
       await tester.pump();
       expect(find.byTooltip('Benzene'), findsNothing);
-      expect(find.byType(RingPicture), findsNWidgets(12));
+      expect(find.byType(RingPicture), findsNWidgets(14));
 
       await tester.tap(find.text('Rings'));
       await tester.pump();
-      expect(find.byType(RingPicture), findsNWidgets(24));
+      expect(find.byType(RingPicture), findsNWidgets(26));
     });
 
     Rect panel(WidgetTester tester) =>
@@ -1649,7 +1649,7 @@ void main() {
       expect(find.text('Templates'), findsOneWidget);
       expect(find.text('Rings'), findsOneWidget);
       expect(find.text('Conformations'), findsOneWidget);
-      expect(find.byType(RingPicture), findsNWidgets(24));
+      expect(find.byType(RingPicture), findsNWidgets(26));
       expect(
         find.byTooltip('Cyclohexane, chair, mirrored, bold front'),
         findsOneWidget,
