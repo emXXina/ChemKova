@@ -7,12 +7,19 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ## Next
 
-- [ ] Make it easy to align atoms and molecules horizontally or vertically, for example with guides that snap to other atoms
+- [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Mostly smart guides while dragging, with commands as the way without dragging, and layout only where the structure is obvious: captions, text on arrows and cycles. A molecule aligns by its box with labels, without its captions. In order:
+  - [ ] Text first: free text objects with subscripts, superscripts, bold for compound numbers and several centred lines; then arrows: reaction, equilibrium, resonance and retrosynthesis, straight first. A connected structure moves as one item, and Group in the selection's popup joins items such as an ion pair (SDS with Na⁺). `.covalence` version 3, and the session with it
+  - [ ] Smart guides while dragging: the left, centre and right, or top, middle and bottom of an item's box snap to those of nearby items, shown by thin guide lines on screen only; equal gaps in a row snap too, with a marker on each gap; an arrow's middle snaps to the molecules' middle, and captions to the other captions' baseline, so numbers line up under molecules of different heights. Shift turns it off, as it does other snapping
+  - [ ] Align and Distribute in the selection's popup for two or more items: Left, Centre, Right, Top, Middle, Bottom, Distribute Horizontally and Distribute Vertically, each one undo step, so it works on touch screens too
+  - [ ] Captions and text on arrows: text dropped under a molecule attaches to it, stays centred when the molecule changes width, moves with it and stacks under other captions; text dropped above or below an arrow attaches centred and stacked, and the arrow grows to fit it; arrow ends keep a fixed gap from the molecules. Shift drops text without attaching it. Optionally a formula and molar mass caption worked out by the core, as in Reaktionsgleichung1
+  - [ ] Add Number in a molecule's popup adds a bold number caption with the next free number in the drawing; a structure that already has a number elsewhere in the drawing gets that one again; intermediates in cycles can take Roman numerals (I, II, III). Renumber numbers them again in reading order, left to right and top to bottom, or round a cycle from the top, closing gaps left by deleting or adding molecules; numbers typed by hand, such as 14 or 3a, stay as they are, because numbers in a thesis count across the whole document
+  - [ ] Brackets and braces around a selection, such as resonance structures (Mechanismus3), using the same item boxes
+  - [ ] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion)
+  - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows and guides
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 - [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
-- [ ] Zoom, and moving the canvas (panning) to see other parts of a drawing. Dragged selections and templates, and the selection's rotation handle, stay inside the visible canvas now (`Editor.visiblePageSize`), which is right without panning; with panning, dragging something to the edge should probably scroll the canvas instead of stopping there, to be decided then
 - [ ] Holding Delete or Backspace deletes every atom and bond the pointer passes over, like rubbing them out, in one undo step
 
 ## Later
@@ -94,6 +101,9 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - The gap where bonds cross is as wide as the front bond at its widest, so a wedge in front leaves the gap its wide end needs all along.
 - Copying a selection carries the structure and a picture only on Windows so far. Every platform's clipboard takes PNG, which Covalence already makes in shared Dart code, but Flutter's clipboard only takes text, so each platform's runner needs a few lines of native code to put the PNG and Covalence's own format there, as `windows/runner/clipboard_image.cpp` does. Until then, a copy goes on as plain text, which only Covalence can paste.
 - Atoms pasted onto atoms don't merge with them, unlike a dragged selection that's dropped; dragging the pasted copy a little merges it.
+- Hit distances and the selection's handle are sized on the page, so they shrink on screen when zoomed out and grow when zoomed in; at small zooms, atoms and bonds are harder to hit.
+- Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
+- On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons and Show Drawing so far.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 
 ## Done
@@ -107,6 +117,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
 - [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
+- [x] Zoom and moving the view: Ctrl and the wheel, Ctrl and + or −, − and + buttons beside a percentage of print size in the upper right, the wheel and the middle mouse button to move it, two fingers on a trackpad, and Show Drawing to find the drawing again; the session keeps the view
 - [x] Free text starts at its atom, or ends there when its bonds go to the right, instead of being centred on it
 - [x] While a label is typed, hydrogen counts of 1 and 0 show as typed, such as BH₁ or NH₀
 - [x] Bonds snap to 15° steps instead of 30°, as in ChemDraw, both when drawn and when joining a dragged selection to the rest

@@ -11,11 +11,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
+import '../editor/geometry.dart';
 import '../editor/pdf_export.dart';
 import '../editor/ring_template.dart';
 import '../editor/session.dart';
 import '../editor/settings.dart';
 import '../editor/svg_export.dart';
+import '../editor/view.dart';
 import '../editor/warnings.dart';
 import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
@@ -183,6 +185,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _importedFrom = session.importedFrom;
     _baseName = session.baseName;
     _warningDisplay = session.warningDisplay;
+    _editor.view = session.view;
     _editor
       ..showWarnings = _warningDisplay != WarningDisplay.off
       ..circledCharges = _settings.circledCharges;
@@ -206,6 +209,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _importedFrom,
     _baseName,
     _warningDisplay,
+    _editor.view,
   );
 
   /// Every change to the drawing or its file goes through here, so the
@@ -263,6 +267,7 @@ class _EditorScreenState extends State<EditorScreen> {
         importedFrom: _importedFrom,
         baseName: _baseName,
         warningDisplay: _warningDisplay,
+        view: _editor.view,
       );
 
   /// As if the unsaved changes had been undone: the drawing as last saved,
@@ -478,6 +483,23 @@ class _EditorScreenState extends State<EditorScreen> {
     }
 
     final keyboard = HardwareKeyboard.instance;
+    if (event is! KeyUpEvent &&
+        keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !_isTyping &&
+        !_menuOpen) {
+      // + and − by the character they type, so Ctrl and + works on every
+      // keyboard layout, with or without the number pad.
+      final canvas = _canvasKey.currentState;
+      if (_zoomInKeys.contains(event.logicalKey) && canvas != null) {
+        canvas.zoomIn();
+        return true;
+      }
+      if (_zoomOutKeys.contains(event.logicalKey) && canvas != null) {
+        canvas.zoomOut();
+        return true;
+      }
+    }
     final drawingKey =
         !_isTyping &&
         !_menuOpen &&
@@ -567,10 +589,11 @@ class _EditorScreenState extends State<EditorScreen> {
   ];
 
   void _addRing(RingTemplate template) {
-    final size = _canvasKey.currentContext?.size;
-    if (size == null) return;
+    final page = _editor.visiblePage;
+    if (page == null) return;
     setState(
-      () => _editor.addRingAt(template, DrawingCanvas.pageCentreOf(size)),
+      () =>
+          _editor.addRingAt(template, (page.topLeft + page.bottomRight) * 0.5),
     );
   }
 
@@ -649,7 +672,9 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _new() async {
-    if (await _saveOrDiscardFirst()) _show(Molecule(), baseName: 'Untitled');
+    if (!await _saveOrDiscardFirst()) return;
+    _show(Molecule(), baseName: 'Untitled');
+    setState(() => _editor.view = const CanvasView());
   }
 
   Future<void> _open() async {
@@ -668,6 +693,7 @@ class _EditorScreenState extends State<EditorScreen> {
         importedFrom: format == FileFormat.covalence ? null : file.name,
         baseName: _withoutExtension(file.name),
       );
+      _canvasKey.currentState?.showDrawing();
     } on FormatException catch (error) {
       _showMessage('Couldn\'t open ${file.name}: ${error.message}');
     } on FileSystemException catch (error) {
@@ -1111,6 +1137,17 @@ const _copyShortcut = SingleActivator(LogicalKeyboardKey.keyC, control: true);
 const _cutShortcut = SingleActivator(LogicalKeyboardKey.keyX, control: true);
 const _pasteShortcut = SingleActivator(LogicalKeyboardKey.keyV, control: true);
 const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
+
+/// Ctrl and one of these zooms in; = shares its key with + on US keyboards.
+final _zoomInKeys = {
+  LogicalKeyboardKey.add,
+  LogicalKeyboardKey.equal,
+  LogicalKeyboardKey.numpadAdd,
+};
+final _zoomOutKeys = {
+  LogicalKeyboardKey.minus,
+  LogicalKeyboardKey.numpadSubtract,
+};
 const _backspaceShortcut = SingleActivator(LogicalKeyboardKey.backspace);
 const _redoAlternativeShortcut = SingleActivator(
   LogicalKeyboardKey.keyZ,

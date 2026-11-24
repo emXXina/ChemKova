@@ -895,7 +895,11 @@ void main() {
   group('copy and paste', () {
     /// Ethane, and a lone carbon away from it.
     Editor drawn() {
-      final editor = Editor()..visiblePageSize = const Point2(400, 300);
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(0, 0),
+          bottomRight: const Point2(400, 300),
+        );
       click(editor, origin);
       drag(editor, origin, const Point2(modelBondLength, 0));
       click(editor, const Point2(0, -5));
@@ -941,7 +945,11 @@ void main() {
     });
 
     test('without a pointer, pastes beside the drawing, in view', () {
-      final editor = Editor()..visiblePageSize = const Point2(400, 300);
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(0, 0),
+          bottomRight: const Point2(400, 300),
+        );
       click(editor, pageToModel(const Point2(200, 150)));
       editor.selectAll();
       final part = editor.selectedPart!;
@@ -1517,7 +1525,10 @@ void main() {
 
     test('a dragged selection stays on the page in view', () {
       final editor = ethaneAndMethane();
-      editor.visiblePageSize = const Point2(400, 300);
+      editor.visiblePage = (
+        topLeft: const Point2(0, 0),
+        bottomRight: const Point2(400, 300),
+      );
       final start = modelToPage(origin);
       // Moves the drawing into view first, as the page starts at 0, 0.
       editor.selectAll();
@@ -1621,7 +1632,11 @@ void main() {
     });
 
     test('turning keeps it on the page in view', () {
-      final editor = Editor()..visiblePageSize = const Point2(400, 300);
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(0, 0),
+          bottomRight: const Point2(400, 300),
+        );
       click(editor, const Point2(5, -2));
       drag(editor, const Point2(5, -2), const Point2(5 + modelBondLength, -2));
       editor.selectAll();

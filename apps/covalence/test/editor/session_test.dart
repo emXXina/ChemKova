@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:covalence/src/editor/session.dart';
+import 'package:covalence/src/editor/view.dart';
 import 'package:covalence/src/editor/warnings.dart';
 import 'package:covalence_core/covalence_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,6 +41,29 @@ void main() {
     expect(read.importedFrom, isNull);
     expect(read.baseName, 'ethane');
     expect(read.warningDisplay, WarningDisplay.off);
+  });
+
+  test('round-trips the view, and falls back to the default without one', () {
+    final viewed = Session(
+      history: [methane],
+      historyIndex: 0,
+      savedIndex: null,
+      path: null,
+      importedFrom: null,
+      baseName: 'Untitled',
+      warningDisplay: WarningDisplay.compact,
+      view: const CanvasView(origin: Point2(-40, 12.5), zoom: 0.75),
+    );
+    final read = Session.decode(viewed.encode()).view;
+    expect(read.origin.x, -40);
+    expect(read.origin.y, 12.5);
+    expect(read.zoom, 0.75);
+
+    final json = jsonDecode(viewed.encode()) as Map<String, Object?>;
+    json.remove('view');
+    expect(Session.decode(jsonEncode(json)).view.zoom, CanvasView.defaultZoom);
+    json['view'] = {'x': 1, 'y': 2, 'zoom': -3};
+    expect(Session.decode(jsonEncode(json)).view.zoom, CanvasView.defaultZoom);
   });
 
   test('keeps a drawing that matches no saved state', () {

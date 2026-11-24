@@ -979,7 +979,11 @@ void main() {
   });
 
   test('a ring dragged to the edge stays on the page in view', () {
-    final editor = Editor()..visiblePageSize = const Point2(400, 300);
+    final editor = Editor()
+      ..visiblePage = (
+        topLeft: const Point2(0, 0),
+        bottomRight: const Point2(400, 300),
+      );
 
     editor
       ..dragRing(RingTemplate.benzene, const Point2(0, 0))

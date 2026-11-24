@@ -9,10 +9,17 @@ import '../editor/drawing.dart';
 import 'theme.dart';
 
 class DrawingPainter extends CustomPainter {
-  DrawingPainter(this.ops, this.pixelsPerPoint);
+  DrawingPainter(
+    this.ops,
+    this.pixelsPerPoint, {
+    this.origin = const Point2(0, 0),
+  });
 
   final List<DrawOp> ops;
   final double pixelsPerPoint;
+
+  /// The page point drawn at the top left corner, where the view is moved.
+  final Point2 origin;
 
   static const _cornerRadius = Radius.circular(HighlightLayout.cornerRadius);
   static final _warningFill = Paint()..color = warningBackground;
@@ -39,6 +46,7 @@ class DrawingPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.scale(pixelsPerPoint);
+    canvas.translate(-origin.x, -origin.y);
     _paintOps(canvas, ops);
     canvas.restore();
   }
@@ -266,5 +274,8 @@ class DrawingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DrawingPainter oldDelegate) =>
-      oldDelegate.ops != ops || oldDelegate.pixelsPerPoint != pixelsPerPoint;
+      oldDelegate.ops != ops ||
+      oldDelegate.pixelsPerPoint != pixelsPerPoint ||
+      oldDelegate.origin.x != origin.x ||
+      oldDelegate.origin.y != origin.y;
 }

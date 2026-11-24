@@ -63,13 +63,16 @@ Point2? snapShift(
 }
 
 /// How far, on the page, to shift [box] as little as possible to bring it
-/// inside the page in view, which starts at 0, 0 and is [size] large. Its
-/// top left wins when it's larger than that.
-Point2 shiftIntoView(({Point2 topLeft, Point2 bottomRight}) box, Point2 size) {
-  double shift(double low, double high, double max) =>
-      low < 0 ? -low : (high > max ? max - high : 0);
+/// inside [area], the page in view. Its top left wins when it's larger than
+/// that.
+Point2 shiftIntoView(
+  ({Point2 topLeft, Point2 bottomRight}) box,
+  ({Point2 topLeft, Point2 bottomRight}) area,
+) {
+  double shift(double low, double high, double min, double max) =>
+      low < min ? min - low : (high > max ? max - high : 0);
   return Point2(
-    shift(box.topLeft.x, box.bottomRight.x, size.x),
-    shift(box.topLeft.y, box.bottomRight.y, size.y),
+    shift(box.topLeft.x, box.bottomRight.x, area.topLeft.x, area.bottomRight.x),
+    shift(box.topLeft.y, box.bottomRight.y, area.topLeft.y, area.bottomRight.y),
   );
 }

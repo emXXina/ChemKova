@@ -11,6 +11,7 @@ import 'geometry.dart';
 import 'renderer.dart';
 import 'ring_template.dart';
 import 'snapping.dart';
+import 'view.dart';
 import 'warnings.dart';
 
 /// Draws atoms and bonds from press, move and release events, so mouse, pen
@@ -90,9 +91,17 @@ final class Editor {
   /// it's selected, and a drag from empty space adds what it encloses.
   bool extendsSelection = false;
 
-  /// The size of the page in view, in points, so a dragged selection stays
-  /// on it, below the menus and panels around it. Null for no limit.
-  Point2? visiblePageSize;
+  /// The page in view, so a dragged selection stays on it, below the menus
+  /// and panels around it. Null for no limit.
+  PageBox? visiblePage;
+
+  /// How far the canvas is zoomed and where it's moved to. Undo leaves it.
+  CanvasView view = const CanvasView();
+
+  /// The box around the whole drawing, labels included, or null when it's
+  /// empty, for showing all of it.
+  PageBox? get drawingBounds =>
+      _boundsOf(_molecule, _molecule.atoms.keys.toSet());
 
   /// The part of the selection under the pointer, or being dragged, for the
   /// pointer's shape.
@@ -1206,9 +1215,9 @@ final class Editor {
       );
     }
     final centre = target.centre;
-    final size = visiblePageSize;
+    final area = visiblePage;
     if (centre == null ||
-        size == null ||
+        area == null ||
         target.atomId != null ||
         target.bondId != null) {
       return target;
@@ -1220,7 +1229,7 @@ final class Editor {
     final shift = shiftIntoView((
       topLeft: page - Point2(reach, reach),
       bottomRight: page + Point2(reach, reach),
-    ), size);
+    ), area);
     return RingTarget.space(pageToModel(page + shift));
   }
 
@@ -1289,8 +1298,11 @@ final class Editor {
     final bounds = _boundsOf(part, part.atoms.keys.toSet())!;
     final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
     final placed = at ?? _hoverPosition;
-    final size = visiblePageSize;
-    var shift = (placed ?? (size == null ? middle : size * 0.5)) - middle;
+    final area = visiblePage;
+    var shift =
+        (placed ??
+            (area == null ? middle : (area.topLeft + area.bottomRight) * 0.5)) -
+        middle;
     if (placed == null) {
       const clearance = Point2(AcsStyle.bondLength, AcsStyle.bondLength);
       final taken = [
@@ -1305,13 +1317,13 @@ final class Editor {
         shift = Point2(right + AcsStyle.bondLength - bounds.topLeft.x, shift.y);
       }
     }
-    if (size != null) {
+    if (area != null) {
       shift =
           shift +
           shiftIntoView((
             topLeft: bounds.topLeft + shift,
             bottomRight: bounds.bottomRight + shift,
-          ), size);
+          ), area);
     }
     final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
     final before = _molecule;
@@ -1430,14 +1442,14 @@ final class Editor {
       Point2(topLeft.x - _handleDistance, middle.y),
       Point2(middle.x, bottomRight.y + _handleDistance),
     ];
-    final size = visiblePageSize;
+    final area = visiblePage;
     const radius = RotationHandleOp.radius;
     bool inView(Point2 place) =>
-        size == null ||
-        (place.x >= radius &&
-            place.y >= radius &&
-            place.x <= size.x - radius &&
-            place.y <= size.y - radius);
+        area == null ||
+        (place.x >= area.topLeft.x + radius &&
+            place.y >= area.topLeft.y + radius &&
+            place.x <= area.bottomRight.x - radius &&
+            place.y <= area.bottomRight.y - radius);
     return RotationHandleOp(
       places.firstWhere(inView, orElse: () => places.first),
     );
@@ -1796,16 +1808,16 @@ final class Editor {
   ({Point2 Function(Point2) move, double turn}) _keptInView(
     ({Point2 Function(Point2) move, double turn}) placement,
   ) {
-    final size = visiblePageSize;
+    final area = visiblePage;
     final selected = selectedAtomIds;
-    final bounds = size == null
+    final bounds = area == null
         ? null
         : _boundsOf(
             _transformed(_molecule, selected, placement.move, placement.turn),
             selected,
           );
-    if (size == null || bounds == null) return placement;
-    final shift = shiftIntoView(bounds, size);
+    if (area == null || bounds == null) return placement;
+    final shift = shiftIntoView(bounds, area);
     if (shift.x == 0 && shift.y == 0) return placement;
     final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
     return (

@@ -6,6 +6,7 @@ import 'package:covalence/main.dart';
 import 'package:covalence/src/editor/coordinates.dart';
 import 'package:covalence/src/editor/editor.dart';
 import 'package:covalence/src/editor/session.dart';
+import 'package:covalence/src/editor/view.dart';
 import 'package:covalence/src/editor/settings.dart';
 import 'package:covalence/src/editor/warnings.dart';
 import 'package:covalence/src/ui/session_store.dart';
@@ -1801,6 +1802,131 @@ void main() {
         panel(tester).top,
         greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).bottom),
       );
+    });
+  });
+
+  group('zoom and moving the view', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    testWidgets('starts at 200%, and − and + step the zoom', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      expect(find.text('200%'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Zoom In'));
+      await tester.pump();
+      expect(find.text('300%'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Zoom Out'));
+      await tester.tap(find.byTooltip('Zoom Out'));
+      await tester.pump();
+      expect(find.text('150%'), findsOneWidget);
+    });
+
+    testWidgets('drawing still works at another zoom', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.tap(find.byTooltip('Zoom In'));
+      await tester.pump();
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await click(tester, centre);
+      await tester.pump();
+
+      final editor = editorOf(tester);
+      final atom = editor.molecule.atoms.values.single;
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final screen = editor.view.toScreen(modelToPage(atom.position));
+      expect(screen.x, closeTo((centre - origin).dx, 1e-6));
+      expect(screen.y, closeTo((centre - origin).dy, 1e-6));
+    });
+
+    testWidgets('Ctrl and the wheel zoom around the pointer', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final pointer = tester.getCenter(find.byType(DrawingCanvas));
+      final local = Point2((pointer - origin).dx, (pointer - origin).dy);
+      final page = editor.view.toPage(local);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: pointer,
+          scrollDelta: const Offset(0, -100),
+        ),
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      expect(editor.view.zoom, closeTo(2.4, 1e-9));
+      final after = editor.view.toPage(local);
+      expect(after.x, closeTo(page.x, 1e-9));
+      expect(after.y, closeTo(page.y, 1e-9));
+    });
+
+    testWidgets('the wheel scrolls the view, and the middle button drags it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: centre, scrollDelta: const Offset(0, 80)),
+      );
+      await tester.pump();
+      expect(
+        editor.view.origin.y,
+        closeTo(80 / editor.view.pixelsPerPoint, 1e-9),
+      );
+      expect(editor.molecule.atoms, isEmpty);
+
+      final gesture = await tester.startGesture(
+        centre,
+        kind: PointerDeviceKind.mouse,
+        buttons: kMiddleMouseButton,
+      );
+      await gesture.moveBy(const Offset(40, 80));
+      await gesture.up();
+      await tester.pump();
+      expect(
+        editor.view.origin.x,
+        closeTo(-40 / editor.view.pixelsPerPoint, 1e-9),
+      );
+      expect(editor.view.origin.y, closeTo(0, 1e-9));
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    testWidgets('Show Drawing brings a drawing back that was moved away', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await tester.pump();
+      editor.view = const CanvasView(origin: Point2(5000, 5000));
+
+      await tester.tap(find.text('Show Drawing'));
+      await tester.pump();
+
+      final canvas = tester.getRect(find.byType(DrawingCanvas));
+      final atom = editor.view.toScreen(
+        modelToPage(editor.molecule.atoms.values.single.position),
+      );
+      // The label, CH₄, is centred, and the atom sits on its C.
+      expect(atom.x, closeTo(canvas.width / 2, 30));
+      expect(atom.y, closeTo(canvas.height / 2, 30));
+      expect(find.text('200%'), findsOneWidget);
+    });
+
+    testWidgets('Ctrl and + or − zoom too', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.text('150%'), findsOneWidget);
     });
   });
 

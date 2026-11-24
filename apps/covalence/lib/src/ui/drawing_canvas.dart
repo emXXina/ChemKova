@@ -7,10 +7,13 @@ import 'package:flutter/gestures.dart'
     show
         GestureBinding,
         PointerDeviceKind,
+        PointerPanZoomStartEvent,
+        PointerPanZoomUpdateEvent,
         PointerScrollEvent,
         PointerSignalEvent,
         kDoubleTapTimeout,
         kLongPressTimeout,
+        kMiddleMouseButton,
         kPrimaryMouseButton,
         kSecondaryMouseButton;
 import 'package:flutter/services.dart';
@@ -20,12 +23,10 @@ import '../editor/acs_style.dart';
 import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
+import '../editor/geometry.dart';
 import '../editor/ring_template.dart';
+import '../editor/view.dart';
 import 'drawing_painter.dart';
-
-/// Points are 1/72 inch and logical pixels about 1/96 inch. Structures show at
-/// twice print size, because bonds at their real 14.4 pt are fiddly to hit.
-const double _pixelsPerPoint = 2 * 96 / 72;
 
 /// Stays white in dark mode too, because structures are drawn for print.
 class DrawingCanvas extends StatefulWidget {
@@ -40,12 +41,6 @@ class DrawingCanvas extends StatefulWidget {
     required this.onPaste,
     required this.canPaste,
   });
-
-  /// The middle of a canvas of [size], in page coordinates.
-  static Point2 pageCentreOf(Size size) => Point2(
-    size.width / 2 / _pixelsPerPoint,
-    size.height / 2 / _pixelsPerPoint,
-  );
 
   final Editor editor;
 
@@ -76,7 +71,7 @@ class DrawingCanvas extends StatefulWidget {
 }
 
 class DrawingCanvasState extends State<DrawingCanvas> {
-  static const _labelStyle = TextStyle(
+  TextStyle get _labelStyle => TextStyle(
     color: Colors.black,
     fontFamily: AcsStyle.fontFamily,
     fontSize: AcsStyle.fontSize * _pixelsPerPoint,
@@ -150,8 +145,53 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   Editor get _editor => widget.editor;
 
+  /// The canvas's size in logical pixels, from its last layout.
+  Point2 _canvasSize = const Point2(0, 0);
+
+  /// The mouse moving the view with its middle button, and where it was.
+  int? _panPointer;
+  Offset? _panLast;
+
+  /// The trackpad pinch's scale so far, to zoom by each change of it.
+  double _pinchScale = 1;
+
+  /// Where the pointer last hovered, so the highlight can follow when the
+  /// view moves under a pointer that stays still.
+  Offset? _hoverPosition;
+
+  double get _pixelsPerPoint => _editor.view.pixelsPerPoint;
+
+  void _setView(CanvasView view) {
+    _editor
+      ..view = view
+      ..visiblePage = view.visiblePage(_canvasSize);
+    if (_hoverPosition case final position? when !_isEditing) {
+      _editor.hover(_toPage(position));
+    }
+    widget.onChanged();
+  }
+
+  Point2 get _canvasMiddle => _canvasSize * 0.5;
+
+  /// To the next zoom step, around the middle of the canvas, as the + button
+  /// and Ctrl and + do.
+  void zoomIn() => _setView(_editor.view.stepped(_canvasMiddle, inwards: true));
+
+  void zoomOut() =>
+      _setView(_editor.view.stepped(_canvasMiddle, inwards: false));
+
+  /// Centres the whole drawing, zoomed out until it fits, for when the view
+  /// has been moved away from it and it's lost.
+  void showDrawing() =>
+      _setView(CanvasView.showing(_editor.drawingBounds, _canvasSize));
+
   Point2 _toPage(Offset position) =>
-      Point2(position.dx / _pixelsPerPoint, position.dy / _pixelsPerPoint);
+      _editor.view.toPage(Point2(position.dx, position.dy));
+
+  Offset _toScreen(Point2 page) {
+    final screen = _editor.view.toScreen(page);
+    return Offset(screen.x, screen.y);
+  }
 
   bool get _isEditing =>
       _editedAtomId != null ||
@@ -160,6 +200,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _pastePoint != null;
 
   void _onHover(PointerHoverEvent event) {
+    _hoverPosition = event.localPosition;
     _readModifiers();
     if (!_isEditing && _editor.hover(_toPage(event.localPosition))) {
       widget.onChanged();
@@ -167,10 +208,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onExit(PointerExitEvent event) {
+    _hoverPosition = null;
     if (_editor.hover(null)) widget.onChanged();
   }
 
   void _onDown(PointerDownEvent event) {
+    // The middle button moves the view, as in most drawing programs.
+    if (event.kind == PointerDeviceKind.mouse &&
+        event.buttons == kMiddleMouseButton &&
+        _activePointer == null) {
+      setState(() {
+        _panPointer = event.pointer;
+        _panLast = event.localPosition;
+      });
+      return;
+    }
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons == kSecondaryMouseButton) {
       _onRightClick(event);
@@ -304,6 +356,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onMove(PointerMoveEvent event) {
+    if (event.pointer == _panPointer) {
+      final delta = event.localPosition - _panLast!;
+      _panLast = event.localPosition;
+      _setView(_editor.view.pannedBy(Point2(delta.dx, delta.dy)));
+      return;
+    }
     if (event.pointer != _activePointer) return;
     _readModifiers();
     _editor.move(_toPage(event.localPosition));
@@ -311,6 +369,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onUp(PointerUpEvent event) {
+    if (event.pointer == _panPointer) {
+      setState(() => _panPointer = null);
+      return;
+    }
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _longPress?.cancel();
@@ -343,19 +405,61 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  /// While a number key holds a ring, or one is dragged from the Templates
-  /// panel, the wheel turns it, and over the selection it turns that.
+  /// With Ctrl, the wheel zooms around the pointer. While a number key
+  /// holds a ring, or one is dragged from the Templates panel, it turns
+  /// that, and over the selection it turns the selection. Otherwise it
+  /// scrolls the view, sideways with Shift.
   void _onSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
-      // Down turns clockwise, like a dial under the finger.
-      final steps = (event as PointerScrollEvent).scrollDelta.dy > 0 ? -1 : 1;
-      if (_editor.turnHeldRing(steps) ||
-          _editor.turnDraggedRing(steps) ||
-          _editor.turnSelectionAt(_toPage(event.localPosition), steps)) {
-        widget.onChanged();
+      final scroll = event as PointerScrollEvent;
+      final delta = scroll.scrollDelta;
+      final at = Point2(scroll.localPosition.dx, scroll.localPosition.dy);
+      final keyboard = HardwareKeyboard.instance;
+      if (keyboard.isControlPressed) {
+        if (delta.dy == 0) return;
+        // A wheel notch is about 100 pixels; touchpads send smaller steps,
+        // which zoom less.
+        final factor = math.pow(_wheelZoomStep, -delta.dy / 100).toDouble();
+        _setView(_editor.view.zoomedTo(_editor.view.zoom * factor, at));
+        return;
       }
+      if (delta.dy != 0) {
+        // Down turns clockwise, like a dial under the finger.
+        final steps = delta.dy > 0 ? -1 : 1;
+        if (_editor.turnHeldRing(steps) ||
+            _editor.turnDraggedRing(steps) ||
+            _editor.turnSelectionAt(_toPage(scroll.localPosition), steps)) {
+          widget.onChanged();
+          return;
+        }
+      }
+      final sideways = keyboard.isShiftPressed && delta.dx == 0;
+      _setView(
+        _editor.view.pannedBy(
+          sideways ? Point2(-delta.dy, 0) : Point2(-delta.dx, -delta.dy),
+        ),
+      );
     });
+  }
+
+  /// How much one wheel notch zooms with Ctrl.
+  static const _wheelZoomStep = 1.2;
+
+  /// Two fingers on a trackpad move the view, and pinching zooms it around
+  /// the fingers.
+  void _onPanZoomStart(PointerPanZoomStartEvent event) => _pinchScale = 1;
+
+  void _onPanZoomUpdate(PointerPanZoomUpdateEvent event) {
+    final at = Point2(event.localPosition.dx, event.localPosition.dy);
+    var view = _editor.view.pannedBy(
+      Point2(event.localPanDelta.dx, event.localPanDelta.dy),
+    );
+    if (event.scale > 0 && event.scale != _pinchScale) {
+      view = view.zoomedTo(view.zoom * event.scale / _pinchScale, at);
+      _pinchScale = event.scale;
+    }
+    _setView(view);
   }
 
   void _rememberClick(
@@ -370,6 +474,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onCancel(PointerCancelEvent event) {
+    if (event.pointer == _panPointer) {
+      setState(() => _panPointer = null);
+      return;
+    }
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _longPress?.cancel();
@@ -578,10 +686,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       builder: (context, constraints) {
         // Templates and dragged selections stay on it, and the rotation
         // handle moves aside at its edges.
-        _editor.visiblePageSize = _toPage(
-          constraints.biggest.bottomRight(Offset.zero),
+        _canvasSize = Point2(
+          constraints.biggest.width,
+          constraints.biggest.height,
         );
-        return _layers(editedAtomId, editedBondId, editedRing, selectionBounds);
+        _editor.visiblePage = _editor.view.visiblePage(_canvasSize);
+        // Zoomed or moved, the drawing reaches past the canvas, and mustn't
+        // be painted over the menus and the Templates panel.
+        return ClipRect(
+          child: _layers(
+            editedAtomId,
+            editedBondId,
+            editedRing,
+            selectionBounds,
+          ),
+        );
       },
     );
   }
@@ -601,6 +720,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           builder: (context, candidates, rejected) => MouseRegion(
             onExit: _onExit,
             cursor: switch (_editor.hoveredSelectionPart) {
+              _ when _panPointer != null => SystemMouseCursors.move,
               SelectionPart.body => SystemMouseCursors.move,
               // Windows has no grab cursor, but a hand for clicking.
               SelectionPart.rotationHandle => SystemMouseCursors.click,
@@ -614,6 +734,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               onPointerUp: _onUp,
               onPointerCancel: _onCancel,
               onPointerSignal: _onSignal,
+              onPointerPanZoomStart: _onPanZoomStart,
+              onPointerPanZoomUpdate: _onPanZoomUpdate,
               child: ColoredBox(
                 color: Colors.white,
                 child: CustomPaint(
@@ -629,6 +751,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                         ? _editor.highlighting(ring: editedRing)
                         : _editor.drawing,
                     _pixelsPerPoint,
+                    origin: _editor.view.origin,
                   ),
                   child: const SizedBox.expand(),
                 ),
@@ -644,19 +767,66 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (_pastePoint case final position?) _pasteActions(position),
+        Positioned(top: 8, right: 8, child: _viewControls()),
       ],
     );
   }
+
+  /// In the upper right corner: Show Drawing, which brings the whole drawing
+  /// back into view, and the zoom as a percentage of print size, between
+  /// − and +, which everyone knows from zooming elsewhere.
+  Widget _viewControls() {
+    final view = _editor.view;
+    return Material(
+      color: Colors.white,
+      elevation: 1,
+      borderRadius: BorderRadius.circular(4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _action('Show Drawing', showDrawing),
+          _zoomButton(
+            Icons.remove,
+            'Zoom Out',
+            view.zoom > CanvasView.minZoom ? zoomOut : null,
+          ),
+          SizedBox(
+            width: 44,
+            child: Text(
+              '${view.percent}%',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+          _zoomButton(
+            Icons.add,
+            'Zoom In',
+            view.zoom < CanvasView.maxZoom ? zoomIn : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _zoomButton(IconData icon, String name, VoidCallback? onPressed) =>
+      IconButton(
+        onPressed: onPressed,
+        tooltip: name,
+        iconSize: 18,
+        visualDensity: VisualDensity.compact,
+        icon: Icon(icon),
+      );
 
   /// Below the selection, so it can be copied, cut and deleted without a
   /// keyboard. The rotation handle is above it.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) =>
       _actionBar(
-        Offset(
-              (bounds.topLeft.x + bounds.bottomRight.x) / 2,
-              bounds.bottomRight.y,
-            ) *
-            _pixelsPerPoint,
+        _toScreen(
+          Point2(
+            (bounds.topLeft.x + bounds.bottomRight.x) / 2,
+            bounds.bottomRight.y,
+          ),
+        ),
         8,
         [
           _action('Copy', widget.onCopy),
@@ -668,19 +838,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
   /// clipboard holds no drawing, so it's clear where pasting is.
-  Widget _pasteActions(Point2 position) => _actionBar(
-    Offset(position.x, position.y) * _pixelsPerPoint,
-    8,
-    [_action('Paste', _canPaste ? () => _pasteHere(position) : null)],
-    takesFocus: true,
-  );
+  Widget _pasteActions(Point2 position) => _actionBar(_toScreen(position), 8, [
+    _action('Paste', _canPaste ? () => _pasteHere(position) : null),
+  ], takesFocus: true);
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
   Widget _atomActions(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     return _actionBar(
-      Offset(position.x, position.y) * _pixelsPerPoint,
+      _toScreen(position),
       0.75 * AcsStyle.fontSize * _pixelsPerPoint,
       [
         for (final (change, name) in [(1, 'Charge +'), (-1, 'Charge −')])
@@ -727,7 +894,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final plain =
         bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed;
     return _actionBar(
-      Offset(middle.x, middle.y) * _pixelsPerPoint,
+      _toScreen(middle),
       12,
       [
         for (final (option, name) in [
@@ -779,7 +946,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         .map((id) => modelToPage(molecule.atoms[id]!.position))
         .reduce((a, b) => a.y > b.y ? a : b);
     final centre = modelToPage(ringCentre(molecule, ring));
-    return _actionBar(Offset(centre.x, bottom.y) * _pixelsPerPoint, 12, [
+    return _actionBar(_toScreen(Point2(centre.x, bottom.y)), 12, [
       if (!_editor.isRingSaturated(ring))
         _action('Saturated', () => _setRingSaturated(ring, true)),
       if (_editor.canUnsaturateRing(ring))
@@ -905,8 +1072,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         : _labelWidth(label.beforeLead) + symbolWidth / 2;
 
     return Positioned(
-      left: position.x * _pixelsPerPoint - leftOfAtom,
-      top: position.y * _pixelsPerPoint,
+      left: _toScreen(position).dx - leftOfAtom,
+      top: _toScreen(position).dy,
       child: FractionalTranslation(
         translation: const Offset(0, -0.5),
         child: Focus(

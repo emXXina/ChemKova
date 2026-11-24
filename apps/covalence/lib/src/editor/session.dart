@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:covalence_core/covalence_core.dart';
 
+import 'view.dart';
 import 'warnings.dart';
 
 /// The version [Session.encode] writes. Molecules are embedded as in
@@ -12,7 +13,7 @@ import 'warnings.dart';
 const sessionFormatVersion = 2;
 
 /// What Covalence reopens with: the drawing, its undo history and its file,
-/// and how warnings are shown. Unsaved changes are kept too, so closing
+/// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing
 /// Covalence loses nothing.
 final class Session {
   Session({
@@ -23,6 +24,7 @@ final class Session {
     required this.importedFrom,
     required this.baseName,
     required this.warningDisplay,
+    this.view = const CanvasView(),
   }) {
     RangeError.checkValidIndex(historyIndex, history, 'historyIndex');
     if (savedIndex case final saved?) {
@@ -42,6 +44,7 @@ final class Session {
   final String? importedFrom;
   final String baseName;
   final WarningDisplay warningDisplay;
+  final CanvasView view;
 
   /// An empty drawing with no file and nothing to undo or redo, as in a
   /// newly started Covalence, so there is nothing worth reopening.
@@ -65,6 +68,8 @@ final class Session {
     'importedFrom': ?importedFrom,
     'baseName': baseName,
     'warnings': warningDisplay.name,
+    // Older versions ignore it, so it needs no new version.
+    'view': view.toJson(),
   });
 
   /// Throws a [FormatException] if [text] isn't a session, is damaged, or was
@@ -102,6 +107,7 @@ final class Session {
         warningDisplay:
             WarningDisplay.values.asNameMap()[document['warnings']] ??
             WarningDisplay.compact,
+        view: CanvasView.fromJson(document['view']),
       );
     } on RangeError catch (error) {
       throw FormatException('${error.message}');

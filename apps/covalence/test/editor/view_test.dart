@@ -1,0 +1,98 @@
+import 'package:covalence/src/editor/geometry.dart';
+import 'package:covalence/src/editor/view.dart';
+import 'package:covalence_core/covalence_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  void expectPoint(Point2 actual, Point2 expected) {
+    expect(actual.x, closeTo(expected.x, 1e-9));
+    expect(actual.y, closeTo(expected.y, 1e-9));
+  }
+
+  test('starts at twice print size, at the top left of the page', () {
+    const view = CanvasView();
+    expect(view.percent, 200);
+    expect(view.pixelsPerPoint, closeTo(2 * 96 / 72, 1e-12));
+    expectPoint(view.toPage(const Point2(0, 0)), const Point2(0, 0));
+  });
+
+  test('converts between screen and page both ways', () {
+    const view = CanvasView(origin: Point2(10, -5), zoom: 1.5);
+    const page = Point2(42, 17);
+    expectPoint(view.toPage(view.toScreen(page)), page);
+  });
+
+  test('zooming keeps the point under the pointer in place', () {
+    const view = CanvasView(origin: Point2(10, 20));
+    const pointer = Point2(300, 200);
+    final page = view.toPage(pointer);
+
+    final zoomed = view.zoomedTo(3.3, pointer);
+
+    expect(zoomed.zoom, 3.3);
+    expectPoint(zoomed.toPage(pointer), page);
+  });
+
+  test('zoom stays between its limits', () {
+    const view = CanvasView();
+    expect(view.zoomedTo(100, const Point2(0, 0)).zoom, CanvasView.maxZoom);
+    expect(view.zoomedTo(0.001, const Point2(0, 0)).zoom, CanvasView.minZoom);
+  });
+
+  test('− and + step through the zoom steps, from between them too', () {
+    const centre = Point2(200, 150);
+    var view = const CanvasView();
+    view = view.stepped(centre, inwards: true);
+    expect(view.zoom, 3.0);
+    view = view.stepped(centre, inwards: false).stepped(centre, inwards: false);
+    expect(view.zoom, 1.5);
+
+    final between = const CanvasView(zoom: 1.2).stepped(centre, inwards: false);
+    expect(between.zoom, 1.0);
+    final top = const CanvasView(zoom: CanvasView.maxZoom)
+        .stepped(centre, inwards: true);
+    expect(top.zoom, CanvasView.maxZoom);
+  });
+
+  test('panning moves the page with the pointer', () {
+    const view = CanvasView();
+    const pointer = Point2(100, 100);
+    final page = view.toPage(pointer);
+
+    final panned = view.pannedBy(const Point2(30, -20));
+
+    expectPoint(panned.toPage(pointer + const Point2(30, -20)), page);
+  });
+
+  group('showing the drawing', () {
+    const screen = Point2(800, 600);
+
+    test('centres a small drawing at the default zoom', () {
+      final view = CanvasView.showing((
+        topLeft: const Point2(1000, 1000),
+        bottomRight: const Point2(1050, 1020),
+      ), screen);
+
+      expect(view.zoom, CanvasView.defaultZoom);
+      expectPoint(view.toPage(screen * 0.5), const Point2(1025, 1010));
+    });
+
+    test('zooms out until a large drawing fits', () {
+      final view = CanvasView.showing((
+        topLeft: const Point2(-500, 0),
+        bottomRight: const Point2(1500, 100),
+      ), screen);
+
+      expect(view.zoom, lessThan(1));
+      final visible = view.visiblePage(screen);
+      expect(visible.topLeft.x, lessThan(-500));
+      expect(visible.bottomRight.x, greaterThan(1500));
+    });
+
+    test('gives the default view for an empty drawing', () {
+      final view = CanvasView.showing(null, screen);
+      expect(view.zoom, CanvasView.defaultZoom);
+      expectPoint(view.origin, const Point2(0, 0));
+    });
+  });
+}
