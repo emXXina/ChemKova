@@ -168,16 +168,20 @@ LabelOp? atomLabel(Molecule molecule, int atomId) =>
     _needsLabel(molecule, atomId) ? fullLabel(molecule, atomId) : null;
 
 /// The label of any atom, including carbons that are normally drawn without
-/// one, with the hydrogens it implies.
-LabelOp fullLabel(Molecule molecule, int atomId) {
+/// one, with the hydrogens it implies. [writtenCount] is a hydrogen count
+/// typed into the label, shown even where labels leave it out, as the 1 of
+/// BH1 or the 0 of NH0, so a label being typed looks as it's typed.
+LabelOp fullLabel(Molecule molecule, int atomId, {int? writtenCount}) {
   final atom = molecule.atoms[atomId]!;
   final anchor = modelToPage(atom.position);
-  if (atom.alias case final alias?) return LabelOp(anchor, _aliasSpans(alias));
-  final count = molecule.hydrogenCount(atomId);
+  if (atom.alias case final alias?) {
+    return _aliasLabel(molecule, atomId, anchor, alias);
+  }
+  final count = writtenCount ?? molecule.hydrogenCount(atomId);
   final symbol = LabelSpan(atom.element.symbol);
   final hydrogens = [
-    if (count > 0) const LabelSpan('H'),
-    if (count > 1) LabelSpan('$count', subscript: true),
+    if (count > 0 || writtenCount != null) const LabelSpan('H'),
+    if (count > 1 || writtenCount != null) LabelSpan('$count', subscript: true),
   ];
   return _hydrogensOnLeft(molecule, atomId)
       ? LabelOp(anchor, [...hydrogens, symbol], leadIndex: hydrogens.length)
@@ -212,6 +216,56 @@ bool _needsLabel(Molecule molecule, int atomId) {
       atom.explicitHydrogens != null ||
       atom.isotope != null ||
       atom.radical != Radical.none;
+}
+
+/// Free text starts at its atom, as ChemDraw places it, or ends there when
+/// the bonds go to the right, so it runs away from them: the first letter
+/// sits on the atom, or the last one that isn't a subscript. Text with no
+/// bonds stays centred.
+LabelOp _aliasLabel(
+  Molecule molecule,
+  int atomId,
+  Point2 anchor,
+  String alias,
+) {
+  final spans = _aliasSpans(alias);
+  if (molecule.bondIdsOf(atomId).isEmpty) {
+    return LabelOp(anchor, spans);
+  }
+  final characters = [
+    for (final span in spans)
+      for (final character in span.text.split(''))
+        LabelSpan(character, subscript: span.subscript),
+  ];
+  final atEnd = _hydrogensOnLeft(molecule, atomId);
+  final lead = atEnd
+      ? characters.lastIndexWhere((span) => !span.subscript)
+      : characters.indexWhere((span) => !span.subscript);
+  if (lead < 0) return LabelOp(anchor, spans);
+  final before = _joined(characters.take(lead));
+  final after = _joined(characters.skip(lead + 1));
+  return LabelOp(anchor, [
+    ...before,
+    characters[lead],
+    ...after,
+  ], leadIndex: before.length);
+}
+
+/// Neighbouring characters merged into spans again, where they're both
+/// subscripts or both not.
+List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
+  final spans = <LabelSpan>[];
+  for (final character in characters) {
+    if (spans.isNotEmpty && spans.last.subscript == character.subscript) {
+      spans.last = LabelSpan(
+        spans.last.text + character.text,
+        subscript: character.subscript,
+      );
+    } else {
+      spans.add(character);
+    }
+  }
+  return spans;
 }
 
 final _digitsOrNot = RegExp(r'\d+|\D+');

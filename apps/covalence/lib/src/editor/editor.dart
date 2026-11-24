@@ -267,7 +267,12 @@ final class Editor {
           molecule: null,
         );
       }
-      return (label: fullLabel(_molecule, atomId), molecule: _molecule);
+      final label = fullLabel(
+        _molecule,
+        atomId,
+        writtenCount: writtenHydrogenCount(splitCharge(text).rest),
+      );
+      return (label: label, molecule: _molecule);
     } finally {
       _molecule = saved;
     }
@@ -622,7 +627,8 @@ final class Editor {
       modelToPage(_molecule.atoms[atomId]!.position);
 
   /// The part of the label centred on the atom: the element symbol, or the
-  /// first run of letters of free text, such as "COOH" or "CF" of "CF3".
+  /// letter of free text that sits on it, such as the "C" of "COOH" with its
+  /// bond on the left.
   String labelLead(int atomId) => fullLabel(_molecule, atomId).lead.text;
 
   /// The label as typed text, such as "CH2" or "NH4+", even for atoms drawn

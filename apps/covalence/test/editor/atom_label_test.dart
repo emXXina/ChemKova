@@ -8,6 +8,17 @@ void main() {
     expect(label?.hydrogens, hydrogens, reason: text);
   }
 
+  test('reads the hydrogen count written in a label', () {
+    expect(writtenHydrogenCount('BH1'), 1);
+    expect(writtenHydrogenCount('NH0'), 0);
+    expect(writtenHydrogenCount('oH2'), 2);
+    expect(writtenHydrogenCount('H2N'), 2);
+    expect(writtenHydrogenCount('NH'), isNull);
+    expect(writtenHydrogenCount('N'), isNull);
+    expect(writtenHydrogenCount('COOH'), isNull);
+    expect(writtenHydrogenCount(''), isNull);
+  });
+
   test('reads element symbols', () {
     expectLabel('O', 'O', null);
     expectLabel('Cl', 'Cl', null);
@@ -41,7 +52,17 @@ void main() {
   });
 
   test('rejects text that is not a single atom label', () {
-    for (final text in ['', 'Xx', 'CO', 'OH-', '2H', 'C H', 'NH2O', 'H2', 'HOH']) {
+    for (final text in [
+      '',
+      'Xx',
+      'CO',
+      'OH-',
+      '2H',
+      'C H',
+      'NH2O',
+      'H2',
+      'HOH',
+    ]) {
       expect(parseAtomLabel(text), isNull, reason: text);
     }
   });

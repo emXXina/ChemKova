@@ -369,6 +369,20 @@ void main() {
       expect(editor.labelText(1), 'CH3');
     });
 
+    test('shows a typed count of 1 or 0 while typing, as typed', () {
+      final editor = chainEnd();
+      List<(String, bool)> typing(String text) => [
+        for (final span in editor.labelWhileTyping(1, text).spans)
+          (span.text, span.subscript),
+      ];
+
+      expect(typing('BH1'), [('B', false), ('H', false), ('1', true)]);
+      expect(typing('NH0'), [('N', false), ('H', false), ('0', true)]);
+      expect(typing('NH0+'), [('N', false), ('H', false), ('0', true)]);
+      expect(typing('NH'), [('N', false), ('H', false)]);
+      expect(typing('N'), [('N', false), ('H', false), ('2', true)]);
+    });
+
     test('shows hydrogens fixed at zero as H0', () {
       final editor = chainEnd()..setAtomLabel(1, 'CH0');
 
@@ -452,9 +466,9 @@ void main() {
       expect(atom.alias, 'COOH');
       expect(atom.element.symbol, 'C');
       expect(editor.labelText(1), 'COOH');
-      expect(editor.labelLead(1), 'COOH');
+      expect(editor.labelLead(1), 'C');
       final label = editor.drawing.whereType<LabelOp>().single;
-      expect(label.spans.map((span) => span.text), ['COOH']);
+      expect(label.spans.map((span) => span.text), ['C', 'OOH']);
       expect(editor.warnings.single.atomId, 1);
     });
 

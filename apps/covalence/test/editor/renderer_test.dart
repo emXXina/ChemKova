@@ -331,6 +331,44 @@ void main() {
     ]);
   });
 
+  group('free text', () {
+    // A carbon with free text, bonded to a carbon on its left or right.
+    LabelOp labelWithBondTo(double x, String alias) => renderMolecule(
+      Molecule(
+        atoms: {
+          0: Atom(carbon, alias: alias),
+          1: Atom(carbon, position: Point2(x, 0)),
+        },
+        bonds: {0: const Bond(0, 1)},
+      ),
+    ).whereType<LabelOp>().single;
+
+    List<(String, bool)> spansOf(LabelOp label) => [
+      for (final span in label.spans) (span.text, span.subscript),
+    ];
+
+    test('starts at its atom when the bond goes to the left', () {
+      final label = labelWithBondTo(-modelBondLength, 'COOH');
+      expect(spansOf(label), [('C', false), ('OOH', false)]);
+      expect(label.lead.text, 'C');
+    });
+
+    test('ends at its atom when the bond goes to the right', () {
+      final label = labelWithBondTo(modelBondLength, 'COOH');
+      expect(spansOf(label), [('COO', false), ('H', false)]);
+      expect(label.lead.text, 'H');
+    });
+
+    test('ends at its last letter, not a subscript, on the right', () {
+      final label = labelWithBondTo(modelBondLength, 'CF3');
+      expect(spansOf(label), [('C', false), ('F', false), ('3', true)]);
+      expect(label.lead.text, 'F');
+      final (topLeft, bottomRight) = estimateLabelBounds(label);
+      final anchor = modelToPage(const Point2(0, 0));
+      expect(anchor.x - topLeft.x, greaterThan(bottomRight.x - anchor.x));
+    });
+  });
+
   test('converts between model and page coordinates', () {
     const model = Point2(1.5, 3);
 

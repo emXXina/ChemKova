@@ -36,6 +36,18 @@ final _hydrogensFirstPattern = RegExp(r'^H(\d*)([A-Z][a-z]?)$');
   );
 }
 
+/// The hydrogen count written in a typed label, such as 1 in "BH1", 0 in
+/// "NH0" or 2 in "H2N", or null when it writes none, as in "NH" or "COOH".
+int? writtenHydrogenCount(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  final normalised = trimmed[0].toUpperCase() + trimmed.substring(1);
+  final digits =
+      _labelPattern.firstMatch(normalised)?[2] ??
+      _hydrogensFirstPattern.firstMatch(normalised)?[1];
+  return digits == null || digits.isEmpty ? null : int.parse(digits);
+}
+
 /// A count before or after the sign, as in Fe2+ or Fe+2, or repeated signs,
 /// as in O--. "−" is the proper minus sign, which some keyboards type.
 final _chargeSuffix = RegExp(r'(?:(\d+)([+\-−])|([+\-−])(\d+)|(\++|[\-−]+))$');
