@@ -264,14 +264,22 @@ bool _needsLabel(Molecule molecule, int atomId) {
 /// Free text starts at its atom, as ChemDraw places it, or ends there when
 /// the bonds go to the right, so it runs away from them: the first letter
 /// sits on the atom, or the last one that isn't a subscript. Text with no
-/// bonds stays centred.
+/// bonds stays centred. A group Covalence knows is written the other way
+/// round when its bonds go to the right, as OMe becomes MeO, so the atom
+/// it's bonded through stays next to the bond, whichever way it was typed.
 LabelOp _aliasLabel(
   Molecule molecule,
   int atomId,
   Point2 anchor,
   String alias,
 ) {
-  final spans = _aliasSpans(alias);
+  final atEnd = _hydrogensOnLeft(molecule, atomId);
+  final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
+  final spans = _aliasSpans(switch (group) {
+    null => alias,
+    _ when atEnd => group.reversed,
+    _ => group.name,
+  });
   if (molecule.bondIdsOf(atomId).isEmpty) {
     return LabelOp(anchor, spans);
   }
@@ -280,7 +288,6 @@ LabelOp _aliasLabel(
       for (final character in span.text.split(''))
         LabelSpan(character, subscript: span.subscript),
   ];
-  final atEnd = _hydrogensOnLeft(molecule, atomId);
   final lead = atEnd
       ? characters.lastIndexWhere((span) => !span.subscript)
       : characters.indexWhere((span) => !span.subscript);

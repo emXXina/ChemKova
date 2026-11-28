@@ -1,3 +1,4 @@
+export 'src/abbreviations.dart';
 export 'src/chemical_element.dart';
 export 'src/document.dart';
 export 'src/molecule.dart';

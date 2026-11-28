@@ -1,5 +1,7 @@
 import 'package:covalence_core/covalence_core.dart';
 
+import 'atom_label.dart';
+
 /// A problem with one atom, explained for users who may be new to chemistry.
 final class AtomWarning {
   const AtomWarning(this.atomId, this.message, {this.bondIds = const []});
@@ -123,8 +125,18 @@ String? _message(Molecule molecule, int atomId) {
   final symbol = atom.element.symbol;
   final used = molecule.usedValence(atomId);
   if (atom.alias case final alias?) {
-    return '"$alias" isn\'t an element or a group Covalence knows. '
-        'Exports treat it as $symbol.';
+    final typed = withCharge(alias, atom.charge);
+    final group = findAbbreviation(alias, charge: atom.charge);
+    if (group == null) {
+      return '"$typed" isn\'t an element or a group Covalence knows, so '
+          'SMILES and molfile exports write it as $symbol.';
+    }
+    final bonds = molecule.bondOrderSum(atomId);
+    if (bonds > group.bonds) {
+      return '$typed has ${_bonds(bonds)}, but can form only '
+          '${_bonds(group.bonds)}.';
+    }
+    return null;
   }
   final valences = typicalValences(atom.element, atom.charge);
   // A charge changes how many bonds an atom forms, so it's named, or the

@@ -82,12 +82,47 @@ void main() {
   });
 
   test('explains free text that is not an element', () {
-    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COOH'));
+    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COR'));
 
     expect(
       findWarnings(molecule).single.message,
-      '"COOH" isn\'t an element or a group Covalence knows. '
-      'Exports treat it as C.',
+      '"COR" isn\'t an element or a group Covalence knows, so SMILES and '
+      'molfile exports write it as C.',
+    );
+  });
+
+  test('finds nothing wrong with a known group on one bond', () {
+    final carbon = ChemicalElement.parse('C');
+    expect(findWarnings(withEnd(Atom(carbon, alias: 'OMe'))), isEmpty);
+    expect(
+      findWarnings(withEnd(Atom(carbon, alias: 'CO2', charge: -1))),
+      isEmpty,
+    );
+  });
+
+  test('explains a known group with too many bonds', () {
+    final carbon = ChemicalElement.parse('C');
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon, alias: 'OMe'),
+        1: Atom(carbon, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1, order: BondOrder.double)},
+    );
+
+    expect(
+      findWarnings(molecule).single.message,
+      'OMe has 2 bonds, but can form only 1 bond.',
+    );
+  });
+
+  test('a known group with a charge it doesn\'t have is unknown', () {
+    final carbon = ChemicalElement.parse('C');
+    expect(
+      findWarnings(withEnd(Atom(carbon, alias: 'OMe', charge: 1)))
+          .single
+          .message,
+      startsWith('"OMe+" isn\'t an element'),
     );
   });
 

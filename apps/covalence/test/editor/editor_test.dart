@@ -460,15 +460,15 @@ void main() {
     test('keeps other text as an alias and warns about it', () {
       final editor = chainEnd();
 
-      expect(editor.setAtomLabel(1, 'COOH'), isTrue);
+      expect(editor.setAtomLabel(1, 'COR'), isTrue);
 
       final atom = editor.molecule.atoms[1]!;
-      expect(atom.alias, 'COOH');
+      expect(atom.alias, 'COR');
       expect(atom.element.symbol, 'C');
-      expect(editor.labelText(1), 'COOH');
+      expect(editor.labelText(1), 'COR');
       expect(editor.labelLead(1), 'C');
       final label = editor.drawing.whereType<LabelOp>().single;
-      expect(label.spans.map((span) => span.text), ['C', 'OOH']);
+      expect(label.spans.map((span) => span.text), ['C', 'OR']);
       expect(editor.warnings.single.atomId, 1);
     });
 

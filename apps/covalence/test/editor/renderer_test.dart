@@ -276,7 +276,7 @@ void main() {
   });
 
   test('frames the whole label of an atom with a warning', () {
-    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COOH')});
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COR')});
 
     final drawing = renderMolecule(molecule);
 
@@ -311,7 +311,7 @@ void main() {
   test('draws warning highlights before bonds and labels', () {
     final molecule = Molecule(
       atoms: {
-        0: Atom(carbon, alias: 'COOH'),
+        0: Atom(carbon, alias: 'COR'),
         1: Atom(carbon),
       },
       bonds: {0: const Bond(0, 1)},
@@ -348,21 +348,35 @@ void main() {
     ];
 
     test('starts at its atom when the bond goes to the left', () {
-      final label = labelWithBondTo(-modelBondLength, 'COOH');
-      expect(spansOf(label), [('C', false), ('OOH', false)]);
+      final label = labelWithBondTo(-modelBondLength, 'COR');
+      expect(spansOf(label), [('C', false), ('OR', false)]);
       expect(label.lead.text, 'C');
     });
 
     test('ends at its atom when the bond goes to the right', () {
+      final label = labelWithBondTo(modelBondLength, 'COR');
+      expect(spansOf(label), [('CO', false), ('R', false)]);
+      expect(label.lead.text, 'R');
+    });
+
+    test('a known group is written the other way round on the right', () {
       final label = labelWithBondTo(modelBondLength, 'COOH');
-      expect(spansOf(label), [('COO', false), ('H', false)]);
-      expect(label.lead.text, 'H');
+      expect(spansOf(label), [('HOO', false), ('C', false)]);
+      expect(label.lead.text, 'C');
+      final ester = labelWithBondTo(modelBondLength, 'CO2Me');
+      expect(spansOf(ester), [('MeO', false), ('2', true), ('C', false)]);
+    });
+
+    test('a known group typed the other way round faces its bond', () {
+      final label = labelWithBondTo(-modelBondLength, 'MeO');
+      expect(spansOf(label), [('O', false), ('Me', false)]);
+      expect(label.lead.text, 'O');
     });
 
     test('ends at its last letter, not a subscript, on the right', () {
-      final label = labelWithBondTo(modelBondLength, 'CF3');
-      expect(spansOf(label), [('C', false), ('F', false), ('3', true)]);
-      expect(label.lead.text, 'F');
+      final label = labelWithBondTo(modelBondLength, 'CR3');
+      expect(spansOf(label), [('C', false), ('R', false), ('3', true)]);
+      expect(label.lead.text, 'R');
       final (topLeft, bottomRight) = estimateLabelBounds(label);
       final anchor = modelToPage(const Point2(0, 0));
       expect(anchor.x - topLeft.x, greaterThan(bottomRight.x - anchor.x));

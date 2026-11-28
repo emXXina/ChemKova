@@ -19,10 +19,11 @@ enum FileFormat {
     return null;
   }
 
-  /// Molfiles hold only the molecule, without the texts.
+  /// Molfiles hold only the molecule, without texts and arrows, and with
+  /// groups such as OMe as their atoms.
   String write(Document document) => switch (this) {
     covalence => writeCovalenceFile(document),
-    molfile => writeMolfile(document.molecule),
+    molfile => writeMolfile(expandAbbreviations(document.molecule)),
   };
 
   /// Throws a [FormatException] if [text] can't be read in this format.

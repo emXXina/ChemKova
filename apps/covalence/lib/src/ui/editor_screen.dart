@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence_core/covalence_core.dart'
-    show Document, Point2, writeSmiles;
+    show Document, Point2, expandAbbreviations, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -800,7 +800,8 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Copies the structure as one line of text, such as '
                 'CC(=O)O, without its layout, for Python and RDKit. '
-                'Free-text labels go in as their element.',
+                'Groups such as OMe or CO2Me go in as their atoms; other '
+                'free-text labels go in as their element.',
             onPressed: () => Navigator.pop(context, _copySmiles),
           ),
           _ExportOption(
@@ -809,8 +810,9 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Saves a .mol file: an MDL V2000 molfile with the structure '
                 'and its 2D coordinates, which ChemDraw, ChemSketch and '
-                'RDKit open. Free-text labels go in as their element, and '
-                'texts are left out.',
+                'RDKit open. Groups such as OMe or CO2Me go in as their '
+                'atoms, other free-text labels as their element, and texts '
+                'and arrows are left out.',
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),
@@ -833,11 +835,12 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  /// Free-text labels go in as their element, as the warnings explain.
+  /// Groups such as OMe go in as their atoms; other free-text labels go in
+  /// as their element, as the warnings explain.
   Future<void> _copySmiles() async {
     try {
       await Clipboard.setData(
-        ClipboardData(text: writeSmiles(_editor.molecule)),
+        ClipboardData(text: writeSmiles(expandAbbreviations(_editor.molecule))),
       );
     } on PlatformException catch (error) {
       _showMessage('Couldn\'t copy SMILES: ${error.message}');

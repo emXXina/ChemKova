@@ -26,7 +26,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ### Drawing
 
-- [ ] Free-text labels on the side away from the bonds, such as COOH drawn as HOOC
 - [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
@@ -55,8 +54,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Export As → JPG
 - [ ] More concise details for the export options, and no remark about a transparent background in the PNG option, now that the background toggle chooses it
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
-- [ ] Expand common abbreviations such as COOH, OMe or Ph into atoms in exports such as SMILES, which currently write the atom's element instead
-- [ ] Keep free-text labels in molfiles as atom aliases; molfile export currently writes the atom's element instead
+- [ ] Keep groups and free-text labels in molfiles as superatoms or aliases, so ChemDraw shows OMe rather than its atoms; molfile export writes known groups as their atoms and other free text as the atom's element
 
 ### Chemistry core
 
@@ -110,6 +108,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright when a selection turns, so only their places move, and a selection of texts alone has no rotation handle.
 - Molfile and SMILES exports leave texts and arrows out.
+- Free text that isn't a known group isn't written the other way round when its bonds go to the right, since Covalence can't tell how it reads backwards; it only ends at its atom.
 
 ## Done
 
@@ -118,6 +117,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 ### Saturday, 28 November 2026
 
 - [x] Arrows from the Templates panel: reaction, equilibrium, resonance and retrosynthesis, dragged onto the canvas or clicked for one to the right of the drawing. Dragging an arrow moves it, and dragging the round handle on one of its ends stretches and turns it in 15° steps; a click opens a popup with the four kinds and the trash can. Arrows are selected, moved, turned, copied and exported with the rest, and saved in `.covalence` version 4
+- [x] Common groups such as Me, OMe, CO₂Me, COOH, NO₂, Boc or OTBS are recognised in labels: written the other way round when their bond comes from the right (MeO, MeO₂C, HOOC, O₂N), without a warning unless they have too many bonds, and expanded into their atoms in SMILES and molfile exports, so the exported structure is the one drawn
 - [x] The mouse wheel turns an arrow in 15° steps while it's dragged from the Templates panel, as it does a ring, and around its middle when the pointer is over a placed one
 - [x] Show Drawing in the canvas's upper right corner is now called Focus on Drawing
 - [x] Text objects for reagents, conditions and compound numbers, with several centred lines: T at the pointer or Text in the popup of empty canvas starts one, and a click edits it. Formulas are formatted as typed, as in K₂CO₃, Pd(PPh₃)₄ or Cu²⁺, and Bold, Subscript and Superscript in the text's popup or Ctrl+B, Ctrl+# and Ctrl++ change them. Enter applies a text and Esc leaves it as it was, as for labels, and Shift+Enter starts a new line; the pointer shows that a text can be dragged. Texts are dragged, selected, copied, deleted and exported with the drawing, and saved in `.covalence` version 3

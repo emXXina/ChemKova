@@ -29,6 +29,7 @@ import 'package:covalence_core/covalence_core.dart'
         Point2,
         TextRun,
         TextScript,
+        expandAbbreviations,
         writeSmiles;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -386,7 +387,7 @@ void main() {
       expect(recordTypes(image['emf']! as Uint8List), contains(emfRectangle));
     });
 
-    testWidgets('free-text labels go in as their element', (tester) async {
+    testWidgets('known groups go in as their atoms', (tester) async {
       await drawEthane(tester);
       final editor = tester
           .widget<DrawingCanvas>(find.byType(DrawingCanvas))
@@ -396,9 +397,25 @@ void main() {
 
       await exportAsSmiles(tester);
 
-      expect(copied, writeSmiles(editor.molecule));
-      expect(copied, isNot(contains('COOH')));
+      expect(copied, writeSmiles(expandAbbreviations(editor.molecule)));
+      expect(copied, contains('O'));
       expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('other free-text labels go in as their element', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      editor.setAtomLabel(1, 'COR');
+      await tester.pump();
+
+      await exportAsSmiles(tester);
+
+      expect(copied, writeSmiles(editor.molecule));
+      expect(copied, isNot(contains('COR')));
     });
   });
 
@@ -471,12 +488,12 @@ void main() {
       final atom = await placeAtom(tester);
       await holdOn(tester, atom);
 
-      await tester.enterText(find.byType(TextField), 'COOH');
+      await tester.enterText(find.byType(TextField), 'COR');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
-      expect(find.textContaining('"COOH" isn\'t an element'), findsOneWidget);
+      expect(find.textContaining('"COR" isn\'t an element'), findsOneWidget);
     });
 
     testWidgets('Enter on an emptied label leaves the atom as it was', (
