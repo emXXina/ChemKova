@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'package:chemkova_core/chemkova_core.dart';
 
 final _labelPattern = RegExp(r'^([A-Z][a-z]?)(?:H(\d*))?$');

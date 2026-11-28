@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:io';
 
 /// The per-user folder each platform keeps application data in, or null on

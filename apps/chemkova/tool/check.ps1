@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 <#
 Runs flutter analyze, flutter test and flutter run for the ChemKova app.
 Everything is shown here and also written to build\check.log, where Claude

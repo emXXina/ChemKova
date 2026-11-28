@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/view.dart';
 import 'package:chemkova_core/chemkova_core.dart';

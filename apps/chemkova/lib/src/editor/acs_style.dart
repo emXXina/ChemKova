@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 /// ACS Document 1996 settings. Lengths are in points.
 abstract final class AcsStyle {
   static const bondLength = 14.4;

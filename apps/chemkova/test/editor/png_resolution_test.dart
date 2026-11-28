@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:typed_data';
 
 import 'package:chemkova/src/editor/png_resolution.dart';

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'package:chemkova_core/chemkova_core.dart';
 
 /// How one character of a text object is drawn.

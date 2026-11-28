@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """Usage: dart run tool/export_conformance.dart | python tool/rdkit/verify.py
 """
 

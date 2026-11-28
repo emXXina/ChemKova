@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #ifndef RUNNER_WINDOW_PLACEMENT_H_
 #define RUNNER_WINDOW_PLACEMENT_H_
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'package:chemkova/src/editor/atom_label.dart';
 import 'package:flutter_test/flutter_test.dart';
 

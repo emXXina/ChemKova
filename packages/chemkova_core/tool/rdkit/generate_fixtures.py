@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 """The default output is committed so that the Dart tests run without RDKit.
 
 A larger file for a one-off stress test of the stereo code:

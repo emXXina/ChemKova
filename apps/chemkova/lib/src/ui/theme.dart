@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'package:material_ui/material_ui.dart';
 
 /// Dark forest green, ChemKova's accent colour.

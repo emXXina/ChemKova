@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'package:chemkova_core/chemkova_core.dart' show TextScript;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';

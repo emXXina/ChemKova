@@ -84,10 +84,16 @@ Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teil
 ## Code style
 
 - **Comments:** don't write comments for obvious things. Assume the reader can read code, and only explain what it can't show, such as a non-obvious reason, a format quirk, or a chemistry rule.
+- **License headers:** every source file written for ChemKova starts with these two lines, in the file's comment syntax (`#` for Python and PowerShell), then a blank line:
+  ```
+  // SPDX-FileCopyrightText: 2026 M. Pauline Peters
+  // SPDX-License-Identifier: GPL-3.0-or-later
+  ```
+  Files from Flutter's Windows template (`main.cpp`, `flutter_window.*`, `win32_window.*`, `utils.*`, `resource.h`) and generated files (`windows/flutter/`) don't get one, as they aren't the user's own work.
 
 ## Business model
 
-ChemKova is a personal project, and the user owns the code. The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing. No license has been chosen yet.
+ChemKova is a personal project, and the user, M. Pauline Peters, owns the code. It's licensed under GPL-3.0-or-later (`LICENSE` at the root, and the README's License section), which keeps dual licensing open without offering it yet: don't mention other licenses or paid services in the README or other public text until the user decides to. The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing. Pull requests aren't accepted for now, so all the code stays the user's; issues are welcome. The repo is on GitHub as `emXXina/ChemKova`, and commits use the user's GitHub noreply address, never a personal one.
 
 ## Internet access
 
