@@ -522,19 +522,31 @@ Molecule? expandAbbreviation(
       );
     }
     // Mirrored in the page, wedges turn into hashes to keep each
-    // stereocentre as it was, as if the paper were turned over too.
+    // stereocentre as it was, as if the paper were turned over too, and
+    // double bonds keep their second line on the same side of the drawing.
     if (move.reflects) {
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
         if (!beyond.contains(bond.begin)) continue;
         final stereo = switch (bond.stereo) {
           BondStereo.wedge => BondStereo.hash,
           BondStereo.hash => BondStereo.wedge,
-          _ => null,
+          final unchanged => unchanged,
         };
-        if (stereo == null) continue;
+        final side = switch (bond.doubleBondSide) {
+          DoubleBondSide.left => DoubleBondSide.right,
+          DoubleBondSide.right => DoubleBondSide.left,
+          null => null,
+        };
+        if (stereo == bond.stereo && side == null) continue;
         result = result.replaceBond(
           id,
-          Bond(bond.begin, bond.end, order: bond.order, stereo: stereo),
+          Bond(
+            bond.begin,
+            bond.end,
+            order: bond.order,
+            stereo: stereo,
+            doubleBondSide: side,
+          ),
         );
       }
     }
@@ -549,6 +561,7 @@ Molecule? expandAbbreviation(
         bond.end == atomId ? end : bond.end,
         order: bond.order,
         stereo: bond.stereo,
+        doubleBondSide: bond.doubleBondSide,
       ),
     );
   }

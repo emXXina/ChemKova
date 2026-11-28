@@ -158,6 +158,7 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
         'end': bond.end,
         if (bond.order != BondOrder.single) 'order': bond.order.value,
         if (bond.stereo != BondStereo.none) 'stereo': bond.stereo.name,
+        'side': ?bond.doubleBondSide?.name,
       },
   ],
 };
@@ -253,6 +254,7 @@ Bond _readBond(Map<String, Object?> bond, String where) {
     throw FormatException('$where: unknown bond order $orderValue');
   }
   final stereo = _field<String?>(bond, 'stereo', where);
+  final side = _field<String?>(bond, 'side', where);
   return Bond(
     _field<int>(bond, 'begin', where),
     _field<int>(bond, 'end', where),
@@ -260,6 +262,9 @@ Bond _readBond(Map<String, Object?> bond, String where) {
     stereo: stereo == null
         ? BondStereo.none
         : _byName(BondStereo.values, stereo, where, 'stereo'),
+    doubleBondSide: side == null
+        ? null
+        : _byName(DoubleBondSide.values, side, where, 'side'),
   );
 }
 

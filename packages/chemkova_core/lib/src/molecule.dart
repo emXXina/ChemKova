@@ -78,18 +78,27 @@ enum BondOrder {
 /// projections and chair conformations. They carry no stereo.
 enum BondStereo { none, wedge, hash, wavy, crossed, bold, perspective }
 
+/// The side of a double bond's second line, seen from [Bond.begin] towards
+/// [Bond.end] in molfile coordinates (y up).
+enum DoubleBondSide { left, right }
+
 final class Bond {
   const Bond(
     this.begin,
     this.end, {
     this.order = BondOrder.single,
     this.stereo = BondStereo.none,
+    this.doubleBondSide,
   });
 
   final int begin;
   final int end;
   final BondOrder order;
   final BondStereo stereo;
+
+  /// Where a double bond's second line goes, or null for an editor to place
+  /// it. Only layout: chemistry and exchange formats ignore it.
+  final DoubleBondSide? doubleBondSide;
 
   int otherAtom(int atomId) => atomId == begin ? end : begin;
 }

@@ -32,7 +32,13 @@ void main() {
         ),
       },
       bonds: {
-        5: const Bond(7, 3, order: BondOrder.double, stereo: BondStereo.wedge),
+        5: const Bond(
+          7,
+          3,
+          order: BondOrder.double,
+          stereo: BondStereo.wedge,
+          doubleBondSide: DoubleBondSide.right,
+        ),
       },
     );
 
@@ -56,6 +62,7 @@ void main() {
     expect((bond.begin, bond.end), (7, 3));
     expect(bond.order, BondOrder.double);
     expect(bond.stereo, BondStereo.wedge);
+    expect(bond.doubleBondSide, DoubleBondSide.right);
   });
 
   test('round-trips bold and perspective bonds', () {

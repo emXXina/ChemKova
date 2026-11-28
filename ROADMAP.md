@@ -26,7 +26,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ### Drawing
 
-- [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 - [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
@@ -122,6 +121,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 28 November 2026
 
+- [x] The ⟵|⟶ button beside Double in the bond's popup switches the side of a double bond's second line, which then stays there; a double bond shared by fused rings, as in naphthalene, can be drawn inside either ring
+- [x] Double bonds in a ring draw their second line inside it even with substituents on both atoms, as in hexafluorobenzene
 - [x] Hydrogens go below the symbol when bonds leave no room beside it, such as NH in the middle of a chain, or above when the bonds go down
 - [x] The atom's popup shows whether Ac, Pr or Ts means the group or the element, and switches it; Expand Label is now called Expand
 - [x] Typing a link in a chain, such as CO₂, moves what comes after along by the label's width, so its onward bond keeps its length and angle; expanding it turns or mirrors what comes after so the chain zigzags on the way it went, keeping its stereocentres

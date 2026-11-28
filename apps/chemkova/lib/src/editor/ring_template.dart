@@ -630,6 +630,13 @@ Point2 ringCentre(Molecule molecule, List<int> ring) {
   return Point2(x / ring.length, y / ring.length);
 }
 
+/// The atoms of the shortest ring through the bond between [begin] and
+/// [end], or null if it's in none.
+List<int>? smallestRingThrough(Molecule molecule, int begin, int end) {
+  final bondId = _bondBetween(molecule, begin, end);
+  return bondId == null ? null : _shortestPath(molecule, begin, end, bondId);
+}
+
 /// Whether [ring] is still a closed ring of [molecule], such as after undo.
 bool isRing(Molecule molecule, List<int> ring) {
   if (!ring.every(molecule.atoms.containsKey)) return false;

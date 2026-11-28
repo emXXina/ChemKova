@@ -128,6 +128,79 @@ void main() {
     expect(inner.to.x, greaterThan(inner.from.x));
   });
 
+  test('puts the second lines of hexafluorobenzene inside the ring', () {
+    // Each double bond has as many neighbours outside the ring as inside.
+    final fluorine = ChemicalElement.parse('F');
+    final drawing = renderMolecule(
+      Molecule(
+        atoms: {
+          for (var i = 0; i < 6; i++) ...{
+            i: Atom(
+              carbon,
+              position: unitAt(i * math.pi / 3) * modelBondLength,
+            ),
+            i + 6: Atom(
+              fluorine,
+              position: unitAt(i * math.pi / 3) * (2 * modelBondLength),
+            ),
+          },
+        },
+        bonds: {
+          for (var i = 0; i < 6; i++) ...{
+            i: Bond(
+              i,
+              (i + 1) % 6,
+              order: i.isEven ? BondOrder.double : BondOrder.single,
+            ),
+            i + 6: Bond(i, i + 6),
+          },
+        },
+      ),
+    );
+
+    final lines = drawing.whereType<LineOp>().toList();
+    Point2 middle(LineOp line) =>
+        Point2((line.from.x + line.to.x) / 2, (line.from.y + line.to.y) / 2);
+    final centre = Point2(
+      lines.map((line) => middle(line).x).reduce((a, b) => a + b) /
+          lines.length,
+      lines.map((line) => middle(line).y).reduce((a, b) => a + b) /
+          lines.length,
+    );
+    final apothem = AcsStyle.bondLength * math.sqrt(3) / 2;
+    expect(
+      lines.where(
+        (line) =>
+            middle(line).distanceTo(centre) <
+            apothem - AcsStyle.bondSpacing / 2,
+      ),
+      hasLength(3),
+    );
+  });
+
+  test('puts the second line on the side the bond keeps', () {
+    const end = Point2(modelBondLength, 0);
+    final above = end + unitAt(1.0472) * modelBondLength;
+    final molecule = chain(
+      [const Point2(0, 0), end, above],
+      [BondOrder.double, BondOrder.single],
+    );
+    final switched = molecule.replaceBond(
+      0,
+      const Bond(
+        0,
+        1,
+        order: BondOrder.double,
+        doubleBondSide: DoubleBondSide.right,
+      ),
+    );
+
+    expect(drawnDoubleBondSide(molecule, 0), DoubleBondSide.left);
+    final inner = renderMolecule(switched).cast<LineOp>().elementAt(1);
+    // Right of the bond pointing along x is below it, at positive page y.
+    expect(offsetFromAxis(inner), closeTo(AcsStyle.bondSpacing, 1e-9));
+  });
+
   test('offsets a double bond with neighbours on both sides', () {
     const begin = Point2(0, 0);
     const end = Point2(modelBondLength, 0);

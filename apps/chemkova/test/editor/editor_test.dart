@@ -1147,6 +1147,66 @@ void main() {
     });
   });
 
+  group('double bond side', () {
+    final carbon = ChemicalElement.parse('C');
+    // Propene, with the methyl above the double bond's begin.
+    Editor propene() => Editor()
+      ..load(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: Atom(carbon),
+              1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+              2: Atom(carbon, position: unitAt(math.pi / 3) * modelBondLength),
+            },
+            bonds: {
+              0: const Bond(0, 1, order: BondOrder.double),
+              1: const Bond(0, 2),
+            },
+          ),
+        ),
+      );
+
+    test('switches the second line to the other side and back', () {
+      final editor = propene();
+      expect(editor.canSwitchDoubleBondSide(0), isTrue);
+
+      editor.switchDoubleBondSide(0);
+      expect(editor.molecule.bonds[0]!.doubleBondSide, DoubleBondSide.right);
+      editor.switchDoubleBondSide(0);
+      expect(editor.molecule.bonds[0]!.doubleBondSide, DoubleBondSide.left);
+      editor.undo();
+      expect(editor.molecule.bonds[0]!.doubleBondSide, DoubleBondSide.right);
+    });
+
+    test('keeps the side once the bonds around it change', () {
+      final editor = propene()..switchDoubleBondSide(0);
+      // A second neighbour above would draw the line above again.
+      click(editor, const Point2(modelBondLength, 0));
+      expect(editor.molecule.bonds[0]!.doubleBondSide, DoubleBondSide.right);
+    });
+
+    test('a centred double bond or a single bond has no side to switch', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      expect(editor.canSwitchDoubleBondSide(0), isFalse);
+      editor.setBondOrder(0, BondOrder.double);
+      expect(editor.canSwitchDoubleBondSide(0), isFalse);
+      final before = editor.molecule;
+      editor.switchDoubleBondSide(0);
+      expect(editor.molecule, same(before));
+    });
+
+    test('another bond order makes the side automatic again', () {
+      final editor = propene()
+        ..switchDoubleBondSide(0)
+        ..setBondOrder(0, BondOrder.single)
+        ..setBondOrder(0, BondOrder.double);
+      expect(editor.molecule.bonds[0]!.doubleBondSide, isNull);
+    });
+  });
+
   group('wedges', () {
     Editor bond() {
       final editor = Editor();

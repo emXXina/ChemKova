@@ -1,16 +1,88 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in this repository. It's written for people too: the first sections say what ChemKova is and how to work on it, and the long reference at the end describes how the editor behaves, feature by feature.
 
-## Project status
+Keep this file up to date as decisions are made and the project changes. Planned features live in `ROADMAP.md`: tick items off when they're done, and add features and known limitations as they come up.
 
-Early development: the chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The Flutter app in `apps/chemkova` draws carbon skeletons: click to place atoms or extend chains, drag from an atom for bonds snapped to 15° steps, as in ChemDraw, and click a bond to cycle its order. A drag from empty space, inside a ring too, selects the atoms inside its rectangle instead, with the bonds between them (`Editor` keeps the selected atom ids; a bond counts as selected when both its atoms are), highlighted light blue (`SelectionOp`s, on screen only) as one smooth shape: round-ended bands from atom to atom behind bonds, dots of the same width behind unlabelled atoms, and behind labels the hover highlight's frame, with corners as round as the bands' ends, which run into it from the atom's centre. Dragging a selected atom or bond, or empty space inside the selection's box, moves it, snapping as ring templates do, within half a bond length, so bonds keep their lengths and angles: one of its bonds whose ends come near a bond outside it is laid onto that bond (`Editor._bondSnap`), or else its atom nearest to an atom outside it lands on it, or else a bond joining it to the rest of the drawing gets the usual length and points in a 15° step from the outside atom's other bonds, as a bond being drawn does (`Editor._attachmentShift`). It stays on the canvas (`Editor.visiblePage`, the page in view, which the canvas sets as it's laid out), so it can't be dragged under the menus or the Templates panel; rings and conformations placed in space stay on it the same way. Templates and selections share their snapping in `lib/src/editor/snapping.dart`: the snap distance, the merge distance, the nearest atom, and the shift that lands the nearest corner or atom on an atom; the mouse wheel turns it meanwhile in 15° steps, around the atom or point grabbed, in the same undo step. The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends that turns with the selection, moves aside when that's off the canvas, to the right, left or below; it turns it around the box's middle in 15° steps, with a hand pointer over it (Windows has no grab pointer), and so does the mouse wheel over the selection, wheel turns in a row being one undo step. Charges that were dragged turn with their atoms. Atoms outside the selection stay, so bonds to them stretch. Selected atoms dropped onto atoms outside the selection merge into them (`Editor._merged`), each into the nearest, shown beforehand by a green highlight on it; the atom it lands on keeps its place and its element, unless it's a plain carbon and the dropped one isn't, and takes over the bonds, so a bond dropped onto a bond merges into it. Wheel turns don't merge. The selection's popup below it holds Copy, Cut and the trash can, so it can be copied and deleted without a keyboard; Ctrl+C and Ctrl+X do the same. Copying puts three formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`): the selected atoms and the bonds between them (`Editor.selectedPart`) as a `.chemkova` file under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead, plus the EMF and PNG of Copy image; elsewhere, without the channel, the file goes on as text. Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there; Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`). The pasted copy becomes the selection, merges with nothing, stays on the canvas, and is one undo step. Delete or Backspace deletes it too, Esc clears it, and Ctrl+A selects everything. There's no Edit menu on purpose: the rectangle selects without a keyboard. Holding Shift turns all snapping off (`Editor.snaps`): bonds being drawn point anywhere and don't join an atom near where they end, only one under the pointer; templates go around the pointer instead of onto atoms and bonds, joining only atoms their corners land right on; a dragged selection lands where it's dropped; and the handle turns freely. The wheel still turns in 15° steps. Changing Shift updates a bond being drawn, a dragged selection or template and a ring held by its key at once. Shift also adds to the selection instead of replacing it (`Editor.extendsSelection`): a drag from empty space adds what it encloses, and a click on an atom or bond adds it, or takes it out if it's selected; the canvas reads Shift with each pointer event, and `EditorScreen` when Shift alone changes, so a dragged selection's preview updates at once. Otherwise, any press outside the selection clears it, and a click then does nothing else, while a drag selects or draws as usual; a click on the selection only clears it too. Opening a popup or label field clears it; undo and redo keep it, without atoms they take away, so undoing a move leaves the same atoms selected, and New and Open clear it. Turning it, by handle or wheel, keeps it on the canvas too, shifting it as little as needed. The arrow keys nudge it by a point on the page, presses in a row being one undo step like wheel turns (`Editor.nudgeSelection`). Esc first drops whatever is being dragged, such as a bond, a moved or turned selection or a selection rectangle, leaving the drawing as it was, and only then clears the selection. Wedge, hash and wavy bonds are set from the bond's popup; a wedge's point marks the stereocentre, its `Bond.begin`, and choosing the selected Wedge or Hash again turns it around. Bold and perspective bonds (`BondStereo.bold`, `BondStereo.perspective`) come from the same popup and only show depth, as the front edge of a ring drawn in perspective and the bonds widening towards it; they carry no stereo, so SMILES and warnings ignore them. A perspective bond widens from a plain line at its `Bond.begin` to a bold bond's width at its `end`, without a point, as it marks no stereocentre, and where bold ends meet, their edges are mitred into a sharp corner, as in ChemDraw (`_boldEnd` in `renderer.dart`). Molfiles can't hold them and get plain bonds; `.chemkova` files went to version 2 for them, and the session with them. Clicking a wedge, hash or perspective bond turns it around too, instead of cycling bond orders, because drawing it from the wrong atom is the common mistake; clicking a wavy or bold bond changes nothing, and Single, Double or Triple in the popup makes a stereo bond plain again. Where two bonds cross without sharing an atom, the one behind gets a gap of the ACS margin width on either side of the one in front (`_bondsWithGaps` in `renderer.dart`), on screen and in exports. The bond later in `Molecule.bonds` goes in front, so a newly drawn bond does, as in ChemDraw; the bond's popup has a third row with Bring to Front and Move to Back, only for a bond crossing others and only what changes something, which move it to the end or start of that order (`Molecule.moveBondToEnd`, `moveBondToStart`), keeping its id, so `.chemkova` files keep it without a new field. Wedges are filled triangles (`PolygonOp`), as wide as a bold bond at their wide end; hashes and wavy bonds are thin lines. Labels put their hydrogens on the side away from the bonds, as in HO or H₃C when the bonds are on the right, with the element symbol still centred on the atom, or, when bonds go off to both sides, as for NH in the middle of a chain, centred below the symbol, or above it when the bonds go down (`drawnLabel`, `stackedHydrogens` in `renderer.dart`, which `fullLabel` leaves as one line, as it's typed), inside the same hover, warning and selection frame (`AtomFrame.hydrogens`, `HoverLabelOp.hydrogens`); charges don't move out of their way, on purpose; free-text labels start at their atom, as in ChemDraw, with the first letter on it, or a capital with its small letters, such as Ac, Me or Boc, centred on it as an element symbol is, so Ac stays put whether it's acetyl or actinium, or end there, with the last letter that isn't a subscript on it, when the bonds go to the right, so the text runs away from them; free text without bonds stays centred. Groups ChemKova knows, such as Me, OMe, CO₂Me, COOH, NO₂, Boc or OTBS (`findAbbreviation` in the core's `lib/src/abbreviations.dart`, a table written for ChemKova), are written the other way round when their bonds go to the right, whichever way they were typed, as OMe becomes MeO and COOH becomes HOOC, so the atom they're bonded through faces the bond; they get no warning unless they have more bonds than they form, and charged ones, such as CO₂⁻, SO₃⁻ or NMe₃⁺, count only with that charge. Besides the table, `findAbbreviation` reads uncharged condensed formulas made of elements with their hydrogens, the table's groups, counts and brackets, such as CH₂OH, CONHMe, C(O)Me, CH(OH)Me or B(OH)₂: each atom bonds to the one before it that still has room, O or S without hydrogens takes a double bond where there's room, as in CHO, CO₂Me or SO₂Ph, and neighbours with room left share it, as in CN. Formulas are read forwards, or backwards with hydrogens before or after their atoms (HOH₂C, HOCH₂), and keep the spelling typed for that way round (`Abbreviation.reversedLead` marks the bonding atom when it isn't the last letter). An end group forms one bond; a formula with one bond's room left over is a link in a chain, such as CO₂, CO, SO₂, NMe or (CH₂)₃, which forms two (`Abbreviation.bonds`): its last atom takes the bond on the side its label ends (`onwardBond`; a label with two bonds or more and one off to its left always reads left to right, `labelWrittenBackwards`, which the drawing and exports share, so moving what comes after can't turn it round), which the drawing starts at the label's far letter rather than the atom, as in ChemDraw (`_endsOf` in `renderer.dart`); so does any other free text's bond that goes off past its label's end, such as a second bond drawn to COOH, so it doesn't cross the text (`farBond`), and typing the label moves what's beyond that bond along too (`farLabelOffset`); where that can't move, as in a ring, and the atom it goes to lies above or below the label rather than past it, the bond starts where it leaves the label's box instead (`_boxExit`). Expanded, a link carries the chain on from the bond before it, its last atom where the next atom was drawn if it fits, and what comes after moves along, turned as a whole so the chain zigzags on, which keeps its bonds and wedges. Links get a warning for a missing bond, which exports fill with hydrogens, or a double one. Expand, in the second row of the atom's popup, shown while the typed label is a group (`Editor.isGroupLabel`, `expandLabel`), draws it as its atoms in one undo step with `expandAbbreviation`, which picks the turn or mirror image of the group that keeps it clear of other atoms (`_TailMove` moves what comes after a link, turned or mirrored, wedges and hashes swapped when mirrored, so its stereocentres stay as they were). Typing or changing a link's label moves what comes after it along by the label's width, measured with the screen's font (`Editor._withRoomForLabel`, `onwardLabelOffset`), so its onward bond keeps its length and angle; expanding it, by Expand or in exports, takes that offset (`expandAbbreviation`'s `onwardOffset`, `onwardOffsets`), so what comes after keeps its angles instead of turning askew. What's drawn and what's exported must agree, and where they can't, a warning says so: SMILES and molfile exports expand known groups into their atoms (`expandAbbreviations`, with the labelled atom as the one the group is bonded through and the others laid out away from its bonds), and other free text, which they can only write as the atom's element, keeps its warning. Molfiles mark each expanded group as a superatom, an Sgroup of type SUP with its atoms, crossing bonds and label as drawn (`expandAbbreviationsToSuperatoms`, `Superatom`), so ChemDraw shows OMe while RDKit reads the atoms, and write other free text as an atom alias (`A  ` lines), which shows the text on the atom's element. Reading a molfile turns aliases back into labels, and superatoms of end groups ChemKova knows back into labels when their atoms match the label's (`contractSuperatom`); other superatoms, links among them, keep their atoms, and other Sgroup types are still refused. Ac, Pr and Ts typed exactly like this are acetyl, propyl and tosyl, not the elements (`parseAtomLabel`, `ambiguousLabels`), as chemists drawing structures mean them far more often; the atom's popup shows which, as Acetyl or Actinium in its second row, after Expand, which stays there greyed out while the element is chosen, so the buttons don't jump, and switches it (`Editor.setLabelReading`). An atom set to the element keeps it when its label is applied again. The reading matters beyond the picture: groups warn about extra bonds and export as their atoms, while actinium has no valence rules and exports as [Ac]. The groups are written as small SMILES strings in a subset the table's own reader parses, rings in Kekulé form and never fused, so the layout can draw them as regular polygons; the core tests check every group against valence and overlapping atoms, and RDKit read them all as valid. While a label is typed, a hydrogen count written in it shows even where labels leave it out, such as BH₁ or NH₀ (`fullLabel`'s `writtenCount`), so the preview matches what's typed. Atoms with more bonds than their valence allows, or fewer because of typed hydrogens, get a light red highlight behind the atom or its label, shown on screen only, and a plain-language explanation in a panel below the canvas, which names the atom's charge, as in "C with a charge of 2− has 3 bonds, but can form at most 2.", because a charge changes how many bonds an atom forms. The panel shows the first warning on one line, with Show all when there are more or when it's too long for the line; the full list wraps long warnings. A hydrogen with more than one bond is flagged too. The atom or bond under the pointer gets a light green highlight, shown on screen only, so it's clear it can be clicked, and keeps it while its popup or label field is open; hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight, and holding or double-clicking an atom opens its label for typing another element or free text, which is kept as an alias with a warning, with a red trash can below it for deleting the atom. Clicking anywhere outside the label field, on the canvas, a menu or a button, applies it like Enter; Enter or a click away on an emptied field leaves the atom as it was, like Esc, with no error message; a click on the canvas only closes the field, without drawing. While a label is typed, its atom's warning highlight is left out, because it would fit the old label rather than the preview. Atoms have charges (`Atom.charge`; the core already handled them in valence, SMILES and molfiles). They're typed at the end of a label, such as NH4+, O- or Fe2+, where a count before the sign counts as the charge only after a lone element symbol, so NH4+ keeps its hydrogens; the label text writes it after the sign otherwise, as in CH2+2. The atom's popup has Charge + and Charge − before the trash can, which apply the typed label with the charge in one undo step and keep the field open, so a second click makes 2+; + and − over an atom do the same, element keys keep the charge, and Delete over a charge removes it. A charged carbon in a chain stays unlabelled, with a bare charge beside the vertex. Charges are `ChargeOp`s, laid out by `chargeShape` in `lib/src/editor/charge_layout.dart` with the label widths of each output, because the charge sits outside the whole label, as in NH₄⁺: a fixed radius around an unlabelled atom, a fixed gap around a label. Without a direction it goes to the upper right, after the label, or the nearest direction clear of the atom's bonds; dragging the charge turns it around its atom and keeps that as `Atom.chargeAngle` (degrees, molfile coordinates, saved in `.chemkova` files, which older readers ignore). A charge right under the pointer wins over its atom, but the extra room around it, which makes the small sign easy to grab, counts only away from atoms. Signs are drawn as lines, not glyphs, so every export draws them alike; ACS settings don't size them, so they follow ChemDraw's look. Style → Circled Charges (a setting, `circledCharges`) draws them in circles (`CircleOp`), as many German textbooks do; ACS style writes them plain, so it's off by default. Holding or double-clicking a bond opens a popup with Single, Double, Triple and the trash can, and below them, as one row would be too wide for small windows, Wedge, Hash, Wavy, Bold and Perspective, then Bring to Front or Move to Back for a bond crossing others. Right-clicking an atom or bond opens the same popups, as an extra way for mouse users. Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`). Pressing C, H, N, O, S, P, F or I, or B for Br and L for Cl, changes the atom under the pointer to that element, as typing it as its label would, or, while there's a selection, every selected atom, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`); the keys go to the label field instead while one is open. There are no tool modes such as an eraser, on purpose: users shouldn't have to keep track of which mode they're in. Deleting a bond also removes ends left as lone unlabelled carbons; deleting an atom leaves its neighbours. Undo and redo arrow buttons at the right of the menu bar (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) step through the drawing's history. `Editor` keeps every earlier immutable molecule with no limit, clears the history on New and Open but not on Save, and adds no step for gestures or label changes that change nothing. The window title shows the file name, such as "*Untitled.chemkova - ChemKova", with * for unsaved changes; the Windows runner sets it through the `chemkova/window` method channel (`lib/src/ui/window_title.dart`), because Flutter can't change a desktop window's title. ChemKova reopens as it was closed, without asking to save: the drawing with its unsaved changes and full undo history, its file, the warnings setting, and the window's position and size. The screen saves this session 0.3 s after each change (`lib/src/editor/session.dart`, written by `lib/src/ui/session_store.dart` to `%APPDATA%\ChemKova\sessions\`), and once more when the window closes. Several copies of ChemKova may run at once, so each has its own session file, held with a lock file the operating system releases when the process ends, even in a crash; a starting ChemKova reopens the newest session no running one holds, and a blank drawing deletes its session. If a session file can't be written, such as a read-only one, the session moves to a new file; a session that's out of date is deleted, or, if it can't be, marked by text in its lock file, and a starting ChemKova never reopens it. If a session can't be saved, a red bar below the canvas says so, even with warnings turned off, and saving is retried every 5 s; the Windows runner keeps the window placement in the registry under `HKEY_CURRENT_USER\Software\ChemKova` (`windows/runner/window_placement.cpp`). Tests pass no session store, so they never touch the real session. New and Open ask Save, Don't Save or Cancel ("Save changes first?") whenever there are unsaved changes, in the same dialog as closing, and go on only once the drawing is saved or Don't Save is chosen. Closing asks Save, Don't Save or Cancel only when there are unsaved changes and the session couldn't keep them: its last save failed, even after one more try on closing, or there is no session store. Closing then also marks the session out of date, so the next start doesn't reopen an older state. File → Ask About Unsaved Changes When Closing makes closing ask whenever there are unsaved changes, for people who'd rather decide and for lab PCs that wipe the profile; Don't Save then saves the session as if the changes had been undone: the drawing as last saved, with the undo history up to there and nothing to redo. Only if that can't be saved is the session deleted, so the discarded changes never come back. Settings are shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`, and read again when the File or Style menu or Export As opens and on closing, so a change in one window counts in the others. Rings come from the Templates panel (`lib/src/ui/template_panel.dart`), docked to the right of the canvas by default: a Templates heading, then sections such as Rings, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come; Rings holds pictures of every ring from three to eight atoms, saturated and unsaturated, side by side, or in two rows when the panel lies along the top or bottom. The pictures are the templates themselves, so templates are an exception to naming commands in text, and their names, such as Cyclopentadiene, show as tooltips. Conformations, below Rings, holds the chair and boat of cyclohexane, the envelope of cyclopentane and 1,5-cyclooctadiene as a tub with both double bonds upright on the right, one behind the other, facing a metal to their right, as it's drawn as a bidentate ligand (`RingConformation`): 3D models projected onto the page, so parallel bonds stay parallel. Each comes plain and with a bold front (`RingTemplate.boldFront`): its `frontBond` bold, with perspective bonds on either side widening towards it, side by side in the panel as saturated and unsaturated rings are. The chair, envelope and cyclooctadiene aren't symmetric, so they come mirrored too (`RingTemplate.mirrored`). They keep their shape, so they never fuse onto a bond; they're placed around the pointer or dropped like a ring in space, turned by the wheel, and moved to share an atom when a corner comes near one or the pointer is over one (`snapConformationTarget`). Number keys only place regular rings. Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where; dropping it in the middle leaves it where it was, and View → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows. Dragging a ring onto the canvas shows it where it would go and drops it there, and the mouse wheel turns it meanwhile, as below for a held key (`Editor.turnDraggedRing`), keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startRingDrag`); clicking one places it in the middle of the canvas, or to the right of the drawing if that's taken. Pressing 3 to 8 places that ring at the pointer, saturated; while the key is held, the ring follows the pointer, snapping onto atoms and bonds as a dragged one does, in the same undo step, until the key is let go or the pointer is pressed, and the mouse wheel turns it in 15° steps: around its centre in space, or around the atom it shares; a ring fused onto a bond can't turn, so there the wheel moves its double bonds round instead (`addRing`'s `rotation` and `doubleBondShift`). Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`), and clicking, double-clicking, holding or right-clicking there opens the ring's popup instead of placing an atom. It offers Saturated or Unsaturated, only what the ring isn't yet, so both for a partly unsaturated one such as cyclohexene (`Editor.canUnsaturateRing`); Rotate Double Bonds, shown only where they can move, which moves the ring's double bonds round, such as to benzene's other Kekulé structure; and the trash can, which deletes the ring but keeps what another ring shares with it, so naphthalene leaves benzene, and removes atoms it leaves as lone unlabelled carbons. It stays open after each choice except deleting. Rings placed by a key or dragged snap onto the drawing when near it (`snapRingTarget`): fused onto a bond when the pointer is near where the fused ring's centre would be, or sharing an atom one of its corners comes near, so bonds keep their usual angles and lengths. `ringAt` in `ring_template.dart` finds the smallest ring around a point, from the shortest ring through each bond, as the core has no ring perception yet. The same key again, before anything else changes, steps through its variants, each press an undo step: the unsaturated ring, then the other ways its double bonds fit, such as benzene's other Kekulé structure, at most three of them (`Editor.maxDoubleBondVariants`), so at most four presses come back to the saturated ring. A ring on an atom shares that atom, its centre in the widest gap between the atom's bonds; one on a bond is fused there, on the side away from the bond's other bonds; one in empty space has a flat bottom edge, except hexagons, which stand on a corner like benzene in ACS drawings. Ring corners that land on existing atoms use them. Unsaturated rings get as many alternating double bonds as fit, only where both atoms have a hydrogen to give up and no other double bond, so benzene fused onto benzene gives naphthalene in Kekulé form. The geometry is in `lib/src/editor/ring_template.dart`, without Flutter. The canvas zooms and moves (`CanvasView` in `lib/src/editor/view.dart`, not `View`, which Flutter has, kept as `Editor.view`, outside the undo history but in the session): Ctrl and the wheel zoom around the pointer, Ctrl and + or − step the zoom, the wheel scrolls the view, sideways with Shift, unless it's turning a held or dragged ring or the selection under the pointer, the middle mouse button drags the view, and two fingers on a trackpad move and pinch it. In the canvas's upper right corner, Focus on Drawing centres the whole drawing, zoomed out until it fits but never beyond the default, and the zoom shows as a percentage between − and + buttons that step through `CanvasView.steps`. 100% is print size, the size in documents at 96 pixels per inch; ChemKova starts at 200%, because bonds at their real 14.4 pt are fiddly to hit. New goes back to the default view, at the page's top left, and Open shows the opened drawing. Text objects hold reagents, conditions and compound numbers (`TextItem` in the core's `Document`, beside the one `Molecule`): T over the canvas starts one at the pointer, or edits the one under it, and so does Text beside Paste in the popup of empty canvas; a click, double-click, hold or right-click on a text edits it, and dragging it moves it, kept on the canvas. Its lines are centred on its position, the middle of the first line at half its capitals' height, like a label on its atom, `TextLayout.lineHeight` apart; it's Arial 10 pt like labels, and bold where set. Typing formats formulas as chemists write them (`StyledText.autoStyled` in `lib/src/editor/text_format.dart`): digits after a letter or closing bracket become subscripts, as in K₂CO₃ or Pd(PPh₃)₄, a sign after one a superscript that takes those digits along, as in Cu²⁺, and a letter right after such a minus makes it a hyphen again, as in n-BuLi; bold, and subscripts set by hand on letters, carry on. The text's popup below it has Bold, Subscript and Superscript, each showing whether the selection, or with nothing selected what's typed next, has it (until the caret moves or a space or line break is typed, so the formatting as typed takes over again for the next word), and the trash can; Ctrl+B, Ctrl+# and Ctrl++ do the same, as in the German Word on Windows; with Ctrl held, Windows reports some keys by their place on an English keyboard, such as + as =, so # and + are matched by their physical keys too, where \ and ] are on English keyboards. Ctrl+= and Ctrl+Shift+=, Word's English shortcuts, are left out while ChemKova focuses on Windows with German keyboards, as Ctrl++ arrives as Ctrl+=. Enter and clicking away apply the text and Esc leaves it as it was, as for labels, and Shift+Enter starts a new line; the field handles Enter itself, because Windows would type a line break of its own, a lone `\r`, which `renderText` also counts as one. A text emptied of letters is deleted. The pointer turns into the move cursor over a text, as it can be dragged (`Editor.isOverText`), and the caret is black, as green would vanish on the green highlight, in label fields too. The field works like the label field: `StyledTextController` (`lib/src/ui/text_editing.dart`) keeps a style per character, the field's text is transparent with its line height forced to the drawing's, in a style that inherits nothing from the theme, whose letter spacing would make the caret drift from the drawn text (the label field's too), and the painter draws the text with subscripts lowered and superscripts raised (`LabelSpan.raised`), which a field can't. Texts are part of the selection (`Editor.selectedTextIds`): the rectangle selects texts whose middle it encloses, Shift+click adds or removes one, and they're moved, nudged, copied, cut, pasted and deleted with the atoms; turning moves their places but keeps them upright, so a selection of texts alone has no rotation handle. Texts win over bonds under the pointer, but atoms win over texts. Their boxes are measured with the screen's font (`Editor.spanWidth`, which the canvas sets to `DrawingPainter.spanWidth`), not estimated like labels. Exports turn each line into a `LabelOp` (`textLines` in `drawing.dart`), so SVG, PDF (Helvetica-Bold for bold), EMF and PNG draw them as the screen does; molfiles and SMILES leave them out. Arrows (`Arrow` in the core's `Document`, from `tail` to `head` in molfile coordinates, with an `ArrowKind`: reaction, equilibrium, resonance or retrosynthesis) come from the Arrows section of the Templates panel, below Conformations: dragged onto the canvas, where they're shown where they'd go, centred on the pointer (`Editor.dragArrow`, `dropArrow`), or clicked for one to the right of the drawing at its middle height, as the next step of a scheme, or in the middle of the page in view when it's empty (`Editor.placeArrowAt`); either way horizontal, `ArrowLayout.defaultLength` (3 bond lengths) long and kept on the canvas. Their pictures are templates like the rings, named by tooltips such as "Reaction arrow". `arrowOps` in `lib/src/editor/arrow_layout.dart` draws them as lines and filled heads, so every export draws them as the screen does, in ChemDraw's look, as ACS settings don't size arrows: a thin line and a filled head swept in at the back; equilibrium arrows are two lines with one barb each on the outside, resonance arrows have heads at both ends, and retrosynthesis arrows are two lines into an open chevron. The pointer over an arrow highlights it, with a round handle on each end (`ArrowHandleOp`); dragging the arrow moves it, with the move cursor, and dragging a handle, with the precise cursor, stretches and turns it around the other end, in 15° steps unless Shift is held, never shorter than a bond. A click, double-click, hold or right-click opens its popup: Reaction, Equilibrium and the trash can, and below them, as one row would be too wide for small windows, Resonance and Retrosynthesis, the current kind marked; Delete over an arrow or with its popup open deletes it. The mouse wheel turns an arrow in 15° steps: one dragged from the panel, keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startArrowDrag`, `turnDraggedArrow`), and a placed one under the pointer, around its middle, wheel turns of one arrow in a row being one undo step (`Editor.turnArrowAt`); a selection under the pointer turns instead, as the wheel already did. Arrows are part of the selection like texts, counted by their middle, but turn with it, so a selection with arrows has the rotation handle; the ends of a selected arrow still stretch it. Texts and arrows win over bonds under the pointer, atoms over both. `Editor` keeps what's selected as `_Parts`, a record of atom, text and arrow ids, which bounds, transforms and the selection's highlight take. `.chemkova` files went to version 4 for arrows, and the session with them. Next comes the rest of alignment, planned step by step in `ROADMAP.md`: moving a structure as one item and Group, then smart guides, Align and Distribute, captions, compound numbers and reaction cycles.
+## What ChemKova is
 
-Wedges and hashes that `analyzeStereo` leaves out of SMILES get a warning with a light red band behind them (`BondWarningOp`) and the reason in the panel; `MoleculeStereo.ignoredCentres` gives that reason as a `StereoProblem`, found, as SMILES finds it, on the structure with known groups expanded, so a Me label and a drawn CH₃ count as identical neighbours, and `warnings.dart` words it. Wedges and hashes that contradict each other also get a link to IUPAC's 2006 recommendations on drawing stereochemistry (`AtomWarning.link`), shown after the warning in blue, as it leaves ChemKova, and opened in the browser with `url_launcher`. Popups are placed by `_ActionBarLayout` in `drawing_canvas.dart`, which keeps them inside the canvas and puts them above what they act on when there's no room below.
+ChemKova is a chemical structure drawing app, planned as an alternative to ChemSketch for a university chemistry faculty. ChemSketch is being integrated into ChemDraw and becoming very expensive.
 
-Keep this file up to date as decisions are made and the project changes.
+- **Name:** "ChemKova", from Kovalenz, the bond whose atoms share electrons. It was called Covalence until November 2026; its `.covalence` files and sessions were dropped with the old name.
+- **Motivation for the name:** "Ein Programm für die Chemie, das wir miteinander teilen, um besser arbeiten zu können."
 
-Planned features live in `ROADMAP.md`. Keep it up to date too: tick items off when they're done, and add features and known limitations as they come up.
+## Product requirements
+
+- **Workflow first:** keep most of ChemSketch's features, but prioritise a seamless, easy-to-use workflow. Users should be able to start drawing right away.
+- **Keyboard shortcuts:** these speed up the workflow but stay optional, so everything must also work without them.
+- **No tool modes,** such as an eraser: users shouldn't have to keep track of which mode they're in.
+- **Quiet interface:** no messages or popups confirming that something worked. Show them only for errors or when the user has to decide something, such as discarding unsaved changes.
+- **Text labels:** commands show their names as text, for example in menus. Icons alone aren't enough, and hover tooltips don't count as an explanation. The only exceptions are things everyone knows and looks for:
+  - the undo and redo arrows,
+  - the red trash can for deleting,
+  - the − and + buttons beside the zoom percentage,
+  - the ⓘ button that shows an option's details,
+  - the ⌄ button that scrolls a list down,
+  - the ⟵|⟶ button beside Double in the bond's popup, which switches the side of a double bond's second line,
+  - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
+- **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
+- **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
+- **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
+- **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
+- **Drawing style:** American Chemical Society (ACS) style, with the ACS Document 1996 settings, checked against Wikipedia's chemistry structure drawing guide, Revvity (ChemDraw) support and ChemAxon's documentation:
+
+  | Setting | Value |
+  |---|---|
+  | Bond length | 14.4 pt |
+  | Line width | 0.6 pt |
+  | Bold width | 2 pt |
+  | Bond spacing | 18% of bond length |
+  | Hash spacing | 2.5 pt |
+  | Margin width | 1.6 pt |
+  | Chain angle | 120° |
+  | Labels | Arial or Helvetica, 10 pt |
+
+## Working rules
+
+### Code style
+
+- **Comments:** don't write comments for obvious things. Assume the reader can read code, and only explain what it can't show, such as a non-obvious reason, a format quirk, or a chemistry rule.
+- **License headers:** every source file written for ChemKova starts with these two lines, in the file's comment syntax (`#` for Python and PowerShell), then a blank line:
+  ```
+  // SPDX-FileCopyrightText: 2026 M. Pauline Peters
+  // SPDX-License-Identifier: GPL-3.0-or-later
+  ```
+  Files from Flutter's Windows template (`main.cpp`, `flutter_window.*`, `win32_window.*`, `utils.*`, `resource.h`) and generated files (`windows/flutter/`) don't get one, as they aren't the user's own work.
+
+### Internet access
+
+Don't search or fetch the web; ask the user for outside information instead. Ask before any command that downloads (`pub get` with new packages, `pip install`, …) and name the package, so a hallucinated name can't pull in malware.
+
+### Business model and license
+
+- ChemKova is a personal project, and the user, M. Pauline Peters, owns the code.
+- It's licensed under GPL-3.0-or-later (`LICENSE` at the root, and the README's License section). That keeps dual licensing open without offering it yet: don't mention other licenses or paid services in the README or other public text until the user decides to.
+- The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing.
+- Pull requests aren't accepted for now, so all the code stays the user's; issues are welcome.
+- The repo is on GitHub as `emXXina/ChemKova`, and commits use the user's GitHub noreply address, never a personal one.
+
+### Dependencies and licensing
+
+- **Shipped dependencies:** MIT, BSD, and Apache 2.0 packages can be added without asking. Confirm the license first, including for packages they depend on, and list each one under "Approved dependencies" below.
+- **Any other license:** check with the user first, including LGPL, MPL, GPL, AGPL, and unclear or missing licenses.
+- **Development-only tools:** tools that don't ship with the app, such as RDKit for tests, don't count as shipped dependencies. Keep them out of the app and its distributed builds.
+- **Outside code:** check with the user before accepting any, because dual licensing requires the right to relicense all of the code.
+
+#### Approved dependencies
+
+- **`file_selector`**, with `file_selector_windows`, `file_selector_ios`, `file_selector_linux`, `file_selector_macos`, `file_selector_web`, `file_selector_platform_interface` and `cross_file`: BSD-3-Clause, checked by the user on pub.dev.
+- **`file_selector_android`**: Apache-2.0 and BSD-3-Clause, checked by the user on pub.dev.
+- **`plugin_platform_interface`, `http`, `http_parser`, `typed_data`, `web`** (pulled in by `file_selector`): BSD-3-Clause, checked by the user on pub.dev.
+- **`listen`** (pulled in by the Flutter SDK since an upgrade): BSD-3-Clause, checked by the user on pub.dev.
+- **`material_ui`**: Flutter's Material widgets, which replaced `package:flutter/material.dart` after Flutter 3.47: BSD-3-Clause, checked by the user on pub.dev.
+- **`cupertino_ui`, `intl`** (pulled in by `material_ui`, as is `flutter_localizations` from the Flutter SDK): BSD-3-Clause, checked by the user on pub.dev.
+- **`url_launcher`**, with `url_launcher_platform_interface`, `url_launcher_windows`, `url_launcher_android`, `url_launcher_ios`, `url_launcher_linux`, `url_launcher_macos` and `url_launcher_web`: BSD-3-Clause, checked by the user on pub.dev.
+- **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.
 
 ## Commands
 
@@ -20,7 +92,7 @@ Windows and WSL share one checkout but use different path formats. Run the comma
 
 ### App (`apps/chemkova`, Windows PowerShell)
 
-Flutter is only installed on Windows, so Claude Code edits the app and the user runs these. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links:
+Flutter is only installed on Windows, so Claude Code edits the app and the user runs these. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
 
 - Check everything: `.\tool\check.ps1` runs analyze and test, then starts the app if both pass (`-NoRun` skips starting it). It writes all output to `apps/chemkova/build/check.log`, so read that log instead of asking the user to paste output.
 - Install packages: `flutter pub get`
@@ -40,79 +112,522 @@ Run these from `packages/chemkova_core`. `PUB_CACHE` and the Python environment 
 - Check output against RDKit: `dart run tool/export_conformance.dart | .venv/bin/python tool/rdkit/verify.py`
 - Stress-test stereo: `.venv/bin/python tool/rdkit/generate_fixtures.py "$TMPDIR/stress.json" 100`, then `dart run tool/export_conformance.dart "$TMPDIR/stress.json" | .venv/bin/python tool/rdkit/verify.py`
 
+### Checking the app's editor logic in WSL
+
+`lib/src/editor/` has no Flutter imports, so Claude Code can check it in WSL: copy it and its tests into a scratch package that depends on `chemkova_core` by path, swap `flutter_test` for `test`, then run `dart pub get --offline` with `PUB_CACHE` pointing at `packages/chemkova_core/.pub-cache`, and `dart test`.
+
 ## Architecture
 
-`apps/chemkova` is the Flutter app. It depends on `chemkova_core` by path:
+### `apps/chemkova`: the Flutter app
+
+It depends on `chemkova_core` by path.
 
 - `lib/src/editor/`: editing logic, ACS style, and the drawing list. No Flutter imports, so tools stay independent of the input device and the drawing list can feed both the screen and exports.
 - `lib/src/ui/`: Flutter widgets that turn pointer events into editor calls and paint the drawing list.
 
-`Molecule` positions use molfile coordinates (bond length 1.5, y up), which molfiles and the wedge-based stereo analysis rely on. Drawings use page coordinates in points (y down, as in SVG and PDF); `lib/src/editor/coordinates.dart` converts between them.
+### `packages/chemkova_core`: the chemistry
 
-Because `lib/src/editor/` has no Flutter imports, Claude Code can check it in WSL: copy it and its tests into a scratch package that depends on `chemkova_core` by path, swap `flutter_test` for `test`, then run `dart pub get --offline` with `PUB_CACHE` pointing at `packages/chemkova_core/.pub-cache`, and `dart test`.
+A pure Dart package with no Flutter dependency.
 
-`packages/chemkova_core` is a pure Dart package with no Flutter dependency:
-
-- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`), and the document that holds a molecule with its texts (`document.dart`).
+- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`), and the document that holds a molecule with its texts and arrows (`document.dart`).
 - `lib/src/formats/`: conversion to and from outside data (`chemkova_file.dart`, `molfile.dart`, `smiles.dart`). New file formats go here.
-
-`.chemkova` is ChemKova's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout). Readers must keep accepting every earlier version, and the test with a fixed version 1 file guards that. Version 3 added texts and version 4 arrows, written beside the molecule and left out when there are none. A `Document` (`lib/src/document.dart`) is what's drawn: the molecule, the texts and the arrows, immutable like `Molecule`, so the editor's undo history keeps documents; `withMolecule` returns the document itself for its own molecule, so edits that change nothing keep it identical, which unsaved-changes checks rely on. The session file embeds documents in the same JSON (`chemKovaDocumentToJson`), so its version goes up whenever theirs does; sessions before version 3 hold bare molecules. Molfiles, and CDXML later, are for exchange with other programs.
-
-In the app, only `.chemkova` is *saved*: Save and Save As write nothing else. Every other format is an *export* that may lose information, chosen in the File → Export As popup (Ctrl+E) before the file dialog opens, so the dialog never asks for a file type. The popup groups exports by where they go, such as For documents and slides or For chemistry programs and code. Each option is a tonal button whose title starts with what it does, such as "Copy SMILES", with "…" when a file dialog follows, as in "Save molfile…" ("Save" on purpose, because users expect it for files and the Export As title already says it's an export), and its ⓘ button shows a line below it that says exactly what it makes, such as EMF and a 300 dpi PNG, for technical users; it opens on click, not hover, so it works with touch. The popup is anchored at the top, so opening details doesn't move the ⓘ buttons, and when the options don't fit, the bottom edge fades out with a raised ⌄ button on it that scrolls down, until the end, so it's clear there's more; the scrollbar shows only while scrolling or hovering, as usual. Below the options, always in view, a centred toggle between Transparent background and White background, whose segments name the choice themselves, chooses the background (a setting, `whiteExportBackground`) for Copy image, PDF, SVG and PNG. New exports follow the same pattern. An export leaves the drawing's file and unsaved changes untouched. SVG exports draw the same drawing list as the screen, without highlights and warnings, in points; `writeSvg` (`lib/src/editor/svg_export.dart`) takes label widths from the UI (`DrawingPainter.spanWidth`), because only Flutter has font metrics, and `drawing.dart` holds the label layout both use. PDF exports (`lib/src/editor/pdf_export.dart`) are one page cropped to the drawing, with labels in Helvetica, one of the fonts every PDF reader has, so no font is embedded; Helvetica is as wide as Arial, so the screen's measurements hold. Image in that popup copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, and as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…); Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`). `ExportLayout` (`lib/src/editor/export_layout.dart`) picks what exports show and the box around it, for every image format. SMILES in that popup copies to the clipboard instead of opening a file dialog, with no message; free-text labels go in as their element, which their warning already says. Opening a molfile gives an unsaved drawing, so Save never writes back into a lossy format.
 - `test/`: mirrors the `lib/src/` layout.
 - `tool/rdkit/`: development-only checks against RDKit.
 
-## What ChemKova is
+### Coordinates
 
-ChemKova is a chemical structure drawing app, planned as an alternative to ChemSketch for a university chemistry faculty. ChemSketch is being integrated into ChemDraw and becoming very expensive.
+- `Molecule` positions use molfile coordinates (bond length 1.5, y up), which molfiles and the wedge-based stereo analysis rely on.
+- Drawings use page coordinates in points (y down, as in SVG and PDF).
+- `lib/src/editor/coordinates.dart` converts between them.
 
-Name: "ChemKova", from Kovalenz, the bond whose atoms share electrons. It was called Covalence until November 2026; its `.covalence` files and sessions were dropped with the old name.
-Motivation for the name: "Ein Programm für die Chemie, das wir miteinander teilen, um besser arbeiten zu können."
+### Documents and the `.chemkova` format
 
-## Product requirements
+- A `Document` (`lib/src/document.dart`) is what's drawn: the molecule, the texts and the arrows. It's immutable like `Molecule`, so the editor's undo history keeps documents. `withMolecule` returns the document itself for its own molecule, so edits that change nothing keep it identical, which unsaved-changes checks rely on.
+- `.chemkova` is ChemKova's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout).
+- Readers must keep accepting every earlier version; the test with a fixed version 1 file guards that.
+- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows. Texts and arrows are written beside the molecule and left out when there are none.
+- The session file embeds documents in the same JSON (`chemKovaDocumentToJson`), so its version goes up whenever theirs does. Sessions before version 3 hold bare molecules.
+- Molfiles, and CDXML later, are for exchange with other programs.
 
-- **Workflow first:** keep most of ChemSketch's features, but prioritise a seamless, easy-to-use workflow. Users should be able to start drawing right away.
-- **Keyboard shortcuts:** these speed up the workflow but stay optional, so everything must also work without them.
-- **Quiet interface:** no messages or popups confirming that something worked. Show them only for errors or when the user has to decide something, such as discarding unsaved changes.
-- **Text labels:** commands show their names as text, for example in menus. Icons alone aren't enough, and hover tooltips don't count as an explanation. The only exceptions are the undo and redo arrows, the red trash can for deleting, the − and + buttons beside the zoom percentage, the ⓘ button that shows an option's details, and the ⌄ button that scrolls a list down, which everyone knows and looks for, and templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
-- **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
-- **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
-- **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
-- **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
-- **Drawing style:** use the American Chemical Society (ACS) style for chemical structures. Use the ACS Document 1996 settings, checked against Wikipedia's chemistry structure drawing guide, Revvity (ChemDraw) support and ChemAxon's documentation: bond length 14.4 pt, line width 0.6 pt, bold width 2 pt, bond spacing 18% of bond length, hash spacing 2.5 pt, margin width 1.6 pt, chain angle 120°, and Arial or Helvetica labels at 10 pt.
+### Saving and exporting
 
-## Code style
+- Only `.chemkova` is *saved*: Save and Save As write nothing else.
+- Every other format is an *export* that may lose information. An export leaves the drawing's file and unsaved changes untouched.
+- Opening a molfile gives an unsaved drawing, so Save never writes back into a lossy format.
+- Details of each export are under "Exports" in the reference below.
 
-- **Comments:** don't write comments for obvious things. Assume the reader can read code, and only explain what it can't show, such as a non-obvious reason, a format quirk, or a chemistry rule.
-- **License headers:** every source file written for ChemKova starts with these two lines, in the file's comment syntax (`#` for Python and PowerShell), then a blank line:
-  ```
-  // SPDX-FileCopyrightText: 2026 M. Pauline Peters
-  // SPDX-License-Identifier: GPL-3.0-or-later
-  ```
-  Files from Flutter's Windows template (`main.cpp`, `flutter_window.*`, `win32_window.*`, `utils.*`, `resource.h`) and generated files (`windows/flutter/`) don't get one, as they aren't the user's own work.
+## Status
 
-## Business model
+Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The core has no ring perception yet.
 
-ChemKova is a personal project, and the user, M. Pauline Peters, owns the code. It's licensed under GPL-3.0-or-later (`LICENSE` at the root, and the README's License section), which keeps dual licensing open without offering it yet: don't mention other licenses or paid services in the README or other public text until the user decides to. The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing. Pull requests aren't accepted for now, so all the code stays the user's; issues are welcome. The repo is on GitHub as `emXXina/ChemKova`, and commits use the user's GitHub noreply address, never a personal one.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: moving a structure as one item and Group, then smart guides, Align and Distribute, captions, compound numbers and reaction cycles.
 
-## Internet access
+---
 
-Don't search or fetch the web; ask the user for outside information instead. Ask before any command that downloads (`pub get` with new packages, `pip install`, …) and name the package, so a hallucinated name can't pull in malware.
+# Reference: how the editor behaves
 
-## Dependency and licensing rules
+Each section describes one feature, with the code that implements it in brackets. "Popup" means the small bar of buttons that opens below what it acts on.
 
-- **Shipped dependencies:** MIT, BSD, and Apache 2.0 packages can be added without asking. Confirm the license first, including for packages they depend on, and list each one under "Approved dependencies" below.
-- **Any other license:** check with the user first, including LGPL, MPL, GPL, AGPL, and unclear or missing licenses.
-- **Development-only tools:** tools that don't ship with the app, such as RDKit for tests, don't count as shipped dependencies. Keep them out of the app and its distributed builds.
-- **Outside code:** check with the user before accepting any, because dual licensing requires the right to relicense all of the code.
+## Drawing atoms and bonds
 
-### Approved dependencies
+- Click to place atoms or extend chains.
+- Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw.
+- Click a bond to cycle its order.
+- **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
+  - Deleting a bond also removes ends left as lone unlabelled carbons.
+  - Deleting an atom leaves its neighbours.
+- **Element keys:** pressing C, H, N, O, S, P, F or I, or B for Br and L for Cl, changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field.
 
-- **`file_selector`**, with `file_selector_windows`, `file_selector_ios`, `file_selector_linux`, `file_selector_macos`, `file_selector_web`, `file_selector_platform_interface` and `cross_file`: BSD-3-Clause, checked by the user on pub.dev.
-- **`file_selector_android`**: Apache-2.0 and BSD-3-Clause, checked by the user on pub.dev.
-- **`plugin_platform_interface`, `http`, `http_parser`, `typed_data`, `web`** (pulled in by `file_selector`): BSD-3-Clause, checked by the user on pub.dev.
-- **`listen`** (pulled in by the Flutter SDK since an upgrade): BSD-3-Clause, checked by the user on pub.dev.
-- **`material_ui`**: Flutter's Material widgets, which replaced `package:flutter/material.dart` after Flutter 3.47: BSD-3-Clause, checked by the user on pub.dev.
-- **`cupertino_ui`, `intl`** (pulled in by `material_ui`, as is `flutter_localizations` from the Flutter SDK): BSD-3-Clause, checked by the user on pub.dev.
-- **`url_launcher`**, with `url_launcher_platform_interface`, `url_launcher_windows`, `url_launcher_android`, `url_launcher_ios`, `url_launcher_linux`, `url_launcher_macos` and `url_launcher_web`: BSD-3-Clause, checked by the user on pub.dev.
-- **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.
+## Hover and popups
+
+- The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
+- Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
+- **Atom:** holding or double-clicking it opens its label for typing (see "Labels"), with the atom's popup below.
+- **Bond:** holding or double-clicking it opens its popup:
+  - first row: Single, Double, the ⟵|⟶ button that switches a double bond's side (greyed out where there's none to switch, so the buttons don't jump), Triple and the trash can;
+  - second row, as one row would be too wide for small windows: Wedge, Hash, Wavy, Bold and Perspective;
+  - third row, only for a bond crossing others: Bring to Front or Move to Back.
+- Right-clicking an atom or bond opens the same popups, as an extra way for mouse users.
+- Popups are placed by `_ActionBarLayout` in `drawing_canvas.dart`, which keeps them inside the canvas and puts them above what they act on when there's no room below.
+
+## Bond styles
+
+### Double bonds
+
+- The second line goes inside the smallest ring the bond is in (`smallestRingThrough` in `ring_template.dart`), so substituents on both atoms, as in hexafluorobenzene, can't push it out; outside rings it goes to the side with more neighbouring atoms. It's centred between labels and on a bond without neighbours.
+- The ⟵|⟶ button in the bond's popup moves it to the other side, keeping the popup open, and stores the side as `Bond.doubleBondSide` (left or right of `begin` towards `end`, in molfile coordinates), so it stays when the bonds around it change. Another bond order makes it automatic again. Mirroring a group's tail on Expand swaps it, as it swaps wedges and hashes.
+- `.chemkova` files save it as `side` without a new version, as older readers ignore it, like `chargeAngle`. Molfiles and SMILES leave it out.
+
+### Wedges, hashes and wavy bonds
+
+- Set from the bond's popup.
+- A wedge's point marks the stereocentre, its `Bond.begin`. Choosing the selected Wedge or Hash again turns it around.
+- Wedges are filled triangles (`PolygonOp`), as wide as a bold bond at their wide end. Hashes and wavy bonds are thin lines.
+
+### Bold and perspective bonds
+
+- `BondStereo.bold` and `BondStereo.perspective`, from the same popup.
+- They only show depth, as the front edge of a ring drawn in perspective and the bonds widening towards it. They carry no stereo, so SMILES and warnings ignore them.
+- A perspective bond widens from a plain line at its `Bond.begin` to a bold bond's width at its `end`, without a point, as it marks no stereocentre.
+- Where bold ends meet, their edges are mitred into a sharp corner, as in ChemDraw (`_boldEnd` in `renderer.dart`).
+- Molfiles can't hold them and get plain bonds. `.chemkova` files went to version 2 for them, and the session with them.
+
+### Clicking a stereo bond
+
+- Clicking a wedge, hash or perspective bond turns it around instead of cycling bond orders, because drawing it from the wrong atom is the common mistake.
+- Clicking a wavy or bold bond changes nothing.
+- Single, Double or Triple in the popup makes a stereo bond plain again.
+
+### Crossing bonds
+
+- Where two bonds cross without sharing an atom, the one behind gets a gap of the ACS margin width on either side of the one in front (`_bondsWithGaps` in `renderer.dart`), on screen and in exports.
+- The bond later in `Molecule.bonds` goes in front, so a newly drawn bond does, as in ChemDraw.
+- Bring to Front and Move to Back in the bond's popup move it to the end or start of that order (`Molecule.moveBondToEnd`, `moveBondToStart`). They show only for a bond crossing others, and only the one that changes something. The bond keeps its id, so `.chemkova` files keep the order without a new field.
+
+## Labels
+
+### Typing a label
+
+- Holding or double-clicking an atom opens its label for typing another element or free text. Free text is kept as an alias with a warning.
+- A red trash can below the field deletes the atom.
+- Clicking anywhere outside the field, on the canvas, a menu or a button, applies it like Enter. A click on the canvas only closes the field, without drawing.
+- Enter or a click away on an emptied field leaves the atom as it was, like Esc, with no error message.
+- While a label is typed:
+  - a hydrogen count written in it shows even where labels leave it out, such as BH₁ or NH₀ (`fullLabel`'s `writtenCount`), so the preview matches what's typed;
+  - its atom's warning highlight is left out, because it would fit the old label rather than the preview.
+- The caret is black, as green would vanish on the green highlight.
+
+### Where hydrogens go
+
+- Labels put their hydrogens on the side away from the bonds, as in HO or H₃C when the bonds are on the right, with the element symbol still centred on the atom.
+- When bonds go off to both sides, as for NH in the middle of a chain, the hydrogens are centred below the symbol, or above it when the bonds go down (`drawnLabel`, `stackedHydrogens` in `renderer.dart`; `fullLabel` leaves them as one line, as it's typed). They stay inside the same hover, warning and selection frame (`AtomFrame.hydrogens`, `HoverLabelOp.hydrogens`).
+- Charges don't move out of the hydrogens' way, on purpose.
+
+### Where free text goes
+
+- Free-text labels start at their atom, as in ChemDraw, with the first letter on it.
+- A capital with its small letters, such as Ac, Me or Boc, is centred on the atom as an element symbol is, so Ac stays put whether it's acetyl or actinium.
+- When the bonds go to the right, the label ends at the atom instead, with the last letter that isn't a subscript on it, so the text runs away from the bonds.
+- Free text without bonds stays centred.
+
+## Groups and condensed formulas
+
+### Known groups
+
+- Groups ChemKova knows, such as Me, OMe, CO₂Me, COOH, NO₂, Boc or OTBS, come from `findAbbreviation` in the core's `lib/src/abbreviations.dart`, a table written for ChemKova.
+- They're written the other way round when their bonds go to the right, whichever way they were typed, as OMe becomes MeO and COOH becomes HOOC, so the atom they're bonded through faces the bond.
+- They get no warning unless they have more bonds than they form.
+- Charged ones, such as CO₂⁻, SO₃⁻ or NMe₃⁺, count only with that charge.
+- The groups are written as small SMILES strings, in a subset the table's own reader parses: rings in Kekulé form and never fused, so the layout can draw them as regular polygons. The core tests check every group against valence and overlapping atoms, and RDKit read them all as valid.
+
+### Ac, Pr and Ts
+
+- Typed exactly like this, they're acetyl, propyl and tosyl, not the elements (`parseAtomLabel`, `ambiguousLabels`), as chemists drawing structures mean them far more often.
+- The atom's popup shows which, as Acetyl or Actinium in its second row, after Expand, and switches it (`Editor.setLabelReading`). Expand stays there greyed out while the element is chosen, so the buttons don't jump.
+- An atom set to the element keeps it when its label is applied again.
+- The reading matters beyond the picture: groups warn about extra bonds and export as their atoms, while actinium has no valence rules and exports as [Ac].
+
+### Condensed formulas
+
+Besides the table, `findAbbreviation` reads uncharged condensed formulas made of elements with their hydrogens, the table's groups, counts and brackets, such as CH₂OH, CONHMe, C(O)Me, CH(OH)Me or B(OH)₂:
+
+- Each atom bonds to the one before it that still has room.
+- O or S without hydrogens takes a double bond where there's room, as in CHO, CO₂Me or SO₂Ph.
+- Neighbours with room left share it, as in CN.
+- Formulas are read forwards, or backwards with hydrogens before or after their atoms (HOH₂C, HOCH₂), and keep the spelling typed for that way round (`Abbreviation.reversedLead` marks the bonding atom when it isn't the last letter).
+
+### End groups and links
+
+- An end group forms one bond.
+- A formula with one bond's room left over is a link in a chain, such as CO₂, CO, SO₂, NMe or (CH₂)₃, which forms two (`Abbreviation.bonds`).
+- A link's last atom takes the bond on the side its label ends (`onwardBond`).
+- A label with two bonds or more and one off to its left always reads left to right (`labelWrittenBackwards`, which the drawing and exports share), so moving what comes after can't turn it round.
+- Links get a warning for a missing bond, which exports fill with hydrogens, or for a double one.
+
+### Bonds that leave from the far end of a label
+
+- A link's onward bond starts at the label's far letter rather than the atom, as in ChemDraw (`_endsOf` in `renderer.dart`).
+- So does any other free text's bond that goes off past its label's end, such as a second bond drawn to COOH, so it doesn't cross the text (`farBond`). Typing the label moves what's beyond that bond along too (`farLabelOffset`).
+- Where that can't move, as in a ring, and the atom it goes to lies above or below the label rather than past it, the bond starts where it leaves the label's box instead (`_boxExit`).
+- Typing or changing a link's label moves what comes after it along by the label's width, measured with the screen's font (`Editor._withRoomForLabel`, `onwardLabelOffset`), so its onward bond keeps its length and angle.
+
+### Expand
+
+- Expand, in the second row of the atom's popup, shows while the typed label is a group (`Editor.isGroupLabel`, `expandLabel`). It draws the group as its atoms in one undo step.
+- `expandAbbreviation` picks the turn or mirror image of the group that keeps it clear of other atoms.
+- Expanded, a link carries the chain on from the bond before it, its last atom where the next atom was drawn if it fits. What comes after moves along, turned as a whole so the chain zigzags on, which keeps its bonds and wedges (`_TailMove`, which also mirrors it, with wedges and hashes swapped so its stereocentres stay as they were).
+- Expanding a link, by Expand or in exports, takes the offset its label made room with (`expandAbbreviation`'s `onwardOffset`, `onwardOffsets`), so what comes after keeps its angles instead of turning askew.
+
+### Groups in exports
+
+What's drawn and what's exported must agree, and where they can't, a warning says so.
+
+- SMILES and molfile exports expand known groups into their atoms (`expandAbbreviations`), with the labelled atom as the one the group is bonded through and the others laid out away from its bonds.
+- Other free text, which they can only write as the atom's element, keeps its warning.
+- Molfiles mark each expanded group as a superatom, an Sgroup of type SUP with its atoms, crossing bonds and label as drawn (`expandAbbreviationsToSuperatoms`, `Superatom`), so ChemDraw shows OMe while RDKit reads the atoms.
+- Molfiles write other free text as an atom alias (`A  ` lines), which shows the text on the atom's element.
+- Reading a molfile turns aliases back into labels, and superatoms of end groups ChemKova knows back into labels when their atoms match the label's (`contractSuperatom`). Other superatoms, links among them, keep their atoms, and other Sgroup types are still refused.
+
+## Charges
+
+### Setting a charge
+
+- `Atom.charge`; the core already handled charges in valence, SMILES and molfiles.
+- Typed at the end of a label, such as NH4+, O- or Fe2+. A count before the sign counts as the charge only after a lone element symbol, so NH4+ keeps its hydrogens. Otherwise the label text writes the count after the sign, as in CH2+2.
+- The atom's popup has Charge + and Charge − before the trash can. They apply the typed label with the charge in one undo step and keep the field open, so a second click makes 2+.
+- \+ and − over an atom do the same. Element keys keep the charge, and Delete over a charge removes it.
+
+### Drawing a charge
+
+- A charged carbon in a chain stays unlabelled, with a bare charge beside the vertex.
+- Charges are `ChargeOp`s, laid out by `chargeShape` in `lib/src/editor/charge_layout.dart` with the label widths of each output, because the charge sits outside the whole label, as in NH₄⁺: a fixed radius around an unlabelled atom, a fixed gap around a label.
+- Without a direction, it goes to the upper right, after the label, or the nearest direction clear of the atom's bonds.
+- Dragging the charge turns it around its atom and keeps that as `Atom.chargeAngle` (degrees, molfile coordinates, saved in `.chemkova` files, which older readers ignore).
+- A charge right under the pointer wins over its atom, but the extra room around it, which makes the small sign easy to grab, counts only away from atoms.
+- Signs are drawn as lines, not glyphs, so every export draws them alike. ACS settings don't size them, so they follow ChemDraw's look.
+- Style → Circled Charges (a setting, `circledCharges`) draws them in circles (`CircleOp`), as many German textbooks do. ACS style writes them plain, so it's off by default.
+
+## Warnings
+
+### Valence
+
+- Atoms with more bonds than their valence allows, or fewer because of typed hydrogens, get a light red highlight behind the atom or its label, shown on screen only.
+- A plain-language explanation appears in a panel below the canvas. It names the atom's charge, as in "C with a charge of 2− has 3 bonds, but can form at most 2.", because a charge changes how many bonds an atom forms.
+- A hydrogen with more than one bond is flagged too.
+
+### Stereo
+
+- Wedges and hashes that `analyzeStereo` leaves out of SMILES get a warning with a light red band behind them (`BondWarningOp`) and the reason in the panel.
+- `MoleculeStereo.ignoredCentres` gives the reason as a `StereoProblem`, and `warnings.dart` words it. It's found, as SMILES finds it, on the structure with known groups expanded, so a Me label and a drawn CH₃ count as identical neighbours.
+- Wedges and hashes that contradict each other also get a link to IUPAC's 2006 recommendations on drawing stereochemistry (`AtomWarning.link`), shown after the warning in blue, as it leaves ChemKova, and opened in the browser with `url_launcher`.
+
+### The panel
+
+- It shows the first warning on one line, with Show all when there are more or when it's too long for the line.
+- The full list wraps long warnings.
+
+## Selection
+
+### Selecting
+
+- A drag from empty space, inside a ring too, selects what's inside its rectangle: atoms, the bonds between them, and texts and arrows whose middle it encloses.
+- `Editor` keeps what's selected as `_Parts`, a record of atom, text and arrow ids, which bounds, transforms and the selection's highlight take. A bond counts as selected when both its atoms are.
+- Ctrl+A selects everything.
+- There's no Edit menu on purpose: the rectangle selects without a keyboard.
+
+### What clears it
+
+- Any press outside the selection clears it. A click then does nothing else, while a drag selects or draws as usual.
+- A click on the selection only clears it too.
+- Opening a popup or label field clears it.
+- Esc clears it, but first drops whatever is being dragged, such as a bond, a moved or turned selection or a selection rectangle, leaving the drawing as it was.
+- New and Open clear it.
+- Undo and redo keep it, without atoms they take away, so undoing a move leaves the same atoms selected.
+
+### The highlight
+
+Light blue (`SelectionOp`s, on screen only), drawn as one smooth shape:
+
+- round-ended bands from atom to atom behind bonds,
+- dots of the same width behind unlabelled atoms,
+- behind labels, the hover highlight's frame, with corners as round as the bands' ends, which run into it from the atom's centre.
+
+### Moving
+
+- Dragging a selected atom or bond, or empty space inside the selection's box, moves it. The arrow keys nudge it by a point on the page, presses in a row being one undo step (`Editor.nudgeSelection`).
+- It snaps as ring templates do, within half a bond length, so bonds keep their lengths and angles. The first that applies wins:
+  1. one of its bonds whose ends come near a bond outside it is laid onto that bond (`Editor._bondSnap`);
+  2. its atom nearest to an atom outside it lands on it;
+  3. a bond joining it to the rest of the drawing gets the usual length and points in a 15° step from the outside atom's other bonds, as a bond being drawn does (`Editor._attachmentShift`).
+- Templates and selections share their snapping in `lib/src/editor/snapping.dart`: the snap distance, the merge distance, the nearest atom, and the shift that lands the nearest corner or atom on an atom.
+- Atoms outside the selection stay, so bonds to them stretch.
+- It stays on the canvas (`Editor.visiblePage`, the page in view, which the canvas sets as it's laid out), so it can't be dragged under the menus or the Templates panel. Rings and conformations placed in space stay on it the same way.
+
+### Merging
+
+- Selected atoms dropped onto atoms outside the selection merge into them (`Editor._merged`), each into the nearest, shown beforehand by a green highlight on it.
+- The atom it lands on keeps its place and its element, unless it's a plain carbon and the dropped one isn't, and takes over the bonds, so a bond dropped onto a bond merges into it.
+- Wheel turns don't merge.
+
+### Turning
+
+- While dragging, the mouse wheel turns it in 15° steps, around the atom or point grabbed, in the same undo step.
+- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), and moves aside to the right, left or below when its place is off the canvas.
+- The mouse wheel over the selection turns it the same way; wheel turns in a row are one undo step.
+- Turning keeps it on the canvas, shifting it as little as needed.
+- Charges that were dragged turn with their atoms.
+- Texts keep upright while their places turn, so a selection of texts alone has no rotation handle. Arrows turn with it, so a selection with arrows has the handle.
+
+### Copy, cut, paste and delete
+
+- The selection's popup below it holds Copy, Cut and the trash can, so it can be copied and deleted without a keyboard. Ctrl+C and Ctrl+X do the same, and Delete or Backspace deletes it.
+- Copying puts three formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
+  - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead;
+  - the EMF and PNG of Copy image.
+  Elsewhere, without the channel, the file goes on as text.
+- Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts").
+- Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`).
+- The pasted copy becomes the selection, merges with nothing, stays on the canvas, and is one undo step.
+
+### Shift
+
+Holding Shift turns all snapping off (`Editor.snaps`):
+
+- bonds being drawn point anywhere and don't join an atom near where they end, only one under the pointer;
+- templates go around the pointer instead of onto atoms and bonds, joining only atoms their corners land right on;
+- a dragged selection lands where it's dropped;
+- the rotation handle and arrow handles turn freely.
+
+The wheel still turns in 15° steps. Changing Shift updates a bond being drawn, a dragged selection or template and a ring held by its key at once.
+
+Shift also adds to the selection instead of replacing it (`Editor.extendsSelection`): a drag from empty space adds what it encloses, and a click on an atom, bond or text adds it, or takes it out if it's selected. The canvas reads Shift with each pointer event, and `EditorScreen` when Shift alone changes, so a dragged selection's preview updates at once.
+
+## Rings and the Templates panel
+
+### The panel
+
+- `lib/src/ui/template_panel.dart`, docked to the right of the canvas by default.
+- A Templates heading, then sections, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come. The sections are Rings, Conformations and Arrows.
+- The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips.
+- Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where. Dropping it in the middle leaves it where it was. View → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows.
+
+### Ring templates
+
+- Rings holds pictures of every ring from three to eight atoms, saturated and unsaturated, side by side, or in two rows when the panel lies along the top or bottom.
+- **Dragging** a ring onto the canvas shows it where it would go and drops it there. The mouse wheel turns it meanwhile, as for a held key (`Editor.turnDraggedRing`), keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startRingDrag`).
+- **Clicking** one places it in the middle of the canvas, or to the right of the drawing if that's taken.
+- The geometry is in `lib/src/editor/ring_template.dart`, without Flutter.
+
+### Number keys
+
+- Pressing 3 to 8 places that ring at the pointer, saturated.
+- While the key is held, the ring follows the pointer, snapping onto atoms and bonds as a dragged one does, in the same undo step, until the key is let go or the pointer is pressed.
+- The mouse wheel turns it in 15° steps: around its centre in space, or around the atom it shares. A ring fused onto a bond can't turn, so there the wheel moves its double bonds round instead (`addRing`'s `rotation` and `doubleBondShift`).
+- The same key again, before anything else changes, steps through its variants, each press an undo step: the unsaturated ring, then the other ways its double bonds fit, such as benzene's other Kekulé structure, at most three of them (`Editor.maxDoubleBondVariants`). So at most four presses come back to the saturated ring.
+- Number keys only place regular rings, not conformations.
+
+### Where a ring goes
+
+- Rings placed by a key or dragged snap onto the drawing when near it (`snapRingTarget`): fused onto a bond when the pointer is near where the fused ring's centre would be, or sharing an atom one of its corners comes near, so bonds keep their usual angles and lengths.
+- A ring on an atom shares that atom, its centre in the widest gap between the atom's bonds.
+- A ring on a bond is fused there, on the side away from the bond's other bonds.
+- A ring in empty space has a flat bottom edge, except hexagons, which stand on a corner like benzene in ACS drawings.
+- Ring corners that land on existing atoms use them.
+- Unsaturated rings get as many alternating double bonds as fit, only where both atoms have a hydrogen to give up and no other double bond, so benzene fused onto benzene gives naphthalene in Kekulé form.
+
+### The ring's popup
+
+- Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`). Clicking, double-clicking, holding or right-clicking there opens the ring's popup instead of placing an atom.
+- `ringAt` in `ring_template.dart` finds the smallest ring around a point, from the shortest ring through each bond, as the core has no ring perception yet.
+- The popup offers:
+  - Saturated or Unsaturated, only what the ring isn't yet, so both for a partly unsaturated one such as cyclohexene (`Editor.canUnsaturateRing`);
+  - Rotate Double Bonds, shown only where they can move, which moves the ring's double bonds round, such as to benzene's other Kekulé structure;
+  - the trash can, which deletes the ring but keeps what another ring shares with it, so naphthalene leaves benzene, and removes atoms it leaves as lone unlabelled carbons.
+- It stays open after each choice except deleting.
+
+### Conformations
+
+- Below Rings: the chair and boat of cyclohexane, the envelope of cyclopentane, and 1,5-cyclooctadiene as a tub with both double bonds upright on the right, one behind the other, facing a metal to their right, as it's drawn as a bidentate ligand (`RingConformation`).
+- They're 3D models projected onto the page, so parallel bonds stay parallel.
+- Each comes plain and with a bold front (`RingTemplate.boldFront`): its `frontBond` bold, with perspective bonds on either side widening towards it, side by side in the panel as saturated and unsaturated rings are.
+- The chair, envelope and cyclooctadiene aren't symmetric, so they come mirrored too (`RingTemplate.mirrored`).
+- They keep their shape, so they never fuse onto a bond. They're placed around the pointer or dropped like a ring in space, turned by the wheel, and moved to share an atom when a corner comes near one or the pointer is over one (`snapConformationTarget`).
+
+## Texts
+
+Text objects hold reagents, conditions and compound numbers (`TextItem` in the core's `Document`, beside the one `Molecule`).
+
+### Creating and editing
+
+- T over the canvas starts one at the pointer, or edits the one under it. So does Text beside Paste in the popup of empty canvas.
+- A click, double-click, hold or right-click on a text edits it. Dragging it moves it, kept on the canvas. The pointer turns into the move cursor over a text, as it can be dragged (`Editor.isOverText`).
+- Enter and clicking away apply the text, and Esc leaves it as it was, as for labels. Shift+Enter starts a new line.
+- The field handles Enter itself, because Windows would type a line break of its own, a lone `\r`, which `renderText` also counts as one.
+- A text emptied of letters is deleted.
+
+### Layout
+
+- Its lines are centred on its position, the middle of the first line at half its capitals' height, like a label on its atom, `TextLayout.lineHeight` apart.
+- Arial 10 pt like labels, and bold where set.
+- Its box is measured with the screen's font (`Editor.spanWidth`, which the canvas sets to `DrawingPainter.spanWidth`), not estimated like labels.
+
+### Formatting
+
+- Typing formats formulas as chemists write them (`StyledText.autoStyled` in `lib/src/editor/text_format.dart`):
+  - digits after a letter or closing bracket become subscripts, as in K₂CO₃ or Pd(PPh₃)₄;
+  - a sign after one becomes a superscript that takes those digits along, as in Cu²⁺;
+  - a letter right after such a minus makes it a hyphen again, as in n-BuLi;
+  - bold, and subscripts set by hand on letters, carry on.
+- The text's popup below it has Bold, Subscript and Superscript, and the trash can. Each shows whether the selection has it, or, with nothing selected, what's typed next, until the caret moves or a space or line break is typed, so the formatting as typed takes over again for the next word.
+- Ctrl+B, Ctrl+# and Ctrl++ do the same, as in the German Word on Windows. With Ctrl held, Windows reports some keys by their place on an English keyboard, such as + as =, so # and + are also matched by their physical keys, where \ and ] are on English keyboards.
+- Ctrl+= and Ctrl+Shift+=, Word's English shortcuts, are left out while ChemKova focuses on Windows with German keyboards, as Ctrl++ arrives as Ctrl+=.
+
+### How the field works
+
+The field works like the label field:
+
+- `StyledTextController` (`lib/src/ui/text_editing.dart`) keeps a style per character.
+- The field's text is transparent, with its line height forced to the drawing's, in a style that inherits nothing from the theme, whose letter spacing would make the caret drift from the drawn text (the label field's too).
+- The painter draws the text with subscripts lowered and superscripts raised (`LabelSpan.raised`), which a field can't.
+
+### Texts in the drawing
+
+- Texts are part of the selection (`Editor.selectedTextIds`): moved, nudged, copied, cut, pasted and deleted with the atoms.
+- Atoms win over texts under the pointer, and texts win over bonds.
+- Exports turn each line into a `LabelOp` (`textLines` in `drawing.dart`), so SVG, PDF (Helvetica-Bold for bold), EMF and PNG draw them as the screen does. Molfiles and SMILES leave them out.
+
+## Arrows
+
+`Arrow` in the core's `Document`, from `tail` to `head` in molfile coordinates, with an `ArrowKind`: reaction, equilibrium, resonance or retrosynthesis. `.chemkova` files went to version 4 for arrows, and the session with them.
+
+### Placing
+
+- From the Arrows section of the Templates panel, below Conformations. Their pictures are templates like the rings, named by tooltips such as "Reaction arrow".
+- Dragged onto the canvas, they're shown where they'd go, centred on the pointer (`Editor.dragArrow`, `dropArrow`).
+- Clicked, one goes to the right of the drawing at its middle height, as the next step of a scheme, or in the middle of the page in view when it's empty (`Editor.placeArrowAt`).
+- Either way it's horizontal, `ArrowLayout.defaultLength` (3 bond lengths) long and kept on the canvas.
+
+### Drawing
+
+- `arrowOps` in `lib/src/editor/arrow_layout.dart` draws them as lines and filled heads, so every export draws them as the screen does.
+- ChemDraw's look, as ACS settings don't size arrows:
+  - reaction: a thin line and a filled head swept in at the back;
+  - equilibrium: two lines with one barb each on the outside;
+  - resonance: heads at both ends;
+  - retrosynthesis: two lines into an open chevron.
+
+### Editing
+
+- The pointer over an arrow highlights it, with a round handle on each end (`ArrowHandleOp`).
+- Dragging the arrow moves it, with the move cursor.
+- Dragging a handle, with the precise cursor, stretches and turns it around the other end, in 15° steps unless Shift is held, never shorter than a bond.
+- A click, double-click, hold or right-click opens its popup: Reaction, Equilibrium and the trash can, and below them, as one row would be too wide for small windows, Resonance and Retrosynthesis. The current kind is marked.
+- Delete over an arrow, or with its popup open, deletes it.
+
+### Turning
+
+- The mouse wheel turns an arrow in 15° steps:
+  - one dragged from the panel, keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startArrowDrag`, `turnDraggedArrow`);
+  - a placed one under the pointer, around its middle, wheel turns of one arrow in a row being one undo step (`Editor.turnArrowAt`).
+- A selection under the pointer turns instead, as the wheel already did.
+
+### Arrows in the drawing
+
+- Arrows are part of the selection like texts, counted by their middle, but turn with it. The ends of a selected arrow still stretch it.
+- Atoms win over arrows under the pointer, and arrows win over bonds.
+
+## The canvas view
+
+- `CanvasView` in `lib/src/editor/view.dart` (not `View`, which Flutter has), kept as `Editor.view`, outside the undo history but in the session.
+- Ctrl and the wheel zoom around the pointer, and Ctrl and + or − step the zoom.
+- The wheel scrolls the view, sideways with Shift, unless it's turning a held or dragged ring or the selection under the pointer.
+- The middle mouse button drags the view, and two fingers on a trackpad move and pinch it.
+- In the canvas's upper right corner:
+  - Focus on Drawing centres the whole drawing, zoomed out until it fits but never beyond the default;
+  - the zoom shows as a percentage between − and + buttons that step through `CanvasView.steps`.
+- 100% is print size, the size in documents at 96 pixels per inch. ChemKova starts at 200%, because bonds at their real 14.4 pt are fiddly to hit.
+- New goes back to the default view, at the page's top left, and Open shows the opened drawing.
+
+## Undo and the window title
+
+- Undo and redo arrow buttons at the right of the menu bar (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) step through the drawing's history.
+- `Editor` keeps every earlier immutable document with no limit, clears the history on New and Open but not on Save, and adds no step for gestures or label changes that change nothing.
+- The window title shows the file name, such as "*Untitled.chemkova - ChemKova", with * for unsaved changes. The Windows runner sets it through the `chemkova/window` method channel (`lib/src/ui/window_title.dart`), because Flutter can't change a desktop window's title.
+
+## Sessions and unsaved changes
+
+### Reopening as it was closed
+
+- ChemKova reopens as it was closed, without asking to save: the drawing with its unsaved changes and full undo history, its file, the warnings setting, and the window's position and size.
+- The screen saves this session 0.3 s after each change (`lib/src/editor/session.dart`, written by `lib/src/ui/session_store.dart` to `%APPDATA%\ChemKova\sessions\`), and once more when the window closes.
+- The Windows runner keeps the window placement in the registry under `HKEY_CURRENT_USER\Software\ChemKova` (`windows/runner/window_placement.cpp`).
+- Tests pass no session store, so they never touch the real session.
+
+### Several windows
+
+- Several copies of ChemKova may run at once, so each has its own session file, held with a lock file the operating system releases when the process ends, even in a crash.
+- A starting ChemKova reopens the newest session no running one holds.
+- A blank drawing deletes its session.
+
+### When saving the session fails
+
+- If a session file can't be written, such as a read-only one, the session moves to a new file.
+- A session that's out of date is deleted, or, if it can't be, marked by text in its lock file, and a starting ChemKova never reopens it.
+- If a session can't be saved, a red bar below the canvas says so, even with warnings turned off, and saving is retried every 5 s.
+
+### Asking about unsaved changes
+
+- New and Open ask Save, Don't Save or Cancel ("Save changes first?") whenever there are unsaved changes, in the same dialog as closing, and go on only once the drawing is saved or Don't Save is chosen.
+- Closing asks only when there are unsaved changes and the session couldn't keep them: its last save failed, even after one more try on closing, or there is no session store. Closing then also marks the session out of date, so the next start doesn't reopen an older state.
+- File → Ask About Unsaved Changes When Closing makes closing ask whenever there are unsaved changes, for people who'd rather decide and for lab PCs that wipe the profile. Don't Save then saves the session as if the changes had been undone: the drawing as last saved, with the undo history up to there and nothing to redo. Only if that can't be saved is the session deleted, so the discarded changes never come back.
+
+## Settings
+
+- Shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`.
+- Read again when the File or Style menu or Export As opens, and on closing, so a change in one window counts in the others.
+- Among them: `circledCharges`, `closedTemplateSections`, `templatesSide` and `whiteExportBackground`. Whether warnings are shown is kept in the session instead.
+
+## Exports
+
+### The Export As popup
+
+- File → Export As (Ctrl+E) chooses the format before the file dialog opens, so the dialog never asks for a file type.
+- Exports are grouped by where they go, such as For documents and slides or For chemistry programs and code.
+- Each option is a tonal button whose title starts with what it does, such as "Copy SMILES", with "…" when a file dialog follows, as in "Save molfile…". "Save" is on purpose, because users expect it for files and the Export As title already says it's an export.
+- Each option's ⓘ button shows a line below it that says exactly what it makes, such as EMF and a 300 dpi PNG, for technical users. It opens on click, not hover, so it works with touch.
+- The popup is anchored at the top, so opening details doesn't move the ⓘ buttons.
+- When the options don't fit, the bottom edge fades out with a raised ⌄ button on it that scrolls down, until the end, so it's clear there's more. The scrollbar shows only while scrolling or hovering, as usual.
+- Below the options, always in view, a centred toggle between Transparent background and White background, whose segments name the choice themselves, chooses the background (a setting, `whiteExportBackground`) for Copy image, PDF, SVG and PNG.
+- New exports follow the same pattern.
+
+### Image formats
+
+- `ExportLayout` (`lib/src/editor/export_layout.dart`) picks what exports show and the box around it, for every image format.
+- **SVG:** draws the same drawing list as the screen, without highlights and warnings, in points. `writeSvg` (`lib/src/editor/svg_export.dart`) takes label widths from the UI (`DrawingPainter.spanWidth`), because only Flutter has font metrics; `drawing.dart` holds the label layout both use.
+- **PDF** (`lib/src/editor/pdf_export.dart`): one page cropped to the drawing, with labels in Helvetica, one of the fonts every PDF reader has, so no font is embedded. Helvetica is as wide as Arial, so the screen's measurements hold.
+- **Copy image:** copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, and as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…). Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`).
+
+### Chemistry formats
+
+- **SMILES:** copies to the clipboard instead of opening a file dialog, with no message. Free-text labels go in as their element, which their warning already says.
+- **Molfile:** see "Groups in exports" for superatoms and aliases, and "Bold and perspective bonds" for what it can't hold.

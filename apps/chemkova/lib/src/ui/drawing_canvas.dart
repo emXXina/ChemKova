@@ -803,6 +803,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// The popup stays open, so the line can be switched back at once.
+  void _switchDoubleBondSide(int bondId) {
+    _editor.switchDoubleBondSide(bondId);
+    setState(() {});
+    widget.onChanged();
+  }
+
   void _bringBondToFront(int bondId) {
     _editor.bringBondToFront(bondId);
     _stopEditing();
@@ -1306,10 +1313,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centred below the middle of the bond. Esc closes it, like the label.
   /// Choosing the selected Wedge, Hash or Perspective again turns it around.
-  /// Bond orders and the trash can are on top, the kinds of single bond
-  /// below, as one row would be too wide for small windows. Bring to Front
-  /// and Move to Back come last, only for a bond crossing others, and only
-  /// what changes something.
+  /// Right of Double, ⟵|⟶ switches the side of a double bond's second line;
+  /// it stays there, greyed out, for bonds it can't switch, so the buttons
+  /// don't jump. Bond orders and the trash can are on top, the kinds of
+  /// single bond below, as one row would be too wide for small windows.
+  /// Bring to Front and Move to Back come last, only for a bond crossing
+  /// others, and only what changes something.
   Widget _bondActions(int bondId) {
     final middle = _editor.pageMidpointOf(bondId);
     final bond = _editor.molecule.bonds[bondId]!;
@@ -1324,12 +1333,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           (BondOrder.single, 'Single'),
           (BondOrder.double, 'Double'),
           (BondOrder.triple, 'Triple'),
-        ])
+        ]) ...[
           _action(
             name,
             () => _setBondOrder(bondId, option),
             selected: plain && option == bond.order,
           ),
+          if (option == BondOrder.double)
+            _switchSideAction(
+              _editor.canSwitchDoubleBondSide(bondId)
+                  ? () => _switchDoubleBondSide(bondId)
+                  : null,
+            ),
+        ],
         _deleteAction(() => _deleteBond(bondId)),
       ],
       moreRows: [
@@ -1480,6 +1496,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     child: Text(label),
   );
 
+  /// A symbol instead of text, ⟵|⟶, small enough to sit beside Double, which
+  /// it belongs to. Drawn rather than typed, as fonts lack a matching glyph.
+  Widget _switchSideAction(VoidCallback? onPressed) => IconButton(
+    onPressed: onPressed,
+    tooltip: 'Switch side of double bond',
+    color: Colors.black,
+    visualDensity: VisualDensity.compact,
+    icon: Builder(
+      builder: (context) => CustomPaint(
+        size: const Size(18, 10),
+        painter: _SwitchSidePainter(IconTheme.of(context).color!),
+      ),
+    ),
+  );
+
   /// A red trash can instead of text, as an exception like the undo arrows:
   /// everyone recognises it.
   Widget _deleteAction(VoidCallback onPressed) => IconButton(
@@ -1569,6 +1600,46 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 /// Places an action bar next to what it acts on, inside the canvas. The
 /// canvas around it still takes clicks, because a layout only hits its
 /// child.
+/// A line with arrowheads at both ends and a bar across its middle.
+class _SwitchSidePainter extends CustomPainter {
+  const _SwitchSidePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.3
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final middle = size.height / 2;
+    final head = size.height * 0.4;
+    canvas
+      ..drawLine(Offset(0, middle), Offset(size.width, middle), paint)
+      ..drawLine(
+        Offset(size.width / 2, 0),
+        Offset(size.width / 2, size.height),
+        paint,
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(head, middle - head)
+          ..lineTo(0, middle)
+          ..lineTo(head, middle + head)
+          ..moveTo(size.width - head, middle - head)
+          ..lineTo(size.width, middle)
+          ..lineTo(size.width - head, middle + head),
+        paint,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_SwitchSidePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 class _ActionBarLayout extends SingleChildLayoutDelegate {
   _ActionBarLayout(this.anchor, this.gap);
 

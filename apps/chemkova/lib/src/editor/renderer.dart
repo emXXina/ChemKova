@@ -10,6 +10,7 @@ import 'arrow_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'ring_template.dart';
 import 'warnings.dart';
 
 /// Roughly half a capital letter's height plus the ACS margin, so bonds stop
@@ -942,14 +943,54 @@ List<LineOp> _wave(Point2 from, Point2 to, Point2 normal) {
   return [for (var i = 0; i < count; i++) LineOp(at(i), at(i + 1))];
 }
 
-/// Puts the second line on the side with more neighbouring atoms, which is
-/// inside the ring for ring bonds. Returns 0 to centre the bond only when it
-/// has no neighbours off its axis. On a tie, as in fused rings, it still picks
-/// a side, because a centred bond leaves its neighbours meeting it between the
-/// lines.
+/// The side a double bond's second line is drawn on, or null where it's
+/// centred, as between labels or without neighbours.
+DoubleBondSide? drawnDoubleBondSide(Molecule molecule, int bondId) {
+  final bond = molecule.bonds[bondId];
+  if (bond == null || bond.order != BondOrder.double) return null;
+  if (_needsLabel(molecule, bond.begin) || _needsLabel(molecule, bond.end)) {
+    return null;
+  }
+  final positions = {
+    for (final MapEntry(:key, :value) in molecule.atoms.entries)
+      key: modelToPage(value.position),
+  };
+  return switch (_doubleBondSide(molecule, bond, positions)) {
+    -1 => DoubleBondSide.left,
+    1 => DoubleBondSide.right,
+    _ => null,
+  };
+}
+
+/// Puts the second line where [Bond.doubleBondSide] says, or else inside the
+/// smallest ring the bond is in, or else on the side with more neighbouring
+/// atoms. Counting neighbours alone ties for ring bonds with substituents on
+/// both atoms, as in hexafluorobenzene. Returns 0 to centre the bond only
+/// when it has no neighbours off its axis. On a tie it still picks a side,
+/// because a centred bond leaves its neighbours meeting it between the
+/// lines. The sign is that of the cross product in page coordinates, whose y
+/// points down, so the molfile's left is -1.
 int _doubleBondSide(Molecule molecule, Bond bond, Map<int, Point2> positions) {
+  switch (bond.doubleBondSide) {
+    case DoubleBondSide.left:
+      return -1;
+    case DoubleBondSide.right:
+      return 1;
+    case null:
+  }
   final from = positions[bond.begin]!;
   final direction = positions[bond.end]! - from;
+  if (smallestRingThrough(molecule, bond.begin, bond.end) case final ring?) {
+    var x = 0.0;
+    var y = 0.0;
+    for (final id in ring) {
+      x += positions[id]!.x;
+      y += positions[id]!.y;
+    }
+    final centre = Point2(x / ring.length, y / ring.length);
+    final side = direction.cross(centre - from).sign.toInt();
+    if (side != 0) return side;
+  }
   var balance = 0;
   var offAxis = 0;
   for (final atomId in [bond.begin, bond.end]) {

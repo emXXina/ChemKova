@@ -987,6 +987,32 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// Whether [bondId] is a double bond drawn with its second line to one
+  /// side, which [switchDoubleBondSide] can move to the other.
+  bool canSwitchDoubleBondSide(int bondId) =>
+      drawnDoubleBondSide(_molecule, bondId) != null;
+
+  /// Moves a double bond's second line to the other side and keeps it there,
+  /// even when the bonds around it change.
+  void switchDoubleBondSide(int bondId) {
+    final side = drawnDoubleBondSide(_molecule, bondId);
+    if (side == null) return;
+    final bond = _molecule.bonds[bondId]!;
+    final before = _document;
+    _molecule = _molecule.replaceBond(
+      bondId,
+      Bond(
+        bond.begin,
+        bond.end,
+        order: bond.order,
+        doubleBondSide: side == DoubleBondSide.left
+            ? DoubleBondSide.right
+            : DoubleBondSide.left,
+      ),
+    );
+    _recordChangeFrom(before);
+  }
+
   /// Whether a bond crossing [bondId] is drawn in front of it.
   bool canBringBondToFront(int bondId) =>
       _crossing(bondId, inFront: true).isNotEmpty;
@@ -1945,6 +1971,7 @@ final class Editor {
           ids[bond.end]!,
           order: bond.order,
           stereo: bond.stereo,
+          doubleBondSide: bond.doubleBondSide,
         ),
       );
     }
@@ -2321,7 +2348,15 @@ final class Editor {
             ? (target, other)
             : (other, target);
         result = result
-            .addBond(Bond(begin, end, order: bond.order, stereo: bond.stereo))
+            .addBond(
+              Bond(
+                begin,
+                end,
+                order: bond.order,
+                stereo: bond.stereo,
+                doubleBondSide: bond.doubleBondSide,
+              ),
+            )
             .$1;
       }
     }
