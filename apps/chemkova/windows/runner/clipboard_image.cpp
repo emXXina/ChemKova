@@ -50,7 +50,8 @@ bool SetBytes(UINT format, const void* data, size_t size) {
 
 std::optional<std::string> CopyImageToClipboard(
     HWND owner, const std::vector<uint8_t>& emf,
-    const std::vector<uint8_t>& png, const std::string* drawing) {
+    const std::vector<uint8_t>& png, const std::vector<uint8_t>& dib,
+    const std::string* drawing) {
   HENHMETAFILE metafile =
       SetEnhMetaFileBits(static_cast<UINT>(emf.size()), emf.data());
   if (metafile == nullptr) {
@@ -69,8 +70,10 @@ std::optional<std::string> CopyImageToClipboard(
     error = "The clipboard didn't take the image.";
   } else {
     // A failure here leaves the vector image, which most programs paste, so
-    // it isn't reported.
+    // it isn't reported. Windows makes CF_BITMAP and CF_DIBV5 from CF_DIB
+    // when a program asks for them.
     SetBytes(RegisterClipboardFormat(L"PNG"), png.data(), png.size());
+    SetBytes(CF_DIB, dib.data(), dib.size());
     // The terminating zero marks the end, as Windows may round the memory's
     // size up.
     if (drawing != nullptr &&

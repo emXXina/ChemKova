@@ -763,7 +763,8 @@ class _EditorScreenState extends State<EditorScreen> {
             title: 'Copy image',
             details:
                 'Copies a vector image (EMF) that stays sharp at any size, '
-                'and a 300 dpi PNG for programs that only take pictures. '
+                'a 300 dpi PNG for programs that only take pictures, '
+                'and a bitmap on white for programs such as Discord. '
                 'Paste it into Word, PowerPoint and similar programs.',
             onPressed: () => Navigator.pop(context, _copyImage),
           ),

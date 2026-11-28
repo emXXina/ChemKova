@@ -362,7 +362,7 @@ void main() {
 
     const emfRectangle = 43;
 
-    testWidgets('Export As copies the drawing as an EMF and a PNG image', (
+    testWidgets('Export As copies the drawing as an EMF, a PNG and a bitmap', (
       tester,
     ) async {
       await drawEthane(tester);
@@ -373,6 +373,9 @@ void main() {
       final png = image['png']! as Uint8List;
       expect(String.fromCharCodes(emf.sublist(40, 44)), ' EMF');
       expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      final dib = ByteData.sublistView(image['dib']! as Uint8List);
+      expect(dib.getUint32(0, Endian.little), 40);
+      expect(dib.getUint16(14, Endian.little), 24);
       expect(recordTypes(emf), isNot(contains(emfRectangle)));
       expect(find.byType(SnackBar), findsNothing);
     });

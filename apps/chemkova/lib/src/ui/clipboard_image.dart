@@ -4,6 +4,7 @@
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter/services.dart';
 
+import '../editor/dib_export.dart';
 import '../editor/drawing.dart';
 import '../editor/emf_export.dart';
 import '../editor/renderer.dart';
@@ -15,8 +16,10 @@ import 'png_export.dart';
 const clipboardChannel = MethodChannel('chemkova/clipboard');
 
 /// Puts [drawing] on the clipboard as an EMF, which Word and PowerPoint
-/// paste as a vector image, and as a PNG for programs that only take
-/// pictures. Both are transparent unless [whiteBackground]. Throws a
+/// paste as a vector image, as a PNG for programs that only take
+/// pictures, and as a bitmap (CF_DIB) for programs such as Discord that take
+/// nothing else. The EMF and PNG are transparent unless [whiteBackground];
+/// the bitmap is always on white, as [writeDib] explains. Throws a
 /// [PlatformException] if the clipboard refuses it, and a
 /// [MissingPluginException] on platforms without the channel yet.
 Future<void> copyDrawingAsImage(
@@ -24,13 +27,18 @@ Future<void> copyDrawingAsImage(
   bool whiteBackground = false,
   String? chemKovaFile,
 }) async {
+  final bitmaps = await writePngAndDib(
+    drawing,
+    whiteBackground: whiteBackground,
+  );
   await clipboardChannel.invokeMethod<void>('copyImage', {
     'emf': writeEmf(
       drawing,
       DrawingPainter.spanWidth,
       whiteBackground: whiteBackground,
     ),
-    'png': await writePng(drawing, whiteBackground: whiteBackground),
+    'png': bitmaps.png,
+    'dib': bitmaps.dib,
     'drawing': ?chemKovaFile,
   });
 }

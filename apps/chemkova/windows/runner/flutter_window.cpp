@@ -84,7 +84,8 @@ bool FlutterWindow::OnCreate() {
         };
         const auto* emf = bytes("emf");
         const auto* png = bytes("png");
-        if (emf == nullptr || png == nullptr) {
+        const auto* dib = bytes("dib");
+        if (emf == nullptr || png == nullptr || dib == nullptr) {
           result->Error("bad_arguments", "The image is missing.");
           return;
         }
@@ -94,7 +95,7 @@ bool FlutterWindow::OnCreate() {
           drawing = std::get_if<std::string>(&entry->second);
         }
         if (auto error =
-                CopyImageToClipboard(GetHandle(), *emf, *png, drawing)) {
+                CopyImageToClipboard(GetHandle(), *emf, *png, *dib, drawing)) {
           result->Error("clipboard", *error);
           return;
         }

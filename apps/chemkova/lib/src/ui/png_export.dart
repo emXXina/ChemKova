@@ -4,6 +4,7 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import '../editor/dib_export.dart';
 import '../editor/drawing.dart';
 import '../editor/export_layout.dart';
 import '../editor/png_resolution.dart';
@@ -20,6 +21,40 @@ Future<Uint8List> writePng(
   List<DrawOp> drawing, {
   bool whiteBackground = false,
 }) async {
+  final image = await _paint(drawing, whiteBackground);
+  try {
+    return await _png(image);
+  } finally {
+    image.dispose();
+  }
+}
+
+/// The image [writePng] makes, as a PNG and as a bitmap for the clipboard
+/// (see [writeDib]), painted once for both.
+Future<({Uint8List png, Uint8List dib})> writePngAndDib(
+  List<DrawOp> drawing, {
+  bool whiteBackground = false,
+}) async {
+  final image = await _paint(drawing, whiteBackground);
+  try {
+    final rgba = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    return (
+      png: await _png(image),
+      dib: writeDib(
+        rgba!.buffer.asUint8List(),
+        image.width,
+        image.height,
+        dotsPerInch: pngDotsPerInch,
+      ),
+    );
+  } finally {
+    image.dispose();
+  }
+}
+
+Future<ui.Image> _paint(List<DrawOp> drawing, bool whiteBackground) async {
   final layout = ExportLayout(drawing, DrawingPainter.spanWidth);
   const pixelsPerPoint = pngDotsPerInch / 72;
   final recorder = ui.PictureRecorder();
@@ -32,15 +67,17 @@ Future<Uint8List> writePng(
   // Scaled already, so the painter's own scale stays at 1.
   DrawingPainter(layout.ops, 1).paint(canvas, ui.Size.zero);
   final picture = recorder.endRecording();
-  final image = await picture.toImage(
-    (layout.width * pixelsPerPoint).ceil(),
-    (layout.height * pixelsPerPoint).ceil(),
-  );
-  picture.dispose();
   try {
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    return withResolution(data!.buffer.asUint8List(), pngDotsPerInch);
+    return await picture.toImage(
+      (layout.width * pixelsPerPoint).ceil(),
+      (layout.height * pixelsPerPoint).ceil(),
+    );
   } finally {
-    image.dispose();
+    picture.dispose();
   }
+}
+
+Future<Uint8List> _png(ui.Image image) async {
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return withResolution(data!.buffer.asUint8List(), pngDotsPerInch);
 }

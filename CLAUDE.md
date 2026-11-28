@@ -401,9 +401,9 @@ Light blue (`SelectionOp`s, on screen only), drawn as one smooth shape:
 ### Copy, cut, paste and delete
 
 - The selection's popup below it holds Copy, Cut and the trash can, so it can be copied and deleted without a keyboard. Ctrl+C and Ctrl+X do the same, and Delete or Backspace deletes it.
-- Copying puts three formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
+- Copying puts four formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
   - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead;
-  - the EMF and PNG of Copy image.
+  - the EMF, PNG and bitmap of Copy image.
   Elsewhere, without the channel, the file goes on as text.
 - Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts").
 - Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`).
@@ -625,7 +625,7 @@ The field works like the label field:
 - `ExportLayout` (`lib/src/editor/export_layout.dart`) picks what exports show and the box around it, for every image format.
 - **SVG:** draws the same drawing list as the screen, without highlights and warnings, in points. `writeSvg` (`lib/src/editor/svg_export.dart`) takes label widths from the UI (`DrawingPainter.spanWidth`), because only Flutter has font metrics; `drawing.dart` holds the label layout both use.
 - **PDF** (`lib/src/editor/pdf_export.dart`): one page cropped to the drawing, with labels in Helvetica, one of the fonts every PDF reader has, so no font is embedded. Helvetica is as wide as Arial, so the screen's measurements hold.
-- **Copy image:** copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, and as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…). Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`).
+- **Copy image:** copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…), and as a CF_DIB bitmap of the same pixels (`lib/src/editor/dib_export.dart`), because Discord and other Chromium-based apps paste nothing else. The bitmap is always laid onto white and has no alpha, as most programs reading bitmaps drop it and would show black bonds on black. Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`).
 
 ### Chemistry formats
 
