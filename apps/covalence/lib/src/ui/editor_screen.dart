@@ -8,6 +8,7 @@ import 'package:covalence_core/covalence_core.dart'
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
@@ -935,6 +936,16 @@ class _EditorScreenState extends State<EditorScreen> {
     };
   }
 
+  Future<void> _openLink(WarningLink link) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse(link.url));
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened) _showMessage("Couldn't open ${link.url} in the browser.");
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -984,6 +995,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   warnings: _editor.warnings,
                   display: _warningDisplay,
                   onDisplayChanged: _setWarningDisplay,
+                  onLinkOpened: _openLink,
                 ),
             ],
           ),
@@ -1722,6 +1734,7 @@ class _AppMenuBar extends StatelessWidget {
 class _WarningPanel extends StatelessWidget {
   const _WarningPanel({
     required this.warnings,
+    required this.onLinkOpened,
     required this.display,
     required this.onDisplayChanged,
   });
@@ -1729,9 +1742,13 @@ class _WarningPanel extends StatelessWidget {
   final List<AtomWarning> warnings;
   final WarningDisplay display;
   final ValueChanged<WarningDisplay> onDisplayChanged;
+  final ValueChanged<WarningLink> onLinkOpened;
 
   static const _offBackground = Color(0xFFF3F3F3);
   static const _textColor = Color(0xFF222222);
+
+  /// Blue, unlike the panel's own actions, because it leaves Covalence.
+  static const _linkColor = Color(0xFF1A56C4);
 
   @override
   Widget build(BuildContext context) {
@@ -1757,7 +1774,7 @@ class _WarningPanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       for (final warning in warnings)
-                        _line(warning.message, wrap: true),
+                        _wrappedLine(warning),
                     ],
                   ),
                 ),
@@ -1798,6 +1815,8 @@ class _WarningPanel extends StatelessWidget {
           ? _lineOrShowAll(warnings.single.message)
           : _line(warnings.first.message),
     ),
+    // Outside the line, so cutting a long message short never hides it.
+    if (warnings.first.link case final link? when !full) _link(link),
     if (full)
       _action('Show less', WarningDisplay.compact)
     else if (warnings.length > 1)
@@ -1810,6 +1829,47 @@ class _WarningPanel extends StatelessWidget {
     child: wrap
         ? Text(message)
         : Text(message, maxLines: 1, overflow: TextOverflow.ellipsis),
+  );
+
+  Widget _wrappedLine(AtomWarning warning) {
+    final link = warning.link;
+    if (link == null) return _line(warning.message, wrap: true);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: '${warning.message} '),
+            WidgetSpan(
+              alignment: PlaceholderAlignment.baseline,
+              baseline: TextBaseline.alphabetic,
+              child: _link(link),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _link(WarningLink link) => Tooltip(
+    message: link.url,
+    child: MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => onLinkOpened(link),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            link.label,
+            style: const TextStyle(
+              color: _linkColor,
+              decoration: TextDecoration.underline,
+              decorationColor: _linkColor,
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 
   /// A single warning too long for its line gets a Show all button right

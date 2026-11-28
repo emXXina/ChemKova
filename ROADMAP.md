@@ -116,6 +116,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 28 November 2026
 
+- [x] The warning for wedges and hashes that contradict each other says IUPAC recommends against drawing them like this, with a link to IUPAC's 2006 recommendations on drawing stereochemistry
 - [x] Arrows from the Templates panel: reaction, equilibrium, resonance and retrosynthesis, dragged onto the canvas or clicked for one to the right of the drawing. Dragging an arrow moves it, and dragging the round handle on one of its ends stretches and turns it in 15° steps; a click opens a popup with the four kinds and the trash can. Arrows are selected, moved, turned, copied and exported with the rest, and saved in `.covalence` version 4
 - [x] Common groups such as Me, OMe, CO₂Me, COOH, NO₂, Boc or OTBS are recognised in labels: written the other way round when their bond comes from the right (MeO, MeO₂C, HOOC, O₂N), without a warning unless they have too many bonds, and expanded into their atoms in SMILES and molfile exports, so the exported structure is the one drawn
 - [x] The mouse wheel turns an arrow in 15° steps while it's dragged from the Templates panel, as it does a ring, and around its middle when the pointer is over a placed one

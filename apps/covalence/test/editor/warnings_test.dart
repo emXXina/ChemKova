@@ -206,6 +206,8 @@ void main() {
         warning.message,
         startsWith('SMILES leaves out the wedges and hashes at C: they '),
       );
+      expect(warning.message, contains('IUPAC recommends against'));
+      expect(warning.link, iupacStereoDrawingLink);
     });
 
     test('explains nitrogen inversion', () {

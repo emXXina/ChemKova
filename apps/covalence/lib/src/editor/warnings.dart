@@ -4,15 +4,37 @@ import 'atom_label.dart';
 
 /// A problem with one atom, explained for users who may be new to chemistry.
 final class AtomWarning {
-  const AtomWarning(this.atomId, this.message, {this.bondIds = const []});
+  const AtomWarning(
+    this.atomId,
+    this.message, {
+    this.bondIds = const [],
+    this.link,
+  });
 
   final int atomId;
   final String message;
+
+  /// Where users can read more, shown as a link after [message].
+  final WarningLink? link;
 
   /// The wedges and hashes the warning is about, which are highlighted
   /// instead of the atom.
   final List<int> bondIds;
 }
+
+final class WarningLink {
+  const WarningLink(this.label, this.url);
+
+  final String label;
+  final String url;
+}
+
+/// Brecher, "Graphical representation of stereochemical configuration (IUPAC
+/// Recommendations 2006)", Pure Appl. Chem. 78, 1897–1970.
+const iupacStereoDrawingLink = WarningLink(
+  'IUPAC recommendation',
+  'https://doi.org/10.1351/pac200678101897',
+);
 
 /// How much the panel below the canvas shows of the warnings.
 enum WarningDisplay {
@@ -74,7 +96,8 @@ AtomWarning _stereoWarning(
           'to show which way they point.',
     StereoProblem.contradictoryMarks =>
       'they contradict each other, as '
-          'bonds alternate between front and back around a stereocentre.',
+          'bonds alternate between front and back around a stereocentre. '
+          'IUPAC recommends against drawing them like this.',
     StereoProblem.identicalNeighbours =>
       'two of its neighbouring groups are '
           'the same, so it isn\'t a stereocentre.',
@@ -83,6 +106,9 @@ AtomWarning _stereoWarning(
     atomId,
     'SMILES leaves out the $noun at $symbol: $reason',
     bondIds: marks,
+    link: problem == StereoProblem.contradictoryMarks
+        ? iupacStereoDrawingLink
+        : null,
   );
 }
 
