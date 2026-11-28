@@ -9,9 +9,10 @@ import 'warnings.dart';
 /// `.covalence` files, so this goes up whenever their format does, and
 /// [Session.decode] must keep reading every earlier version.
 ///
-/// Version 2 came with version 2 of `.covalence` files, and version 3 with
-/// theirs, which holds texts beside the molecule.
-const sessionFormatVersion = 3;
+/// Version 2 came with version 2 of `.covalence` files, version 3 with
+/// theirs, which holds texts beside the molecule, and version 4 with theirs,
+/// which holds arrows.
+const sessionFormatVersion = 4;
 
 /// What Covalence reopens with: the drawing, its undo history and its file,
 /// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing

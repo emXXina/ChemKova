@@ -8,7 +8,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ## Next
 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Mostly smart guides while dragging, with commands as the way without dragging, and layout only where the structure is obvious: captions, text on arrows and cycles. A molecule aligns by its box with labels, without its captions. In order:
-  - [ ] Arrows: reaction, equilibrium, resonance and retrosynthesis, straight first. A connected structure moves as one item, and Group in the selection's popup joins items such as an ion pair (SDS with Na⁺). A new `.covalence` version, and the session with it
+  - [ ] A connected structure moves as one item, and Group in the selection's popup joins items such as an ion pair (SDS with Na⁺)
   - [ ] Smart guides while dragging: the left, centre and right, or top, middle and bottom of an item's box snap to those of nearby items, shown by thin guide lines on screen only; equal gaps in a row snap too, with a marker on each gap; an arrow's middle snaps to the molecules' middle, and captions to the other captions' baseline, so numbers line up under molecules of different heights. Shift turns it off, as it does other snapping
   - [ ] Align and Distribute in the selection's popup for two or more items: Left, Centre, Right, Top, Middle, Bottom, Distribute Horizontally and Distribute Vertically, each one undo step, so it works on touch screens too
   - [ ] Captions and text on arrows: text dropped under a molecule attaches to it, stays centred when the molecule changes width, moves with it and stacks under other captions; text dropped above or below an arrow attaches centred and stacked, and the arrow grows to fit it; arrow ends keep a fixed gap from the molecules. Shift drops text without attaching it. Optionally a formula and molar mass caption worked out by the core, as in Reaktionsgleichung1
@@ -45,6 +45,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 - [ ] A way to add to the selection and take out of it on touch screens, the touch counterpart of Shift+click and Shift+drag with a keyboard
 - [ ] Show each ring template's key, 3 to 8, when hovering over it in the Templates panel, so the shortcuts are easy to discover
+- [ ] Restructure the Templates panel along the top or bottom of the window, so opening or closing a section moves the others around less
 - [ ] Rework the popup menus so they keep their shape instead of changing as options come and go, such as the ring popup offering only what the ring isn't yet, and try symbols for their commands, alongside or in place of text
 - [ ] A new drawing shouldn't be called "Untitled.covalence" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
 - [ ] Selectable warning texts, so users can copy them somewhere else, for example to look them up
@@ -108,7 +109,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts; Bold, Subscript and Superscript in the text's popup fix them.
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright when a selection turns, so only their places move, and a selection of texts alone has no rotation handle.
-- Molfile and SMILES exports leave texts out.
+- Molfile and SMILES exports leave texts and arrows out.
 
 ## Done
 
@@ -116,6 +117,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 28 November 2026
 
+- [x] Arrows from the Templates panel: reaction, equilibrium, resonance and retrosynthesis, dragged onto the canvas or clicked for one to the right of the drawing. Dragging an arrow moves it, and dragging the round handle on one of its ends stretches and turns it in 15° steps; a click opens a popup with the four kinds and the trash can. Arrows are selected, moved, turned, copied and exported with the rest, and saved in `.covalence` version 4
+- [x] The mouse wheel turns an arrow in 15° steps while it's dragged from the Templates panel, as it does a ring, and around its middle when the pointer is over a placed one
 - [x] Show Drawing in the canvas's upper right corner is now called Focus on Drawing
 - [x] Text objects for reagents, conditions and compound numbers, with several centred lines: T at the pointer or Text in the popup of empty canvas starts one, and a click edits it. Formulas are formatted as typed, as in K₂CO₃, Pd(PPh₃)₄ or Cu²⁺, and Bold, Subscript and Superscript in the text's popup or Ctrl+B, Ctrl+# and Ctrl++ change them. Enter applies a text and Esc leaves it as it was, as for labels, and Shift+Enter starts a new line; the pointer shows that a text can be dragged. Texts are dragged, selected, copied, deleted and exported with the drawing, and saved in `.covalence` version 3
 

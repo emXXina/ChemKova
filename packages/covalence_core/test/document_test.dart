@@ -32,4 +32,15 @@ void main() {
     expect(() => Document().replaceText(0, text), throwsArgumentError);
     expect(() => Document().removeText(0), throwsArgumentError);
   });
+
+  test('keeps arrow ids apart from text ids, and never reuses them', () {
+    const arrow = Arrow(Point2(0, 0), Point2(1, 0));
+    final (withText, _) = Document().addText(text);
+    final (withArrow, id) = withText.addArrow(arrow);
+    expect(id, 0);
+    final (_, next) = withArrow.removeArrow(id).addArrow(arrow);
+    expect(next, 1);
+    expect(withArrow.isEmpty, isFalse);
+    expect(() => Document().removeArrow(0), throwsArgumentError);
+  });
 }

@@ -2,7 +2,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:covalence_core/covalence_core.dart'
-    show BondOrder, BondStereo, Document, Point2, TextItem, TextScript;
+    show
+        ArrowKind,
+        BondOrder,
+        BondStereo,
+        Document,
+        Point2,
+        TextItem,
+        TextScript;
 import 'package:flutter/gestures.dart'
     show
         GestureBinding,
@@ -117,6 +124,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The atoms of the ring whose popup is open, opened from its inside.
   List<int>? _editedRing;
 
+  /// The arrow whose popup is open, offering its kinds and Delete.
+  int? _editedArrowId;
+
   /// The text being typed, centred on [_textAnchor] on the page; null for a
   /// new one, which is added once it's applied.
   int? _editedTextId;
@@ -220,6 +230,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedAtomId != null ||
       _editedBondId != null ||
       _editedRing != null ||
+      _editedArrowId != null ||
       _textAnchor != null ||
       _pastePoint != null;
 
@@ -273,7 +284,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _ringOpeningClick = null;
       return;
     }
-    if (_editedBondId != null || _editedRing != null || _pastePoint != null) {
+    if (_editedBondId != null ||
+        _editedRing != null ||
+        _editedArrowId != null ||
+        _pastePoint != null) {
       _stopEditing();
       return;
     }
@@ -291,6 +305,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final atomId = _editor.pressedAtomId;
     final bondId = _editor.pressedBondId;
     final textId = _editor.pressActsOnSelection ? null : _editor.pressedTextId;
+    final arrowId = _editor.pressActsOnSelection
+        ? null
+        : _editor.pressedArrowId;
     final lastClick = _lastClick;
     _lastClick = null;
     _doubleClickWindow?.cancel();
@@ -327,18 +344,22 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     } else if (atomId != null ||
         bondId != null ||
         textId != null ||
+        arrowId != null ||
         ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
         // Dragging away ends the chance of a long press.
         if (_editor.pressedAtomId != atomId ||
             _editor.pressedBondId != bondId ||
             _editor.pressedTextId != textId ||
+            _editor.pressedArrowId != arrowId ||
             (ring != null && _editor.isDragging)) {
           return;
         }
         _editor.cancel();
         if (textId != null) {
           _startEditingText(textId);
+        } else if (arrowId != null) {
+          _startEditingArrow(arrowId);
         } else if (atomId != null) {
           _startEditing(atomId);
         } else if (bondId != null) {
@@ -369,9 +390,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final position = _toPage(event.localPosition);
     final (:atomId, :bondId) = _editor.itemAt(position);
     final textId = _editor.textAt(position);
+    final arrowId = _editor.arrowAt(position);
     final ring = _editor.ringInsideAt(position);
     if (textId != null && atomId == null) {
       _startEditingText(textId);
+    } else if (arrowId != null && atomId == null) {
+      _startEditingArrow(arrowId);
     } else if (atomId != null) {
       _startEditing(atomId);
     } else if (bondId != null) {
@@ -423,6 +447,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final clickedTextId = wasClick && !_editor.pressActsOnSelection
         ? _editor.pressedTextId
         : null;
+    final clickedArrowId = wasClick && !_editor.pressActsOnSelection
+        ? _editor.pressedArrowId
+        : null;
     final position = _toPage(event.localPosition);
     final clickedRing =
         wasClick &&
@@ -434,6 +461,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editor.release(position);
     if (clickedTextId != null) {
       _startEditingText(clickedTextId);
+      return;
+    }
+    if (clickedArrowId != null) {
+      _startEditingArrow(clickedArrowId);
       return;
     }
     if (clickedRing != null) {
@@ -453,8 +484,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// With Ctrl, the wheel zooms around the pointer. While a number key
-  /// holds a ring, or one is dragged from the Templates panel, it turns
-  /// that, and over the selection it turns the selection. Otherwise it
+  /// holds a ring, or a ring or arrow is dragged from the Templates panel,
+  /// it turns that, and over the selection or an arrow it turns that. Otherwise it
   /// scrolls the view, sideways with Shift.
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
@@ -474,9 +505,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       if (delta.dy != 0) {
         // Down turns clockwise, like a dial under the finger.
         final steps = delta.dy > 0 ? -1 : 1;
+        final at = _toPage(scroll.localPosition);
         if (_editor.turnHeldRing(steps) ||
             _editor.turnDraggedRing(steps) ||
-            _editor.turnSelectionAt(_toPage(scroll.localPosition), steps)) {
+            _editor.turnDraggedArrow(steps) ||
+            _editor.turnSelectionAt(at, steps) ||
+            _editor.turnArrowAt(at, steps)) {
           widget.onChanged();
           return;
         }
@@ -553,6 +587,50 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _onRingDragMove(details);
     widget.ringDragOverCanvas.value = false;
     _editor.dropRing();
+    widget.onChanged();
+  }
+
+  void _onArrowDragMove(DragTargetDetails<ArrowKind> details) {
+    final box = context.findRenderObject()! as RenderBox;
+    if (_editedAtomId != null) _applyLabel();
+    if (_textAnchor != null) _applyText();
+    if (_isEditing) _stopEditing();
+    widget.ringDragOverCanvas.value = true;
+    _editor.dragArrow(details.data, _toPage(box.globalToLocal(details.offset)));
+    widget.onChanged();
+  }
+
+  void _onArrowDragLeave(ArrowKind? kind) {
+    widget.ringDragOverCanvas.value = false;
+    if (kind != null) _editor.dragArrow(kind, null);
+    widget.onChanged();
+  }
+
+  void _onArrowDrop(DragTargetDetails<ArrowKind> details) {
+    _onArrowDragMove(details);
+    widget.ringDragOverCanvas.value = false;
+    _editor.dropArrow();
+    widget.onChanged();
+  }
+
+  void _startEditingArrow(int arrowId) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    setState(() => _editedArrowId = arrowId);
+    widget.onChanged();
+  }
+
+  void _setArrowKind(int arrowId, ArrowKind kind) {
+    _editor.setArrowKind(arrowId, kind);
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  void _deleteArrow(int arrowId) {
+    _editor.deleteArrow(arrowId);
+    _stopEditing();
     widget.onChanged();
   }
 
@@ -685,6 +763,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteRing(ring);
       return true;
     }
+    if (_editedArrowId case final arrowId?) {
+      _deleteArrow(arrowId);
+      return true;
+    }
     return false;
   }
 
@@ -693,6 +775,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editedBondId = null;
     _editedTextId = null;
     _textAnchor = null;
+    _editedArrowId = null;
     _editedRing = null;
     _pastePoint = null;
     _ringOpeningClick = null;
@@ -772,6 +855,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editedRing case final ring? when !isRing(_editor.molecule, ring)) {
       _editedRing = null;
     }
+    if (!_editor.document.arrows.containsKey(_editedArrowId)) {
+      _editedArrowId = null;
+    }
     if (_editedTextId case final textId?
         when !_editor.document.texts.containsKey(textId)) {
       _editedTextId = null;
@@ -814,56 +900,66 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   ) {
     return Stack(
       children: [
-        DragTarget<RingTemplate>(
-          onMove: _onRingDragMove,
-          onLeave: _onRingDragLeave,
-          onAcceptWithDetails: _onRingDrop,
-          builder: (context, candidates, rejected) => MouseRegion(
-            onExit: _onExit,
-            cursor: switch (_editor.hoveredSelectionPart) {
-              _ when _panPointer != null => SystemMouseCursors.move,
-              // Texts are moved by dragging them.
-              SelectionPart.none when _editor.isOverText =>
-                SystemMouseCursors.move,
-              SelectionPart.body => SystemMouseCursors.move,
-              // Windows has no grab cursor, but a hand for clicking.
-              SelectionPart.rotationHandle => SystemMouseCursors.click,
-              SelectionPart.none => MouseCursor.defer,
-            },
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerHover: _onHover,
-              onPointerDown: _onDown,
-              onPointerMove: _onMove,
-              onPointerUp: _onUp,
-              onPointerCancel: _onCancel,
-              onPointerSignal: _onSignal,
-              onPointerPanZoomStart: _onPanZoomStart,
-              onPointerPanZoomUpdate: _onPanZoomUpdate,
-              child: ColoredBox(
-                color: Colors.white,
-                child: CustomPaint(
-                  painter: DrawingPainter(
-                    editedAtomId != null
-                        ? _editor.editingLabelOf(
-                            editedAtomId,
-                            _labelController.text,
-                          )
-                        : _textAnchor != null
-                        ? _editor.editingTextOf(
-                            _editedTextId,
-                            _textAnchor!,
-                            _textController.styled.toRuns(),
-                          )
-                        : editedBondId != null
-                        ? _editor.highlighting(bondId: editedBondId)
-                        : editedRing != null
-                        ? _editor.highlighting(ring: editedRing)
-                        : _editor.drawing,
-                    _pixelsPerPoint,
-                    origin: _editor.view.origin,
+        DragTarget<ArrowKind>(
+          onMove: _onArrowDragMove,
+          onLeave: _onArrowDragLeave,
+          onAcceptWithDetails: _onArrowDrop,
+          builder: (context, candidates, rejected) => DragTarget<RingTemplate>(
+            onMove: _onRingDragMove,
+            onLeave: _onRingDragLeave,
+            onAcceptWithDetails: _onRingDrop,
+            builder: (context, candidates, rejected) => MouseRegion(
+              onExit: _onExit,
+              cursor: switch (_editor.hoveredSelectionPart) {
+                _ when _panPointer != null => SystemMouseCursors.move,
+                // Texts are moved by dragging them.
+                // Their ends are stretched, and Windows has no grab cursor.
+                SelectionPart.none when _editor.isOverArrowEnd =>
+                  SystemMouseCursors.precise,
+                SelectionPart.none when _editor.isOverMovable =>
+                  SystemMouseCursors.move,
+                SelectionPart.body => SystemMouseCursors.move,
+                // Windows has no grab cursor, but a hand for clicking.
+                SelectionPart.rotationHandle => SystemMouseCursors.click,
+                SelectionPart.none => MouseCursor.defer,
+              },
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerHover: _onHover,
+                onPointerDown: _onDown,
+                onPointerMove: _onMove,
+                onPointerUp: _onUp,
+                onPointerCancel: _onCancel,
+                onPointerSignal: _onSignal,
+                onPointerPanZoomStart: _onPanZoomStart,
+                onPointerPanZoomUpdate: _onPanZoomUpdate,
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: CustomPaint(
+                    painter: DrawingPainter(
+                      editedAtomId != null
+                          ? _editor.editingLabelOf(
+                              editedAtomId,
+                              _labelController.text,
+                            )
+                          : _textAnchor != null
+                          ? _editor.editingTextOf(
+                              _editedTextId,
+                              _textAnchor!,
+                              _textController.styled.toRuns(),
+                            )
+                          : _editedArrowId != null
+                          ? _editor.highlighting(arrowId: _editedArrowId)
+                          : editedBondId != null
+                          ? _editor.highlighting(bondId: editedBondId)
+                          : editedRing != null
+                          ? _editor.highlighting(ring: editedRing)
+                          : _editor.drawing,
+                      _pixelsPerPoint,
+                      origin: _editor.view.origin,
+                    ),
+                    child: const SizedBox.expand(),
                   ),
-                  child: const SizedBox.expand(),
                 ),
               ),
             ),
@@ -878,6 +974,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _textActions(anchor),
         ],
         if (editedBondId != null) _bondActions(editedBondId),
+        if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (_pastePoint case final position?) _pasteActions(position),
@@ -1201,6 +1298,40 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             _action('Bring to Front', () => _bringBondToFront(bondId)),
           if (_editor.canMoveBondToBack(bondId))
             _action('Move to Back', () => _moveBondToBack(bondId)),
+        ],
+      ],
+      takesFocus: true,
+    );
+  }
+
+  /// Below the arrow, with its four kinds by name and the one it is
+  /// marked, in two rows, as one would be too wide for small windows.
+  /// Delete and Backspace delete it too, as for bonds.
+  Widget _arrowActions(int arrowId) {
+    final bounds = _editor.arrowBoundsOf(arrowId);
+    final kind = _editor.document.arrows[arrowId]!.kind;
+    Widget kindAction(ArrowKind option, String name) => _action(
+      name,
+      () => _setArrowKind(arrowId, option),
+      selected: option == kind,
+    );
+    return _actionBar(
+      _toScreen(
+        Point2(
+          (bounds.topLeft.x + bounds.bottomRight.x) / 2,
+          bounds.bottomRight.y,
+        ),
+      ),
+      8,
+      [
+        kindAction(ArrowKind.reaction, 'Reaction'),
+        kindAction(ArrowKind.equilibrium, 'Equilibrium'),
+        _deleteAction(() => _deleteArrow(arrowId)),
+      ],
+      moreRows: [
+        [
+          kindAction(ArrowKind.resonance, 'Resonance'),
+          kindAction(ArrowKind.retrosynthesis, 'Retrosynthesis'),
         ],
       ],
       takesFocus: true,

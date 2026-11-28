@@ -309,6 +309,16 @@ final class RotationHandleOp extends SelectionOp {
   static const radius = 5.0;
 }
 
+/// A round handle on an end of the arrow under the pointer, which a drag
+/// stretches and turns the arrow by.
+final class ArrowHandleOp extends SelectionOp {
+  const ArrowHandleOp(this.centre);
+
+  final Point2 centre;
+
+  static const radius = 2.5;
+}
+
 /// Previews the label of an atom normally drawn without one, such as a
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.

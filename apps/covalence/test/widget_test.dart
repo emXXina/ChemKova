@@ -18,6 +18,7 @@ import 'package:covalence/src/ui/text_editing.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
     show
+        ArrowKind,
         Atom,
         Bond,
         BondOrder,
@@ -2311,6 +2312,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(editor.document.texts, isEmpty);
       expect(editor.molecule.atoms, isEmpty);
+    });
+  });
+
+  group('arrows', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    testWidgets('one from the Templates panel goes in the middle, and a click '
+        'on it offers its kinds', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      // Below the rings and conformations, off a small window's panel.
+      await tester.ensureVisible(find.byTooltip('Reaction arrow'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Reaction arrow'));
+      await tester.pump();
+      final editor = editorOf(tester);
+      expect(editor.document.arrows, hasLength(1));
+
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Equilibrium'));
+      await tester.pumpAndSettle();
+
+      expect(editor.document.arrows.values.single.kind, ArrowKind.equilibrium);
+      expect(editor.molecule.atoms, isEmpty);
+      expect(find.widgetWithText(TextButton, 'Equilibrium'), findsNothing);
+    });
+
+    testWidgets('its popup\'s trash can deletes it', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      // Below the rings and conformations, off a small window's panel.
+      await tester.ensureVisible(find.byTooltip('Resonance arrow'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Resonance arrow'));
+      await tester.pump();
+
+      await tester.tapAt(
+        centre,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+
+      expect(editorOf(tester).document.isEmpty, isTrue);
     });
   });
 }

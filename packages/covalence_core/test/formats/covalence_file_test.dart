@@ -130,6 +130,34 @@ void main() {
     expect(read.addText(text).$2, 5);
   });
 
+  test('round-trips arrows with their kinds and ids', () {
+    final document = Document(
+      arrows: {
+        2: const Arrow(Point2(0, 0), Point2(4.5, 0)),
+        5: const Arrow(
+          Point2(1, 2),
+          Point2(1, -2.5),
+          kind: ArrowKind.retrosynthesis,
+        ),
+      },
+    );
+
+    final text = writeCovalenceFile(document);
+    final read = readCovalenceFile(text);
+
+    expect(read.arrows.keys, [2, 5]);
+    expect(read.arrows[2]!.kind, ArrowKind.reaction);
+    expect(read.arrows[5]!.kind, ArrowKind.retrosynthesis);
+    expect((read.arrows[5]!.head.x, read.arrows[5]!.head.y), (1, -2.5));
+    expect(read.addArrow(read.arrows[2]!).$2, 6);
+    final json = jsonDecode(text) as Map;
+    expect(((json['arrows'] as List).first as Map).containsKey('kind'), false);
+    expect(
+      (jsonDecode(writeCovalenceFile(Document())) as Map).containsKey('arrows'),
+      isFalse,
+    );
+  });
+
   test('leaves out texts when there are none, and plain styles', () {
     final empty = jsonDecode(writeCovalenceFile(Document())) as Map;
     expect(empty.containsKey('texts'), isFalse);
@@ -200,8 +228,8 @@ void main() {
 
     test('files from a newer version', () {
       expectRejected(
-        file({'atoms': [], 'bonds': []}, version: 4),
-        'The file needs a newer version of Covalence (format version 4)',
+        file({'atoms': [], 'bonds': []}, version: 5),
+        'The file needs a newer version of Covalence (format version 5)',
       );
     });
 
@@ -274,6 +302,25 @@ void main() {
           ],
         }),
         'text 0: unknown script "sideways"',
+      );
+    });
+
+    test('unknown arrow kinds', () {
+      expectRejected(
+        jsonEncode({
+          'format': 'covalence',
+          'version': 4,
+          'molecule': {'atoms': [], 'bonds': []},
+          'arrows': [
+            {
+              'id': 0,
+              'kind': 'curly',
+              'tail': {'x': 0, 'y': 0},
+              'head': {'x': 1, 'y': 0},
+            },
+          ],
+        }),
+        'arrow 0: unknown kind "curly"',
       );
     });
 

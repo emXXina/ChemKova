@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:covalence_core/covalence_core.dart';
 
 import 'acs_style.dart';
+import 'arrow_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -56,8 +57,8 @@ List<DrawOp> renderMolecule(
   ];
 }
 
-/// [document]'s molecule, as [renderMolecule] draws it, with its texts on
-/// top. [editedTextId] leaves out that text, because a preview of it is
+/// [document]'s molecule, as [renderMolecule] draws it, with its arrows and
+/// texts on top. [editedTextId] leaves out that text, because a preview of it is
 /// drawn instead while it's typed.
 List<DrawOp> renderDocument(
   Document document, {
@@ -70,6 +71,7 @@ List<DrawOp> renderDocument(
     editedAtomId: editedAtomId,
     circledCharges: circledCharges,
   ),
+  for (final arrow in document.arrows.values) ...arrowOps(arrow),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
     if (id != editedTextId) renderText(id, text),
 ];

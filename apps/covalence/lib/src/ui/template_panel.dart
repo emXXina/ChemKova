@@ -1,10 +1,15 @@
 import 'dart:math' as math;
 
-import 'package:covalence_core/covalence_core.dart' show Point2;
+import 'package:covalence_core/covalence_core.dart'
+    show Arrow, ArrowKind, Point2;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/arrow_layout.dart';
+import '../editor/coordinates.dart';
+import '../editor/drawing.dart';
 import '../editor/ring_template.dart';
 import '../editor/settings.dart';
+import 'drawing_painter.dart';
 
 /// What the panel's heading carries while it's dragged to another edge.
 final class TemplatePanelMove {
@@ -22,6 +27,8 @@ class TemplatePanel extends StatelessWidget {
     required this.onSectionToggled,
     required this.onPressed,
     required this.onRingDragStarted,
+    required this.onArrowPressed,
+    required this.onArrowDragStarted,
     required this.overCanvas,
     required this.onMoveStarted,
     required this.onMoveEnded,
@@ -29,6 +36,7 @@ class TemplatePanel extends StatelessWidget {
 
   static const ringsSection = 'rings';
   static const conformationsSection = 'conformations';
+  static const arrowsSection = 'arrows';
   static const _ringSizes = [3, 4, 5, 6, 7, 8];
   static const _buttonSize = 40.0;
 
@@ -47,9 +55,11 @@ class TemplatePanel extends StatelessWidget {
   final ValueChanged<String> onSectionToggled;
   final ValueChanged<RingTemplate> onPressed;
   final VoidCallback onRingDragStarted;
+  final ValueChanged<ArrowKind> onArrowPressed;
+  final VoidCallback onArrowDragStarted;
 
-  /// While true, the dragged ring is drawn in the canvas, so the picture
-  /// under the pointer hides.
+  /// While true, the dragged ring or arrow is drawn in the canvas, so the
+  /// picture under the pointer hides.
   final ValueNotifier<bool> overCanvas;
   final VoidCallback onMoveStarted;
   final VoidCallback onMoveEnded;
@@ -61,6 +71,7 @@ class TemplatePanel extends StatelessWidget {
     final sections = [
       _section(ringsSection, 'Rings', _rings()),
       _section(conformationsSection, 'Conformations', _conformations()),
+      _section(arrowsSection, 'Arrows', _arrows()),
     ];
     return ColoredBox(
       color: background,
@@ -195,6 +206,61 @@ class TemplatePanel extends StatelessWidget {
             ],
     );
   }
+
+  /// Two side by side when the panel stands upright, all in a row when it
+  /// lies along the top or bottom.
+  Widget _arrows() {
+    final buttons = [for (final kind in ArrowKind.values) _arrowButton(kind)];
+    return _vertical
+        ? Column(
+            children: [
+              for (var i = 0; i < buttons.length; i += 2)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: buttons.sublist(i, i + 2),
+                ),
+            ],
+          )
+        : Row(mainAxisSize: MainAxisSize.min, children: buttons);
+  }
+
+  static String arrowName(ArrowKind kind) => switch (kind) {
+    ArrowKind.reaction => 'Reaction arrow',
+    ArrowKind.equilibrium => 'Equilibrium arrow',
+    ArrowKind.resonance => 'Resonance arrow',
+    ArrowKind.retrosynthesis => 'Retrosynthesis arrow',
+  };
+
+  Widget _arrowButton(ArrowKind kind) => Draggable<ArrowKind>(
+    data: kind,
+    dragAnchorStrategy: pointerDragAnchorStrategy,
+    onDragStarted: onArrowDragStarted,
+    feedback: ValueListenableBuilder(
+      valueListenable: overCanvas,
+      builder: (context, over, child) =>
+          over ? const SizedBox.shrink() : child!,
+      child: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: ArrowPicture(kind, width: 40),
+      ),
+    ),
+    child: Tooltip(
+      message: arrowName(kind),
+      waitDuration: const Duration(milliseconds: 500),
+      child: Semantics(
+        label: arrowName(kind),
+        button: true,
+        child: InkWell(
+          onTap: () => onArrowPressed(kind),
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox.square(
+            dimension: _buttonSize,
+            child: Center(child: ArrowPicture(kind, width: 30)),
+          ),
+        ),
+      ),
+    ),
+  );
 
   /// Dragging the heading moves the panel to another edge of the window.
   Widget _heading() {
@@ -400,4 +466,55 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter oldDelegate) =>
       template != oldDelegate.template;
+}
+
+/// An arrow drawn as it will be placed, with lines thick enough to see at
+/// this size.
+class ArrowPicture extends StatelessWidget {
+  const ArrowPicture(this.kind, {super.key, required this.width});
+
+  final ArrowKind kind;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: width / 2,
+    child: CustomPaint(painter: _ArrowPainter(kind)),
+  );
+}
+
+class _ArrowPainter extends CustomPainter {
+  _ArrowPainter(this.kind);
+
+  final ArrowKind kind;
+
+  /// In points, short, so the head is large beside it.
+  static const _length = 24.0;
+  static const _lineWidth = 1.2;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = size.width / (_length + 2);
+    final arrow = Arrow(
+      pageToModel(const Point2(0, 0)),
+      pageToModel(const Point2(_length, 0)),
+      kind: kind,
+    );
+    final ops = [
+      for (final op in arrowOps(arrow))
+        if (op is LineOp)
+          LineOp(op.from, op.to, width: _lineWidth / scale)
+        else
+          op,
+    ];
+    DrawingPainter(
+      ops,
+      scale,
+      origin: Point2(-1, -size.height / scale / 2),
+    ).paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(_ArrowPainter oldDelegate) => kind != oldDelegate.kind;
 }

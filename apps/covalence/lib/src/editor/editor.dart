@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:covalence_core/covalence_core.dart';
 
 import 'acs_style.dart';
+import 'arrow_layout.dart';
 import 'atom_label.dart';
 import 'charge_layout.dart';
 import 'coordinates.dart';
@@ -42,6 +43,10 @@ final class Editor {
   int? _hoveredAtomId;
   int? _hoveredBondId;
   int? _hoveredTextId;
+  int? _hoveredArrowId;
+
+  /// The end of [_hoveredArrowId] under the pointer, which a drag stretches.
+  ArrowEnd? _hoveredArrowEnd;
 
   /// The atom whose charge is under the pointer.
   int? _hoveredChargeAtomId;
@@ -71,6 +76,7 @@ final class Editor {
   /// The selected atoms. A bond counts as selected when both its atoms are.
   var _selection = <int>{};
   var _selectedTexts = <int>{};
+  var _selectedArrows = <int>{};
 
   /// What the last wheel turn or arrow key nudge of the selection made, and
   /// the point a turn turned around, so further ones join its undo step and
@@ -115,11 +121,7 @@ final class Editor {
 
   /// The box around the whole drawing, labels and texts included, or null
   /// when it's empty, for showing all of it.
-  PageBox? get drawingBounds => _boundsOf(
-    _document,
-    _molecule.atoms.keys.toSet(),
-    _document.texts.keys.toSet(),
-  );
+  PageBox? get drawingBounds => _boundsOf(_document, _allOf(_document));
 
   /// The part of the selection under the pointer, or being dragged, for the
   /// pointer's shape.
@@ -129,10 +131,28 @@ final class Editor {
     _PressKind.item || null => _hoveredSelectionPart,
   };
 
-  /// Whether a text is under the pointer, or being dragged, so the pointer
-  /// can show that dragging moves it.
-  bool get isOverText =>
-      _hoveredTextId != null || _gesture?.draggedTextId != null;
+  /// Whether a text or arrow is under the pointer, or being dragged, so the
+  /// pointer can show that dragging moves it.
+  bool get isOverMovable {
+    final gesture = _gesture;
+    if (gesture != null && gesture.current != null) {
+      return gesture.kind == _PressKind.item &&
+          (gesture.textId != null ||
+              (gesture.arrowId != null && gesture.arrowEnd == null));
+    }
+    return _hoveredTextId != null ||
+        (_hoveredArrowId != null && _hoveredArrowEnd == null);
+  }
+
+  /// Whether an arrow's end is under the pointer, or being dragged, so the
+  /// pointer can show that dragging stretches the arrow.
+  bool get isOverArrowEnd {
+    final gesture = _gesture;
+    if (gesture != null && gesture.current != null) {
+      return gesture.kind == _PressKind.item && gesture.arrowEnd != null;
+    }
+    return _hoveredArrowEnd != null;
+  }
 
   /// Earlier drawings, most recent last. Documents are immutable, so keeping
   /// them is cheap and needs no undo code for each kind of edit.
@@ -172,6 +192,7 @@ final class Editor {
     _document = document;
     _gesture = null;
     _ringDrag = null;
+    _arrowDrag = null;
     _ringKeyHeld = false;
     _clearHover();
   }
@@ -181,6 +202,8 @@ final class Editor {
     _hoveredAtomId = null;
     _hoveredBondId = null;
     _hoveredTextId = null;
+    _hoveredArrowId = null;
+    _hoveredArrowEnd = null;
     _hoveredChargeAtomId = null;
     _hoveredRing = null;
     _hoverPosition = null;
@@ -210,6 +233,7 @@ final class Editor {
     atomId: _hoveredAtomId,
     bondId: _hoveredBondId,
     textId: _hoveredTextId ?? _gesture?.draggedTextId,
+    arrowId: _hoveredArrowId ?? _gesture?.draggedArrowId,
     chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
     ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
   );
@@ -221,6 +245,7 @@ final class Editor {
     int? atomId,
     int? bondId,
     int? textId,
+    int? arrowId,
     int? chargeAtomId,
     List<int>? ring,
   }) {
@@ -229,6 +254,7 @@ final class Editor {
         : null;
     final pending = _pendingDocument();
     final text = pending.texts[textId];
+    final arrow = pending.arrows[arrowId];
     final ops = [
       for (final op in _render(pending))
         // A charge beside a bare atom moves out of the way of its preview.
@@ -245,10 +271,20 @@ final class Editor {
         atomHighlight(_molecule, atomId),
       if (bondId != null) bondHighlight(_molecule, bondId),
       if (text != null) TextHighlightOp(renderText(textId, text)),
+      if (arrow != null)
+        BondHighlightOp(
+          modelToPage(arrow.tail),
+          modelToPage(arrow.head),
+          arrowBandWidth(arrow),
+        ),
       for (final op in ops)
         if (op is ChargeOp && op.atomId == chargeAtomId) ChargeHighlightOp(op),
       ...ops,
       if (previewLabel != null) HoverLabelOp(previewLabel),
+      if (arrow != null) ...[
+        ArrowHandleOp(modelToPage(arrow.tail)),
+        ArrowHandleOp(modelToPage(arrow.head)),
+      ],
     ];
   }
 
@@ -409,6 +445,198 @@ final class Editor {
     return null;
   }
 
+  /// The arrow at a point on the page, or null.
+  int? arrowAt(Point2 pagePosition) => _arrowAt(pagePosition)?.id;
+
+  /// An arrow's end within reach of [pagePosition], the nearest, or else an
+  /// arrow whose band is under it. The arrow drawn last wins where arrows
+  /// overlap.
+  ({int id, ArrowEnd? end})? _arrowAt(Point2 pagePosition) {
+    ({int id, ArrowEnd? end})? nearest;
+    var nearestDistance = _arrowEndGrabRadius;
+    for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
+      for (final (end, point) in [
+        (ArrowEnd.tail, arrow.tail),
+        (ArrowEnd.head, arrow.head),
+      ]) {
+        final distance = modelToPage(point).distanceTo(pagePosition);
+        if (distance <= nearestDistance) {
+          nearest = (id: id, end: end);
+          nearestDistance = distance;
+        }
+      }
+    }
+    if (nearest != null) return nearest;
+    for (final MapEntry(key: id, value: arrow)
+        in _document.arrows.entries.toList().reversed) {
+      final distance = distanceToSegment(
+        pagePosition,
+        modelToPage(arrow.tail),
+        modelToPage(arrow.head),
+      );
+      if (distance <= arrowBandWidth(arrow) / 2) return (id: id, end: null);
+    }
+    return null;
+  }
+
+  /// A little more than the handle, so it's easy to grab.
+  static const _arrowEndGrabRadius = ArrowHandleOp.radius + 1.5;
+
+  /// The arrow under the current press, until the press turns into a drag,
+  /// which moves or stretches it.
+  int? get pressedArrowId {
+    final gesture = _gesture;
+    return gesture == null || gesture.isDragging ? null : gesture.arrowId;
+  }
+
+  /// The box around arrow [arrowId] on the page, for placing its popup.
+  PageBox arrowBoundsOf(int arrowId) {
+    final (topLeft, bottomRight) = arrowBounds(_document.arrows[arrowId]!);
+    return (topLeft: topLeft, bottomRight: bottomRight);
+  }
+
+  /// Adds an arrow of [kind] where [placeArrowAt] would place it, in one
+  /// undo step. Returns its id.
+  int addArrow(ArrowKind kind, {Point2? at}) {
+    final before = _document;
+    final (document, id) = _document.addArrow(placeArrowAt(kind, at: at));
+    _document = document;
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    return id;
+  }
+
+  /// An arrow of [kind], [ArrowLayout.defaultLength] long, centred on [at],
+  /// such as where it's dropped, pointing right, or turned by [turn]
+  /// radians clockwise on the page, as the wheel turns one being dragged.
+  /// Without a place, it goes to the right of the drawing, at its middle
+  /// height, as the next step of a scheme, or to the middle of the page in
+  /// view on an empty page. It stays on the page in view.
+  Arrow placeArrowAt(ArrowKind kind, {Point2? at, double turn = 0}) {
+    final half = unitAt(turn) * (ArrowLayout.defaultLength / 2);
+    final area = visiblePage;
+    final drawing = drawingBounds;
+    final centre =
+        at ??
+        (drawing != null
+            ? Point2(
+                drawing.bottomRight.x + AcsStyle.bondLength + half.x,
+                (drawing.topLeft.y + drawing.bottomRight.y) / 2,
+              )
+            : area != null
+            ? (area.topLeft + area.bottomRight) * 0.5
+            : const Point2(0, 0));
+    var tail = centre - half;
+    var head = centre + half;
+    if (area != null) {
+      final reach = arrowHalfWidth(kind) + HighlightLayout.padding;
+      final shift = shiftIntoView((
+        topLeft:
+            Point2(math.min(tail.x, head.x), math.min(tail.y, head.y)) -
+            Point2(reach, reach),
+        bottomRight:
+            Point2(math.max(tail.x, head.x), math.max(tail.y, head.y)) +
+            Point2(reach, reach),
+      ), area);
+      tail = tail + shift;
+      head = head + shift;
+    }
+    return Arrow(pageToModel(tail), pageToModel(head), kind: kind);
+  }
+
+  /// How the wheel turned the arrow being dragged from the Templates panel,
+  /// clockwise on the page in radians, kept while the drag leaves the canvas
+  /// and comes back, until [startArrowDrag].
+  double _arrowDragTurn = 0;
+
+  /// Forgets how the last dragged arrow was turned, when a new drag begins.
+  void startArrowDrag() => _arrowDragTurn = 0;
+
+  /// Turns the arrow being dragged by [steps] of [ringTurnStep],
+  /// counterclockwise on the page for positive ones, as the wheel turns a
+  /// dragged ring. Returns whether there was one.
+  bool turnDraggedArrow(int steps) {
+    if (_arrowDrag == null || steps == 0) return false;
+    _arrowDragTurn -= steps * ringTurnStep;
+    return true;
+  }
+
+  /// Turns the arrow at [pagePosition] around its middle by [steps] of
+  /// [ringTurnStep], counterclockwise on the page for positive ones, as the
+  /// wheel turns a selection. Turns of one arrow in a row are one undo step.
+  /// Returns whether there was an arrow.
+  bool turnArrowAt(Point2 pagePosition, int steps) {
+    if (steps == 0 || _gesture != null) return false;
+    final id = arrowAt(pagePosition);
+    final arrow = _document.arrows[id];
+    if (id == null || arrow == null) return false;
+    final middle = (arrow.tail + arrow.head) * 0.5;
+    // Molfile y points up, so counterclockwise on the page is too.
+    final turn = steps * ringTurnStep;
+    final last = _arrowStep;
+    final continues =
+        last != null && last.id == id && identical(last.after, _document);
+    final before = _document;
+    _document = _document.replaceArrow(
+      id,
+      arrow.copyWith(
+        tail: _turned(arrow.tail, middle, turn),
+        head: _turned(arrow.head, middle, turn),
+      ),
+    );
+    if (!continues) _recordChangeFrom(before);
+    _arrowStep = (id: id, after: _document);
+    return true;
+  }
+
+  /// The arrow the last wheel turn turned and what it made, so further
+  /// turns of it join its undo step.
+  ({int id, Document after})? _arrowStep;
+
+  /// Shows an arrow of [kind] where dropping it at [pagePosition] would put
+  /// it, or nothing for null, such as when the drag leaves the canvas.
+  void dragArrow(ArrowKind kind, Point2? pagePosition) {
+    _arrowDrag = pagePosition == null
+        ? null
+        : (kind: kind, pagePosition: pagePosition);
+    _clearHover();
+  }
+
+  /// Adds the arrow being dragged. Returns whether there was one.
+  bool dropArrow() {
+    final drag = _arrowDrag;
+    if (drag == null) return false;
+    _arrowDrag = null;
+    final before = _document;
+    final (document, _) = _document.addArrow(
+      placeArrowAt(drag.kind, at: drag.pagePosition, turn: _arrowDragTurn),
+    );
+    _document = document;
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    startArrowDrag();
+    return true;
+  }
+
+  /// The arrow being dragged onto the drawing from the Templates panel.
+  ({ArrowKind kind, Point2 pagePosition})? _arrowDrag;
+
+  void setArrowKind(int arrowId, ArrowKind kind) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || arrow.kind == kind) return;
+    final before = _document;
+    _document = _document.replaceArrow(arrowId, arrow.copyWith(kind: kind));
+    _recordChangeFrom(before);
+  }
+
+  void deleteArrow(int arrowId) {
+    if (!_document.arrows.containsKey(arrowId)) return;
+    final before = _document;
+    _document = _document.removeArrow(arrowId);
+    _clearHover();
+    _recordChangeFrom(before);
+  }
+
   /// Includes problems caused by the bond being drawn, matching [drawing].
   List<AtomWarning> get warnings => findWarnings(_pendingDocument().molecule);
 
@@ -469,6 +697,8 @@ final class Editor {
     int? atomId;
     int? bondId;
     int? textId;
+    int? arrowId;
+    ArrowEnd? arrowEnd;
     int? chargeAtomId;
     _hoverPosition = pagePosition;
     if (_ringKeyHeld && pagePosition != null && _gesture == null) {
@@ -481,12 +711,16 @@ final class Editor {
       atomId = item.atomId;
       bondId = item.bondId;
       textId = item.textId;
+      arrowId = item.arrowId;
+      arrowEnd = item.arrowEnd;
       chargeAtomId = item.chargeAtomId;
       part = _selectionPartAt(pagePosition, item);
       if (part == SelectionPart.rotationHandle) {
         atomId = null;
         bondId = null;
         textId = null;
+        arrowId = null;
+        arrowEnd = null;
         chargeAtomId = null;
       } else if (part == SelectionPart.none && item.isNothing) {
         // Inside a selection, a click only clears it, so the ring's popup
@@ -497,6 +731,8 @@ final class Editor {
     if (atomId == _hoveredAtomId &&
         bondId == _hoveredBondId &&
         textId == _hoveredTextId &&
+        arrowId == _hoveredArrowId &&
+        arrowEnd == _hoveredArrowEnd &&
         chargeAtomId == _hoveredChargeAtomId &&
         part == _hoveredSelectionPart &&
         _sameRing(ring, _hoveredRing)) {
@@ -506,6 +742,8 @@ final class Editor {
     _hoveredAtomId = atomId;
     _hoveredBondId = bondId;
     _hoveredTextId = textId;
+    _hoveredArrowId = arrowId;
+    _hoveredArrowEnd = arrowEnd;
     _hoveredChargeAtomId = chargeAtomId;
     _hoveredRing = ring;
     return true;
@@ -548,7 +786,8 @@ final class Editor {
   /// At most one of an atom, a bond, a text or a charge. A charge right
   /// under the pointer wins over its atom, but the room around it, which
   /// makes the small sign easy to grab, only counts where there's no atom.
-  /// Texts win over bonds, which they may be written across.
+  /// Texts win over bonds, which they may be written across, and so do
+  /// arrows.
   _Item _itemAt(Point2 pagePosition) {
     if (_chargeAt(pagePosition, HighlightLayout.padding) case final id?) {
       return _Item(chargeAtomId: id);
@@ -556,6 +795,9 @@ final class Editor {
     final position = pageToModel(pagePosition);
     if (_atomAt(position) case final id?) return _Item(atomId: id);
     if (textAt(pagePosition) case final id?) return _Item(textId: id);
+    if (_arrowAt(pagePosition) case (:final id, :final end)?) {
+      return _Item(arrowId: id, arrowEnd: end);
+    }
     if (_chargeAt(pagePosition, _chargeGrabMargin) case final id?) {
       return _Item(chargeAtomId: id);
     }
@@ -571,6 +813,10 @@ final class Editor {
     if (deleteSelection()) return true;
     if (_hoveredTextId case final textId?) {
       deleteText(textId);
+      return true;
+    }
+    if (_hoveredArrowId case final arrowId?) {
+      deleteArrow(arrowId);
       return true;
     }
     if (_hoveredChargeAtomId case final atomId?) {
@@ -890,7 +1136,7 @@ final class Editor {
     _ringKeyHeld = false;
     final position = pageToModel(pagePosition);
     final item = _itemAt(pagePosition);
-    final _Item(:atomId, :bondId, :textId, :chargeAtomId) = item;
+    final _Item(:atomId, :bondId, :textId, :arrowId, :chargeAtomId) = item;
     switch (_selectionPartAt(pagePosition, item)) {
       case SelectionPart.rotationHandle:
         _gesture = _Gesture(
@@ -907,6 +1153,7 @@ final class Editor {
           atomId,
           bondId,
           textId: textId,
+          arrowId: arrowId,
           kind: _PressKind.selection,
           extending: extendsSelection,
         );
@@ -931,6 +1178,8 @@ final class Editor {
       atomId,
       bondId,
       textId: textId,
+      arrowId: arrowId,
+      arrowEnd: item.arrowEnd,
       clearedSelection: clearedSelection,
       extending: extending,
     );
@@ -946,10 +1195,11 @@ final class Editor {
       return;
     }
     // From empty space, a drag selects what it encloses; only one from an
-    // atom draws a bond, and one from a text moves it.
+    // atom draws a bond, and one from a text or arrow moves it.
     if (gesture.kind != _PressKind.item ||
         gesture.pressesNothing ||
-        gesture.textId != null) {
+        gesture.textId != null ||
+        gesture.arrowId != null) {
       gesture.current = position;
       return;
     }
@@ -1006,35 +1256,30 @@ final class Editor {
         _recordChangeFrom(before);
       } else if (gesture.kind == _PressKind.selection) {
         if (gesture.extending) {
-          _toggleSelected(gesture.atomId, gesture.bondId, gesture.textId);
+          _toggleSelected(gesture.item);
         } else {
-          _selection = {};
-          _selectedTexts = {};
+          _select(_nothing);
         }
       }
       return;
     }
-    if (gesture.textId case final textId?) {
+    if (gesture.textId != null || gesture.arrowId != null) {
       if (current != null) {
-        _document = _withTextMoved(_document, gesture);
+        _document = gesture.textId != null
+            ? _withTextMoved(_document, gesture)
+            : _withArrowChanged(_document, gesture);
         _recordChangeFrom(before);
       } else if (gesture.extending) {
-        _toggleSelected(null, null, textId);
+        _toggleSelected(gesture.item);
       }
       return;
     }
     if (current != null) {
-      final enclosed = _enclosed(_document, gesture, current);
-      _selection = enclosed.atoms;
-      _selectedTexts = enclosed.texts;
+      _select(_enclosed(_document, gesture, current));
       return;
     }
     if (!gesture.isDragging && gesture.extending) {
-      _toggleSelected(
-        gesture.atomId ?? gesture.chargeAtomId,
-        gesture.bondId,
-        null,
-      );
+      _toggleSelected(gesture.item);
       return;
     }
     if (gesture.clearedSelection && !gesture.isDragging) return;
@@ -1062,8 +1307,7 @@ final class Editor {
   /// undo history.
   void load(Document document) {
     _restore(document);
-    _selection = {};
-    _selectedTexts = {};
+    _select(_nothing);
     _undoStack.clear();
     _redoStack.clear();
   }
@@ -1427,8 +1671,21 @@ final class Editor {
   /// The selected texts that are still in the drawing.
   Set<int> get selectedTextIds => _selectedTextsIn(_document);
 
-  bool get hasSelection =>
-      selectedAtomIds.isNotEmpty || selectedTextIds.isNotEmpty;
+  /// The selected arrows that are still in the drawing.
+  Set<int> get selectedArrowIds => _selectedArrowsIn(_document);
+
+  bool get hasSelection => !_isEmpty(_selectedParts);
+
+  static bool _isEmpty(_Parts parts) =>
+      parts.atoms.isEmpty && parts.texts.isEmpty && parts.arrows.isEmpty;
+
+  _Parts get _selectedParts => _selectedPartsIn(_document);
+
+  _Parts _selectedPartsIn(Document document) => (
+    atoms: _selectedIn(document.molecule),
+    texts: _selectedTextsIn(document),
+    arrows: _selectedArrowsIn(document),
+  );
 
   Set<int> _selectedIn(Molecule molecule) => {
     for (final id in _selection)
@@ -1440,13 +1697,26 @@ final class Editor {
       if (document.texts.containsKey(id)) id,
   };
 
-  /// The selected atoms with the bonds between them, and the selected
-  /// texts, for copying, or null when nothing is selected. Bonds keep their
-  /// order, so the copy's crossings keep which bond is in front.
+  Set<int> _selectedArrowsIn(Document document) => {
+    for (final id in _selectedArrows)
+      if (document.arrows.containsKey(id)) id,
+  };
+
+  void _select(_Parts parts) {
+    _selection = parts.atoms;
+    _selectedTexts = parts.texts;
+    _selectedArrows = parts.arrows;
+  }
+
+  static const _Parts _nothing = (atoms: {}, texts: {}, arrows: {});
+
+  /// The selected atoms with the bonds between them, and the selected texts
+  /// and arrows, for copying, or null when nothing is selected. Bonds keep
+  /// their order, so the copy's crossings keep which bond is in front.
   Document? get selectedPart {
-    final ids = selectedAtomIds;
-    final textIds = selectedTextIds;
-    if (ids.isEmpty && textIds.isEmpty) return null;
+    final parts = _selectedParts;
+    if (_isEmpty(parts)) return null;
+    final ids = parts.atoms;
     return Document(
       molecule: Molecule(
         atoms: {for (final id in ids) id: _molecule.atoms[id]!},
@@ -1455,9 +1725,16 @@ final class Editor {
             if (ids.contains(bond.begin) && ids.contains(bond.end)) id: bond,
         },
       ),
-      texts: {for (final id in textIds) id: _document.texts[id]!},
+      texts: {for (final id in parts.texts) id: _document.texts[id]!},
+      arrows: {for (final id in parts.arrows) id: _document.arrows[id]!},
     );
   }
+
+  static _Parts _allOf(Document document) => (
+    atoms: document.molecule.atoms.keys.toSet(),
+    texts: document.texts.keys.toSet(),
+    arrows: document.arrows.keys.toSet(),
+  );
 
   /// Adds [part], such as one copied, and selects it instead of what was
   /// selected, so it can be moved, turned or deleted at once. Its middle
@@ -1468,11 +1745,7 @@ final class Editor {
   /// Returns whether anything was added.
   bool paste(Document part, {Point2? at}) {
     if (part.isEmpty || _gesture != null) return false;
-    final bounds = _boundsOf(
-      part,
-      part.molecule.atoms.keys.toSet(),
-      part.texts.keys.toSet(),
-    )!;
+    final bounds = _boundsOf(part, _allOf(part))!;
     final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
     final placed = at ?? _hoverPosition;
     final area = visiblePage;
@@ -1485,6 +1758,10 @@ final class Editor {
       final taken = [
         for (final atom in _molecule.atoms.values) modelToPage(atom.position),
         for (final text in _document.texts.values) modelToPage(text.position),
+        for (final arrow in _document.arrows.values) ...[
+          modelToPage(arrow.tail),
+          modelToPage(arrow.head),
+        ],
       ];
       final from = bounds.topLeft + shift - clearance;
       final to = bounds.bottomRight + shift + clearance;
@@ -1535,18 +1812,24 @@ final class Editor {
       (document, newId) = document.addText(text.movedTo(text.position + delta));
       textIds.add(newId);
     }
+    final arrowIds = <int>{};
+    for (final arrow in part.arrows.values) {
+      final int newId;
+      (document, newId) = document.addArrow(
+        arrow.copyWith(tail: arrow.tail + delta, head: arrow.head + delta),
+      );
+      arrowIds.add(newId);
+    }
     _document = document;
-    _selection = ids.values.toSet();
-    _selectedTexts = textIds;
+    _select((atoms: ids.values.toSet(), texts: textIds, arrows: arrowIds));
     _clearHoverIds();
     _recordChangeFrom(before);
     return true;
   }
 
-  /// Selects every atom, bond and text. Returns whether there are any.
+  /// Selects everything. Returns whether there's anything.
   bool selectAll() {
-    _selection = _molecule.atoms.keys.toSet();
-    _selectedTexts = _document.texts.keys.toSet();
+    _select(_allOf(_document));
     _clearHoverIds();
     return hasSelection;
   }
@@ -1554,44 +1837,43 @@ final class Editor {
   /// Returns whether anything was selected.
   bool clearSelection() {
     final hadSelection = hasSelection;
-    _selection = {};
-    _selectedTexts = {};
+    _select(_nothing);
     _hoveredSelectionPart = SelectionPart.none;
     return hadSelection;
   }
 
-  /// Deletes the selected atoms with their bonds, and the selected texts.
-  /// Neighbours outside the selection stay, as when deleting a single atom.
-  /// Returns whether anything was selected.
+  /// Deletes the selected atoms with their bonds, and the selected texts and
+  /// arrows. Neighbours outside the selection stay, as when deleting a
+  /// single atom. Returns whether anything was selected.
   bool deleteSelection() {
-    final ids = selectedAtomIds;
-    final textIds = selectedTextIds;
-    if (ids.isEmpty && textIds.isEmpty) return false;
+    final parts = _selectedParts;
+    if (_isEmpty(parts)) return false;
     final before = _document;
-    for (final id in ids) {
+    for (final id in parts.atoms) {
       _molecule = _molecule.removeAtom(id);
     }
-    for (final id in textIds) {
+    for (final id in parts.texts) {
       _document = _document.removeText(id);
     }
-    _selection = {};
-    _selectedTexts = {};
+    for (final id in parts.arrows) {
+      _document = _document.removeArrow(id);
+    }
+    _select(_nothing);
     _clearHover();
     _recordChangeFrom(before);
     return true;
   }
 
-  /// The box around the selected atoms with their labels and the selected
-  /// texts on the page, or null when nothing is selected.
+  /// The box around the selection on the page, with the atoms' labels, or
+  /// null when nothing is selected.
   ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
-      _boundsOf(_document, selectedAtomIds, selectedTextIds);
+      _boundsOf(_document, _selectedParts);
 
   ({Point2 topLeft, Point2 bottomRight})? _boundsOf(
     Document document,
-    Set<int> ids,
-    Set<int> textIds,
+    _Parts parts,
   ) {
-    if (ids.isEmpty && textIds.isEmpty) return null;
+    if (_isEmpty(parts)) return null;
     var left = double.infinity;
     var top = double.infinity;
     var right = double.negativeInfinity;
@@ -1609,15 +1891,18 @@ final class Editor {
       HighlightLayout.unlabelledHalfSize,
     );
     final molecule = document.molecule;
-    for (final id in ids) {
+    for (final id in parts.atoms) {
       final position = modelToPage(molecule.atoms[id]!.position);
       include(switch (atomLabel(molecule, id)) {
         null => (position - half, position + half),
         final label => estimateLabelBounds(label),
       });
     }
-    for (final id in textIds) {
+    for (final id in parts.texts) {
       include(textBounds(renderText(id, document.texts[id]!), spanWidth));
+    }
+    for (final id in parts.arrows) {
+      include(arrowBounds(document.arrows[id]!));
     }
     const padding = HighlightLayout.padding;
     return (
@@ -1633,15 +1918,11 @@ final class Editor {
 
   /// Above the middle of the selection, or where that's off the page in
   /// view, such as at its top edge, to its right, its left or below it.
-  /// Only selections with atoms have one, because texts stay upright and
-  /// turning them alone would only move them about.
-  RotationHandleOp? _rotationHandleOf(
-    Document document,
-    Set<int> ids,
-    Set<int> textIds,
-  ) {
-    if (ids.isEmpty) return null;
-    final (:topLeft, :bottomRight) = _boundsOf(document, ids, textIds)!;
+  /// Only selections with atoms or arrows have one, because texts stay
+  /// upright and turning them alone would only move them about.
+  RotationHandleOp? _rotationHandleOf(Document document, _Parts parts) {
+    if (parts.atoms.isEmpty && parts.arrows.isEmpty) return null;
+    final (:topLeft, :bottomRight) = _boundsOf(document, parts)!;
     final middle = (topLeft + bottomRight) * 0.5;
     final places = [
       Point2(middle.x, topLeft.y - _handleDistance),
@@ -1669,29 +1950,33 @@ final class Editor {
     return pageToModel((bounds.topLeft + bounds.bottomRight) * 0.5);
   }
 
-  /// Selected atoms, bonds and texts count as the selection, and so does
-  /// empty space inside its box, so it can be dragged from anywhere inside.
-  /// Charges don't, so they can still be dragged around their atoms.
+  /// Selected atoms, bonds, texts and arrows count as the selection, and so
+  /// does empty space inside its box, so it can be dragged from anywhere
+  /// inside. Charges don't, so they can still be dragged around their atoms,
+  /// and nor do the ends of arrows, so they can still be stretched.
   SelectionPart _selectionPartAt(Point2 pagePosition, _Item item) {
-    final selected = selectedAtomIds;
-    final selectedTexts = selectedTextIds;
+    final parts = _selectedParts;
     final bounds = selectionBounds;
     if (bounds == null) return SelectionPart.none;
-    final handle = _rotationHandleOf(_document, selected, selectedTexts);
+    final handle = _rotationHandleOf(_document, parts);
     if (handle != null &&
         pagePosition.distanceTo(handle.centre) <= _handleGrabRadius) {
       return SelectionPart.rotationHandle;
     }
-    if (item.chargeAtomId != null) return SelectionPart.none;
+    if (item.chargeAtomId != null || item.arrowEnd != null) {
+      return SelectionPart.none;
+    }
     final bool onSelection;
     if (item.atomId case final atomId?) {
-      onSelection = selected.contains(atomId);
+      onSelection = parts.atoms.contains(atomId);
     } else if (item.bondId case final bondId?) {
       final bond = _molecule.bonds[bondId]!;
       onSelection =
-          selected.contains(bond.begin) && selected.contains(bond.end);
+          parts.atoms.contains(bond.begin) && parts.atoms.contains(bond.end);
     } else if (item.textId case final textId?) {
-      onSelection = selectedTexts.contains(textId);
+      onSelection = parts.texts.contains(textId);
+    } else if (item.arrowId case final arrowId?) {
+      onSelection = parts.arrows.contains(arrowId);
     } else {
       onSelection =
           pagePosition.x >= bounds.topLeft.x &&
@@ -1704,78 +1989,71 @@ final class Editor {
 
   /// The atoms inside the rectangle with corners [a] and [b], in molfile
   /// coordinates.
-  static Set<int> _atomsIn(Molecule molecule, Point2 a, Point2 b) {
-    final left = math.min(a.x, b.x);
-    final right = math.max(a.x, b.x);
-    final low = math.min(a.y, b.y);
-    final high = math.max(a.y, b.y);
-    return {
-      for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
-        if (atom.position.x >= left &&
-            atom.position.x <= right &&
-            atom.position.y >= low &&
-            atom.position.y <= high)
-          id,
-    };
-  }
+  static Set<int> _atomsIn(Molecule molecule, Point2 a, Point2 b) => {
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      if (_inside(atom.position, a, b)) id,
+  };
 
-  /// The texts whose middle is inside the rectangle with corners [a] and
-  /// [b], in molfile coordinates, as atoms count by their centre.
-  Set<int> _textsIn(Document document, Point2 a, Point2 b) {
-    final pageA = modelToPage(a);
-    final pageB = modelToPage(b);
-    return {
-      for (final MapEntry(key: id, value: text) in document.texts.entries)
-        if (textBounds(renderText(id, text), spanWidth) case (
-          final topLeft,
-          final bottomRight,
-        ))
-          if (_between((topLeft.x + bottomRight.x) / 2, pageA.x, pageB.x) &&
-              _between((topLeft.y + bottomRight.y) / 2, pageA.y, pageB.y))
-            id,
-    };
-  }
+  static bool _inside(Point2 point, Point2 a, Point2 b) =>
+      _between(point.x, a.x, b.x) && _between(point.y, a.y, b.y);
 
   static bool _between(double value, double a, double b) =>
       value >= math.min(a, b) && value <= math.max(a, b);
 
-  /// What the rectangle [gesture] drags to [current] selects: the atoms and
-  /// texts inside, and with [_Gesture.extending] those selected already.
-  ({Set<int> atoms, Set<int> texts}) _enclosed(
-    Document document,
-    _Gesture gesture,
-    Point2 current,
-  ) => (
-    atoms: {
-      if (gesture.extending) ..._selectedIn(document.molecule),
-      ..._atomsIn(document.molecule, gesture.pressedAt, current),
-    },
-    texts: {
-      if (gesture.extending) ..._selectedTextsIn(document),
-      ..._textsIn(document, gesture.pressedAt, current),
-    },
-  );
+  /// The texts whose middle is inside the rectangle with corners [a] and
+  /// [b], in molfile coordinates, as atoms count by their centre.
+  Set<int> _textsIn(Document document, Point2 a, Point2 b) => {
+    for (final MapEntry(key: id, value: text) in document.texts.entries)
+      if (textBounds(renderText(id, text), spanWidth) case (
+        final topLeft,
+        final bottomRight,
+      ))
+        if (_inside(pageToModel((topLeft + bottomRight) * 0.5), a, b)) id,
+  };
 
-  /// Adds [atomId], both atoms of [bondId], or [textId] to the selection, or
-  /// takes them out when they're all selected.
-  void _toggleSelected(int? atomId, int? bondId, int? textId) {
-    if (textId != null) {
-      if (!_document.texts.containsKey(textId)) return;
-      _selectedTexts = selectedTextIds.contains(textId)
-          ? selectedTextIds.difference({textId})
-          : {...selectedTextIds, textId};
+  /// The arrows whose middle is inside the rectangle with corners [a] and
+  /// [b], in molfile coordinates.
+  static Set<int> _arrowsIn(Document document, Point2 a, Point2 b) => {
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+      if (_inside((arrow.tail + arrow.head) * 0.5, a, b)) id,
+  };
+
+  /// What the rectangle [gesture] drags to [current] selects: what's
+  /// inside, and with [_Gesture.extending] what's selected already.
+  _Parts _enclosed(Document document, _Gesture gesture, Point2 current) {
+    final a = gesture.pressedAt;
+    final kept = gesture.extending ? _selectedPartsIn(document) : _nothing;
+    return (
+      atoms: {...kept.atoms, ..._atomsIn(document.molecule, a, current)},
+      texts: {...kept.texts, ..._textsIn(document, a, current)},
+      arrows: {...kept.arrows, ..._arrowsIn(document, a, current)},
+    );
+  }
+
+  /// Adds what [item] is, both atoms of a bond, to the selection, or takes
+  /// it out when it's all selected.
+  void _toggleSelected(_Item item) {
+    final parts = _selectedParts;
+    Set<int> toggled(Set<int> selected, Set<int> ids) =>
+        selected.containsAll(ids)
+        ? selected.difference(ids)
+        : {...selected, ...ids};
+    if (item.textId case final id? when _document.texts.containsKey(id)) {
+      _selectedTexts = toggled(parts.texts, {id});
       return;
     }
-    final bond = _molecule.bonds[bondId];
+    if (item.arrowId case final id? when _document.arrows.containsKey(id)) {
+      _selectedArrows = toggled(parts.arrows, {id});
+      return;
+    }
+    final atomId = item.atomId ?? item.chargeAtomId;
+    final bond = _molecule.bonds[item.bondId];
     final ids = {
       if (atomId != null && _molecule.atoms.containsKey(atomId)) atomId,
       if (atomId == null && bond != null) ...[bond.begin, bond.end],
     };
     if (ids.isEmpty) return;
-    final selected = selectedAtomIds;
-    _selection = selected.containsAll(ids)
-        ? selected.difference(ids)
-        : {...selected, ...ids};
+    _selection = toggled(parts.atoms, ids);
   }
 
   /// Highlights the selection, or what the rectangle being dragged would
@@ -1791,17 +2069,25 @@ final class Editor {
             gesture.pressesNothing
         ? (gesture.pressedAt, current)
         : null;
-    final (atoms: selected, texts: selectedTexts) = box == null
-        ? (atoms: _selectedIn(molecule), texts: _selectedTextsIn(document))
+    final parts = box == null
+        ? _selectedPartsIn(document)
         : _enclosed(document, gesture!, box.$2);
+    final selected = parts.atoms;
     final ops = <DrawOp>[
       for (final id in selected)
         SelectedAtomOp(atomHighlight(molecule, id).frame),
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
         if (selected.contains(bond.begin) && selected.contains(bond.end))
           _selectedBond(molecule, id),
-      for (final id in selectedTexts)
+      for (final id in parts.texts)
         SelectedTextOp(renderText(id, document.texts[id]!)),
+      for (final id in parts.arrows)
+        if (document.arrows[id] case final arrow?)
+          SelectedBondOp(
+            modelToPage(arrow.tail),
+            modelToPage(arrow.head),
+            arrowBandWidth(arrow),
+          ),
     ];
     if (gesture != null && current != null && box == null) {
       for (final target in _landings(molecule, selected).values) {
@@ -1821,11 +2107,7 @@ final class Editor {
       // Where it was before the drag, turned with the selection, so it
       // stays under the pointer.
       final (:move, :turn) = _selectionTransform(gesture!);
-      final handle = _rotationHandleOf(
-        _document,
-        _selectedIn(_molecule),
-        _selectedTextsIn(_document),
-      )!;
+      final handle = _rotationHandleOf(_document, _selectedParts)!;
       ops.add(
         RotationHandleOp(
           modelToPage(move(pageToModel(handle.centre))),
@@ -1833,8 +2115,7 @@ final class Editor {
           angle: -turn,
         ),
       );
-    } else if (_rotationHandleOf(document, selected, selectedTexts)
-        case final handle?) {
+    } else if (_rotationHandleOf(document, parts) case final handle?) {
       final turn = gesture == null ? 0.0 : _selectionTransform(gesture).turn;
       ops.add(RotationHandleOp(handle.centre, angle: -turn));
     }
@@ -1920,13 +2201,60 @@ final class Editor {
 
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
     final (:move, :turn) = _selectionTransform(gesture);
-    return _transformed(
-      document,
-      _selectedIn(document.molecule),
-      _selectedTextsIn(document),
-      move,
-      turn,
-    );
+    return _transformed(document, _selectedPartsIn(document), move, turn);
+  }
+
+  /// [document] with arrow [_Gesture.arrowId] moved by the drag, or with
+  /// the end [_Gesture.arrowEnd] dragged, pointing from the other end in a
+  /// 15° step, as bonds being drawn do, unless snapping is off, and never
+  /// shorter than [ArrowLayout.minLength]. It stays on the page in view.
+  Document _withArrowChanged(Document document, _Gesture gesture) {
+    final id = gesture.arrowId!;
+    final arrow = document.arrows[id];
+    final current = gesture.current;
+    if (arrow == null || current == null) return document;
+    final offset = current - gesture.pressedAt;
+    final Arrow changed;
+    if (gesture.arrowEnd case final end?) {
+      final (fixed, moved) = end == ArrowEnd.head
+          ? (arrow.tail, arrow.head + offset)
+          : (arrow.head, arrow.tail + offset);
+      final pointing = moved - fixed;
+      final angle = snaps
+          ? (pointing.angle / _angleStep).round() * _angleStep
+          : pointing.angle;
+      final minimum = pageToModel(const Point2(ArrowLayout.minLength, 0)).x;
+      var placed =
+          fixed +
+          unitAt(angle) * math.max(minimum, pointing.dot(unitAt(angle)));
+      if (visiblePage case final area?) {
+        final page = modelToPage(placed);
+        final shift = shiftIntoView((topLeft: page, bottomRight: page), area);
+        placed = pageToModel(page + shift);
+      }
+      changed = end == ArrowEnd.head
+          ? arrow.copyWith(head: placed)
+          : arrow.copyWith(tail: placed);
+    } else {
+      var moved = arrow.copyWith(
+        tail: arrow.tail + offset,
+        head: arrow.head + offset,
+      );
+      if (visiblePage case final area?) {
+        final (topLeft, bottomRight) = arrowBounds(moved);
+        final shift =
+            pageToModel(
+              shiftIntoView((topLeft: topLeft, bottomRight: bottomRight), area),
+            ) -
+            pageToModel(const Point2(0, 0));
+        moved = moved.copyWith(
+          tail: moved.tail + shift,
+          head: moved.head + shift,
+        );
+      }
+      changed = moved;
+    }
+    return document.replaceArrow(id, changed);
   }
 
   /// [document] with text [_Gesture.textId] moved by the drag, kept on the
@@ -2092,20 +2420,12 @@ final class Editor {
     ({Point2 Function(Point2) move, double turn}) placement,
   ) {
     final area = visiblePage;
-    final selected = selectedAtomIds;
-    final selectedTexts = selectedTextIds;
+    final parts = _selectedParts;
     final bounds = area == null
         ? null
         : _boundsOf(
-            _transformed(
-              _document,
-              selected,
-              selectedTexts,
-              placement.move,
-              placement.turn,
-            ),
-            selected,
-            selectedTexts,
+            _transformed(_document, parts, placement.move, placement.turn),
+            parts,
           );
     if (area == null || bounds == null) return placement;
     final shift = shiftIntoView(bounds, area);
@@ -2128,17 +2448,17 @@ final class Editor {
   }
 
   /// Charges turned by hand turn with their atoms; ones placed automatically
-  /// find their place again. Texts stay upright, so only their places move.
+  /// find their place again. Texts stay upright, so only their places move;
+  /// arrows turn.
   static Document _transformed(
     Document document,
-    Set<int> ids,
-    Set<int> textIds,
+    _Parts parts,
     Point2 Function(Point2) move,
     double turn,
   ) {
     final molecule = document.molecule;
     var result = molecule;
-    for (final id in ids) {
+    for (final id in parts.atoms) {
       final atom = molecule.atoms[id]!;
       final angle = atom.chargeAngle;
       result = result.replaceAtom(
@@ -2151,9 +2471,16 @@ final class Editor {
       );
     }
     var moved = document.withMolecule(result);
-    for (final id in textIds) {
+    for (final id in parts.texts) {
       final text = moved.texts[id]!;
       moved = moved.replaceText(id, text.movedTo(move(text.position)));
+    }
+    for (final id in parts.arrows) {
+      final arrow = moved.arrows[id]!;
+      moved = moved.replaceArrow(
+        id,
+        arrow.copyWith(tail: move(arrow.tail), head: move(arrow.head)),
+      );
     }
     return moved;
   }
@@ -2214,8 +2541,7 @@ final class Editor {
     final before = _document;
     _document = _transformed(
       _document,
-      selectedAtomIds,
-      selectedTextIds,
+      _selectedParts,
       placement.move,
       placement.turn,
     );
@@ -2228,12 +2554,24 @@ final class Editor {
     if (_ringDrag case final drag?) {
       return _document.withMolecule(_withDraggedRing(_molecule, drag));
     }
+    if (_arrowDrag case final drag?) {
+      return _document
+          .addArrow(
+            placeArrowAt(
+              drag.kind,
+              at: drag.pagePosition,
+              turn: _arrowDragTurn,
+            ),
+          )
+          .$1;
+    }
     final gesture = _gesture;
     if (gesture == null) return _document;
     if (gesture.kind != _PressKind.item) {
       return _withSelectionTransformed(_document, gesture);
     }
     if (gesture.textId != null) return _withTextMoved(_document, gesture);
+    if (gesture.arrowId != null) return _withArrowChanged(_document, gesture);
     if (gesture.chargeAtomId != null) {
       return _document.withMolecule(_pendingCharge(_molecule, gesture));
     }
@@ -2485,19 +2823,37 @@ final class _PlacedRing {
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }
 
-/// What's at a point: at most one of these isn't null.
+/// Which end of an arrow.
+enum ArrowEnd { tail, head }
+
+/// Atoms, texts and arrows, such as what's selected. A bond counts when both
+/// its atoms do.
+typedef _Parts = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
+
+/// What's at a point: at most one of these isn't null, except [arrowEnd],
+/// the end of [arrowId] when it's that.
 final class _Item {
-  const _Item({this.atomId, this.bondId, this.textId, this.chargeAtomId});
+  const _Item({
+    this.atomId,
+    this.bondId,
+    this.textId,
+    this.arrowId,
+    this.arrowEnd,
+    this.chargeAtomId,
+  });
 
   final int? atomId;
   final int? bondId;
   final int? textId;
+  final int? arrowId;
+  final ArrowEnd? arrowEnd;
   final int? chargeAtomId;
 
   bool get isNothing =>
       atomId == null &&
       bondId == null &&
       textId == null &&
+      arrowId == null &&
       chargeAtomId == null;
 }
 
@@ -2518,6 +2874,8 @@ final class _Gesture {
     this.atomId,
     this.bondId, {
     this.textId,
+    this.arrowId,
+    this.arrowEnd,
     this.chargeAtomId,
     this.kind = _PressKind.item,
     this.clearedSelection = false,
@@ -2529,6 +2887,11 @@ final class _Gesture {
   final int? atomId;
   final int? bondId;
   final int? textId;
+  final int? arrowId;
+
+  /// The end of [arrowId] pressed, which a drag stretches, or null for its
+  /// body, which a drag moves.
+  final ArrowEnd? arrowEnd;
   final _PressKind kind;
 
   /// Whether the press cleared a selection, so a click does nothing else.
@@ -2555,7 +2918,22 @@ final class _Gesture {
       atomId == null &&
       bondId == null &&
       textId == null &&
+      arrowId == null &&
       chargeAtomId == null;
+
+  /// What was pressed, as the selection toggles it.
+  _Item get item => _Item(
+    atomId: atomId,
+    bondId: bondId,
+    textId: textId,
+    arrowId: arrowId,
+    chargeAtomId: chargeAtomId,
+  );
+
+  /// The arrow being moved or stretched, which keeps its highlight and
+  /// handles meanwhile.
+  int? get draggedArrowId =>
+      kind == _PressKind.item && current != null ? arrowId : null;
 
   /// The text being moved, which keeps its highlight meanwhile.
   int? get draggedTextId =>

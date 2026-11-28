@@ -36,46 +36,118 @@ final class TextItem {
   TextItem movedTo(Point2 position) => TextItem(runs, position: position);
 }
 
-/// Everything drawn: the structures and the text around them. Immutable like
-/// [Molecule], and text ids are never reused within an edit history either.
-final class Document {
-  Document({Molecule? molecule, Map<int, TextItem> texts = const {}})
-    : this._(molecule ?? Molecule(), texts, null);
+/// The kinds of straight arrows in reaction schemes.
+enum ArrowKind {
+  /// →, from starting materials to products.
+  reaction,
 
-  Document._(this.molecule, Map<int, TextItem> texts, int? nextTextId)
-    : texts = Map.unmodifiable(texts),
-      _nextTextId =
-          nextTextId ??
-          texts.keys.fold(-1, (highest, id) => id > highest ? id : highest) + 1;
+  /// ⇌, two half-headed arrows for a reaction that goes both ways.
+  equilibrium,
+
+  /// ↔, between resonance structures of one molecule.
+  resonance,
+
+  /// ⇒, an open arrow from a target back to what it can be made from.
+  retrosynthesis,
+}
+
+/// A straight arrow from [tail] to [head], in molfile coordinates like
+/// atoms, so it moves and turns with them.
+final class Arrow {
+  const Arrow(this.tail, this.head, {this.kind = ArrowKind.reaction});
+
+  final Point2 tail;
+  final Point2 head;
+  final ArrowKind kind;
+
+  Arrow copyWith({Point2? tail, Point2? head, ArrowKind? kind}) =>
+      Arrow(tail ?? this.tail, head ?? this.head, kind: kind ?? this.kind);
+}
+
+/// Everything drawn: the structures, the text around them and the arrows
+/// between them. Immutable like [Molecule], and text and arrow ids are never
+/// reused within an edit history either.
+final class Document {
+  Document({
+    Molecule? molecule,
+    Map<int, TextItem> texts = const {},
+    Map<int, Arrow> arrows = const {},
+  }) : this._(molecule ?? Molecule(), texts, arrows, null, null);
+
+  Document._(
+    this.molecule,
+    Map<int, TextItem> texts,
+    Map<int, Arrow> arrows,
+    int? nextTextId,
+    int? nextArrowId,
+  ) : texts = Map.unmodifiable(texts),
+      arrows = Map.unmodifiable(arrows),
+      _nextTextId = nextTextId ?? _nextId(texts.keys),
+      _nextArrowId = nextArrowId ?? _nextId(arrows.keys);
+
+  static int _nextId(Iterable<int> ids) =>
+      ids.fold(-1, (highest, id) => id > highest ? id : highest) + 1;
 
   final Molecule molecule;
   final Map<int, TextItem> texts;
+  final Map<int, Arrow> arrows;
   final int _nextTextId;
+  final int _nextArrowId;
 
-  bool get isEmpty => molecule.atoms.isEmpty && texts.isEmpty;
+  bool get isEmpty => molecule.atoms.isEmpty && texts.isEmpty && arrows.isEmpty;
+
+  Document _copy({
+    Molecule? molecule,
+    Map<int, TextItem>? texts,
+    Map<int, Arrow>? arrows,
+    int? nextTextId,
+    int? nextArrowId,
+  }) => Document._(
+    molecule ?? this.molecule,
+    texts ?? this.texts,
+    arrows ?? this.arrows,
+    nextTextId ?? _nextTextId,
+    nextArrowId ?? _nextArrowId,
+  );
 
   /// This document itself when [molecule] is its own, so an edit that
   /// changes nothing keeps the document identical.
-  Document withMolecule(Molecule molecule) => identical(molecule, this.molecule)
-      ? this
-      : Document._(molecule, texts, _nextTextId);
+  Document withMolecule(Molecule molecule) =>
+      identical(molecule, this.molecule) ? this : _copy(molecule: molecule);
 
   (Document, int) addText(TextItem text) {
     final id = _nextTextId;
-    return (Document._(molecule, {...texts, id: text}, id + 1), id);
+    return (_copy(texts: {...texts, id: text}, nextTextId: id + 1), id);
   }
 
   Document replaceText(int id, TextItem text) {
-    if (!texts.containsKey(id)) {
-      throw ArgumentError.value(id, 'id', 'No such text');
-    }
-    return Document._(molecule, {...texts, id: text}, _nextTextId);
+    _require(texts, id, 'text');
+    return _copy(texts: {...texts, id: text});
   }
 
   Document removeText(int id) {
-    if (!texts.containsKey(id)) {
-      throw ArgumentError.value(id, 'id', 'No such text');
+    _require(texts, id, 'text');
+    return _copy(texts: {...texts}..remove(id));
+  }
+
+  (Document, int) addArrow(Arrow arrow) {
+    final id = _nextArrowId;
+    return (_copy(arrows: {...arrows, id: arrow}, nextArrowId: id + 1), id);
+  }
+
+  Document replaceArrow(int id, Arrow arrow) {
+    _require(arrows, id, 'arrow');
+    return _copy(arrows: {...arrows, id: arrow});
+  }
+
+  Document removeArrow(int id) {
+    _require(arrows, id, 'arrow');
+    return _copy(arrows: {...arrows}..remove(id));
+  }
+
+  static void _require(Map<int, Object> items, int id, String what) {
+    if (!items.containsKey(id)) {
+      throw ArgumentError.value(id, 'id', 'No such $what');
     }
-    return Document._(molecule, {...texts}..remove(id), _nextTextId);
   }
 }

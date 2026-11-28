@@ -999,6 +999,8 @@ class _EditorScreenState extends State<EditorScreen> {
       onSectionToggled: _toggleTemplateSection,
       onPressed: _addRing,
       onRingDragStarted: _editor.startRingDrag,
+      onArrowPressed: (kind) => setState(() => _editor.addArrow(kind)),
+      onArrowDragStarted: _editor.startArrowDrag,
       overCanvas: _ringDragOverCanvas,
       onMoveStarted: () => setState(() => _movingTemplates = true),
       onMoveEnded: () => setState(() {

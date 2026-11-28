@@ -7,12 +7,12 @@ import '../molecule.dart';
 /// The version [writeCovalenceFile] writes. [readCovalenceFile] reads it and
 /// every earlier version, so new versions must keep old files readable.
 ///
-/// Version 2 added bold and perspective bonds, and version 3 text objects,
-/// which earlier readers don't know.
-const covalenceFormatVersion = 3;
+/// Version 2 added bold and perspective bonds, version 3 text objects and
+/// version 4 arrows, which earlier readers don't know.
+const covalenceFormatVersion = 4;
 
-// The names of Radical, BondStereo and TextScript values are written into
-// files, so renaming them breaks existing files.
+// The names of Radical, BondStereo, TextScript and ArrowKind values are
+// written into files, so renaming them breaks existing files.
 
 String writeCovalenceFile(Document document) {
   final json = {
@@ -24,8 +24,8 @@ String writeCovalenceFile(Document document) {
 }
 
 /// A document's part of a Covalence file, for embedding documents in other
-/// JSON documents, such as the app's saved session. Texts are left out when
-/// there are none.
+/// JSON documents, such as the app's saved session. Texts and arrows are
+/// left out when there are none.
 Map<String, Object?> covalenceDocumentToJson(Document document) => {
   'molecule': covalenceMoleculeToJson(document.molecule),
   if (document.texts.isNotEmpty)
@@ -45,6 +45,16 @@ Map<String, Object?> covalenceDocumentToJson(Document document) => {
           ],
         },
     ],
+  if (document.arrows.isNotEmpty)
+    'arrows': [
+      for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+        {
+          'id': id,
+          if (arrow.kind != ArrowKind.reaction) 'kind': arrow.kind.name,
+          'tail': {'x': arrow.tail.x, 'y': arrow.tail.y},
+          'head': {'x': arrow.head.x, 'y': arrow.head.y},
+        },
+    ],
 };
 
 /// Reads what [covalenceDocumentToJson] writes. Throws a [FormatException]
@@ -61,9 +71,39 @@ Document covalenceDocumentFromJson(Object? json) {
     if (texts.containsKey(id)) throw FormatException('Duplicate text id $id');
     texts[id] = _readText(text, 'text $id');
   }
+  final arrows = <int, Arrow>{};
+  for (final entry
+      in _field<List<Object?>?>(document, 'arrows', 'file') ?? const []) {
+    final arrow = _object(entry, 'arrow');
+    final id = _field<int>(arrow, 'id', 'arrow');
+    if (arrows.containsKey(id)) {
+      throw FormatException('Duplicate arrow id $id');
+    }
+    arrows[id] = _readArrow(arrow, 'arrow $id');
+  }
   return Document(
     molecule: covalenceMoleculeFromJson(document['molecule']),
     texts: texts,
+    arrows: arrows,
+  );
+}
+
+Arrow _readArrow(Map<String, Object?> arrow, String where) {
+  final kind = _field<String?>(arrow, 'kind', where);
+  return Arrow(
+    _readPoint(arrow, 'tail', where),
+    _readPoint(arrow, 'head', where),
+    kind: kind == null
+        ? ArrowKind.reaction
+        : _byName(ArrowKind.values, kind, where, 'kind'),
+  );
+}
+
+Point2 _readPoint(Map<String, Object?> object, String key, String where) {
+  final point = _field<Map<String, Object?>>(object, key, where);
+  return Point2(
+    _field<num>(point, 'x', '$where $key').toDouble(),
+    _field<num>(point, 'y', '$where $key').toDouble(),
   );
 }
 
