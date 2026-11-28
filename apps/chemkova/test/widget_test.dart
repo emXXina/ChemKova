@@ -1,0 +1,2411 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:chemkova/main.dart';
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/session.dart';
+import 'package:chemkova/src/editor/view.dart';
+import 'package:chemkova/src/editor/settings.dart';
+import 'package:chemkova/src/editor/warnings.dart';
+import 'package:chemkova/src/ui/session_store.dart';
+import 'package:chemkova/src/ui/settings_store.dart';
+import 'package:chemkova/src/ui/clipboard_image.dart';
+import 'package:chemkova/src/ui/drawing_canvas.dart';
+import 'package:chemkova/src/ui/template_panel.dart';
+import 'package:chemkova/src/ui/text_editing.dart';
+import 'package:chemkova/src/ui/window_title.dart';
+import 'package:chemkova_core/chemkova_core.dart'
+    show
+        ArrowKind,
+        Atom,
+        Bond,
+        BondOrder,
+        BondStereo,
+        ChemicalElement,
+        Document,
+        Molecule,
+        Point2,
+        TextRun,
+        TextScript,
+        expandAbbreviations,
+        writeSmiles;
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Clicks and then waits past the double-click time, as a person drawing
+/// would, so the next click counts as a separate one.
+Future<void> click(WidgetTester tester, Offset position) async {
+  await tester.tapAt(position);
+  await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+}
+
+/// The last title the app gave the window.
+String? windowTitle;
+
+final class MemorySessionStore implements SessionStore {
+  final saved = <Session>[];
+
+  /// While true, saving fails as on a disk that refuses the file.
+  var failing = false;
+
+  @override
+  Future<void> save(Session session) async {
+    if (failing) {
+      throw const FileSystemException(
+        'Cannot rename file',
+        'session.json',
+        OSError('Access is denied.', 5),
+      );
+    }
+    saved.add(session);
+  }
+
+  var markedOutOfDate = false;
+
+  @override
+  Future<void> markOutOfDate() async => markedOutOfDate = true;
+}
+
+final class MemorySettingsStore implements SettingsStore {
+  MemorySettingsStore([this.settings = const Settings()]);
+
+  /// As last saved, by this window or another one.
+  Settings settings;
+
+  @override
+  Future<Settings> load() async => settings;
+
+  @override
+  Future<void> save(Settings settings) async => this.settings = settings;
+}
+
+/// The options of the Export As popup.
+const imageOption = 'Copy image';
+const pdfOption = 'Save PDF…';
+const svgOption = 'Save SVG image…';
+const pngOption = 'Save PNG image…';
+const smilesOption = 'Copy SMILES';
+const molfileOption = 'Save molfile…';
+
+const savedTitle = 'Untitled.chemkova - ChemKova';
+const unsavedTitle = '*Untitled.chemkova - ChemKova';
+
+void main() {
+  setUp(() {
+    windowTitle = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(windowChannel, (call) async {
+          if (call.method == 'setTitle') windowTitle = call.arguments as String;
+          return null;
+        });
+  });
+
+  testWidgets('opens straight onto the drawing canvas', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+
+    expect(find.byType(DrawingCanvas), findsOneWidget);
+    expect(windowTitle, savedTitle);
+  });
+
+  testWidgets('the File menu lists its commands with their shortcuts', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+
+    await tester.tap(find.text('File'));
+    await tester.pumpAndSettle();
+
+    for (final command in ['New', 'Open…', 'Save', 'Save As…', 'Export As…']) {
+      expect(find.text(command), findsOneWidget);
+    }
+    expect(find.text('Ctrl+Shift+S'), findsOneWidget);
+  });
+
+  testWidgets('the undo and redo arrows line up with the menus', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+
+    final menu = tester.getCenter(find.text('File')).dy;
+    for (final icon in [Icons.undo, Icons.redo]) {
+      expect(tester.getCenter(find.byIcon(icon)).dy, closeTo(menu, 1));
+    }
+  });
+
+  testWidgets('Export As in the File menu asks for the file type', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+
+    await tester.tap(find.text('File'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ctrl+E'), findsOneWidget);
+    await tester.tap(find.text('Export As…'));
+    await tester.pumpAndSettle();
+
+    // Grouped by where the export goes, each saying what it does.
+    final titles = [
+      'For documents and slides',
+      imageOption,
+      pdfOption,
+      svgOption,
+      pngOption,
+      'For chemistry programs and code',
+      smilesOption,
+      molfileOption,
+    ];
+    final tops = [
+      for (final title in titles) tester.getTopLeft(find.text(title)).dy,
+    ];
+    expect(tops, orderedEquals([...tops]..sort()));
+
+    // The details stay hidden until the option's info button is clicked.
+    expect(find.textContaining('(EMF)'), findsNothing);
+    final width = tester.getSize(find.byType(Dialog)).width;
+    final info = tester.getCenter(find.byIcon(Icons.info_outline).first);
+    await tester.tap(find.byIcon(Icons.info_outline).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('(EMF)'), findsOneWidget);
+    // The popup keeps its width, and the button stays under the pointer, so
+    // it closes the details again with a second click.
+    expect(tester.getSize(find.byType(Dialog)).width, width);
+    expect(tester.getCenter(find.byIcon(Icons.info)), info);
+    expect(find.textContaining('V2000'), findsNothing);
+    await tester.tap(find.byIcon(Icons.info));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('(EMF)'), findsNothing);
+    expect(find.byType(Dialog), findsOneWidget);
+  });
+
+  testWidgets('Export As remembers the background for images', (tester) async {
+    final settings = MemorySettingsStore();
+    await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
+    Future<void> openExportAs() async {
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+    }
+
+    bool white() => tester
+        .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+        .selected
+        .single;
+
+    await openExportAs();
+    expect(white(), isFalse);
+    await tester.tap(find.text('White background'));
+    await tester.pumpAndSettle();
+    expect(white(), isTrue);
+    expect(settings.settings.whiteExportBackground, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    await openExportAs();
+    expect(white(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    // Another window switched back to transparent.
+    settings.settings = const Settings();
+    await openExportAs();
+    expect(white(), isFalse);
+  });
+
+  testWidgets('Export As shows that there is more in a small window', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.tap(find.text('File'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export As…'));
+    await tester.pumpAndSettle();
+
+    // The usual scrollbar, shown only while scrolling or hovering, and a ⌄
+    // button that scrolls down until the end, where it goes away.
+    final scrollbars = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(Scrollbar),
+    );
+    expect(scrollbars, findsOneWidget);
+    expect(tester.widget<Scrollbar>(scrollbars).thumbVisibility, isNot(true));
+    final arrow = find.byIcon(Icons.keyboard_arrow_down).hitTestable();
+    expect(find.text(molfileOption).hitTestable(), findsNothing);
+    for (var i = 0; i < 10 && arrow.evaluate().isNotEmpty; i++) {
+      await tester.tap(arrow);
+      await tester.pumpAndSettle();
+    }
+    expect(arrow, findsNothing);
+    expect(find.text(molfileOption).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('Ctrl+E asks for the export file type', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.text(molfileOption), findsOneWidget);
+  });
+
+  group('SMILES export', () {
+    /// What was put on the clipboard, or null for nothing.
+    String? copied;
+
+    setUp(() {
+      copied = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied = (call.arguments as Map)['text'] as String;
+            }
+            return null;
+          });
+    });
+
+    tearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    /// Ethane, drawn by placing an atom and clicking it.
+    Future<void> drawEthane(
+      WidgetTester tester, {
+      Settings settings = const Settings(),
+    }) async {
+      await tester.pumpWidget(
+        ChemKovaApp(settingsStore: MemorySettingsStore(settings)),
+      );
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await click(tester, centre);
+      await tester.pump();
+    }
+
+    Future<void> exportAsSmiles(WidgetTester tester) async {
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(smilesOption));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Export As copies the drawing as SMILES', (tester) async {
+      await drawEthane(tester);
+
+      await exportAsSmiles(tester);
+
+      expect(copied, 'CC');
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    /// What Export As → Copy image gives the clipboard channel.
+    Future<Map<Object?, Object?>> copyImage(WidgetTester tester) async {
+      Map<Object?, Object?>? image;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(clipboardChannel, (call) async {
+            if (call.method == 'copyImage') {
+              image = call.arguments as Map<Object?, Object?>;
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(clipboardChannel, null),
+      );
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(imageOption));
+      // Drawing the PNG takes real time, which pumping doesn't give, and the
+      // code around it only runs while pumping.
+      for (var i = 0; i < 100 && image == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      return image!;
+    }
+
+    /// The types of the records in [emf], in order.
+    List<int> recordTypes(Uint8List emf) {
+      final data = ByteData.sublistView(emf);
+      return [
+        for (
+          var offset = 0;
+          offset < emf.length;
+          offset += data.getUint32(offset + 4, Endian.little)
+        )
+          data.getUint32(offset, Endian.little),
+      ];
+    }
+
+    const emfRectangle = 43;
+
+    testWidgets('Export As copies the drawing as an EMF and a PNG image', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+
+      final image = await copyImage(tester);
+
+      final emf = image['emf']! as Uint8List;
+      final png = image['png']! as Uint8List;
+      expect(String.fromCharCodes(emf.sublist(40, 44)), ' EMF');
+      expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      expect(recordTypes(emf), isNot(contains(emfRectangle)));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('the image gets a white background when that is set', (
+      tester,
+    ) async {
+      await drawEthane(
+        tester,
+        settings: const Settings(whiteExportBackground: true),
+      );
+
+      final image = await copyImage(tester);
+
+      expect(recordTypes(image['emf']! as Uint8List), contains(emfRectangle));
+    });
+
+    testWidgets('known groups go in as their atoms', (tester) async {
+      await drawEthane(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      editor.setAtomLabel(1, 'COOH');
+      await tester.pump();
+
+      await exportAsSmiles(tester);
+
+      expect(copied, writeSmiles(expandAbbreviations(editor.molecule)));
+      expect(copied, contains('O'));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('other free-text labels go in as their element', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      editor.setAtomLabel(1, 'COR');
+      await tester.pump();
+
+      await exportAsSmiles(tester);
+
+      expect(copied, writeSmiles(editor.molecule));
+      expect(copied, isNot(contains('COR')));
+    });
+  });
+
+  group('holding an atom', () {
+    /// From an atom to the chain end that a click on it adds, one bond length
+    /// (38.4 pixels) away at 30°.
+    const toEnd = Offset(33.26, -19.2);
+
+    /// Places a methane carbon at the canvas centre and returns its position.
+    Future<Offset> placeAtom(WidgetTester tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await tester.pump();
+      return centre;
+    }
+
+    Future<void> holdOn(WidgetTester tester, Offset position) async {
+      final gesture = await tester.startGesture(position);
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    TextEditingController fieldController(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField)).controller!;
+
+    testWidgets('opens its label with the text selected', (tester) async {
+      final atom = await placeAtom(tester);
+
+      await holdOn(tester, atom);
+
+      final value = fieldController(tester).value;
+      expect(value.text, 'CH4');
+      expect(value.selection.start, 0);
+      expect(value.selection.end, value.text.length);
+    });
+
+    testWidgets('typing a symbol and Enter changes the element', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.enterText(find.byType(TextField), 'O');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      await holdOn(tester, atom);
+      expect(fieldController(tester).text, 'OH2');
+    });
+
+    testWidgets('Esc closes the label without changes', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.enterText(find.byType(TextField), 'O');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      await holdOn(tester, atom);
+      expect(fieldController(tester).text, 'CH4');
+    });
+
+    testWidgets('free text is kept and explained below the canvas', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.enterText(find.byType(TextField), 'COR');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('"COR" isn\'t an element'), findsOneWidget);
+    });
+
+    testWidgets('Expand Label draws a typed group as its atoms', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      expect(find.text('Expand'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'OMe');
+      await tester.pump();
+      await tester.tap(find.text('Expand'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      final molecule = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor
+          .molecule;
+      expect(
+        molecule.atoms.values.map((atom) => atom.alias),
+        everyElement(isNull),
+      );
+      expect(
+        molecule.atoms.values.map((atom) => atom.element.symbol).toList()
+          ..sort(),
+        ['C', 'O'],
+      );
+    });
+
+    testWidgets('Enter on an emptied label leaves the atom as it was', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      final before = editor.molecule;
+      await holdOn(tester, atom);
+
+      await tester.enterText(find.byType(TextField), '');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(editor.molecule, same(before));
+    });
+
+    testWidgets('impossible hydrogens are explained below the canvas', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      expect(find.textContaining('normally forms'), findsNothing);
+      // The chain end, one bond length (38.4 pixels) away at 30°.
+      final end = atom + const Offset(33.26, -19.2);
+
+      await holdOn(tester, end);
+      await tester.enterText(find.byType(TextField), 'CH2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('C has 3 bonds, but normally forms 4.'),
+        findsOneWidget,
+      );
+    });
+
+    Future<void> setLabel(WidgetTester tester, Offset atom, String text) async {
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> pressCtrlE(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shortcuts still work after editing a label', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await pressCtrlE(tester);
+
+      expect(find.text(molfileOption), findsOneWidget);
+    });
+
+    testWidgets('shortcuts still work after clicking the canvas', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom + const Offset(200, 100));
+      await tester.pump();
+
+      await pressCtrlE(tester);
+
+      expect(find.text(molfileOption), findsOneWidget);
+    });
+
+    testWidgets('warnings can be compact, listed in full or turned off', (
+      tester,
+    ) async {
+      // Two separate chains whose ends get impossible hydrogen counts.
+      final first = await placeAtom(tester);
+      final second = first + const Offset(0, 120);
+      await click(tester, first);
+      await click(tester, second);
+      await click(tester, second);
+      await tester.pump();
+      await setLabel(tester, first + toEnd, 'CH2');
+      await setLabel(tester, second + toEnd, 'CH');
+      final message = find.textContaining('but normally forms 4');
+
+      expect(message, findsOneWidget);
+      await tester.tap(find.text('Show all 2'));
+      await tester.pumpAndSettle();
+      expect(message, findsNWidgets(2));
+
+      await tester.tap(find.text('Turn off'));
+      await tester.pumpAndSettle();
+      expect(message, findsNothing);
+      expect(find.text('Warnings are deactivated.'), findsOneWidget);
+
+      await tester.tap(find.text('Turn on'));
+      await tester.pumpAndSettle();
+      expect(message, findsOneWidget);
+    });
+
+    testWidgets('a single warning too long for its line can be shown whole', (
+      tester,
+    ) async {
+      // Test fonts draw each letter a square, so it overflows 800 pixels.
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      await holdOn(tester, atom + toEnd / 2);
+      await tester.tap(find.text('Wedge'));
+      await tester.pumpAndSettle();
+      final message = find.textContaining('SMILES leaves out the wedge');
+      expect(tester.widget<Text>(message).maxLines, 1);
+
+      await tester.tap(find.text('Show all'));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Text>(message).maxLines, isNull);
+      expect(find.text('1 warning'), findsOneWidget);
+    });
+
+    testWidgets('double-clicking an atom opens its label', (tester) async {
+      final atom = await placeAtom(tester);
+
+      await tester.tapAt(atom);
+      await tester.tapAt(atom);
+      await tester.pumpAndSettle();
+
+      // CH3 would mean the first click's bond had stayed.
+      expect(fieldController(tester).text, 'CH4');
+    });
+
+    testWidgets('double-clicking empty space opens the new atom\'s label', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await tester.tapAt(centre);
+      await tester.tapAt(centre);
+      await tester.pumpAndSettle();
+
+      expect(fieldController(tester).text, 'CH4');
+    });
+
+    Future<void> pressCtrl(
+      WidgetTester tester,
+      LogicalKeyboardKey key, {
+      bool shift = false,
+    }) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(key);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z undo and redo', (
+      tester,
+    ) async {
+      await placeAtom(tester);
+      expect(windowTitle, unsavedTitle);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ);
+      // Back at the saved drawing, so nothing is unsaved.
+      expect(windowTitle, savedTitle);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyY);
+      expect(windowTitle, unsavedTitle);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ);
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ, shift: true);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('the arrow buttons undo and redo', (tester) async {
+      await placeAtom(tester);
+      IconButton button(IconData icon) =>
+          tester.widget<IconButton>(find.widgetWithIcon(IconButton, icon));
+
+      await tester.tap(find.byIcon(Icons.undo));
+      await tester.pump();
+      expect(windowTitle, savedTitle);
+      expect(button(Icons.undo).onPressed, isNull);
+
+      await tester.tap(find.byIcon(Icons.redo));
+      await tester.pump();
+      expect(windowTitle, unsavedTitle);
+      expect(button(Icons.redo).onPressed, isNull);
+    });
+
+    testWidgets('Ctrl+Z in a label leaves the drawing alone', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await pressCtrl(tester, LogicalKeyboardKey.keyZ);
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('the undo button closes the label of a removed atom', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.tap(find.byIcon(Icons.undo));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(windowTitle, savedTitle);
+    });
+
+    Molecule drawnMolecule(WidgetTester tester) => tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor
+        .molecule;
+
+    testWidgets('clicking away keeps the typed label, like Enter', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), 'O');
+
+      await click(tester, atom + const Offset(200, 100));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      // The click only closed the label, without placing an atom.
+      expect(drawnMolecule(tester).atoms, hasLength(1));
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'O');
+    });
+
+    testWidgets('clicking a menu keeps the typed label too', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), 'N');
+
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'N');
+    });
+
+    testWidgets('clicking away from an emptied label changes nothing', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      final before = drawnMolecule(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), '');
+
+      await click(tester, atom + const Offset(200, 100));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(drawnMolecule(tester), same(before));
+    });
+
+    testWidgets('the label popup deletes its atom', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(drawnMolecule(tester).atoms, isEmpty);
+    });
+
+    testWidgets('holding a bond offers its orders and Delete', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+
+      await holdOn(tester, atom + toEnd / 2);
+      for (final action in ['Single', 'Double', 'Triple']) {
+        expect(find.text(action), findsOneWidget);
+      }
+      expect(find.byTooltip('Delete'), findsOneWidget);
+      await tester.tap(find.text('Triple'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Triple'), findsNothing);
+      expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.triple);
+    });
+
+    testWidgets('Wedge in the popup makes a wedge, and again turns it', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+
+      for (var i = 0; i < 2; i++) {
+        await holdOn(tester, atom + toEnd / 2);
+        await tester.tap(find.text('Wedge'));
+        await tester.pumpAndSettle();
+      }
+
+      final wedge = drawnMolecule(tester).bonds.values.single;
+      expect(wedge.stereo, BondStereo.wedge);
+      expect(wedge.begin, 1);
+    });
+
+    testWidgets('a bond popup stays inside the window at its corner', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final canvas = tester.getRect(find.byType(DrawingCanvas));
+      final atom = Offset(canvas.right - 20, canvas.bottom - 10);
+      await click(tester, atom);
+      await click(tester, atom);
+      await tester.pump();
+
+      await holdOn(tester, atom + toEnd / 2);
+
+      for (final part in [find.text('Single'), find.byTooltip('Delete')]) {
+        final rect = tester.getRect(part);
+        expect(canvas.contains(rect.topLeft), isTrue);
+        expect(canvas.contains(rect.bottomRight), isTrue);
+      }
+      // Above the bond, as there's no room below.
+      expect(
+        tester.getRect(find.text('Single')).bottom,
+        lessThan((atom + toEnd / 2).dy),
+      );
+    });
+
+    testWidgets('double-clicking a bond opens its popup unchanged', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+
+      await tester.tapAt(atom + toEnd / 2);
+      await tester.tapAt(atom + toEnd / 2);
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Delete'), findsOneWidget);
+      expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.single);
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      // Both ends went with the bond, as lone carbons.
+      expect(drawnMolecule(tester).atoms, isEmpty);
+    });
+
+    Future<void> rightClick(WidgetTester tester, Offset position) async {
+      await tester.tapAt(
+        position,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a bond crossing another can go in front or behind', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      // An X of two bonds crossing at (100, 100) on the page.
+      Atom at(double x, double y) =>
+          Atom(ChemicalElement.parse('C'), position: pageToModel(Point2(x, y)));
+      editor.load(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: at(70, 70),
+              1: at(130, 130),
+              2: at(70, 130),
+              3: at(130, 70),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+          ),
+        ),
+      );
+      await tester.pump();
+      final firstBond = origin + const Offset(85, 85) * pixelsPerPoint;
+
+      await rightClick(tester, firstBond);
+      expect(find.text('Move to Back'), findsNothing);
+      await tester.tap(find.text('Bring to Front'));
+      await tester.pumpAndSettle();
+      expect(editor.molecule.bonds.keys, [1, 0]);
+
+      await rightClick(tester, firstBond);
+      expect(find.text('Bring to Front'), findsNothing);
+      await tester.tap(find.text('Move to Back'));
+      await tester.pumpAndSettle();
+      expect(editor.molecule.bonds.keys, [0, 1]);
+
+      editor.undo();
+      expect(editor.molecule.bonds.keys, [1, 0]);
+    });
+
+    testWidgets('right-clicking opens the atom and bond popups', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await click(tester, atom + toEnd);
+      await tester.pump();
+      final before = drawnMolecule(tester);
+      // The label field opens to the right of its atom, so the first bond
+      // stays clear of the far end's field. Tests draw every letter as a
+      // square, which makes the field wider than in the app.
+      final farEnd = atom + Offset(2 * toEnd.dx, 0);
+
+      await rightClick(tester, farEnd);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byTooltip('Delete'), findsOneWidget);
+
+      await rightClick(tester, atom + toEnd / 2);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Double'), findsOneWidget);
+
+      await rightClick(tester, atom + const Offset(-150, 100));
+      expect(find.byTooltip('Delete'), findsNothing);
+      expect(drawnMolecule(tester), same(before));
+    });
+
+    testWidgets('Esc closes the bond popup', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      await holdOn(tester, atom + toEnd / 2);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Delete'), findsNothing);
+    });
+
+    Future<void> hoverOver(WidgetTester tester, Offset position) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(position);
+      await tester.pump();
+    }
+
+    testWidgets('Delete deletes the bond the pointer is over', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await click(tester, atom + toEnd);
+      await tester.pump();
+
+      await hoverOver(tester, atom + toEnd / 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+
+      // The bond's lone end went too, the other end is still bonded.
+      expect(drawnMolecule(tester).atoms, hasLength(2));
+      expect(drawnMolecule(tester).bonds, hasLength(1));
+    });
+
+    testWidgets('Backspace deletes the atom the pointer is over', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+
+      await hoverOver(tester, atom);
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+
+      expect(drawnMolecule(tester).atoms, isEmpty);
+    });
+
+    testWidgets(
+      'a letter changes the element of the atom the pointer is over',
+      (tester) async {
+        final atom = await placeAtom(tester);
+        await hoverOver(tester, atom);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+        await tester.pump();
+        expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'O');
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+        await tester.pump();
+        expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'Cl');
+      },
+    );
+
+    testWidgets('a letter typed in a label doesn\'t change the atom', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'C');
+    });
+
+    testWidgets('Charge + and Charge − in the popup step the charge', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      int charge() => drawnMolecule(tester).atoms.values.single.charge;
+
+      await tester.tap(find.text('Charge +'));
+      await tester.pumpAndSettle();
+      expect(charge(), 1);
+      // The label stays open with the new charge, ready for another step.
+      expect(fieldController(tester).text, 'CH3+');
+      await tester.tap(find.text('Charge +'));
+      await tester.pumpAndSettle();
+      expect(charge(), 2);
+      await tester.tap(find.text('Charge −'));
+      await tester.pumpAndSettle();
+      expect(charge(), 1);
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(charge(), 1);
+      expect(drawnMolecule(tester).atoms.values.single.element.symbol, 'C');
+    });
+
+    testWidgets('+ and − change the charge of the atom under the pointer', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await hoverOver(tester, atom);
+      int charge() => drawnMolecule(tester).atoms.values.single.charge;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadAdd);
+      await tester.pump();
+      expect(charge(), 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.pump();
+      expect(charge(), -1);
+    });
+
+    testWidgets('Backspace in a label only deletes text', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+      await tester.pump();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(drawnMolecule(tester).atoms, hasLength(1));
+    });
+
+    testWidgets('a short click still extends the atom', (tester) async {
+      final atom = await placeAtom(tester);
+
+      await click(tester, atom);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(windowTitle, unsavedTitle);
+    });
+  });
+
+  testWidgets('Style → Circled Charges is a setting of every window', (
+    tester,
+  ) async {
+    final settings = MemorySettingsStore();
+    await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
+    final editor = tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor;
+    Future<void> openStyle() async {
+      await tester.tap(find.text('Style'));
+      await tester.pumpAndSettle();
+    }
+
+    await openStyle();
+    await tester.tap(find.text('Circled Charges'));
+    await tester.pumpAndSettle();
+    expect(settings.settings.circledCharges, isTrue);
+    expect(editor.circledCharges, isTrue);
+
+    // Another window switched it off.
+    settings.settings = const Settings();
+    await openStyle();
+    expect(editor.circledCharges, isFalse);
+  });
+
+  testWidgets('View → Show Warnings turns warnings off and on', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    Future<void> toggle() async {
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show Warnings'));
+      await tester.pumpAndSettle();
+    }
+
+    await toggle();
+    expect(find.text('Warnings are deactivated.'), findsOneWidget);
+
+    await toggle();
+    expect(find.text('Warnings are deactivated.'), findsNothing);
+  });
+
+  testWidgets('clicking the canvas to close a menu draws nothing', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    // Clear of the open File menu, which reaches down into the canvas.
+    final point =
+        tester.getRect(find.byType(DrawingCanvas)).centerRight -
+        const Offset(100, 0);
+    await tester.tap(find.text('File'));
+    await tester.pumpAndSettle();
+
+    await click(tester, point);
+    await tester.pumpAndSettle();
+    expect(find.text('New'), findsNothing);
+    expect(windowTitle, savedTitle);
+
+    await click(tester, point);
+    await tester.pump();
+    expect(windowTitle, unsavedTitle);
+  });
+
+  group('New with unsaved changes', () {
+    Future<void> chooseNew(WidgetTester tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New'));
+      await tester.pumpAndSettle();
+    }
+
+    DrawingCanvas canvas(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas));
+
+    testWidgets('offers Save, Don\'t Save and Cancel', (tester) async {
+      await chooseNew(tester);
+      expect(find.text('Save changes first?'), findsOneWidget);
+      for (final choice in ['Save', 'Don\'t Save', 'Cancel']) {
+        expect(find.widgetWithText(TextButton, choice), findsOneWidget);
+      }
+    });
+
+    testWidgets('Cancel keeps the drawing', (tester) async {
+      await chooseNew(tester);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(canvas(tester).editor.molecule.atoms, hasLength(1));
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('Don\'t Save starts a new drawing', (tester) async {
+      await chooseNew(tester);
+      await tester.tap(find.text('Don\'t Save'));
+      await tester.pumpAndSettle();
+      expect(canvas(tester).editor.molecule.atoms, isEmpty);
+      expect(windowTitle, savedTitle);
+    });
+  });
+
+  testWidgets('the click that activates the window draws nothing', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    final centre = tester.getCenter(find.byType(DrawingCanvas));
+    final binding = tester.binding;
+
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await click(tester, centre);
+    await tester.pump();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await click(tester, centre);
+    await tester.pump();
+
+    expect(windowTitle, savedTitle);
+  });
+
+  testWidgets('a lost mouse release does not block drawing', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    final centre = tester.getCenter(find.byType(DrawingCanvas));
+    const mouse = PointerDeviceKind.mouse;
+    await tester.sendEventToBinding(
+      PointerAddedEvent(device: 7, kind: mouse, position: centre),
+    );
+
+    // This press is never released, as when a file dialog closes on a
+    // double-click.
+    await tester.sendEventToBinding(
+      PointerDownEvent(
+        pointer: 1,
+        device: 7,
+        kind: mouse,
+        buttons: kPrimaryMouseButton,
+        position: centre,
+      ),
+    );
+    final elsewhere = centre + const Offset(100, 0);
+    await tester.sendEventToBinding(
+      PointerDownEvent(
+        pointer: 2,
+        device: 7,
+        kind: mouse,
+        buttons: kPrimaryMouseButton,
+        position: elsewhere,
+      ),
+    );
+    await tester.sendEventToBinding(
+      PointerUpEvent(pointer: 2, device: 7, kind: mouse, position: elsewhere),
+    );
+    await tester.pump(kDoubleTapTimeout);
+
+    expect(windowTitle, unsavedTitle);
+  });
+
+  group('the session', () {
+    final methane = Document(
+      molecule: Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))}),
+    );
+
+    Session methaneFile({required int historyIndex}) => Session(
+      history: [Document(), methane],
+      historyIndex: historyIndex,
+      savedIndex: 1,
+      path: r'C:\drawings\methane.chemkova',
+      importedFrom: null,
+      baseName: 'methane',
+      warningDisplay: WarningDisplay.off,
+    );
+
+    testWidgets('is saved shortly after each change', (tester) async {
+      final store = MemorySessionStore();
+      await tester.pumpWidget(ChemKovaApp(sessionStore: store));
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await tester.pump(const Duration(seconds: 1));
+      expect(store.saved, isEmpty);
+      await click(tester, centre);
+      await tester.pump(const Duration(seconds: 1));
+
+      final session = store.saved.single;
+      expect(session.history, hasLength(2));
+      expect(session.historyIndex, 1);
+      expect(session.savedIndex, 0);
+      expect(session.history[1].molecule.atoms, hasLength(1));
+    });
+
+    testWidgets('says when it can\'t be saved, until it can again', (
+      tester,
+    ) async {
+      final store = MemorySessionStore()..failing = true;
+      await tester.pumpWidget(ChemKovaApp(sessionStore: store));
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(
+        find.textContaining('can\'t save the current session'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(': Access is denied.'), findsOneWidget);
+
+      store.failing = false;
+      await tester.pump(const Duration(seconds: 5));
+      expect(
+        find.textContaining('can\'t save the current session'),
+        findsNothing,
+      );
+      expect(store.saved.single.history, hasLength(2));
+    });
+
+    /// Closes the window as its close button would, and returns whether it
+    /// closed, after answering the question it asks with [answer], if any.
+    Future<bool> closeWindow(WidgetTester tester, {String? answer}) async {
+      final response = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      if (answer != null) {
+        await tester.tap(find.text(answer));
+        await tester.pumpAndSettle();
+      }
+      return await response == AppExitResponse.exit;
+    }
+
+    const question = 'Save changes before closing?';
+
+    testWidgets('closes without asking while it keeps unsaved changes', (
+      tester,
+    ) async {
+      final store = MemorySessionStore();
+      await tester.pumpWidget(ChemKovaApp(sessionStore: store));
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+      expect(await closeWindow(tester), isTrue);
+      expect(find.text(question), findsNothing);
+      expect(store.saved.last.history, hasLength(2));
+      expect(store.markedOutOfDate, isFalse);
+    });
+
+    testWidgets('closes without asking when nothing is unsaved', (
+      tester,
+    ) async {
+      final store = MemorySessionStore()..failing = true;
+      await tester.pumpWidget(ChemKovaApp(sessionStore: store));
+
+      expect(await closeWindow(tester), isTrue);
+      expect(find.text(question), findsNothing);
+    });
+
+    testWidgets('asks to save on closing when it can\'t be saved', (
+      tester,
+    ) async {
+      final store = MemorySessionStore()..failing = true;
+      await tester.pumpWidget(ChemKovaApp(sessionStore: store));
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(await closeWindow(tester, answer: 'Cancel'), isFalse);
+      expect(find.text(question), findsNothing);
+      expect(windowTitle, unsavedTitle);
+
+      expect(store.markedOutOfDate, isFalse);
+
+      expect(await closeWindow(tester, answer: 'Don\'t Save'), isTrue);
+      expect(store.markedOutOfDate, isTrue);
+    });
+
+    testWidgets('asks to save on closing without a session store', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+      final response = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsOneWidget);
+      expect(find.textContaining('doesn\'t keep sessions'), findsOneWidget);
+
+      // Closing again while it asks doesn't ask twice.
+      final again = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text(question), findsOneWidget);
+
+      await tester.tap(find.text('Don\'t Save'));
+      await tester.pumpAndSettle();
+      expect(await response, AppExitResponse.exit);
+      expect(await again, AppExitResponse.exit);
+    });
+
+    group('with Ask About Unsaved Changes When Closing', () {
+      const askOnClosing = Settings(askAboutUnsavedChangesWhenClosing: true);
+
+      testWidgets('the File menu turns it on and saves it', (tester) async {
+        final settings = MemorySettingsStore();
+        await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
+
+        await tester.tap(find.text('File'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ask About Unsaved Changes When Closing'));
+        await tester.pumpAndSettle();
+
+        expect(settings.settings, askOnClosing);
+      });
+
+      testWidgets('asks although the session keeps the changes', (
+        tester,
+      ) async {
+        final store = MemorySessionStore();
+        await tester.pumpWidget(
+          ChemKovaApp(sessionStore: store, settings: askOnClosing),
+        );
+        await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+        final response = tester.binding.handleRequestAppExit();
+        await tester.pumpAndSettle();
+        expect(find.text(question), findsOneWidget);
+        expect(find.textContaining('can\'t reopen'), findsNothing);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(await response, AppExitResponse.cancel);
+        expect(store.markedOutOfDate, isFalse);
+      });
+
+      testWidgets('Don\'t Save reopens the drawing as last saved', (
+        tester,
+      ) async {
+        final store = MemorySessionStore();
+        await tester.pumpWidget(
+          ChemKovaApp(
+            session: methaneFile(historyIndex: 1),
+            sessionStore: store,
+            settings: askOnClosing,
+          ),
+        );
+        await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+        expect(await closeWindow(tester, answer: 'Don\'t Save'), isTrue);
+        final session = store.saved.last;
+        expect(session.history, hasLength(2));
+        expect(session.history.last, same(methane));
+        expect(session.historyIndex, 1);
+        expect(session.savedIndex, 1);
+        expect(session.path, r'C:\drawings\methane.chemkova');
+        expect(store.markedOutOfDate, isFalse);
+      });
+
+      testWidgets('closes without asking when nothing is unsaved', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          ChemKovaApp(
+            sessionStore: MemorySessionStore(),
+            settings: askOnClosing,
+          ),
+        );
+
+        expect(await closeWindow(tester), isTrue);
+        expect(find.text(question), findsNothing);
+      });
+
+      testWidgets('counts when another window turned it on', (tester) async {
+        final settings = MemorySettingsStore();
+        await tester.pumpWidget(
+          ChemKovaApp(
+            sessionStore: MemorySessionStore(),
+            settingsStore: settings,
+          ),
+        );
+        await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+        settings.settings = askOnClosing;
+
+        expect(await closeWindow(tester, answer: 'Cancel'), isFalse);
+      });
+
+      testWidgets('the File menu shows a change from another window', (
+        tester,
+      ) async {
+        final settings = MemorySettingsStore();
+        await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
+        settings.settings = askOnClosing;
+
+        await tester.tap(find.text('File'));
+        await tester.pumpAndSettle();
+
+        final checkbox = tester.widget<CheckboxMenuButton>(
+          find.widgetWithText(
+            CheckboxMenuButton,
+            'Ask About Unsaved Changes When Closing',
+          ),
+        );
+        expect(checkbox.value, isTrue);
+      });
+    });
+
+    testWidgets('reopens with its file, unsaved changes and history', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ChemKovaApp(session: methaneFile(historyIndex: 0)),
+      );
+
+      expect(windowTitle, '*methane.chemkova - ChemKova');
+      expect(find.text('Warnings are deactivated.'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.redo));
+      await tester.pump();
+      expect(windowTitle, 'methane.chemkova - ChemKova');
+    });
+
+    testWidgets('a session that couldn\'t be read is explained', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const ChemKovaApp(restoreError: 'Couldn\'t reopen the last drawing'),
+      );
+      await tester.pump();
+
+      expect(find.text('Couldn\'t reopen the last drawing'), findsOneWidget);
+    });
+  });
+
+  group('rings', () {
+    Molecule moleculeOf(WidgetTester tester) => tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor
+        .molecule;
+
+    int doubleBonds(Molecule molecule) => molecule.bonds.values
+        .where((bond) => bond.order == BondOrder.double)
+        .length;
+
+    testWidgets('clicking a ring in the panel places it on the canvas', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+
+      final molecule = moleculeOf(tester);
+      expect(molecule.atoms, hasLength(6));
+      expect(doubleBonds(molecule), 3);
+      expect(windowTitle, unsavedTitle);
+    });
+
+    testWidgets('clicking a conformation places it on the canvas', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.ensureVisible(find.byTooltip('Cyclohexane, chair'));
+      await tester.tap(find.byTooltip('Cyclohexane, chair'));
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(6));
+
+      await tester.tap(find.text('Conformations'));
+      await tester.pump();
+      expect(find.byTooltip('Cyclohexane, boat'), findsNothing);
+      expect(find.byType(RingPicture), findsNWidgets(12));
+    });
+
+    testWidgets('a ring dragged onto the canvas is placed where it drops', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Cyclopentane')),
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await gesture.moveTo(centre);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+
+      await gesture.up();
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(5));
+    });
+
+    testWidgets('a click inside a ring opens its popup to rotate bonds', (
+      tester,
+    ) async {
+      Set<int> doubles() => {
+        for (final MapEntry(key: id, value: bond) in moleculeOf(
+          tester,
+        ).bonds.entries)
+          if (bond.order == BondOrder.double) id,
+      };
+
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      final before = doubles();
+
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      expect(moleculeOf(tester).atoms, hasLength(6));
+      await tester.tap(find.text('Rotate Double Bonds'));
+      await tester.pump();
+      expect(doubles(), hasLength(3));
+      expect(doubles(), isNot(before));
+      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+    });
+
+    testWidgets('the ring popup saturates, unsaturates and deletes', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+
+      expect(find.text('Unsaturated'), findsNothing);
+      await tester.tap(find.text('Saturated'));
+      await tester.pump();
+      expect(doubleBonds(moleculeOf(tester)), 0);
+      expect(find.text('Saturated'), findsNothing);
+      expect(find.text('Rotate Double Bonds'), findsNothing);
+      await tester.tap(find.text('Unsaturated'));
+      await tester.pump();
+      expect(doubleBonds(moleculeOf(tester)), 3);
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+      expect(find.text('Saturated'), findsNothing);
+    });
+
+    testWidgets('Delete deletes the ring whose popup is open', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+      expect(find.text('Rotate Double Bonds'), findsNothing);
+    });
+
+    testWidgets('the wheel turns a ring dragged from the panel', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byTooltip('Cyclopentane')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await gesture.moveTo(centre);
+      await tester.pump();
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: centre, scrollDelta: const Offset(0, 20)),
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      // Unturned, the ring stands on a flat bottom edge of two atoms.
+      final ys = [
+        for (final atom in moleculeOf(tester).atoms.values) atom.position.y,
+      ];
+      final lowest = ys.reduce((a, b) => a < b ? a : b);
+      expect(ys, hasLength(5));
+      expect(ys.where((y) => (y - lowest).abs() < 1e-6), hasLength(1));
+    });
+
+    testWidgets('a double click inside a ring leaves its popup open', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.byTooltip('Benzene'));
+      await tester.pump();
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await tester.tapAt(centre);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(centre);
+      await tester.pump(kDoubleTapTimeout);
+
+      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+      expect(moleculeOf(tester).atoms, hasLength(6));
+    });
+
+    testWidgets('the wheel turns a ring while its key is held', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.digit5);
+      await tester.pump();
+      final placed = moleculeOf(tester).atoms.values.first.position;
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: centre + const Offset(1, 1),
+          scrollDelta: const Offset(0, 20),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.digit5);
+      final turned = moleculeOf(tester).atoms.values.first.position;
+      expect(moleculeOf(tester).atoms, hasLength(5));
+      expect(turned.x != placed.x || turned.y != placed.y, isTrue);
+    });
+
+    testWidgets('a held number key moves its ring with the pointer', (
+      tester,
+    ) async {
+      double centreX() {
+        final atoms = moleculeOf(tester).atoms.values;
+        return atoms.map((atom) => atom.position.x).reduce((a, b) => a + b) /
+            atoms.length;
+      }
+
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      final placedAt = centreX();
+      await mouse.moveTo(centre + const Offset(100, 1));
+      await tester.pump();
+      final movedTo = centreX();
+      expect(movedTo, greaterThan(placedAt));
+      expect(moleculeOf(tester).atoms, hasLength(6));
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.digit6);
+      await mouse.moveTo(centre + const Offset(-100, 1));
+      await tester.pump();
+      expect(centreX(), movedTo);
+
+      await tester.tap(find.byTooltip('Undo (Ctrl+Z)'));
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, isEmpty);
+    });
+
+    testWidgets('a number key over the canvas places a ring, again switches', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(6));
+      expect(doubleBonds(moleculeOf(tester)), 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      expect(moleculeOf(tester).atoms, hasLength(6));
+      expect(doubleBonds(moleculeOf(tester)), 3);
+    });
+  });
+
+  group('templates panel', () {
+    testWidgets('the arrow next to Rings closes and opens them', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.text('Rings'));
+      await tester.pump();
+      expect(find.byTooltip('Benzene'), findsNothing);
+      expect(find.byType(RingPicture), findsNWidgets(14));
+
+      await tester.tap(find.text('Rings'));
+      await tester.pump();
+      expect(find.byType(RingPicture), findsNWidgets(26));
+    });
+
+    Rect panel(WidgetTester tester) =>
+        tester.getRect(find.byType(TemplatePanel));
+
+    testWidgets('starts on the right of the canvas', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      expect(
+        panel(tester).left,
+        greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).right),
+      );
+      expect(find.text('Templates'), findsOneWidget);
+      expect(find.text('Rings'), findsOneWidget);
+      expect(find.text('Conformations'), findsOneWidget);
+      expect(find.byType(RingPicture), findsNWidgets(26));
+      expect(
+        find.byTooltip('Cyclohexane, chair, mirrored, bold front'),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Cyclohexane, boat, mirrored'), findsNothing);
+    });
+
+    testWidgets('dragging its heading docks it to another edge', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Templates')),
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      final canvas = tester.getRect(find.byType(DrawingCanvas));
+      await gesture.moveTo(Offset(canvas.left + 10, canvas.center.dy));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        panel(tester).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).left),
+      );
+    });
+
+    testWidgets('dropping its heading in the middle leaves it where it was', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final before = panel(tester);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Templates')),
+      );
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(panel(tester), before);
+    });
+
+    testWidgets('View → Templates Panel moves it without dragging', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Templates Panel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bottom'));
+      await tester.pumpAndSettle();
+
+      expect(
+        panel(tester).top,
+        greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).bottom),
+      );
+    });
+  });
+
+  group('zoom and moving the view', () {
+    const zoomIn = 'Zoom In (Ctrl+Plus or Ctrl+Wheel Up)';
+    const zoomOut = 'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)';
+
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    testWidgets('starts at 200%, and − and + step the zoom', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      expect(find.text('200%'), findsOneWidget);
+
+      await tester.tap(find.byTooltip(zoomIn));
+      await tester.pump();
+      expect(find.text('300%'), findsOneWidget);
+
+      await tester.tap(find.byTooltip(zoomOut));
+      await tester.tap(find.byTooltip(zoomOut));
+      await tester.pump();
+      expect(find.text('150%'), findsOneWidget);
+    });
+
+    testWidgets('drawing still works at another zoom', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.byTooltip(zoomIn));
+      await tester.pump();
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await click(tester, centre);
+      await tester.pump();
+
+      final editor = editorOf(tester);
+      final atom = editor.molecule.atoms.values.single;
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final screen = editor.view.toScreen(modelToPage(atom.position));
+      expect(screen.x, closeTo((centre - origin).dx, 1e-6));
+      expect(screen.y, closeTo((centre - origin).dy, 1e-6));
+    });
+
+    testWidgets('Ctrl and the wheel zoom around the pointer', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final pointer = tester.getCenter(find.byType(DrawingCanvas));
+      final local = Point2((pointer - origin).dx, (pointer - origin).dy);
+      final page = editor.view.toPage(local);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: pointer,
+          scrollDelta: const Offset(0, -100),
+        ),
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      expect(editor.view.zoom, closeTo(2.4, 1e-9));
+      final after = editor.view.toPage(local);
+      expect(after.x, closeTo(page.x, 1e-9));
+      expect(after.y, closeTo(page.y, 1e-9));
+    });
+
+    testWidgets('the wheel scrolls the view, and the middle button drags it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      await tester.sendEventToBinding(
+        PointerScrollEvent(position: centre, scrollDelta: const Offset(0, 80)),
+      );
+      await tester.pump();
+      expect(
+        editor.view.origin.y,
+        closeTo(80 / editor.view.pixelsPerPoint, 1e-9),
+      );
+      expect(editor.molecule.atoms, isEmpty);
+
+      final gesture = await tester.startGesture(
+        centre,
+        kind: PointerDeviceKind.mouse,
+        buttons: kMiddleMouseButton,
+      );
+      await gesture.moveBy(const Offset(40, 80));
+      await gesture.up();
+      await tester.pump();
+      expect(
+        editor.view.origin.x,
+        closeTo(-40 / editor.view.pixelsPerPoint, 1e-9),
+      );
+      expect(editor.view.origin.y, closeTo(0, 1e-9));
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    testWidgets('Focus on Drawing brings a drawing back that was moved away', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await tester.pump();
+      editor.view = const CanvasView(origin: Point2(5000, 5000));
+
+      await tester.tap(find.text('Focus on Drawing'));
+      await tester.pump();
+
+      final canvas = tester.getRect(find.byType(DrawingCanvas));
+      final atom = editor.view.toScreen(
+        modelToPage(editor.molecule.atoms.values.single.position),
+      );
+      // The label, CH₄, is centred, and the atom sits on its C.
+      expect(atom.x, closeTo(canvas.width / 2, 30));
+      expect(atom.y, closeTo(canvas.height / 2, 30));
+      expect(find.text('200%'), findsOneWidget);
+    });
+
+    testWidgets('Ctrl and + or − zoom too', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.minus);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.text('150%'), findsOneWidget);
+    });
+  });
+
+  group('selection', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    /// Ethane in the middle of the canvas, and the canvas's middle.
+    Future<Offset> drawEthane(WidgetTester tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      return centre;
+    }
+
+    testWidgets('a drag from empty space selects, and its trash can deletes', (
+      tester,
+    ) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+
+      final gesture = await tester.startGesture(centre - const Offset(60, 120));
+      await gesture.moveBy(const Offset(20, 20));
+      await gesture.moveTo(centre + const Offset(120, 60));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(editor.selectedAtomIds, {0, 1});
+      expect(editor.molecule.atoms, hasLength(2));
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(editor.molecule.atoms, isEmpty);
+      expect(find.byTooltip('Delete'), findsNothing);
+    });
+
+    testWidgets('Ctrl+A selects everything, and Esc clears it', (tester) async {
+      await drawEthane(tester);
+      final editor = editorOf(tester);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(editor.selectedAtomIds, {0, 1});
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
+    /// What the stand-in for the Windows runner's clipboard holds.
+    Map<Object?, Object?>? clipboard;
+
+    void mockClipboard() {
+      clipboard = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(clipboardChannel, (call) async {
+            if (call.method == 'copyImage') {
+              clipboard = call.arguments as Map<Object?, Object?>;
+            }
+            if (call.method == 'readDrawing') return clipboard?['drawing'];
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(clipboardChannel, null),
+      );
+    }
+
+    /// Drawing the PNG and reading the clipboard take real time, which
+    /// pumping doesn't give, and the code around them only runs while
+    /// pumping.
+    Future<void> waitFor(
+      WidgetTester tester,
+      bool Function() done, {
+      int tries = 100,
+    }) async {
+      for (var i = 0; i < tries && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Copy, then Paste on empty canvas, adds a selected copy', (
+      tester,
+    ) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+      mockClipboard();
+      // Through the keys, so the canvas shows the selection's popup.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      await tester.tap(find.text('Copy'));
+      await waitFor(tester, () => clipboard != null);
+      expect(clipboard!['emf'], isNotNull);
+      expect(clipboard!['png'], isNotNull);
+      final paste = centre + const Offset(0, 150);
+      await tester.tapAt(
+        paste,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      final button = find.widgetWithText(TextButton, 'Paste');
+      await waitFor(
+        tester,
+        () => tester.widget<TextButton>(button).onPressed != null,
+      );
+      await tester.tap(button);
+      await waitFor(tester, () => editor.molecule.atoms.length == 4);
+
+      expect(editor.molecule.atoms, hasLength(4));
+      expect(editor.molecule.bonds, hasLength(2));
+      expect(editor.selectedAtomIds, {2, 3});
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('Ctrl+X cuts the selection, Ctrl+V pastes it back', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+      final editor = editorOf(tester);
+      mockClipboard();
+      // Through the keys, so the canvas shows the selection's popup.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await waitFor(tester, () => editor.molecule.atoms.isEmpty);
+      expect(editor.molecule.atoms, isEmpty);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await waitFor(tester, () => editor.molecule.atoms.isNotEmpty);
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.selectedAtomIds, hasLength(2));
+    });
+
+    testWidgets('Paste is greyed out without a copied drawing', (tester) async {
+      final centre = await drawEthane(tester);
+      mockClipboard();
+      await tester.tapAt(
+        centre + const Offset(0, 150),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await waitFor(tester, () => false, tries: 10);
+      final button = find.widgetWithText(TextButton, 'Paste');
+      expect(tester.widget<TextButton>(button).onPressed, isNull);
+    });
+
+    testWidgets('a click away clears it without drawing', (tester) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+      editor.selectAll();
+      await tester.pump();
+
+      await click(tester, centre + const Offset(150, 80));
+      await tester.pumpAndSettle();
+
+      expect(editor.selectedAtomIds, isEmpty);
+      expect(editor.molecule.atoms, hasLength(2));
+    });
+  });
+
+  group('texts', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    StyledTextController fieldController(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField)).controller!
+            as StyledTextController;
+
+    Future<void> hoverOver(WidgetTester tester, Offset position) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(position);
+      await tester.pump();
+    }
+
+    testWidgets('T starts a text at the pointer, and a click away keeps it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await hoverOver(tester, centre);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'K2CO3');
+      await tester.pump();
+      await click(tester, centre + const Offset(0, 150));
+      await tester.pumpAndSettle();
+
+      final editor = editorOf(tester);
+      expect(find.byType(TextField), findsNothing);
+      final text = editor.document.texts.values.single;
+      expect(text.text, 'K2CO3');
+      expect(
+        [for (final run in text.runs) run.script],
+        [
+          TextScript.normal,
+          TextScript.subscript,
+          TextScript.normal,
+          TextScript.subscript,
+        ],
+      );
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    testWidgets('Text in the popup of empty canvas starts one there', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await tester.tapAt(
+        centre,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+
+      await tester.tap(find.widgetWithText(TextButton, 'Text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '1');
+      // With nothing selected, it's for what's typed next, until the caret
+      // moves.
+      await tester.tap(find.widgetWithText(TextButton, 'Bold'));
+      await tester.pump();
+      expect(fieldController(tester).isBold, isTrue);
+      fieldController(tester).selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 1,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Bold'));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      final text = editorOf(tester).document.texts.values.single;
+      expect(text.runs.single.bold, isTrue);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('Shift+Enter starts a new line, and Esc undoes the typing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(centre);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'DMF');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(fieldController(tester).text, 'DMF\n');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final editor = editorOf(tester);
+      expect(editor.document.texts.values.single.text, 'DMF\n');
+
+      // Off the text and back, so the canvas hears the pointer again.
+      await mouse.moveTo(centre + const Offset(0, 200));
+      await mouse.moveTo(centre);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'THF');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(editor.document.texts.values.single.text, 'DMF\n');
+    });
+
+    test('a style chosen for what\'s typed next lasts until the word ends', () {
+      final controller = StyledTextController();
+      addTearDown(controller.dispose);
+      void type(String text) => controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+
+      type('Na+');
+      controller.toggleScript(TextScript.superscript);
+      type('Na+-');
+      expect(controller.styled.styles.last.script, TextScript.normal);
+      type('Na+- ');
+      type('Na+- CH2');
+
+      expect(controller.styled.styles.last.script, TextScript.subscript);
+    });
+
+    testWidgets('Ctrl+# and Ctrl++ make the selection a subscript and a '
+        'superscript', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await hoverOver(tester, centre);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'ab');
+      final controller = fieldController(tester);
+
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 1,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.numberSign,
+        physicalKey: PhysicalKeyboardKey.backslash,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.hasScript(TextScript.subscript), isTrue);
+
+      controller.selection = const TextSelection(
+        baseOffset: 1,
+        extentOffset: 2,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(
+        // As Windows reports the German + with Ctrl held.
+        LogicalKeyboardKey.equal,
+        physicalKey: PhysicalKeyboardKey.bracketRight,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.hasScript(TextScript.superscript), isTrue);
+      expect(controller.text, 'ab');
+    });
+
+    testWidgets('a click on a text edits it, and its trash can deletes it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      final page = editor.view.toPage(
+        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
+      );
+      editor.setText(null, page, const [TextRun('DMF')]);
+      await tester.pump();
+
+      await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
+      await tester.pumpAndSettle();
+      expect(fieldController(tester).text, 'DMF');
+
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+      expect(editor.document.texts, isEmpty);
+      expect(editor.molecule.atoms, isEmpty);
+    });
+  });
+
+  group('arrows', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    testWidgets('one from the Templates panel goes in the middle, and a click '
+        'on it offers its kinds', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+
+      // Below the rings and conformations, off a small window's panel.
+      await tester.ensureVisible(find.byTooltip('Reaction arrow'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Reaction arrow'));
+      await tester.pump();
+      final editor = editorOf(tester);
+      expect(editor.document.arrows, hasLength(1));
+
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Equilibrium'));
+      await tester.pumpAndSettle();
+
+      expect(editor.document.arrows.values.single.kind, ArrowKind.equilibrium);
+      expect(editor.molecule.atoms, isEmpty);
+      expect(find.widgetWithText(TextButton, 'Equilibrium'), findsNothing);
+    });
+
+    testWidgets('its popup\'s trash can deletes it', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      // Below the rings and conformations, off a small window's panel.
+      await tester.ensureVisible(find.byTooltip('Resonance arrow'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Resonance arrow'));
+      await tester.pump();
+
+      await tester.tapAt(
+        centre,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+
+      expect(editorOf(tester).document.isEmpty, isTrue);
+    });
+  });
+}

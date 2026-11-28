@@ -1,6 +1,6 @@
 # Roadmap
 
-Features planned for Covalence, roughly in order. Move items between sections as priorities change, and tick them off when they're done, moving them to that day's group in Done.
+Features planned for ChemKova, roughly in order. Move items between sections as priorities change, and tick them off when they're done, moving them to that day's group in Done.
 
 ## Now
 
@@ -33,7 +33,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Haworth projections: furanose and pyranose rings as templates, lying flat with a bold front edge and perspective bonds beside it, the ring oxygen at the back right, and substituents as straight lines up or down. SMILES reads the stereo from up and down: α or β at the anomeric carbon from its OH, and an unknown anomer for a wavy bond there. Uses the bold and perspective bonds
 - [ ] Fischer projections: carbon chains drawn as crossing lines, as in ChemSketch's Carbohydrates templates, with D- and L-sugars as templates. SMILES reads the stereo from the convention that horizontal bonds point towards the viewer and vertical ones away
 - [ ] Marking which atoms Haworth and Fischer stereo applies to, instead of guessing from the drawing, since a quaternary carbon drawn at right angles or a flat ring with vertical substituents can look like a projection without being one, and one drawing can mix projections with wedges:
-  - Templates mark their atoms, the mark is saved in `.covalence` files, and SMILES reads only marked atoms by the projection's convention; all others keep being read from wedges
+  - Templates mark their atoms, the mark is saved in `.chemkova` files, and SMILES reads only marked atoms by the projection's convention; all others keep being read from wedges
   - Users can mark and unmark hand-drawn or opened structures, from the ring's popup (Read as Haworth Projection) and a carbon's popup (Read as Fischer Projection)
   - Marks stay when atoms are dragged, but a marked projection that no longer fits, such as a Fischer centre whose bonds aren't at right angles any more or a wedge inside a Haworth ring, gets a warning with the reason, as ignored wedges do
   - Possibly a quiet hint for structures that look like an unmarked projection, offering to mark them, if it turns out to help
@@ -45,7 +45,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Show each ring template's key, 3 to 8, when hovering over it in the Templates panel, so the shortcuts are easy to discover
 - [ ] Restructure the Templates panel along the top or bottom of the window, so opening or closing a section moves the others around less
 - [ ] Rework the popup menus so they keep their shape instead of changing as options come and go, such as the ring popup offering only what the ring isn't yet, and try symbols for their commands, alongside or in place of text
-- [ ] A new drawing shouldn't be called "Untitled.covalence" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
+- [ ] A new drawing shouldn't be called "Untitled.chemkova" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
 - [ ] Selectable warning texts, so users can copy them somewhere else, for example to look them up
 
 ### Files and export
@@ -70,9 +70,9 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Two-finger rotation on touch screens to turn a template while placing it, as the mouse wheel does with a number key held or while dragging, and a selection the same way, as the wheel turns it
 - [ ] Platforms beyond Windows
 - [ ] Windows installer
-- [ ] Machine-wide default for Ask About Unsaved Changes When Closing (registry under `HKEY_LOCAL_MACHINE\Software\Covalence`), so IT can turn it on for lab PCs that wipe the user's profile, and with it the per-user setting, at logout
+- [ ] Machine-wide default for Ask About Unsaved Changes When Closing (registry under `HKEY_LOCAL_MACHINE\Software\ChemKova`), so IT can turn it on for lab PCs that wipe the user's profile, and with it the per-user setting, at logout
 - [ ] Review the licenses of the third-party libraries in Flutter's engine before the first release
-- [ ] Choose a license for Covalence
+- [ ] Choose a license for ChemKova
 
 ## Known limitations
 
@@ -80,7 +80,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.
 - While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".
 - The session is saved 0.3 s after each change, so a crash in that moment loses the last change. On platforms other than Windows, macOS and Linux it isn't saved at all, because finding the folder for it needs a plugin there.
-- After closing several Covalence windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
+- After closing several ChemKova windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Export As → Copy image only works on Windows so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, SVG and PNG on Linux, and PNG on mobile and the web, since EMF is Windows-only.
@@ -96,7 +96,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Dragging the charge of a selected atom clears the selection, because charges don't count as part of it.
 - The selection's box, and with it where its handle and popup go, is estimated from label sizes like hit testing, and leaves charges out.
 - The gap where bonds cross is as wide as the front bond at its widest, so a wedge in front leaves the gap its wide end needs all along.
-- Copying a selection carries the structure and a picture only on Windows so far. Every platform's clipboard takes PNG, which Covalence already makes in shared Dart code, but Flutter's clipboard only takes text, so each platform's runner needs a few lines of native code to put the PNG and Covalence's own format there, as `windows/runner/clipboard_image.cpp` does. Until then, a copy goes on as plain text, which only Covalence can paste.
+- Copying a selection carries the structure and a picture only on Windows so far. Every platform's clipboard takes PNG, which ChemKova already makes in shared Dart code, but Flutter's clipboard only takes text, so each platform's runner needs a few lines of native code to put the PNG and ChemKova's own format there, as `windows/runner/clipboard_image.cpp` does. Until then, a copy goes on as plain text, which only ChemKova can paste.
 - Atoms pasted onto atoms don't merge with them, unlike a dragged selection that's dropped; dragging the pasted copy a little merges it.
 - Hit distances and the selection's handle are sized on the page, so they shrink on screen when zoomed out and grow when zoomed in; at small zooms, atoms and bonds are harder to hit.
 - Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
@@ -106,7 +106,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright when a selection turns, so only their places move, and a selection of texts alone has no rotation handle.
 - Molfile and SMILES exports leave texts and arrows out.
-- Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since Covalence can't tell how it reads backwards; it only ends at its atom.
+- Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
 - Ac, Pr and Ts typed in lower case, as ac, are still read as the elements.
 - Reading a molfile turns superatoms back into labels only for end groups; links in a chain, such as CO₂, keep their atoms.
 - Groups with fused rings, such as Fmoc or adamantyl, aren't known yet, because the group layout draws only separate rings.
@@ -132,11 +132,11 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Expand Label in the atom's popup draws a group as its atoms, in one undo step; groups are laid out clear of other atoms, here and in molfile exports, and what comes after a link in a chain moves on to make room
 - [x] Stereo warnings check the structure with known groups expanded, as SMILES does, so a Me label and a drawn CH₃ count as identical neighbours
 - [x] The warning for wedges and hashes that contradict each other says IUPAC recommends against drawing them like this, with a link to IUPAC's 2006 recommendations on drawing stereochemistry
-- [x] Arrows from the Templates panel: reaction, equilibrium, resonance and retrosynthesis, dragged onto the canvas or clicked for one to the right of the drawing. Dragging an arrow moves it, and dragging the round handle on one of its ends stretches and turns it in 15° steps; a click opens a popup with the four kinds and the trash can. Arrows are selected, moved, turned, copied and exported with the rest, and saved in `.covalence` version 4
+- [x] Arrows from the Templates panel: reaction, equilibrium, resonance and retrosynthesis, dragged onto the canvas or clicked for one to the right of the drawing. Dragging an arrow moves it, and dragging the round handle on one of its ends stretches and turns it in 15° steps; a click opens a popup with the four kinds and the trash can. Arrows are selected, moved, turned, copied and exported with the rest, and saved in `.chemkova` version 4
 - [x] Common groups such as Me, OMe, CO₂Me, COOH, NO₂, Boc or OTBS are recognised in labels: written the other way round when their bond comes from the right (MeO, MeO₂C, HOOC, O₂N), without a warning unless they have too many bonds, and expanded into their atoms in SMILES and molfile exports, so the exported structure is the one drawn
 - [x] The mouse wheel turns an arrow in 15° steps while it's dragged from the Templates panel, as it does a ring, and around its middle when the pointer is over a placed one
 - [x] Show Drawing in the canvas's upper right corner is now called Focus on Drawing
-- [x] Text objects for reagents, conditions and compound numbers, with several centred lines: T at the pointer or Text in the popup of empty canvas starts one, and a click edits it. Formulas are formatted as typed, as in K₂CO₃, Pd(PPh₃)₄ or Cu²⁺, and Bold, Subscript and Superscript in the text's popup or Ctrl+B, Ctrl+# and Ctrl++ change them. Enter applies a text and Esc leaves it as it was, as for labels, and Shift+Enter starts a new line; the pointer shows that a text can be dragged. Texts are dragged, selected, copied, deleted and exported with the drawing, and saved in `.covalence` version 3
+- [x] Text objects for reagents, conditions and compound numbers, with several centred lines: T at the pointer or Text in the popup of empty canvas starts one, and a click edits it. Formulas are formatted as typed, as in K₂CO₃, Pd(PPh₃)₄ or Cu²⁺, and Bold, Subscript and Superscript in the text's popup or Ctrl+B, Ctrl+# and Ctrl++ change them. Enter applies a text and Esc leaves it as it was, as for labels, and Shift+Enter starts a new line; the pointer shows that a text can be dragged. Texts are dragged, selected, copied, deleted and exported with the drawing, and saved in `.chemkova` version 3
 
 ### Tuesday, 24 November 2026
 
@@ -150,7 +150,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] While a label is typed, hydrogen counts of 1 and 0 show as typed, such as BH₁ or NH₀
 - [x] Bonds snap to 15° steps instead of 30°, as in ChemDraw, both when drawn and when joining a dragged selection to the rest
 - [x] Save beside Don't Save and Cancel when New or Open would replace unsaved changes, in the same dialog as when closing
-- [x] Copy, cut and paste selections, within Covalence and between its windows: Copy and Cut in the selection's popup, Paste from holding or right-clicking empty canvas, and Ctrl+C, Ctrl+X and Ctrl+V; copies paste into Word and PowerPoint as pictures
+- [x] Copy, cut and paste selections, within ChemKova and between its windows: Copy and Cut in the selection's popup, Paste from holding or right-clicking empty canvas, and Ctrl+C, Ctrl+X and Ctrl+V; copies paste into Word and PowerPoint as pictures
 - [x] Element keys such as O or N change every selected atom at once, keeping their charges
 - [x] Bring to Front and Move to Back in the bond's popup, for a bond crossing others; otherwise the bond drawn later is in front
 - [x] 1,5-Cyclooctadiene template redrawn with both double bonds upright on the right, one behind the other, and mirrored too
@@ -192,10 +192,10 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Change elements with the keyboard: hover over an atom and press C, H, N, O, S, P, F or I, or B for Br and L for Cl
 - [x] File → Ask About Unsaved Changes When Closing, for people who'd rather decide themselves, and for computers that wipe the user's profile at logout and with it the session, such as university lab PCs
 - [x] A session file that can't be written, such as a read-only one, moves to a new file, and out-of-date sessions are never reopened
-- [x] Ask to save changes when the window is closed, but only if the session couldn't be saved or isn't kept on this platform, because otherwise Covalence reopens with them
+- [x] Ask to save changes when the window is closed, but only if the session couldn't be saved or isn't kept on this platform, because otherwise ChemKova reopens with them
 - [x] Say below the canvas when the session can't be saved, so unsaved changes would be lost on closing or in a crash
-- [x] Each running Covalence has a session of its own, so several windows don't overwrite each other's drawings
-- [x] Reopen as Covalence was closed: the drawing with unsaved changes and undo history, its file, the warnings setting, and the window's position, size and maximized state
+- [x] Each running ChemKova has a session of its own, so several windows don't overwrite each other's drawings
+- [x] Reopen as ChemKova was closed: the drawing with unsaved changes and undo history, its file, the warnings setting, and the window's position, size and maximized state
 - [x] Hydrogens on the side of the label away from the bonds (HO vs OH, H₃C vs CH₃); typed labels can put them first too, such as HO or H2N
 - [x] Light green highlight behind the atom or bond under the pointer
 
@@ -203,12 +203,12 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 - [x] Delete atoms, bonds and rings: hover and press Delete or Backspace, or use the red trash can in the popup that holding, double-clicking or right-clicking opens, or press Delete or Backspace while a bond's or ring's popup is open; bonds' popups also offer Single, Double and Triple
 - [x] Undo and redo: arrow buttons at the right of the menu bar, Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z
-- [x] File name in the window title, such as "*Untitled.covalence - Covalence", with * for unsaved changes
+- [x] File name in the window title, such as "*Untitled.chemkova - ChemKova", with * for unsaved changes
 - [x] Warn about hydrogens with more than one bond
 
 ### Saturday, 7 November 2026
 
-- [x] Format `packages/covalence_core` with the current Dart formatter
+- [x] Format `packages/chemkova_core` with the current Dart formatter
 - [x] Hovering over an unlabelled carbon shows its label with the hydrogens it implies, such as CH₂
 - [x] Holding on or double-clicking an atom makes its label editable, with the text selected so typing replaces it (for example C → O)
 - [x] Explain each warning in a panel at the bottom of the window, for users who don't see the problem at once or are new to chemistry
@@ -216,7 +216,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Warning bar at the bottom: the first or all warnings, or "Warnings are deactivated." (no red highlights); also View → Show Warnings
 - [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
 - [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
-- [x] File menu: open and save Covalence drawings (`.covalence`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts
+- [x] File menu: open and save ChemKova drawings (`.chemkova`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts
 - [x] App shell that opens straight onto a blank canvas
 - [x] Draw carbon skeletons: place atoms, extend chains, drag bonds in 30° steps, cycle bond orders
 - [x] Clicking anywhere on a label hits its atom

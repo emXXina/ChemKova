@@ -1,7 +1,7 @@
 .dart_tool/
 .pub-cache/
 build/
-packages/covalence_core/pubspec.lock
+packages/chemkova_core/pubspec.lock
 .venv/
 __pycache__/
 

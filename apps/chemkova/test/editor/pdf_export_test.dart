@@ -1,0 +1,116 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/pdf_export.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Every character is 6 points wide at full size.
+double widthOf(LabelSpan span) =>
+    span.text.length * 6 * spanFontSize(span) / 10;
+
+String textOf(Uint8List pdf) => latin1.decode(pdf);
+
+void main() {
+  test('has a cross-reference table that points at its objects', () {
+    final pdf = writePdf([
+      const LineOp(Point2(0, 0), Point2(14.4, 0)),
+    ], widthOf);
+    final text = textOf(pdf);
+
+    expect(text, startsWith('%PDF-1.4\n'));
+    expect(text, endsWith('%%EOF\n'));
+    final xref = int.parse(RegExp(r'startxref\n(\d+)\n').firstMatch(text)![1]!);
+    expect(text.substring(xref), startsWith('xref\n0 7\n'));
+    final offsets = RegExp(r'(\d{10}) 00000 n \n')
+        .allMatches(text)
+        .map((match) => int.parse(match[1]!))
+        .toList();
+    expect(offsets, hasLength(6));
+    for (final (i, offset) in offsets.indexed) {
+      expect(text.substring(offset), startsWith('${i + 1} 0 obj\n'));
+    }
+  });
+
+  test('gives the content stream its length in bytes', () {
+    final text = textOf(
+      writePdf([const LineOp(Point2(0, 0), Point2(14.4, 0))], widthOf),
+    );
+
+    final match = RegExp(r'/Length (\d+) >>\nstream\n').firstMatch(text)!;
+    final length = int.parse(match[1]!);
+    expect(text.substring(match.end + length), startsWith('\nendstream'));
+  });
+
+  test('crops the page to the drawing, with y pointing up', () {
+    final text = textOf(
+      writePdf([
+        const LineOp(Point2(0, 0), Point2(14.4, 0)),
+        const LineOp(Point2(0, 10), Point2(14.4, 10), width: 2),
+      ], widthOf),
+    );
+
+    // Out to the bold line's round caps and the thin line's top edge, with a
+    // 2 pt margin on every side, as in SVG exports.
+    expect(text, contains('/MediaBox [0 0 20.4 15.3]'));
+    // The thin line is 2.3 points below the top, 13 above the bottom.
+    expect(text, contains('0.6 w 3 13 m 17.4 13 l S'));
+    expect(text, contains('2 w 3 3 m 17.4 3 l S'));
+  });
+
+  test('centres the element symbol on the atom, in Helvetica', () {
+    final text = textOf(
+      writePdf([
+        const LabelOp(Point2(100, 50), [
+          LabelSpan('H'),
+          LabelSpan('2', subscript: true),
+          LabelSpan('N'),
+        ], leadIndex: 2),
+      ], widthOf),
+    );
+
+    expect(text, contains('/BaseFont /Helvetica'));
+    final spans = RegExp(r'/F1 ([\d.]+) Tf ([\d.]+) ([\d.]+) Td \((.*?)\) Tj')
+        .allMatches(text)
+        .toList();
+    expect([for (final span in spans) span[4]], ['H', '2', 'N']);
+    expect([for (final span in spans) span[1]], ['10', '7', '10']);
+    // H is 6 wide, the subscript 2 is 4.2, and N, 6 wide, is centred on the
+    // atom, so the label starts 13.2 points to its left, at the margin.
+    expect([for (final span in spans) double.parse(span[2]!)], [2, 8, 12.2]);
+    final heights = [for (final span in spans) double.parse(span[3]!)];
+    expect(heights[0], heights[2]);
+    expect(heights[1], closeTo(heights[0] - 2.5, 0.01)); // The subscript drop.
+  });
+
+  test('escapes free text and replaces what Helvetica lacks', () {
+    final text = textOf(
+      writePdf([
+        const LabelOp(Point2(0, 0), [LabelSpan(r'(R)\α')]),
+      ], widthOf),
+    );
+
+    expect(text, contains(r'(\(R\)\\?) Tj'));
+  });
+
+  test('fills a white background only when asked', () {
+    const line = LineOp(Point2(0, 0), Point2(14.4, 0));
+
+    expect(textOf(writePdf([line], widthOf)), isNot(contains(' re f')));
+    final text = textOf(writePdf([line], widthOf, whiteBackground: true));
+
+    // The whole page, before the line, and back to black after.
+    expect(text, contains('1 g 0 0 19 4.6 re f 0 g\n0 G'));
+  });
+
+  test('fills polygons, such as wedges', () {
+    final text = textOf(
+      writePdf([
+        const PolygonOp([Point2(0, 0), Point2(14.4, 1), Point2(14.4, -1)]),
+      ], widthOf),
+    );
+
+    expect(text, contains('2 3 m 16.4 2 l 16.4 4 l h f'));
+  });
+}

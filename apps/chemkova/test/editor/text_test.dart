@@ -1,0 +1,299 @@
+import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/export_layout.dart';
+import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/renderer.dart';
+import 'package:chemkova/src/editor/svg_export.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Every character is 6 points wide at full size.
+double widthOf(LabelSpan span) =>
+    span.text.length * 6 * spanFontSize(span) / 10;
+
+const k2co3 = [
+  TextRun('K'),
+  TextRun('2', script: TextScript.subscript),
+  TextRun('CO'),
+  TextRun('3', script: TextScript.subscript),
+];
+
+const page = Point2(100, 100);
+
+void main() {
+  group('rendering', () {
+    test('splits runs into lines at line breaks, in their styles', () {
+      final op = renderText(
+        3,
+        TextItem(const [
+          TextRun('Cu'),
+          TextRun('2+', script: TextScript.superscript),
+          TextRun('\n'),
+          TextRun('1', bold: true),
+        ], position: const Point2(0, 0)),
+      );
+
+      expect(op.textId, 3);
+      expect(op.lines, hasLength(2));
+      expect([for (final span in op.lines[0]) span.text], ['Cu', '2+']);
+      expect(op.lines[0][1].raised, isTrue);
+      expect(op.lines[1].single.bold, isTrue);
+    });
+
+    test('Windows line breaks count as one', () {
+      final op = renderText(
+        0,
+        TextItem(const [TextRun('a\r\nb\rc')], position: const Point2(0, 0)),
+      );
+      expect(op.lines, hasLength(3));
+    });
+
+    test('centres each line on the anchor, one line height apart', () {
+      final op = TextOp(null, page, const [
+        [LabelSpan('DMF')],
+        [],
+        [LabelSpan('rt')],
+      ]);
+
+      final lines = textLines(op, widthOf);
+
+      expect(lines, hasLength(2));
+      // 18 points wide, so it starts 9 to the left; the anchor is the middle
+      // of its first span.
+      expect(lines[0].anchor.x, 100);
+      expect(lines[0].anchor.y, 100);
+      expect(lines[1].anchor.x, 100);
+      expect(lines[1].anchor.y, 100 + 2 * TextLayout.lineHeight);
+      final (topLeft, bottomRight) = textBounds(op, widthOf);
+      expect(topLeft.x, 91);
+      expect(bottomRight.x, 109);
+      expect(topLeft.y, 100 - AcsStyle.fontSize / 2);
+      expect(
+        bottomRight.y,
+        100 + 2 * TextLayout.lineHeight + AcsStyle.fontSize / 2,
+      );
+    });
+
+    test('superscripts sit above the line and subscripts below it', () {
+      const label = LabelOp(page, [LabelSpan('x')]);
+      final line = spanBaseline(label, const LabelSpan('x'));
+      expect(
+        spanBaseline(label, const LabelSpan('2', raised: true)),
+        lessThan(line),
+      );
+      expect(
+        spanBaseline(label, const LabelSpan('2', subscript: true)),
+        greaterThan(line),
+      );
+    });
+
+    test('exports draw texts as labels, bold where they are', () {
+      final svg = writeSvg([
+        renderText(
+          0,
+          TextItem(const [
+            TextRun('2', bold: true),
+          ], position: pageToModel(page)),
+        ),
+      ], widthOf);
+
+      expect(svg, contains('font-weight="bold">2</tspan>'));
+      final layout = ExportLayout([
+        TextOp(0, page, const [
+          [LabelSpan('ab')],
+        ]),
+      ], widthOf);
+      expect(layout.ops.single, isA<LabelOp>());
+    });
+  });
+
+  group('editing', () {
+    test('adds a text where it was started, in one undo step', () {
+      final editor = Editor();
+
+      final id = editor.setText(null, page, k2co3);
+
+      expect(editor.document.texts[id]!.text, 'K2CO3');
+      expectPage(editor.pageAnchorOf(id!), page);
+      expect(editor.exportDrawing.whereType<TextOp>(), hasLength(1));
+      editor.undo();
+      expect(editor.document.texts, isEmpty);
+      expect(editor.canUndo, isFalse);
+    });
+
+    test('blank text adds nothing, and emptying a text deletes it', () {
+      final editor = Editor();
+      expect(editor.setText(null, page, const [TextRun(' \n')]), isNull);
+      expect(editor.canUndo, isFalse);
+
+      final id = editor.setText(null, page, k2co3);
+      expect(editor.setText(id, page, const []), isNull);
+      expect(editor.document.texts, isEmpty);
+    });
+
+    test(
+      'changing a text keeps its place, and the same runs change nothing',
+      () {
+        final editor = Editor();
+        final id = editor.setText(null, page, k2co3);
+        final before = editor.document;
+
+        editor.setText(id, const Point2(0, 0), k2co3);
+        expect(editor.document, same(before));
+
+        editor.setText(id, const Point2(0, 0), const [TextRun('DMF')]);
+        expect(editor.document.texts[id]!.text, 'DMF');
+        expectPage(editor.pageAnchorOf(id!), page);
+      },
+    );
+
+    test('the text being typed replaces the drawn one, on a highlight', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, k2co3);
+
+      final ops = editor.editingTextOf(id, page, const [TextRun('DMF')]);
+
+      final texts = ops.whereType<TextOp>().toList();
+      expect(texts, hasLength(1));
+      expect(texts.single.lines.single.single.text, 'DMF');
+      expect(ops.first, isA<TextHighlightOp>());
+    });
+
+    test('the pointer finds a text anywhere in its box and highlights it', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, const [TextRun('DMF, 80 °C')]);
+
+      expect(editor.textAt(page + const Point2(20, 3)), id);
+      expect(editor.textAt(page + const Point2(0, 20)), isNull);
+      editor.hover(page + const Point2(20, 3));
+      expect(editor.drawing.whereType<TextHighlightOp>(), hasLength(1));
+      expect(editor.deleteHovered(), isTrue);
+      expect(editor.document.texts, isEmpty);
+    });
+
+    test('a click on a text is pressed for editing, not drawn on', () {
+      final editor = Editor();
+      editor.setText(null, page, k2co3);
+
+      editor.press(page);
+      expect(editor.pressedTextId, isNotNull);
+      editor.release(page);
+
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('dragging a text moves it, in one undo step', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, k2co3)!;
+
+      editor
+        ..press(page)
+        ..move(page + const Point2(30, 10));
+      expect(editor.drawing.whereType<TextHighlightOp>(), hasLength(1));
+      editor.release(page + const Point2(30, 10));
+
+      expectPage(editor.pageAnchorOf(id), page + const Point2(30, 10));
+      expect(editor.molecule.atoms, isEmpty);
+      editor.undo();
+      expectPage(editor.pageAnchorOf(id), page);
+    });
+
+    test('a moved text stays on the page in view', () {
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(0, 0),
+          bottomRight: const Point2(300, 300),
+        );
+      final id = editor.setText(null, page, k2co3)!;
+
+      editor
+        ..press(page)
+        ..move(const Point2(100, -50))
+        ..release(const Point2(100, -50));
+
+      expect(editor.pageAnchorOf(id).y, greaterThan(0));
+    });
+  });
+
+  group('selection', () {
+    test('a rectangle selects the texts whose middle it encloses', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, k2co3)!;
+      editor.setText(null, const Point2(300, 300), k2co3);
+
+      editor
+        ..press(const Point2(50, 50))
+        ..move(const Point2(150, 150))
+        ..release(const Point2(150, 150));
+
+      expect(editor.selectedTextIds, {id});
+      expect(editor.drawing.whereType<SelectedTextOp>(), hasLength(1));
+      expect(editor.selectionBounds, isNotNull);
+    });
+
+    test('moves, nudges and deletes texts with the atoms', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, k2co3)!;
+      editor
+        ..press(modelToPage(const Point2(0, 0)))
+        ..release(modelToPage(const Point2(0, 0)));
+      editor.selectAll();
+
+      editor.nudgeSelection(const Point2(1, 0));
+      expectPage(editor.pageAnchorOf(id), page + const Point2(1, 0));
+
+      editor
+        ..press(page)
+        ..move(page + const Point2(40, 0))
+        ..release(page + const Point2(40, 0));
+      expectPage(editor.pageAnchorOf(id), page + const Point2(41, 0));
+      expect(editor.selectedTextIds, {id});
+
+      expect(editor.deleteSelection(), isTrue);
+      expect(editor.document.isEmpty, isTrue);
+    });
+
+    test('a selection of only texts has no rotation handle', () {
+      final editor = Editor();
+      editor.setText(null, page, k2co3);
+      editor.selectAll();
+
+      expect(editor.drawing.whereType<RotationHandleOp>(), isEmpty);
+    });
+
+    test('with Shift, a click adds a text or takes it out', () {
+      final editor = Editor()..extendsSelection = true;
+      final id = editor.setText(null, page, k2co3)!;
+
+      editor
+        ..press(page)
+        ..release(page);
+      expect(editor.selectedTextIds, {id});
+      editor
+        ..press(page)
+        ..release(page);
+      expect(editor.selectedTextIds, isEmpty);
+    });
+
+    test('copies and pastes texts with the structure', () {
+      final editor = Editor();
+      editor.setText(null, page, k2co3);
+      editor.selectAll();
+
+      final part = editor.selectedPart!;
+      expect(part.texts, hasLength(1));
+      editor.paste(part, at: const Point2(300, 100));
+
+      expect(editor.document.texts, hasLength(2));
+      expect(editor.selectedTextIds, hasLength(1));
+      expect(editor.selectedTextIds.single, isNot(part.texts.keys.single));
+    });
+  });
+}
+
+void expectPage(Point2 actual, Point2 expected) {
+  expect(actual.x, closeTo(expected.x, 1e-9));
+  expect(actual.y, closeTo(expected.y, 1e-9));
+}

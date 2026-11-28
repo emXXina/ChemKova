@@ -1,0 +1,296 @@
+import 'package:chemkova/src/editor/warnings.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = Atom(ChemicalElement.parse('C'));
+
+Molecule withEnd(Atom end) =>
+    Molecule(atoms: {0: carbon, 1: end}, bonds: {0: const Bond(0, 1)});
+
+void main() {
+  test('explains too many bonds', () {
+    final molecule = Molecule(
+      atoms: {for (var i = 0; i < 6; i++) i: carbon},
+      bonds: {for (var i = 1; i < 6; i++) i: Bond(0, i)},
+    );
+
+    final warning = findWarnings(molecule).single;
+
+    expect(warning.atomId, 0);
+    expect(warning.message, 'C has 5 bonds, but can form at most 4.');
+  });
+
+  test('names the charge that changes how many bonds an atom forms', () {
+    Molecule charged(int charge) => Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('C'), charge: charge),
+        for (var i = 1; i <= 3; i++) i: carbon,
+      },
+      bonds: {for (var i = 1; i <= 3; i++) i: Bond(0, i)},
+    );
+
+    expect(
+      findWarnings(charged(-2)).single.message,
+      'C with a charge of 2− has 3 bonds, but can form at most 2.',
+    );
+    expect(findWarnings(charged(-1)), isEmpty);
+    expect(findWarnings(charged(1)), isEmpty);
+    expect(
+      findWarnings(charged(2)).single.message,
+      startsWith('C with a charge of 2+ has 3 bonds'),
+    );
+  });
+
+  test('explains too few bonds from fixed hydrogens', () {
+    final molecule = withEnd(
+      Atom(ChemicalElement.parse('C'), explicitHydrogens: 2),
+    );
+
+    expect(
+      findWarnings(molecule).single.message,
+      'C has 3 bonds, but normally forms 4.',
+    );
+  });
+
+  test('lists every typical valence of elements with several', () {
+    final molecule = withEnd(
+      Atom(ChemicalElement.parse('S'), explicitHydrogens: 2),
+    );
+
+    expect(
+      findWarnings(molecule).single.message,
+      'S has 3 bonds, but normally forms 2, 4 or 6.',
+    );
+  });
+
+  test('says "1 bond" for a single one', () {
+    final molecule = Molecule(
+      atoms: {0: Atom(ChemicalElement.parse('C'), explicitHydrogens: 0)},
+    );
+    final bonded = withEnd(
+      Atom(ChemicalElement.parse('C'), explicitHydrogens: 0),
+    );
+
+    expect(
+      findWarnings(molecule).single.message,
+      'C has 0 bonds, but normally forms 4.',
+    );
+    expect(
+      findWarnings(bonded).single.message,
+      'C has 1 bond, but normally forms 4.',
+    );
+  });
+
+  test('explains free text that is not an element', () {
+    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COR'));
+
+    expect(
+      findWarnings(molecule).single.message,
+      '"COR" isn\'t an element or a group ChemKova knows, so SMILES and '
+      'molfile exports write it as C.',
+    );
+  });
+
+  test('finds nothing wrong with a known group on one bond', () {
+    final carbon = ChemicalElement.parse('C');
+    expect(findWarnings(withEnd(Atom(carbon, alias: 'OMe'))), isEmpty);
+    expect(
+      findWarnings(withEnd(Atom(carbon, alias: 'CO2', charge: -1))),
+      isEmpty,
+    );
+  });
+
+  test('explains a known group with too many bonds', () {
+    final carbon = ChemicalElement.parse('C');
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon, alias: 'OMe'),
+        1: Atom(carbon, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1, order: BondOrder.double)},
+    );
+
+    expect(
+      findWarnings(molecule).single.message,
+      'OMe has 2 bonds, but can form only 1 bond.',
+    );
+  });
+
+  test('finds nothing wrong with a formula or a link in a chain', () {
+    expect(findWarnings(withEnd(Atom(carbon.element, alias: 'CH2OH'))), isEmpty);
+    final link = Molecule(
+      atoms: {
+        0: carbon,
+        1: Atom(carbon.element, position: const Point2(1.5, 0), alias: 'CO2'),
+        2: Atom(carbon.element, position: const Point2(3, 0)),
+      },
+      bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+    );
+    expect(findWarnings(link), isEmpty);
+  });
+
+  test('explains a link in a chain with a bond missing', () {
+    expect(
+      findWarnings(withEnd(Atom(carbon.element, alias: 'CO2'))).single.message,
+      'CO2 has 1 bond, but forms 2 bonds, so SMILES and molfile exports fill '
+      'the missing bond with a hydrogen.',
+    );
+  });
+
+  test('explains a link in a chain with a double bond', () {
+    final molecule = Molecule(
+      atoms: {
+        0: carbon,
+        1: Atom(carbon.element, position: const Point2(1.5, 0), alias: 'CO2'),
+      },
+      bonds: {0: const Bond(0, 1, order: BondOrder.double)},
+    );
+    expect(
+      findWarnings(molecule).single.message,
+      'CO2 can only form single bonds.',
+    );
+  });
+
+  test('a known group with a charge it doesn\'t have is unknown', () {
+    final carbon = ChemicalElement.parse('C');
+    expect(
+      findWarnings(withEnd(Atom(carbon, alias: 'OMe', charge: 1)))
+          .single
+          .message,
+      startsWith('"OMe+" isn\'t an element'),
+    );
+  });
+
+  test('finds nothing wrong with ordinary atoms', () {
+    expect(findWarnings(withEnd(carbon)), isEmpty);
+  });
+
+  group('wedges and hashes left out of SMILES', () {
+    Atom at(String symbol, double x, double y) =>
+        Atom(ChemicalElement.parse(symbol), position: Point2(x, y));
+
+    /// A carbon with F above, Cl and Br below, and [stereo] towards F.
+    Molecule centre(BondStereo stereo, {String top = 'F'}) => Molecule(
+      atoms: {
+        0: at('C', 0, 0),
+        1: at(top, 0, 1.5),
+        2: at('Cl', -1.3, -0.75),
+        3: at('Br', 1.3, -0.75),
+      },
+      bonds: {
+        0: Bond(0, 1, stereo: stereo),
+        1: const Bond(0, 2),
+        2: const Bond(0, 3),
+      },
+    );
+
+    test('says nothing about a real stereocentre', () {
+      expect(findWarnings(centre(BondStereo.wedge)), isEmpty);
+    });
+
+    test('explains identical neighbours and points at the wedge', () {
+      final molecule = centre(BondStereo.hash, top: 'Cl');
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.atomId, 0);
+      expect(warning.bondIds, [0]);
+      expect(
+        warning.message,
+        'SMILES leaves out the hash at C: two of its neighbouring groups are '
+        'the same, so it isn\'t a stereocentre.',
+      );
+    });
+
+    test('suggests turning a wedge drawn from the wrong end', () {
+      final molecule = centre(BondStereo.none)
+          .replaceBond(0, const Bond(1, 0, stereo: BondStereo.wedge));
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.atomId, 1);
+      expect(
+        warning.message,
+        'SMILES leaves out the wedge at F: F has only 1 bond, and a '
+        'stereocentre needs at least three. The narrow end marks the '
+        'stereocentre; click the wedge to turn it around.',
+      );
+    });
+
+    test('explains marks that contradict each other', () {
+      final molecule = Molecule(
+        atoms: {
+          0: at('C', 0, 0),
+          1: at('F', 0, 1),
+          2: at('Cl', 1, 0),
+          3: at('Br', 0, -1),
+          4: at('O', -1, 0),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.wedge),
+          1: const Bond(0, 2),
+          2: const Bond(0, 3, stereo: BondStereo.hash),
+          3: const Bond(0, 4),
+        },
+      );
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.bondIds, [0, 2]);
+      expect(
+        warning.message,
+        startsWith('SMILES leaves out the wedges and hashes at C: they '),
+      );
+      expect(warning.message, contains('IUPAC recommends against'));
+      expect(warning.link, iupacStereoDrawingLink);
+    });
+
+    /// A carbon with F above, a wedge towards it, and below two carbons
+    /// labelled [left] and [right], where null leaves a drawn methyl.
+    Molecule withGroups(String? left, String? right) => Molecule(
+      atoms: {
+        0: at('C', 0, 0),
+        1: at('F', 0, 1.5),
+        2: Atom(
+          carbon.element,
+          position: const Point2(-1.3, -0.75),
+          alias: left,
+        ),
+        3: Atom(
+          carbon.element,
+          position: const Point2(1.3, -0.75),
+          alias: right,
+        ),
+      },
+      bonds: {
+        0: const Bond(0, 1, stereo: BondStereo.wedge),
+        1: const Bond(0, 2),
+        2: const Bond(0, 3),
+      },
+    );
+
+    test('compares groups by their atoms, as SMILES does', () {
+      final drawnAndLabelled = findWarnings(withGroups(null, 'Me'));
+      expect(drawnAndLabelled.single.message, contains('neighbouring groups'));
+      expect(
+        writeSmiles(expandAbbreviations(withGroups(null, 'Me'))),
+        isNot(contains('@')),
+      );
+
+      expect(findWarnings(withGroups('Me', 'Et')), isEmpty);
+      expect(
+        writeSmiles(expandAbbreviations(withGroups('Me', 'Et'))),
+        contains('@'),
+      );
+    });
+
+    test('explains nitrogen inversion', () {
+      final molecule = centre(BondStereo.wedge).replaceAtom(0, at('N', 0, 0));
+
+      expect(
+        findWarnings(molecule).single.message,
+        contains('nitrogen turns inside out quickly'),
+      );
+    });
+  });
+}

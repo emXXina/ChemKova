@@ -1,0 +1,27 @@
+// The output is piped into tool/rdkit/verify.py.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:chemkova_core/chemkova_core.dart';
+
+void main(List<String> arguments) {
+  final path = arguments.isEmpty
+      ? 'test/fixtures/conformance.json'
+      : arguments.first;
+  final fixtures = jsonDecode(File(path).readAsStringSync()) as List<dynamic>;
+
+  final results = [
+    for (final fixture in fixtures.cast<Map<String, dynamic>>())
+      () {
+        final molecule = readMolfile(fixture['molfile'] as String);
+        return {
+          'name': fixture['name'],
+          'canonical': fixture['canonical'],
+          'smiles': writeSmiles(molecule),
+          'molfile': writeMolfile(molecule),
+        };
+      }(),
+  ];
+  stdout.write(jsonEncode(results));
+}

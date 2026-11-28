@@ -1,0 +1,24 @@
+name: chemkova
+description: Chemical structure drawing app.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  chemkova_core:
+    path: ../../packages/chemkova_core
+  file_selector: ^1.1.0
+  material_ui: ^1.11.0
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

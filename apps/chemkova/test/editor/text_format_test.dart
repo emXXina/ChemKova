@@ -1,0 +1,97 @@
+import 'package:chemkova/src/editor/text_format.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// [text] typed one character at a time.
+StyledText typed(String text, [StyledText? start]) {
+  var styled = start ?? StyledText.empty;
+  for (var i = 0; i < text.length; i++) {
+    styled = styled.edited(styled.text + text[i]);
+  }
+  return styled;
+}
+
+/// _ before a subscript character and ^ before a superscript one.
+String marked(StyledText styled) => [
+  for (final (i, char) in styled.text.split('').indexed)
+    switch (styled.styles[i].script) {
+      TextScript.subscript => '_$char',
+      TextScript.superscript => '^$char',
+      TextScript.normal => char,
+    },
+].join();
+
+void main() {
+  test('writes digits in formulas as subscripts', () {
+    expect(marked(typed('K2CO3')), 'K_2CO_3');
+    expect(marked(typed('Pd(PPh3)4')), 'Pd(PPh_3)_4');
+    expect(marked(typed('[Rh(cod)Cl]2')), '[Rh(cod)Cl]_2');
+    expect(marked(typed('CH2Cl2, 12 h')), 'CH_2Cl_2, 12 h');
+  });
+
+  test('leaves numbers that stand alone on the line', () {
+    expect(marked(typed('1a')), '1a');
+    expect(marked(typed('80 °C, 2.5 equiv')), '80 °C, 2.5 equiv');
+    expect(marked(typed('−78 °C')), '−78 °C');
+  });
+
+  test('writes charges as superscripts, with their digits', () {
+    expect(marked(typed('Na+')), 'Na^+');
+    expect(marked(typed('Cu2+')), 'Cu^2^+');
+    expect(marked(typed('O--')), 'O^-^-');
+    expect(marked(typed('[Fe(CN)6]3−')), '[Fe(CN)_6]^3^−');
+  });
+
+  test('turns a minus followed by a letter back into a hyphen', () {
+    expect(marked(typed('n-BuLi')), 'n-BuLi');
+    expect(marked(typed('H2O-THF')), 'H_2O-THF');
+    expect(marked(typed('CH2-CH2')), 'CH_2-CH_2');
+    expect(marked(typed('Na+ + Cl-')), 'Na^+ + Cl^-');
+  });
+
+  test('keeps the style of text that stays when typing in the middle', () {
+    final styled = typed('K2CO3').edited('K2CO34');
+    expect(marked(styled), 'K_2CO_3_4');
+    expect(marked(styled.edited('K2O34')), 'K_2O_3_4');
+  });
+
+  test('pasted text is formatted as if typed', () {
+    expect(marked(StyledText.empty.edited('Et3N')), 'Et_3N');
+  });
+
+  test('a typing style chosen by hand wins over the formatting rules', () {
+    final styled = StyledText.plain(
+      'S',
+    ).edited('SN', typingStyle: const CharStyle(script: TextScript.subscript));
+    expect(marked(styled), 'S_N');
+    expect(marked(styled.edited('SN2', typingStyle: CharStyle.plain)), 'S_N2');
+  });
+
+  test('bold carries on, and subscripts set by hand on letters do too', () {
+    final bold = StyledText.plain('1').withStyle(0, 1, bold: true);
+    expect(bold.edited('1a').styles.last.bold, isTrue);
+    final subscript = StyledText.plain('SN')
+        .withStyle(1, 2, script: TextScript.subscript);
+    expect(marked(subscript.edited('SNu')), 'S_N_u');
+  });
+
+  test('line breaks never become subscripts or superscripts', () {
+    final styled = StyledText.plain('a\nb')
+        .withStyle(0, 3, script: TextScript.superscript);
+    expect(marked(styled), '^a\n^b');
+    expect(styled.every(0, 3, (s) => s.script == TextScript.superscript), true);
+  });
+
+  test('joins characters in the same style into runs', () {
+    final runs = typed('K2CO3').toRuns();
+    expect([for (final run in runs) run.text], ['K', '2', 'CO', '3']);
+    expect(StyledText.fromRuns(runs).text, 'K2CO3');
+    expect(marked(StyledText.fromRuns(runs)), 'K_2CO_3');
+  });
+
+  test('blank text shows nothing', () {
+    expect(isBlankText(const [TextRun(' \n ')]), isTrue);
+    expect(isBlankText(const [TextRun(' a')]), isFalse);
+    expect(isBlankText(const []), isTrue);
+  });
+}

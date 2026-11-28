@@ -1,0 +1,815 @@
+import 'dart:math' as math;
+
+import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/renderer.dart';
+import 'package:chemkova/src/editor/ring_template.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = ChemicalElement.parse('C');
+
+Molecule chain(List<Point2> positions, List<BondOrder> orders) => Molecule(
+  atoms: {
+    for (var i = 0; i < positions.length; i++)
+      i: Atom(carbon, position: positions[i]),
+  },
+  bonds: {
+    for (var i = 0; i < orders.length; i++) i: Bond(i, i + 1, order: orders[i]),
+  },
+);
+
+double lengthOf(LineOp line) => line.from.distanceTo(line.to);
+
+double offsetFromAxis(LineOp line) => (line.from.y + line.to.y) / 2;
+
+void main() {
+  test('draws a bond at the ACS length and width', () {
+    final drawing = renderMolecule(
+      chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.single],
+      ),
+    );
+
+    final line = drawing.cast<LineOp>().single;
+    expect(lengthOf(line), closeTo(AcsStyle.bondLength, 1e-9));
+    expect(line.width, AcsStyle.lineWidth);
+  });
+
+  test('centres a double bond that has no neighbours', () {
+    final drawing = renderMolecule(
+      chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.double],
+      ),
+    );
+
+    final lines = drawing.cast<LineOp>();
+    expect(lines.map(offsetFromAxis), [
+      closeTo(-AcsStyle.bondSpacing / 2, 1e-9),
+      closeTo(AcsStyle.bondSpacing / 2, 1e-9),
+    ]);
+  });
+
+  test(
+    'puts the second line of a double bond on the side of its neighbour',
+    () {
+      const end = Point2(modelBondLength, 0);
+      final above = end + unitAt(1.0472) * modelBondLength;
+      final drawing = renderMolecule(
+        chain(
+          [const Point2(0, 0), end, above],
+          [BondOrder.double, BondOrder.single],
+        ),
+      );
+
+      final lines = drawing.cast<LineOp>().toList();
+      final (outer, inner) = (lines[0], lines[1]);
+      expect(offsetFromAxis(outer), closeTo(0, 1e-9));
+      // Page y points down, so the neighbour above sits at negative y.
+      expect(offsetFromAxis(inner), closeTo(-AcsStyle.bondSpacing, 1e-9));
+      expect(lengthOf(inner), lessThan(lengthOf(outer)));
+    },
+  );
+
+  test(
+    'ends the inner line of a double bond at the bisectors of its angles',
+    () {
+      // In cyclopropene's 60° corners, insets for 120° would reach the sides.
+      const end = Point2(modelBondLength, 0);
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: {
+            0: Atom(carbon, position: const Point2(0, 0)),
+            1: Atom(carbon, position: end),
+            2: Atom(carbon, position: unitAt(math.pi / 3) * modelBondLength),
+          },
+          bonds: {
+            0: Bond(0, 1, order: BondOrder.double),
+            1: Bond(1, 2),
+            2: Bond(2, 0),
+          },
+        ),
+      );
+
+      final inner = drawing.whereType<LineOp>().elementAt(1);
+      expect(offsetFromAxis(inner), closeTo(-AcsStyle.bondSpacing, 1e-9));
+      expect(
+        lengthOf(inner),
+        closeTo(
+          AcsStyle.bondLength - 2 * math.sqrt(3) * AcsStyle.bondSpacing,
+          1e-9,
+        ),
+      );
+    },
+  );
+
+  test('keeps the inner line of a double bond whole at narrow angles', () {
+    const end = Point2(modelBondLength, 0);
+    final drawing = renderMolecule(
+      chain(
+        [
+          unitAt(math.pi / 6) * modelBondLength,
+          const Point2(0, 0),
+          end,
+          end + unitAt(5 * math.pi / 6) * modelBondLength,
+        ],
+        [BondOrder.single, BondOrder.double, BondOrder.single],
+      ),
+    );
+
+    final inner = drawing.whereType<LineOp>().elementAt(2);
+    expect(inner.to.x, greaterThan(inner.from.x));
+  });
+
+  test('offsets a double bond with neighbours on both sides', () {
+    const begin = Point2(0, 0);
+    const end = Point2(modelBondLength, 0);
+    final drawing = renderMolecule(
+      chain(
+        [
+          begin + unitAt(2.0944) * modelBondLength,
+          begin,
+          end,
+          end + unitAt(-1.0472) * modelBondLength,
+        ],
+        [BondOrder.single, BondOrder.double, BondOrder.single],
+      ),
+    );
+
+    final lines = drawing.cast<LineOp>().toList();
+    expect(offsetFromAxis(lines[1]), closeTo(0, 1e-9));
+    expect(offsetFromAxis(lines[2]).abs(), closeTo(AcsStyle.bondSpacing, 1e-9));
+  });
+
+  test('warns about a carbon with too many bonds', () {
+    final molecule = Molecule(
+      atoms: {
+        for (var i = 0; i <= 5; i++)
+          i: Atom(
+            carbon,
+            position: i == 0 ? const Point2(0, 0) : unitAt(i.toDouble()),
+          ),
+      },
+      bonds: {for (var i = 1; i <= 5; i++) i: Bond(0, i)},
+    );
+
+    final warning = renderMolecule(molecule).whereType<ValenceWarningOp>();
+
+    expect(warning, hasLength(1));
+    expectPointNear(warning.single.frame.position, const Point2(0, 0));
+    expect(warning.single.frame.label, isNull);
+  });
+
+  test('does not warn about a carbon with four bonds', () {
+    final molecule = Molecule(
+      atoms: {
+        for (var i = 0; i <= 4; i++)
+          i: Atom(
+            carbon,
+            position: i == 0 ? const Point2(0, 0) : unitAt(i.toDouble()),
+          ),
+      },
+      bonds: {for (var i = 1; i <= 4; i++) i: Bond(0, i)},
+    );
+
+    expect(renderMolecule(molecule).whereType<ValenceWarningOp>(), isEmpty);
+  });
+
+  test('draws a triple bond as three parallel lines', () {
+    final drawing = renderMolecule(
+      chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.triple],
+      ),
+    );
+
+    expect(drawing.cast<LineOp>().map(offsetFromAxis), [
+      closeTo(0, 1e-9),
+      closeTo(-AcsStyle.bondSpacing, 1e-9),
+      closeTo(AcsStyle.bondSpacing, 1e-9),
+    ]);
+  });
+
+  test('labels heteroatoms with their hydrogens and keeps bonds clear', () {
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon),
+        1: Atom(
+          ChemicalElement.parse('O'),
+          position: const Point2(modelBondLength, 0),
+        ),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    final drawing = renderMolecule(molecule);
+
+    final label = drawing.whereType<LabelOp>().single;
+    expect(label.spans.map((span) => span.text), ['O', 'H']);
+    final bond = drawing.whereType<LineOp>().single;
+    expect(bond.to.x, lessThan(AcsStyle.bondLength - AcsStyle.marginWidth));
+  });
+
+  group('puts hydrogens on the side away from the bonds', () {
+    final oxygen = ChemicalElement.parse('O');
+
+    List<String> spansOf(LabelOp label) =>
+        label.spans.map((span) => span.text).toList();
+
+    test('hydrogens go below an atom whose bonds rise on both sides', () {
+      final nitrogen = ChemicalElement.parse('N');
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          1: Atom(nitrogen),
+          2: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      final anchor = modelToPage(const Point2(0, 0));
+
+      final labels = renderMolecule(molecule).whereType<LabelOp>().toList();
+
+      expect(labels.map(spansOf), [
+        ['N'],
+        ['H'],
+      ]);
+      expect(labels[1].anchor.x, anchor.x);
+      expect(labels[1].anchor.y, anchor.y + AcsStyle.fontSize);
+      // Turned over, they go above.
+      final flipped = Molecule(
+        atoms: {
+          for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+            id: Atom(
+              atom.element,
+              position: Point2(atom.position.x, -atom.position.y),
+            ),
+        },
+        bonds: molecule.bonds,
+      );
+      expect(
+        renderMolecule(flipped).whereType<LabelOp>().last.anchor.y,
+        anchor.y - AcsStyle.fontSize,
+      );
+    });
+
+    LabelOp oxygenLabel(Point2 carbonPosition) => renderMolecule(
+      Molecule(
+        atoms: {
+          0: Atom(oxygen),
+          1: Atom(carbon, position: carbonPosition),
+        },
+        bonds: {0: const Bond(0, 1)},
+      ),
+    ).whereType<LabelOp>().single;
+
+    test('before the symbol for a bond on the right', () {
+      final label = oxygenLabel(const Point2(modelBondLength, 0));
+
+      expect(spansOf(label), ['H', 'O']);
+      expect(label.lead.text, 'O');
+    });
+
+    test('after the symbol for a bond on the left', () {
+      final label = oxygenLabel(const Point2(-modelBondLength, 0));
+
+      expect(spansOf(label), ['O', 'H']);
+      expect(label.lead.text, 'O');
+    });
+
+    test('after the symbol for a bond straight up', () {
+      expect(spansOf(oxygenLabel(const Point2(0, modelBondLength))), [
+        'O',
+        'H',
+      ]);
+    });
+
+    test('before the symbol with their count for a carbon', () {
+      final molecule = chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.single],
+      );
+
+      final label = fullLabel(molecule, 0);
+
+      expect(spansOf(label), ['H', '3', 'C']);
+      expect(label.leadIndex, 2);
+    });
+  });
+
+  test('centres the lead span on the atom when hydrogens come first', () {
+    const anchor = Point2(0, 0);
+    final (topLeft, bottomRight) = estimateLabelBounds(
+      const LabelOp(anchor, [LabelSpan('H'), LabelSpan('O')], leadIndex: 1),
+    );
+
+    final letter = LabelLayout.averageWidth * AcsStyle.fontSize;
+    expect(topLeft.x, closeTo(-1.5 * letter, 1e-9));
+    expect(bottomRight.x, closeTo(0.5 * letter, 1e-9));
+  });
+
+  test('frames the whole label of an atom with a warning', () {
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COR')});
+
+    final drawing = renderMolecule(molecule);
+
+    final label = drawing.whereType<LabelOp>().single;
+    final frame = drawing.whereType<ValenceWarningOp>().single.frame;
+    expect(
+      frame.label?.spans.map((span) => span.text),
+      label.spans.map((span) => span.text),
+    );
+  });
+
+  test('leaves room below a label only for subscripts', () {
+    const anchor = Point2(0, 0);
+    final (_, plainBottom) = estimateLabelBounds(
+      const LabelOp(anchor, [LabelSpan('O'), LabelSpan('H')]),
+    );
+    final (_, subscriptBottom) = estimateLabelBounds(
+      const LabelOp(anchor, [
+        LabelSpan('C'),
+        LabelSpan('H'),
+        LabelSpan('2', subscript: true),
+      ]),
+    );
+
+    expect(
+      plainBottom.y,
+      closeTo(LabelLayout.capHeight * AcsStyle.fontSize / 2, 1e-9),
+    );
+    expect(subscriptBottom.y, greaterThan(plainBottom.y));
+  });
+
+  test('draws warning highlights before bonds and labels', () {
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon, alias: 'COR'),
+        1: Atom(carbon),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    expect(renderMolecule(molecule).first, isA<ValenceWarningOp>());
+  });
+
+  test('draws digits in free text as subscripts', () {
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'CF3')});
+
+    final spans = renderMolecule(molecule).whereType<LabelOp>().single.spans;
+
+    expect(spans.map((span) => (span.text, span.subscript)), [
+      ('CF', false),
+      ('3', true),
+    ]);
+  });
+
+  group('free text', () {
+    // A carbon with free text, bonded to a carbon on its left or right.
+    LabelOp labelWithBondTo(double x, String alias) => renderMolecule(
+      Molecule(
+        atoms: {
+          0: Atom(carbon, alias: alias),
+          1: Atom(carbon, position: Point2(x, 0)),
+        },
+        bonds: {0: const Bond(0, 1)},
+      ),
+    ).whereType<LabelOp>().single;
+
+    List<(String, bool)> spansOf(LabelOp label) => [
+      for (final span in label.spans) (span.text, span.subscript),
+    ];
+
+    test('starts at its atom when the bond goes to the left', () {
+      final label = labelWithBondTo(-modelBondLength, 'COR');
+      expect(spansOf(label), [('C', false), ('OR', false)]);
+      expect(label.lead.text, 'C');
+    });
+
+    test('ends at its atom when the bond goes to the right', () {
+      final label = labelWithBondTo(modelBondLength, 'COR');
+      expect(spansOf(label), [('CO', false), ('R', false)]);
+      expect(label.lead.text, 'R');
+    });
+
+    test('a known group is written the other way round on the right', () {
+      final label = labelWithBondTo(modelBondLength, 'COOH');
+      expect(spansOf(label), [('HOO', false), ('C', false)]);
+      expect(label.lead.text, 'C');
+      final ester = labelWithBondTo(modelBondLength, 'CO2Me');
+      expect(spansOf(ester), [('MeO', false), ('2', true), ('C', false)]);
+    });
+
+    test('a known group typed the other way round faces its bond', () {
+      final label = labelWithBondTo(-modelBondLength, 'MeO');
+      expect(spansOf(label), [('O', false), ('Me', false)]);
+      expect(label.lead.text, 'O');
+    });
+
+    test('a link in a chain passes its bond on from its far letter', () {
+      // Ethyl–CO2–methyl, zigzagging as drawn.
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-2.598, 0)),
+          1: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          2: Atom(carbon, alias: 'CO2'),
+          3: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2), 2: const Bond(2, 3)},
+      );
+      final atom = modelToPage(const Point2(0, 0));
+      final methyl = modelToPage(const Point2(1.299, 0.75));
+      final onward = renderMolecule(molecule).whereType<LineOp>().singleWhere(
+        (line) => line.to.distanceTo(methyl) < 1e-6,
+      );
+      // It starts right of the C, past where the O is written.
+      expect(onward.from.x, greaterThan(atom.x + AcsStyle.fontSize * 0.6));
+    });
+
+    test('a word such as Ac sits on its atom as a whole, like an element', () {
+      final group = labelWithBondTo(-modelBondLength, 'Ac');
+      expect(spansOf(group), [('Ac', false)]);
+      expect(group.lead.text, 'Ac');
+      final boc = labelWithBondTo(-modelBondLength, 'NHBoc');
+      expect(boc.lead.text, 'N');
+    });
+
+    test('a second bond starts after the label it would cross', () {
+      // COOH with a bond from the left, and another off to the upper right.
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          1: Atom(carbon, alias: 'COOH'),
+          2: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      final atom = modelToPage(const Point2(0, 0));
+      final right = modelToPage(const Point2(1.299, 0.75));
+      final left = modelToPage(const Point2(-1.299, 0.75));
+      final lines = renderMolecule(molecule).whereType<LineOp>();
+
+      final crossing = lines.singleWhere(
+        (line) => line.to.distanceTo(right) < 1e-6,
+      );
+      // The methyl lies above the label rather than past it, so the bond
+      // starts above the letters instead of crossing them.
+      expect(
+        crossing.from.y,
+        lessThan(atom.y - LabelLayout.capHeight * AcsStyle.fontSize / 2),
+      );
+
+      // With both neighbours further away, the one past the label is
+      // bonded from its H.
+      final far = modelToPage(const Point2(4, 0.75));
+      final stretched = molecule
+          .replaceAtom(0, Atom(carbon, position: const Point2(-4, 0.75)))
+          .replaceAtom(2, Atom(carbon, position: const Point2(4, 0.75)));
+      final farLine = renderMolecule(stretched)
+          .whereType<LineOp>()
+          .singleWhere((line) => line.to.distanceTo(far) < 1e-6);
+      expect(farLine.from.x, greaterThan(atom.x + 2 * AcsStyle.fontSize));
+      // The bond from the left still ends at the C.
+      final before = lines.singleWhere(
+        (line) => line.from.distanceTo(left) < 1e-6,
+      );
+      expect(before.to.x, lessThan(atom.x));
+    });
+
+    test('a formula keeps the spelling it was typed with', () {
+      final typed = labelWithBondTo(modelBondLength, 'HOCH2');
+      expect(spansOf(typed), [
+        ('HO', false),
+        ('C', false),
+        ('H', false),
+        ('2', true),
+      ]);
+      expect(typed.lead.text, 'C');
+      final turned = labelWithBondTo(modelBondLength, 'CH2OH');
+      expect(spansOf(turned), [('HOH', false), ('2', true), ('C', false)]);
+      expect(turned.lead.text, 'C');
+      final left = labelWithBondTo(-modelBondLength, 'HOCH2');
+      expect(spansOf(left), [('C', false), ('H', false), ('2', true), ('OH', false)]);
+    });
+
+    test('ends at its last letter, not a subscript, on the right', () {
+      final label = labelWithBondTo(modelBondLength, 'CR3');
+      expect(spansOf(label), [('C', false), ('R', false), ('3', true)]);
+      expect(label.lead.text, 'R');
+      final (topLeft, bottomRight) = estimateLabelBounds(label);
+      final anchor = modelToPage(const Point2(0, 0));
+      expect(anchor.x - topLeft.x, greaterThan(bottomRight.x - anchor.x));
+    });
+  });
+
+  test('converts between model and page coordinates', () {
+    const model = Point2(1.5, 3);
+
+    final page = modelToPage(model);
+
+    expectPointNear(page, const Point2(AcsStyle.bondLength, -28.8));
+    expectPointNear(pageToModel(page), model);
+  });
+
+  group('hover highlights', () {
+    test('a bond band runs between unlabelled atoms', () {
+      final molecule = chain(
+        [
+          const Point2(0, 0),
+          const Point2(modelBondLength, 0),
+          const Point2(2 * modelBondLength, 0),
+        ],
+        [BondOrder.single, BondOrder.single],
+      );
+
+      final band = bondHighlight(molecule, 1);
+
+      expect(band.from.distanceTo(band.to), closeTo(AcsStyle.bondLength, 1e-9));
+      expect(band.width, greaterThan(2 * AcsStyle.bondSpacing));
+    });
+
+    test('a bond band stops short of a label', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(
+            ChemicalElement.parse('O'),
+            position: const Point2(modelBondLength, 0),
+          ),
+        },
+        bonds: {0: const Bond(0, 1)},
+      );
+
+      final band = bondHighlight(molecule, 0);
+      final line = renderMolecule(molecule).whereType<LineOp>().single;
+
+      expect(band.to.x, lessThan(line.to.x));
+    });
+
+    test('an atom frame matches its warning frame', () {
+      final molecule = Molecule(atoms: {0: Atom(carbon, explicitHydrogens: 5)});
+
+      final frame = atomHighlight(molecule, 0);
+      final warning = renderMolecule(molecule)
+          .whereType<ValenceWarningOp>()
+          .single;
+
+      expectPointNear(frame.frame.position, warning.frame.position);
+      expect(
+        frame.frame.label?.spans.map((span) => span.text),
+        warning.frame.label?.spans.map((span) => span.text),
+      );
+    });
+  });
+  group('stereo bonds', () {
+    Molecule stereoBond(BondStereo stereo) => Molecule(
+      atoms: {
+        0: Atom(carbon),
+        1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+        2: Atom(carbon, position: const Point2(-modelBondLength, 0)),
+      },
+      bonds: {
+        0: Bond(0, 1, stereo: stereo),
+        1: const Bond(0, 2),
+      },
+    );
+
+    test('draws a wedge from a point to a bold-width end', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.wedge));
+
+      final wedge = drawing.whereType<PolygonOp>().single;
+      final [tip, a, b] = wedge.points;
+      expect(tip.distanceTo(modelToPage(const Point2(0, 0))), closeTo(0, 1e-9));
+      expect(a.distanceTo(b), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(
+        ((a + b) * 0.5).distanceTo(tip),
+        closeTo(AcsStyle.bondLength, 1e-9),
+      );
+      expect(drawing.whereType<LineOp>(), hasLength(1));
+    });
+
+    test('draws a bold bond as wide as a wedge all along', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.bold));
+
+      final bold = drawing.whereType<PolygonOp>().single;
+      final [a, b, c, d] = bold.points;
+      expect(b.distanceTo(c), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(d.distanceTo(a), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(a.distanceTo(b), closeTo(AcsStyle.bondLength, 1e-9));
+    });
+
+    test('draws a perspective bond widening from a plain line', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.perspective));
+
+      final perspective = drawing.whereType<PolygonOp>().single;
+      final [a, b, c, d] = perspective.points;
+      expect(d.distanceTo(a), closeTo(AcsStyle.lineWidth, 1e-9));
+      expect(b.distanceTo(c), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(
+        ((a + d) * 0.5).distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(0, 1e-9),
+      );
+    });
+
+    test('bold ends that meet share mitred corners, without a notch', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+          2: Atom(carbon, position: const Point2(modelBondLength * 1.5, 1.3)),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.perspective),
+          1: const Bond(1, 2, stereo: BondStereo.bold),
+        },
+      );
+      final [perspective, bold] = renderMolecule(molecule)
+          .whereType<PolygonOp>()
+          .toList();
+      final perspectiveCorners = [perspective.points[1], perspective.points[2]];
+      final boldCorners = [bold.points[0], bold.points[3]];
+      for (final corner in perspectiveCorners) {
+        expect(
+          boldCorners.any((other) => other.distanceTo(corner) < 1e-9),
+          isTrue,
+        );
+      }
+      // Each corner lies on both bonds' edges, half a bold width from them.
+      final atom = modelToPage(const Point2(modelBondLength, 0));
+      for (final corner in boldCorners) {
+        expect(corner.distanceTo(atom), greaterThan(AcsStyle.boldWidth / 2));
+      }
+    });
+
+    test('a bold end with no bold neighbour is square', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.bold));
+      final [a, _, _, d] = drawing.whereType<PolygonOp>().single.points;
+      expect(
+        ((a + d) * 0.5).distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(0, 1e-9),
+      );
+    });
+
+    test('draws a hash as widening lines a hash spacing apart', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.hash));
+
+      final hashes = drawing.whereType<LineOp>().toList()..removeLast();
+      expect(hashes, hasLength(6));
+      final gap =
+          (hashes[1].from + hashes[1].to) * 0.5 -
+          (hashes[0].from + hashes[0].to) * 0.5;
+      expect(gap.length, closeTo(AcsStyle.bondLength / 6, 1e-9));
+      final widest = hashes.last;
+      expect(
+        lengthOf(widest) + AcsStyle.lineWidth,
+        closeTo(AcsStyle.boldWidth, 1e-9),
+      );
+      for (var i = 1; i < hashes.length; i++) {
+        expect(lengthOf(hashes[i]), greaterThan(lengthOf(hashes[i - 1])));
+      }
+    });
+
+    test('draws a wavy bond as a wave from atom to atom', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.wavy));
+
+      final wave = drawing.whereType<LineOp>().toList()..removeLast();
+      expect(
+        wave.first.from.distanceTo(modelToPage(const Point2(0, 0))),
+        lessThan(1e-9),
+      );
+      expect(
+        wave.last.to.distanceTo(modelToPage(const Point2(modelBondLength, 0))),
+        lessThan(1e-9),
+      );
+      final offsets = [for (final line in wave) line.to.y - wave.first.from.y];
+      expect(offsets.reduce(math.max), closeTo(AcsStyle.boldWidth / 2, 1e-9));
+      expect(offsets.reduce(math.min), closeTo(-AcsStyle.boldWidth / 2, 1e-9));
+    });
+
+    test('highlights a wedge SMILES leaves out instead of its atom', () {
+      final molecule = stereoBond(BondStereo.wedge);
+
+      final drawing = renderMolecule(molecule);
+
+      expect(drawing.first, isA<BondWarningOp>());
+      expect(drawing.whereType<ValenceWarningOp>(), isEmpty);
+    });
+
+    test('stops a wedge short of a label like other bonds', () {
+      final molecule = stereoBond(BondStereo.wedge);
+      final labelled = molecule.replaceAtom(
+        1,
+        Atom(
+          ChemicalElement.parse('O'),
+          position: const Point2(modelBondLength, 0),
+        ),
+      );
+
+      final plain = renderMolecule(labelled.replaceBond(0, const Bond(0, 1)))
+          .whereType<LineOp>()
+          .first;
+      final wedge = renderMolecule(labelled).whereType<PolygonOp>().single;
+
+      expect(wedge.points[1].x, closeTo(plain.to.x, 1e-9));
+    });
+  });
+
+  group('crossing bonds', () {
+    // Two bonds crossing in an X, the second drawn later.
+    Molecule cross({
+      BondStereo first = BondStereo.none,
+      BondOrder firstOrder = BondOrder.single,
+    }) => Molecule(
+      atoms: {
+        0: Atom(carbon, position: const Point2(-1, -1)),
+        1: Atom(carbon, position: const Point2(1, 1)),
+        2: Atom(carbon, position: const Point2(-1, 1)),
+        3: Atom(carbon, position: const Point2(1, -1)),
+      },
+      bonds: {
+        0: Bond(0, 1, order: firstOrder, stereo: first),
+        1: const Bond(2, 3),
+      },
+    );
+
+    // How far a point is from the line through the second bond.
+    double fromSecond(Point2 point) {
+      final from = modelToPage(const Point2(-1, 1));
+      final to = modelToPage(const Point2(1, -1));
+      return (point - from).cross((to - from).unit).abs();
+    }
+
+    test('leave a gap in the bond drawn first, clear of the other', () {
+      final lines = renderMolecule(cross()).cast<LineOp>().toList();
+      expect(lines, hasLength(3));
+      final behind = lines.where((line) => fromSecond(line.from) > 1).toList();
+      expect(behind, hasLength(2));
+      const clear = AcsStyle.marginWidth + AcsStyle.lineWidth;
+      for (final line in behind) {
+        final ends = [line.from, line.to]
+          ..sort((a, b) => fromSecond(a).compareTo(fromSecond(b)));
+        expect(fromSecond(ends.first), closeTo(clear, 1e-9));
+      }
+    });
+
+    test('put the bond later in the molecule in front, bold or not', () {
+      final boldBehind = renderMolecule(cross(first: BondStereo.bold));
+      expect(boldBehind.whereType<PolygonOp>(), hasLength(2));
+      expect(boldBehind.whereType<LineOp>(), hasLength(1));
+
+      final boldInFront = renderMolecule(
+        cross(first: BondStereo.bold).moveBondToEnd(0),
+      );
+      expect(boldInFront.whereType<PolygonOp>(), hasLength(1));
+      expect(boldInFront.whereType<LineOp>(), hasLength(2));
+    });
+
+    test('cut both lines of a double bond behind', () {
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: cross().atoms,
+          bonds: {
+            0: const Bond(0, 1, order: BondOrder.double),
+            1: const Bond(2, 3),
+          },
+        ),
+      );
+      expect(drawing.whereType<LineOp>(), hasLength(5));
+    });
+
+    test('cut a bold bond behind into two pieces', () {
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: cross().atoms,
+          bonds: {
+            0: const Bond(2, 3, stereo: BondStereo.bold),
+            1: const Bond(0, 1, stereo: BondStereo.bold),
+          },
+        ),
+      );
+      expect(drawing.whereType<PolygonOp>(), hasLength(3));
+    });
+
+    test('pass the cyclooctadiene template\'s front double bond in front', () {
+      final drawing = renderMolecule(
+        addRing(
+          Molecule(),
+          const RingTemplate.conformation(RingConformation.cyclooctadiene),
+          const RingTarget.space(Point2(0, 0)),
+        ),
+      );
+      // Six single bonds and two double bonds of two lines each, with one
+      // single bond cut in two behind the front double bond.
+      expect(drawing.whereType<LineOp>(), hasLength(6 + 4 + 1));
+    });
+  });
+}
+
+void expectPointNear(Point2 actual, Point2 expected) {
+  expect(actual.x, closeTo(expected.x, 1e-9));
+  expect(actual.y, closeTo(expected.y, 1e-9));
+}
