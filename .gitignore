@@ -5,6 +5,12 @@ packages/covalence_core/pubspec.lock
 .venv/
 __pycache__/
 
+# Example PDFs by others, kept locally as references for the alignment plan.
+/Beispielbilder/
+
+# Personal Claude Code settings; shared ones go in .claude/settings.json.
+/.claude/settings.local.json
+
 # Placeholders the Claude Code sandbox mounts over these paths while it runs.
 # They exist only inside the sandbox, never for git on Windows. Shell
 # dotfiles never belong in the project, so they're ignored outright.
