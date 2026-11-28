@@ -210,6 +210,45 @@ void main() {
       expect(warning.link, iupacStereoDrawingLink);
     });
 
+    /// A carbon with F above, a wedge towards it, and below two carbons
+    /// labelled [left] and [right], where null leaves a drawn methyl.
+    Molecule withGroups(String? left, String? right) => Molecule(
+      atoms: {
+        0: at('C', 0, 0),
+        1: at('F', 0, 1.5),
+        2: Atom(
+          carbon.element,
+          position: const Point2(-1.3, -0.75),
+          alias: left,
+        ),
+        3: Atom(
+          carbon.element,
+          position: const Point2(1.3, -0.75),
+          alias: right,
+        ),
+      },
+      bonds: {
+        0: const Bond(0, 1, stereo: BondStereo.wedge),
+        1: const Bond(0, 2),
+        2: const Bond(0, 3),
+      },
+    );
+
+    test('compares groups by their atoms, as SMILES does', () {
+      final drawnAndLabelled = findWarnings(withGroups(null, 'Me'));
+      expect(drawnAndLabelled.single.message, contains('neighbouring groups'));
+      expect(
+        writeSmiles(expandAbbreviations(withGroups(null, 'Me'))),
+        isNot(contains('@')),
+      );
+
+      expect(findWarnings(withGroups('Me', 'Et')), isEmpty);
+      expect(
+        writeSmiles(expandAbbreviations(withGroups('Me', 'Et'))),
+        contains('@'),
+      );
+    });
+
     test('explains nitrogen inversion', () {
       final molecule = centre(BondStereo.wedge).replaceAtom(0, at('N', 0, 0));
 

@@ -47,13 +47,18 @@ enum WarningDisplay {
 }
 
 List<AtomWarning> findWarnings(Molecule molecule) {
-  final ignoredCentres = analyzeStereo(molecule).ignoredCentres;
+  // SMILES analyses the structure with groups such as Me as their atoms, so
+  // the warnings must too: a drawn CH₃ and a Me label are then identical
+  // neighbours, and Me and Et no longer are. Expanding keeps the ids of the
+  // drawn atoms and bonds.
+  final expanded = expandAbbreviations(molecule);
+  final ignoredCentres = analyzeStereo(expanded).ignoredCentres;
   return [
     for (final atomId in molecule.atoms.keys) ...[
       if (_message(molecule, atomId) case final message?)
         AtomWarning(atomId, message),
       if (ignoredCentres[atomId] case final problem?)
-        _stereoWarning(molecule, atomId, problem),
+        _stereoWarning(expanded, atomId, problem),
     ],
   ];
 }
