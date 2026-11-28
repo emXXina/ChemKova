@@ -14,6 +14,8 @@ final class ExportLayout {
       for (final op in drawing)
         if (op is ChargeOp)
           ...chargeShape(op, widthOf).ops
+        else if (op is TextOp)
+          ...textLines(op, widthOf)
         else if (_isExported(op))
           op,
     ];
@@ -77,7 +79,7 @@ final class ExportLayout {
   static const margin = 2.0;
 
   /// Only [LineOp]s, [CircleOp]s, [PolygonOp]s and [LabelOp]s, in drawing
-  /// order, with charges turned into these.
+  /// order, with charges and texts turned into these.
   final List<DrawOp> ops;
 
   final double left;
@@ -90,9 +92,15 @@ final class ExportLayout {
   double get height => bottom - top;
 
   static bool _isExported(DrawOp op) => switch (op) {
-    LineOp() || CircleOp() || PolygonOp() || LabelOp() || ChargeOp() => true,
+    LineOp() ||
+    CircleOp() ||
+    PolygonOp() ||
+    LabelOp() ||
+    ChargeOp() ||
+    TextOp() => true,
     WarningOp() ||
     ChargeHighlightOp() ||
+    TextHighlightOp() ||
     AtomHighlightOp() ||
     BondHighlightOp() ||
     RingHighlightOp() ||

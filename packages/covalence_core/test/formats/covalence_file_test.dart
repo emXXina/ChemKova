@@ -33,7 +33,9 @@ void main() {
       },
     );
 
-    final read = readCovalenceFile(writeCovalenceFile(molecule));
+    final read = readCovalenceFile(
+      writeCovalenceFile(Document(molecule: molecule)),
+    ).molecule;
 
     expect(read.atoms.keys, [3, 7]);
     final nitrogenAtom = read.atoms[7]!;
@@ -61,7 +63,9 @@ void main() {
         1: const Bond(2, 1, stereo: BondStereo.perspective),
       },
     );
-    final read = readCovalenceFile(writeCovalenceFile(molecule));
+    final read = readCovalenceFile(
+      writeCovalenceFile(Document(molecule: molecule)),
+    ).molecule;
     expect(read.bonds[0]!.stereo, BondStereo.bold);
     expect(read.bonds[1]!.stereo, BondStereo.perspective);
     expect((read.bonds[1]!.begin, read.bonds[1]!.end), (2, 1));
@@ -73,7 +77,8 @@ void main() {
       bonds: {0: const Bond(0, 1)},
     );
 
-    final json = jsonDecode(writeCovalenceFile(molecule)) as Map;
+    final json =
+        jsonDecode(writeCovalenceFile(Document(molecule: molecule))) as Map;
     final content = json['molecule'] as Map;
 
     expect((content['atoms'] as List).first, {
@@ -83,6 +88,68 @@ void main() {
       'y': 0.0,
     });
     expect((content['bonds'] as List).single, {'id': 0, 'begin': 0, 'end': 1});
+  });
+
+  test('round-trips text objects with their runs and ids', () {
+    final document = Document(
+      texts: {
+        4: TextItem(const [
+          TextRun('K'),
+          TextRun('2', script: TextScript.subscript),
+          TextRun('CO'),
+          TextRun('3', script: TextScript.subscript),
+          TextRun('\n'),
+          TextRun('1a', bold: true),
+          TextRun('2+', script: TextScript.superscript),
+        ], position: const Point2(2, -1.5)),
+      },
+    );
+
+    final read = readCovalenceFile(writeCovalenceFile(document));
+
+    expect(read.texts.keys, [4]);
+    final text = read.texts[4]!;
+    expect(text.text, 'K2CO3\n1a2+');
+    expect(
+      [for (final run in text.runs) run.script],
+      [
+        TextScript.normal,
+        TextScript.subscript,
+        TextScript.normal,
+        TextScript.subscript,
+        TextScript.normal,
+        TextScript.normal,
+        TextScript.superscript,
+      ],
+    );
+    expect(
+      [for (final run in text.runs) run.bold],
+      [false, false, false, false, false, true, false],
+    );
+    expect((text.position.x, text.position.y), (2, -1.5));
+    expect(read.addText(text).$2, 5);
+  });
+
+  test('leaves out texts when there are none, and plain styles', () {
+    final empty = jsonDecode(writeCovalenceFile(Document())) as Map;
+    expect(empty.containsKey('texts'), isFalse);
+
+    final json =
+        jsonDecode(
+              writeCovalenceFile(
+                Document(
+                  texts: {
+                    0: TextItem(const [
+                      TextRun('DMF'),
+                    ], position: const Point2(0, 0)),
+                  },
+                ),
+              ),
+            )
+            as Map;
+    expect(((json['texts'] as List).single as Map)['runs'], [
+      {'text': 'DMF'},
+    ]);
   });
 
   test('reads a version 1 file as written by the first release', () {
@@ -103,7 +170,7 @@ void main() {
   }
 }''';
 
-    final molecule = readCovalenceFile(text);
+    final molecule = readCovalenceFile(text).molecule;
 
     final oxygen = molecule.atoms[1]!;
     expect(oxygen.element.symbol, 'O');
@@ -133,8 +200,8 @@ void main() {
 
     test('files from a newer version', () {
       expectRejected(
-        file({'atoms': [], 'bonds': []}, version: 3),
-        'The file needs a newer version of Covalence (format version 3)',
+        file({'atoms': [], 'bonds': []}, version: 4),
+        'The file needs a newer version of Covalence (format version 4)',
       );
     });
 
@@ -186,6 +253,27 @@ void main() {
           'bonds': [],
         }),
         'Duplicate atom id 0',
+      );
+    });
+
+    test('unknown text scripts', () {
+      expectRejected(
+        jsonEncode({
+          'format': 'covalence',
+          'version': 3,
+          'molecule': {'atoms': [], 'bonds': []},
+          'texts': [
+            {
+              'id': 0,
+              'x': 0,
+              'y': 0,
+              'runs': [
+                {'text': 'a', 'script': 'sideways'},
+              ],
+            },
+          ],
+        }),
+        'text 0: unknown script "sideways"',
       );
     });
 

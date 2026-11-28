@@ -78,7 +78,8 @@ String writeSvg(
         svg.write(
           '<tspan x="${formatPoints(lefts[i])}" '
           'y="${formatPoints(spanBaseline(label, span))}" '
-          'font-size="${formatPoints(spanFontSize(span))}">'
+          'font-size="${formatPoints(spanFontSize(span))}"'
+          '${span.bold ? ' font-weight="bold"' : ''}>'
           '${_escape(span.text)}</tspan>',
         );
       }

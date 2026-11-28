@@ -19,14 +19,15 @@ enum FileFormat {
     return null;
   }
 
-  String write(Molecule molecule) => switch (this) {
-    covalence => writeCovalenceFile(molecule),
-    molfile => writeMolfile(molecule),
+  /// Molfiles hold only the molecule, without the texts.
+  String write(Document document) => switch (this) {
+    covalence => writeCovalenceFile(document),
+    molfile => writeMolfile(document.molecule),
   };
 
   /// Throws a [FormatException] if [text] can't be read in this format.
-  Molecule read(String text) => switch (this) {
+  Document read(String text) => switch (this) {
     covalence => readCovalenceFile(text),
-    molfile => readMolfile(text),
+    molfile => Document(molecule: readMolfile(text)),
   };
 }

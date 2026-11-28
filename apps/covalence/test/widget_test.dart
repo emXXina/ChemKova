@@ -14,6 +14,7 @@ import 'package:covalence/src/ui/settings_store.dart';
 import 'package:covalence/src/ui/clipboard_image.dart';
 import 'package:covalence/src/ui/drawing_canvas.dart';
 import 'package:covalence/src/ui/template_panel.dart';
+import 'package:covalence/src/ui/text_editing.dart';
 import 'package:covalence/src/ui/window_title.dart';
 import 'package:covalence_core/covalence_core.dart'
     show
@@ -22,8 +23,11 @@ import 'package:covalence_core/covalence_core.dart'
         BondOrder,
         BondStereo,
         ChemicalElement,
+        Document,
         Molecule,
         Point2,
+        TextRun,
+        TextScript,
         writeSmiles;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -853,14 +857,16 @@ void main() {
       Atom at(double x, double y) =>
           Atom(ChemicalElement.parse('C'), position: pageToModel(Point2(x, y)));
       editor.load(
-        Molecule(
-          atoms: {
-            0: at(70, 70),
-            1: at(130, 130),
-            2: at(70, 130),
-            3: at(130, 70),
-          },
-          bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: at(70, 70),
+              1: at(130, 130),
+              2: at(70, 130),
+              3: at(130, 70),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+          ),
         ),
       );
       await tester.pump();
@@ -1209,10 +1215,12 @@ void main() {
   });
 
   group('the session', () {
-    final methane = Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))});
+    final methane = Document(
+      molecule: Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))}),
+    );
 
     Session methaneFile({required int historyIndex}) => Session(
-      history: [Molecule(), methane],
+      history: [Document(), methane],
       historyIndex: historyIndex,
       savedIndex: 1,
       path: r'C:\drawings\methane.covalence',
@@ -1235,7 +1243,7 @@ void main() {
       expect(session.history, hasLength(2));
       expect(session.historyIndex, 1);
       expect(session.savedIndex, 0);
-      expect(session.history[1].atoms, hasLength(1));
+      expect(session.history[1].molecule.atoms, hasLength(1));
     });
 
     testWidgets('says when it can\'t be saved, until it can again', (
@@ -1900,7 +1908,7 @@ void main() {
       expect(editor.molecule.atoms, isEmpty);
     });
 
-    testWidgets('Show Drawing brings a drawing back that was moved away', (
+    testWidgets('Focus on Drawing brings a drawing back that was moved away', (
       tester,
     ) async {
       await tester.pumpWidget(const CovalenceApp());
@@ -1910,7 +1918,7 @@ void main() {
       await tester.pump();
       editor.view = const CanvasView(origin: Point2(5000, 5000));
 
-      await tester.tap(find.text('Show Drawing'));
+      await tester.tap(find.text('Focus on Drawing'));
       await tester.pump();
 
       final canvas = tester.getRect(find.byType(DrawingCanvas));
@@ -2105,6 +2113,204 @@ void main() {
 
       expect(editor.selectedAtomIds, isEmpty);
       expect(editor.molecule.atoms, hasLength(2));
+    });
+  });
+
+  group('texts', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    StyledTextController fieldController(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField)).controller!
+            as StyledTextController;
+
+    Future<void> hoverOver(WidgetTester tester, Offset position) async {
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(position);
+      await tester.pump();
+    }
+
+    testWidgets('T starts a text at the pointer, and a click away keeps it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await hoverOver(tester, centre);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'K2CO3');
+      await tester.pump();
+      await click(tester, centre + const Offset(0, 150));
+      await tester.pumpAndSettle();
+
+      final editor = editorOf(tester);
+      expect(find.byType(TextField), findsNothing);
+      final text = editor.document.texts.values.single;
+      expect(text.text, 'K2CO3');
+      expect(
+        [for (final run in text.runs) run.script],
+        [
+          TextScript.normal,
+          TextScript.subscript,
+          TextScript.normal,
+          TextScript.subscript,
+        ],
+      );
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    testWidgets('Text in the popup of empty canvas starts one there', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await tester.tapAt(
+        centre,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+
+      await tester.tap(find.widgetWithText(TextButton, 'Text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '1');
+      // With nothing selected, it's for what's typed next, until the caret
+      // moves.
+      await tester.tap(find.widgetWithText(TextButton, 'Bold'));
+      await tester.pump();
+      expect(fieldController(tester).isBold, isTrue);
+      fieldController(tester).selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 1,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Bold'));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      final text = editorOf(tester).document.texts.values.single;
+      expect(text.runs.single.bold, isTrue);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('Shift+Enter starts a new line, and Esc undoes the typing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(centre);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'DMF');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump();
+      expect(fieldController(tester).text, 'DMF\n');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final editor = editorOf(tester);
+      expect(editor.document.texts.values.single.text, 'DMF\n');
+
+      // Off the text and back, so the canvas hears the pointer again.
+      await mouse.moveTo(centre + const Offset(0, 200));
+      await mouse.moveTo(centre);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'THF');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      expect(editor.document.texts.values.single.text, 'DMF\n');
+    });
+
+    test('a style chosen for what\'s typed next lasts until the word ends', () {
+      final controller = StyledTextController();
+      addTearDown(controller.dispose);
+      void type(String text) => controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+
+      type('Na+');
+      controller.toggleScript(TextScript.superscript);
+      type('Na+-');
+      expect(controller.styled.styles.last.script, TextScript.normal);
+      type('Na+- ');
+      type('Na+- CH2');
+
+      expect(controller.styled.styles.last.script, TextScript.subscript);
+    });
+
+    testWidgets('Ctrl+# and Ctrl++ make the selection a subscript and a '
+        'superscript', (tester) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await hoverOver(tester, centre);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'ab');
+      final controller = fieldController(tester);
+
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 1,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.numberSign,
+        physicalKey: PhysicalKeyboardKey.backslash,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.hasScript(TextScript.subscript), isTrue);
+
+      controller.selection = const TextSelection(
+        baseOffset: 1,
+        extentOffset: 2,
+      );
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(
+        // As Windows reports the German + with Ctrl held.
+        LogicalKeyboardKey.equal,
+        physicalKey: PhysicalKeyboardKey.bracketRight,
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(controller.hasScript(TextScript.superscript), isTrue);
+      expect(controller.text, 'ab');
+    });
+
+    testWidgets('a click on a text edits it, and its trash can deletes it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const CovalenceApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      final page = editor.view.toPage(
+        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
+      );
+      editor.setText(null, page, const [TextRun('DMF')]);
+      await tester.pump();
+
+      await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
+      await tester.pumpAndSettle();
+      expect(fieldController(tester).text, 'DMF');
+
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+      expect(editor.document.texts, isEmpty);
+      expect(editor.molecule.atoms, isEmpty);
     });
   });
 }

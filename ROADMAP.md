@@ -8,7 +8,7 @@ Features planned for Covalence, roughly in order. Move items between sections as
 ## Next
 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Mostly smart guides while dragging, with commands as the way without dragging, and layout only where the structure is obvious: captions, text on arrows and cycles. A molecule aligns by its box with labels, without its captions. In order:
-  - [ ] Text first: free text objects with subscripts, superscripts, bold for compound numbers and several centred lines; then arrows: reaction, equilibrium, resonance and retrosynthesis, straight first. A connected structure moves as one item, and Group in the selection's popup joins items such as an ion pair (SDS with Na⁺). `.covalence` version 3, and the session with it
+  - [ ] Arrows: reaction, equilibrium, resonance and retrosynthesis, straight first. A connected structure moves as one item, and Group in the selection's popup joins items such as an ion pair (SDS with Na⁺). A new `.covalence` version, and the session with it
   - [ ] Smart guides while dragging: the left, centre and right, or top, middle and bottom of an item's box snap to those of nearby items, shown by thin guide lines on screen only; equal gaps in a row snap too, with a marker on each gap; an arrow's middle snaps to the molecules' middle, and captions to the other captions' baseline, so numbers line up under molecules of different heights. Shift turns it off, as it does other snapping
   - [ ] Align and Distribute in the selection's popup for two or more items: Left, Centre, Right, Top, Middle, Bottom, Distribute Horizontally and Distribute Vertically, each one undo step, so it works on touch screens too
   - [ ] Captions and text on arrows: text dropped under a molecule attaches to it, stays centred when the molecule changes width, moves with it and stacks under other captions; text dropped above or below an arrow attaches centred and stacked, and the arrow grows to fit it; arrow ends keep a fixed gap from the molecules. Shift drops text without attaching it. Optionally a formula and molar mass caption worked out by the core, as in Reaktionsgleichung1
@@ -103,12 +103,21 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - Atoms pasted onto atoms don't merge with them, unlike a dragged selection that's dropped; dragging the pasted copy a little merges it.
 - Hit distances and the selection's handle are sized on the page, so they shrink on screen when zoomed out and grow when zoomed in; at small zooms, atoms and bonds are harder to hit.
 - Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
-- On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons and Show Drawing so far.
+- On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons and Focus on Drawing so far.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
+- Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts; Bold, Subscript and Superscript in the text's popup fix them.
+- While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
+- Texts stay upright when a selection turns, so only their places move, and a selection of texts alone has no rotation handle.
+- Molfile and SMILES exports leave texts out.
 
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Saturday, 28 November 2026
+
+- [x] Show Drawing in the canvas's upper right corner is now called Focus on Drawing
+- [x] Text objects for reagents, conditions and compound numbers, with several centred lines: T at the pointer or Text in the popup of empty canvas starts one, and a click edits it. Formulas are formatted as typed, as in K₂CO₃, Pd(PPh₃)₄ or Cu²⁺, and Bold, Subscript and Superscript in the text's popup or Ctrl+B, Ctrl+# and Ctrl++ change them. Enter applies a text and Esc leaves it as it was, as for labels, and Shift+Enter starts a new line; the pointer shows that a text can be dragged. Texts are dragged, selected, copied, deleted and exported with the drawing, and saved in `.covalence` version 3
 
 ### Tuesday, 24 November 2026
 
@@ -117,7 +126,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges, or with the mouse wheel, also while dragging it
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
 - [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
-- [x] Zoom and moving the view: Ctrl and the wheel, Ctrl and + or −, − and + buttons beside a percentage of print size in the upper right, the wheel and the middle mouse button to move it, two fingers on a trackpad, and Show Drawing to find the drawing again; the session keeps the view
+- [x] Zoom and moving the view: Ctrl and the wheel, Ctrl and + or −, − and + buttons beside a percentage of print size in the upper right, the wheel and the middle mouse button to move it, two fingers on a trackpad, and Focus on Drawing to find the drawing again; the session keeps the view
 - [x] Free text starts at its atom, or ends there when its bonds go to the right, instead of being centred on it
 - [x] While a label is typed, hydrogen counts of 1 and 0 show as typed, such as BH₁ or NH₀
 - [x] Bonds snap to 15° steps instead of 30°, as in ChemDraw, both when drawn and when joining a dragged selection to the rest

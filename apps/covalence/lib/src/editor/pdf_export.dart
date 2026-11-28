@@ -10,8 +10,8 @@ import 'export_layout.dart';
 /// points, so it keeps the ACS sizes when placed in a document or printed.
 /// Highlights and warnings are left out.
 ///
-/// Labels use Helvetica, one of the fonts every PDF reader has built in, so
-/// nothing needs embedding. Its letters are as wide as Arial's, which
+/// Labels use Helvetica, and bold text Helvetica-Bold, fonts every PDF
+/// reader has built in, so nothing needs embedding. Its letters are as wide as Arial's, which
 /// [widthOf] measures, so they sit where the screen draws them.
 ///
 /// The page is transparent unless [whiteBackground]: readers show it white,
@@ -65,7 +65,7 @@ Uint8List writePdf(
     ]);
     for (final (i, span) in label.spans.indexed) {
       content.writeln(
-        'BT /F1 ${formatPoints(spanFontSize(span))} Tf '
+        'BT /${span.bold ? 'F2' : 'F1'} ${formatPoints(spanFontSize(span))} Tf '
         '${x(lefts[i])} ${y(spanBaseline(label, span))} Td '
         '(${_pdfString(span.text)}) Tj ET',
       );
@@ -95,13 +95,15 @@ Uint8List writePdf(
     '<< /Type /Page /Parent 2 0 R '
     '/MediaBox [0 0 ${formatPoints(layout.width)} '
     '${formatPoints(layout.height)}] '
-    '/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    '/Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>',
   );
   object('<< /Length ${stream.length} >>', stream);
-  object(
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
-    '/Encoding /WinAnsiEncoding >>',
-  );
+  for (final font in ['Helvetica', 'Helvetica-Bold']) {
+    object(
+      '<< /Type /Font /Subtype /Type1 /BaseFont /$font '
+      '/Encoding /WinAnsiEncoding >>',
+    );
+  }
 
   final xref = pdf.length;
   // Each entry must be exactly 20 bytes, including its line break.

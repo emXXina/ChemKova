@@ -189,7 +189,7 @@ void main() {
 
     setUp(() {
       editor = Editor()
-        ..load(propaneWith(Atom(carbon, position: origin)))
+        ..load(Document(molecule: propaneWith(Atom(carbon, position: origin))))
         ..hover(modelToPage(origin));
     });
 

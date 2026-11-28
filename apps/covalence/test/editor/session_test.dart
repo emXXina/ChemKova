@@ -20,7 +20,16 @@ void main() {
     int? savedIndex = 0,
     String? path = r'C:\ethane.covalence',
   }) => Session(
-    history: [Molecule(), methane, ethane],
+    history: [
+      Document(),
+      Document(molecule: methane),
+      Document(
+        molecule: ethane,
+        texts: {
+          0: TextItem(const [TextRun('rt')], position: const Point2(1, 2)),
+        },
+      ),
+    ],
     historyIndex: 1,
     savedIndex: savedIndex,
     path: path,
@@ -33,8 +42,9 @@ void main() {
     final read = Session.decode(session().encode());
 
     expect(read.history, hasLength(3));
-    expect(read.history[1].atoms[0]!.element.symbol, 'C');
-    expect(read.history[2].bonds, hasLength(1));
+    expect(read.history[1].molecule.atoms[0]!.element.symbol, 'C');
+    expect(read.history[2].molecule.bonds, hasLength(1));
+    expect(read.history[2].texts[0]!.text, 'rt');
     expect(read.historyIndex, 1);
     expect(read.savedIndex, 0);
     expect(read.path, r'C:\ethane.covalence');
@@ -45,7 +55,7 @@ void main() {
 
   test('round-trips the view, and falls back to the default without one', () {
     final viewed = Session(
-      history: [methane],
+      history: [Document(molecule: methane)],
       historyIndex: 0,
       savedIndex: null,
       path: null,
@@ -64,6 +74,20 @@ void main() {
     expect(Session.decode(jsonEncode(json)).view.zoom, CanvasView.defaultZoom);
     json['view'] = {'x': 1, 'y': 2, 'zoom': -3};
     expect(Session.decode(jsonEncode(json)).view.zoom, CanvasView.defaultZoom);
+  });
+
+  test('reads a version 2 session, whose history holds molecules', () {
+    final json = jsonDecode(session().encode()) as Map<String, Object?>;
+    json['version'] = 2;
+    json['history'] = [
+      for (final entry in json['history']! as List<Object?>)
+        (entry! as Map<String, Object?>)['molecule'],
+    ];
+
+    final read = Session.decode(jsonEncode(json));
+
+    expect(read.history[2].molecule.bonds, hasLength(1));
+    expect(read.history[2].texts, isEmpty);
   });
 
   test('keeps a drawing that matches no saved state', () {

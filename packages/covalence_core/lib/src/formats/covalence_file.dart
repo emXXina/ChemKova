@@ -1,25 +1,92 @@
 import 'dart:convert';
 
 import '../chemical_element.dart';
+import '../document.dart';
 import '../molecule.dart';
 
 /// The version [writeCovalenceFile] writes. [readCovalenceFile] reads it and
 /// every earlier version, so new versions must keep old files readable.
 ///
-/// Version 2 added bold and perspective bonds, which version 1 readers
-/// don't know.
-const covalenceFormatVersion = 2;
+/// Version 2 added bold and perspective bonds, and version 3 text objects,
+/// which earlier readers don't know.
+const covalenceFormatVersion = 3;
 
-// The names of Radical and BondStereo values are written into files, so
-// renaming them breaks existing files.
+// The names of Radical, BondStereo and TextScript values are written into
+// files, so renaming them breaks existing files.
 
-String writeCovalenceFile(Molecule molecule) {
-  final document = {
+String writeCovalenceFile(Document document) {
+  final json = {
     'format': 'covalence',
     'version': covalenceFormatVersion,
-    'molecule': covalenceMoleculeToJson(molecule),
+    ...covalenceDocumentToJson(document),
   };
-  return '${const JsonEncoder.withIndent('  ').convert(document)}\n';
+  return '${const JsonEncoder.withIndent('  ').convert(json)}\n';
+}
+
+/// A document's part of a Covalence file, for embedding documents in other
+/// JSON documents, such as the app's saved session. Texts are left out when
+/// there are none.
+Map<String, Object?> covalenceDocumentToJson(Document document) => {
+  'molecule': covalenceMoleculeToJson(document.molecule),
+  if (document.texts.isNotEmpty)
+    'texts': [
+      for (final MapEntry(key: id, value: text) in document.texts.entries)
+        {
+          'id': id,
+          'x': text.position.x,
+          'y': text.position.y,
+          'runs': [
+            for (final run in text.runs)
+              {
+                'text': run.text,
+                if (run.bold) 'bold': true,
+                if (run.script != TextScript.normal) 'script': run.script.name,
+              },
+          ],
+        },
+    ],
+};
+
+/// Reads what [covalenceDocumentToJson] writes. Throws a [FormatException]
+/// if [json] isn't a valid document.
+Document covalenceDocumentFromJson(Object? json) {
+  final document = json is Map<String, Object?>
+      ? json
+      : throw const FormatException('Expected an object for the document');
+  final texts = <int, TextItem>{};
+  for (final entry
+      in _field<List<Object?>?>(document, 'texts', 'file') ?? const []) {
+    final text = _object(entry, 'text');
+    final id = _field<int>(text, 'id', 'text');
+    if (texts.containsKey(id)) throw FormatException('Duplicate text id $id');
+    texts[id] = _readText(text, 'text $id');
+  }
+  return Document(
+    molecule: covalenceMoleculeFromJson(document['molecule']),
+    texts: texts,
+  );
+}
+
+TextItem _readText(Map<String, Object?> text, String where) => TextItem(
+  [
+    for (final run in _field<List<Object?>>(text, 'runs', where))
+      _readRun(_object(run, 'run'), where),
+  ],
+  position: Point2(
+    _field<num>(text, 'x', where).toDouble(),
+    _field<num>(text, 'y', where).toDouble(),
+  ),
+);
+
+TextRun _readRun(Map<String, Object?> run, String where) {
+  final script = _field<String?>(run, 'script', where);
+  return TextRun(
+    _field<String>(run, 'text', where),
+    bold: _field<bool?>(run, 'bold', where) ?? false,
+    script: script == null
+        ? TextScript.normal
+        : _byName(TextScript.values, script, where, 'script'),
+  );
 }
 
 /// The molecule part of a Covalence file, for embedding molecules in other
@@ -54,7 +121,7 @@ Map<String, Object?> covalenceMoleculeToJson(Molecule molecule) => {
 
 /// Throws a [FormatException] if [text] isn't a Covalence file, is damaged, or
 /// was written by a newer version of Covalence.
-Molecule readCovalenceFile(String text) {
+Document readCovalenceFile(String text) {
   final Object? document;
   try {
     document = jsonDecode(text);
@@ -75,7 +142,7 @@ Molecule readCovalenceFile(String text) {
     throw FormatException('Unknown format version $version');
   }
 
-  return covalenceMoleculeFromJson(document['molecule']);
+  return covalenceDocumentFromJson(document);
 }
 
 /// Reads what [covalenceMoleculeToJson] writes. Throws a [FormatException] if

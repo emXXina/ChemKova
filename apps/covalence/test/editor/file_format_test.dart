@@ -21,11 +21,32 @@ void main() {
         bonds: {0: const Bond(0, 1, order: BondOrder.double)},
       );
 
-      final read = format.read(format.write(molecule));
+      final read = format
+          .read(format.write(Document(molecule: molecule)))
+          .molecule;
 
       expect(read.atoms, hasLength(2));
       expect(read.atoms[1]!.position.x, closeTo(1.5, 1e-4));
       expect(read.bonds.values.single.order, BondOrder.double);
     });
   }
+
+  test('molfiles leave out texts, and covalence files keep them', () {
+    final document = Document(
+      texts: {
+        0: TextItem(const [TextRun('DMF')], position: const Point2(0, 0)),
+      },
+    );
+    expect(
+      FileFormat.molfile.read(FileFormat.molfile.write(document)).texts,
+      isEmpty,
+    );
+    expect(
+      FileFormat.covalence
+          .read(FileFormat.covalence.write(document))
+          .texts[0]!
+          .text,
+      'DMF',
+    );
+  });
 }

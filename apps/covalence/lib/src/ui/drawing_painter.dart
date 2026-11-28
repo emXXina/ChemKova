@@ -92,6 +92,26 @@ class DrawingPainter extends CustomPainter {
           );
         case LabelOp():
           _paintLabel(canvas, op, Colors.black);
+        case TextOp():
+          for (final line in textLines(op, spanWidth)) {
+            _paintLabel(canvas, line, Colors.black);
+          }
+        case TextHighlightOp(:final text):
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              _textBox(text).inflate(HighlightLayout.padding),
+              _cornerRadius,
+            ),
+            _highlightFill,
+          );
+        case SelectedTextOp(:final text):
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              _textBox(text).inflate(HighlightLayout.padding),
+              const Radius.circular(HighlightLayout.bandWidth / 2),
+            ),
+            _selectionFill,
+          );
         case HoverLabelOp(:final label):
           _paintFrame(canvas, AtomFrame(label.anchor, label), _highlightFill);
           _paintLabel(canvas, label, _previewColor);
@@ -201,6 +221,11 @@ class DrawingPainter extends CustomPainter {
     );
   }
 
+  static Rect _textBox(TextOp text) {
+    final (topLeft, bottomRight) = textBounds(text, spanWidth);
+    return Rect.fromPoints(_offset(topLeft), _offset(bottomRight));
+  }
+
   /// A band along the bond with the same corners as an atom's frame. It
   /// reaches [width] / 2 past both ends, as far as a round cap would, which
   /// the renderer's clearance from labels allows for.
@@ -238,19 +263,27 @@ class DrawingPainter extends CustomPainter {
         color: color,
         fontFamily: AcsStyle.fontFamily,
         fontSize: spanFontSize(span),
+        fontWeight: span.bold ? FontWeight.bold : FontWeight.normal,
       ),
     ),
     textDirection: TextDirection.ltr,
   )..layout();
 
   /// In points, with the font the screen draws in, so SVG exports place
-  /// labels where the screen does.
+  /// labels where the screen does. Remembered, because the editor measures
+  /// every text's box as the pointer moves.
   static double spanWidth(LabelSpan span) {
+    final key = (span.text, spanFontSize(span), span.bold);
+    if (_widths[key] case final width?) return width;
+    if (_widths.length >= _maxRememberedWidths) _widths.clear();
     final painter = _spanPainter(span, Colors.black);
     final width = painter.width;
     painter.dispose();
-    return width;
+    return _widths[key] = width;
   }
+
+  static final _widths = <(String, double, bool), double>{};
+  static const _maxRememberedWidths = 4096;
 
   static void _paintLabel(Canvas canvas, LabelOp label, Color color) {
     final painters = [

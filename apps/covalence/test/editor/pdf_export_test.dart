@@ -22,12 +22,12 @@ void main() {
     expect(text, startsWith('%PDF-1.4\n'));
     expect(text, endsWith('%%EOF\n'));
     final xref = int.parse(RegExp(r'startxref\n(\d+)\n').firstMatch(text)![1]!);
-    expect(text.substring(xref), startsWith('xref\n0 6\n'));
+    expect(text.substring(xref), startsWith('xref\n0 7\n'));
     final offsets = RegExp(r'(\d{10}) 00000 n \n')
         .allMatches(text)
         .map((match) => int.parse(match[1]!))
         .toList();
-    expect(offsets, hasLength(5));
+    expect(offsets, hasLength(6));
     for (final (i, offset) in offsets.indexed) {
       expect(text.substring(offset), startsWith('${i + 1} 0 obj\n'));
     }

@@ -32,7 +32,7 @@ void main() {
   String inFolder(String name) =>
       '${folder.path}${Platform.pathSeparator}$name';
 
-  Session session(List<Molecule> history) => Session(
+  Session session(List<Document> history) => Session(
     history: history,
     historyIndex: history.length - 1,
     savedIndex: 0,
@@ -42,16 +42,18 @@ void main() {
     warningDisplay: WarningDisplay.compact,
   );
 
-  final methane = Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))});
+  final methane = Document(
+    molecule: Molecule(atoms: {0: Atom(ChemicalElement.parse('C'))}),
+  );
 
   test('saves and reads back a session, and deletes it when blank', () async {
     final store = await claim();
     expect(await store.load(), isNull);
 
-    await store.save(session([Molecule(), methane]));
+    await store.save(session([Document(), methane]));
     expect((await store.load())!.history, hasLength(2));
 
-    await store.save(session([Molecule()]));
+    await store.save(session([Document()]));
     expect(await store.file.exists(), isFalse);
   });
 
@@ -59,7 +61,7 @@ void main() {
     final older = File(inFolder('older.json'));
     final newer = File(inFolder('newer.json'));
     for (final file in [older, newer]) {
-      await file.writeAsString(session([Molecule(), methane]).encode());
+      await file.writeAsString(session([Document(), methane]).encode());
     }
     await older.setLastModified(DateTime(2026));
     await newer.setLastModified(DateTime(2026, 2));
@@ -71,7 +73,7 @@ void main() {
 
   test('a session another window has open is left to it', () async {
     final first = await claim();
-    await first.save(session([Molecule(), methane]));
+    await first.save(session([Document(), methane]));
 
     final second = await claim();
 
@@ -85,7 +87,7 @@ void main() {
     final blocked = store.file.path;
     await Directory(blocked).create();
 
-    await store.save(session([Molecule(), methane]));
+    await store.save(session([Document(), methane]));
 
     expect(store.file.path, isNot(blocked));
     expect((await store.load())!.history, hasLength(2));
@@ -93,12 +95,12 @@ void main() {
 
   test('a read-only session is marked out of date and not reopened', () async {
     final store = await claim();
-    await store.save(session([Molecule(), methane]));
+    await store.save(session([Document(), methane]));
     final readOnly = store.file.path;
     await Process.run('attrib', ['+R', readOnly]);
     addTearDown(() => Process.run('attrib', ['-R', readOnly]));
 
-    await store.save(session([Molecule(), methane, Molecule()]));
+    await store.save(session([Document(), methane, Document()]));
     await store.close();
     stores.remove(store);
     final next = await claim();
@@ -111,7 +113,7 @@ void main() {
     'a session that can\'t be saved isn\'t reopened after closing',
     () async {
       final store = await claim();
-      await store.save(session([Molecule(), methane]));
+      await store.save(session([Document(), methane]));
       final outOfDate = store.file;
       final user = Platform.environment['USERNAME']!;
       Future<void> allowWriting() async {
@@ -128,7 +130,7 @@ void main() {
       expect(deny.exitCode, 0, reason: '${deny.stdout}${deny.stderr}');
 
       await expectLater(
-        store.save(session([Molecule(), methane, Molecule()])),
+        store.save(session([Document(), methane, Document()])),
         throwsA(isA<FileSystemException>()),
       );
       await store.markOutOfDate();
@@ -146,7 +148,7 @@ void main() {
 
   test('a session marked out of date is deleted instead of reopened', () async {
     final outOfDate = File(inFolder('outdated.json'));
-    await outOfDate.writeAsString(session([Molecule(), methane]).encode());
+    await outOfDate.writeAsString(session([Document(), methane]).encode());
     await File(inFolder('outdated.lock')).writeAsString('out of date');
 
     final store = await claim();
@@ -158,7 +160,7 @@ void main() {
 
   test('marking out of date deletes the session', () async {
     final store = await claim();
-    await store.save(session([Molecule(), methane]));
+    await store.save(session([Document(), methane]));
 
     await store.markOutOfDate();
 
@@ -172,7 +174,7 @@ void main() {
     stores.add(store);
 
     await expectLater(
-      store.save(session([Molecule(), methane])),
+      store.save(session([Document(), methane])),
       throwsA(isA<FileSystemException>()),
     );
   });

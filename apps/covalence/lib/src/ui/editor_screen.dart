@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence_core/covalence_core.dart'
-    show Molecule, Point2, writeSmiles;
+    show Document, Point2, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -107,7 +107,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// The file an unsaved drawing was opened from, in a format Covalence
   /// doesn't save, such as a molfile.
   String? _importedFrom;
-  late Molecule _savedMolecule = _editor.molecule;
+  late Document _savedDocument = _editor.document;
 
   var _warningDisplay = WarningDisplay.compact;
   late var _settings = widget.settings;
@@ -175,11 +175,11 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _restore(Session session) {
     _editor.loadHistory(session.history, session.historyIndex);
-    // When no entry matches the file, a new molecule stands in for it, so
+    // When no entry matches the file, a new document stands in for it, so
     // every step of the history shows unsaved changes.
-    _savedMolecule = switch (session.savedIndex) {
+    _savedDocument = switch (session.savedIndex) {
       final index? => session.history[index],
-      null => Molecule(),
+      null => Document(),
     };
     _path = session.path;
     _importedFrom = session.importedFrom;
@@ -199,12 +199,12 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Shown below the canvas, because unsaved changes then wouldn't come back.
   String? _sessionError;
 
-  /// Changes whenever something the session holds does. Molecules compare by
+  /// Changes whenever something the session holds does. Documents compare by
   /// identity, and every edit creates a new one.
   Object get _sessionKey => (
-    _editor.molecule,
+    _editor.document,
     _editor.historyIndex,
-    _savedMolecule,
+    _savedDocument,
     _path,
     _importedFrom,
     _baseName,
@@ -251,14 +251,14 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  int? _savedIndexIn(List<Molecule> history) {
+  int? _savedIndexIn(List<Document> history) {
     final index = history.indexWhere(
-      (molecule) => identical(molecule, _savedMolecule),
+      (document) => identical(document, _savedDocument),
     );
     return index < 0 ? null : index;
   }
 
-  Session _session(List<Molecule> history, int index, int? savedIndex) =>
+  Session _session(List<Document> history, int index, int? savedIndex) =>
       Session(
         history: history,
         historyIndex: index,
@@ -277,7 +277,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final history = _editor.history;
     final kept = switch (_savedIndexIn(history)) {
       final saved? => history.sublist(0, saved + 1),
-      null => [_savedMolecule],
+      null => [_savedDocument],
     };
     return _session(kept, kept.length - 1, kept.length - 1);
   }
@@ -529,6 +529,11 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
+    // T starts a text at the pointer, or edits the text under it.
+    if (event.logicalKey == LogicalKeyboardKey.keyT &&
+        (_canvasKey.currentState?.startTextAtPointer() ?? false)) {
+      return true;
+    }
     return false;
   }
 
@@ -646,9 +651,9 @@ class _EditorScreenState extends State<EditorScreen> {
     });
   }
 
-  /// Every edit creates a new immutable molecule, so any change since the last
+  /// Every edit creates a new immutable document, so any change since the last
   /// save shows up as a different object.
-  bool get _hasUnsavedChanges => !identical(_editor.molecule, _savedMolecule);
+  bool get _hasUnsavedChanges => !identical(_editor.document, _savedDocument);
 
   String get _fileName => switch ((_path, _importedFrom)) {
     (final path?, _) => _nameOf(path),
@@ -657,14 +662,14 @@ class _EditorScreenState extends State<EditorScreen> {
   };
 
   void _show(
-    Molecule molecule, {
+    Document document, {
     String? path,
     String? importedFrom,
     required String baseName,
   }) {
     setState(() {
-      _editor.load(molecule);
-      _savedMolecule = molecule;
+      _editor.load(document);
+      _savedDocument = document;
       _path = path;
       _importedFrom = importedFrom;
       _baseName = baseName;
@@ -673,7 +678,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _new() async {
     if (!await _saveOrDiscardFirst()) return;
-    _show(Molecule(), baseName: 'Untitled');
+    _show(Document(), baseName: 'Untitled');
     setState(() => _editor.view = const CanvasView());
   }
 
@@ -693,7 +698,7 @@ class _EditorScreenState extends State<EditorScreen> {
         importedFrom: format == FileFormat.covalence ? null : file.name,
         baseName: _withoutExtension(file.name),
       );
-      _canvasKey.currentState?.showDrawing();
+      _canvasKey.currentState?.focusOnDrawing();
     } on FormatException catch (error) {
       _showMessage('Couldn\'t open ${file.name}: ${error.message}');
     } on FileSystemException catch (error) {
@@ -718,8 +723,8 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<bool> _saveTo(String path) async {
-    final molecule = _editor.molecule;
-    if (!await _write(path, FileFormat.covalence.write(molecule))) {
+    final document = _editor.document;
+    if (!await _write(path, FileFormat.covalence.write(document))) {
       return false;
     }
     if (!mounted) return true;
@@ -727,7 +732,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _path = path;
       _importedFrom = null;
       _baseName = _withoutExtension(_nameOf(path));
-      _savedMolecule = molecule;
+      _savedDocument = document;
     });
     return true;
   }
@@ -804,7 +809,8 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Saves a .mol file: an MDL V2000 molfile with the structure '
                 'and its 2D coordinates, which ChemDraw, ChemSketch and '
-                'RDKit open. Free-text labels go in as their element.',
+                'RDKit open. Free-text labels go in as their element, and '
+                'texts are left out.',
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),
@@ -841,7 +847,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _export(FileFormat format) async {
     final path = await _askForPath(format.label, format.extension, 'Export');
     if (path == null) return;
-    await _write(path, format.write(_editor.molecule));
+    await _write(path, format.write(_editor.document));
   }
 
   Future<void> _exportPdf() async {

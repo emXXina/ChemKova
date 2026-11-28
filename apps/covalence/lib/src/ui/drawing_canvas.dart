@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:covalence_core/covalence_core.dart'
-    show BondOrder, BondStereo, Molecule, Point2;
+    show BondOrder, BondStereo, Document, Point2, TextItem, TextScript;
 import 'package:flutter/gestures.dart'
     show
         GestureBinding,
@@ -24,9 +24,12 @@ import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
 import '../editor/geometry.dart';
+import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
+import '../editor/text_format.dart';
 import '../editor/view.dart';
 import 'drawing_painter.dart';
+import 'text_editing.dart';
 
 /// Stays white in dark mode too, because structures are drawn for print.
 class DrawingCanvas extends StatefulWidget {
@@ -71,11 +74,19 @@ class DrawingCanvas extends StatefulWidget {
 }
 
 class DrawingCanvasState extends State<DrawingCanvas> {
+  /// Inherits nothing, because a text field merges its style with the
+  /// theme's, whose letter spacing and leading the drawn labels don't have,
+  /// and the field's caret and selection would drift from the drawing.
   TextStyle get _labelStyle => TextStyle(
+    inherit: false,
     color: Colors.black,
     fontFamily: AcsStyle.fontFamily,
     fontSize: AcsStyle.fontSize * _pixelsPerPoint,
     height: 1,
+    letterSpacing: 0,
+    wordSpacing: 0,
+    textBaseline: TextBaseline.alphabetic,
+    leadingDistribution: TextLeadingDistribution.proportional,
   );
 
   /// How long after the window becomes active a press still counts as the
@@ -106,6 +117,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The atoms of the ring whose popup is open, opened from its inside.
   List<int>? _editedRing;
 
+  /// The text being typed, centred on [_textAnchor] on the page; null for a
+  /// new one, which is added once it's applied.
+  int? _editedTextId;
+  Point2? _textAnchor;
+  final _textController = StyledTextController();
+  final _textFocus = FocusNode();
+
   /// Where on the page the popup of empty canvas was opened, which offers
   /// Paste, and whether there's anything to paste.
   Point2? _pastePoint;
@@ -130,6 +148,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   @override
   void initState() {
     super.initState();
+    _editor.spanWidth = DrawingPainter.spanWidth;
+    // The popup's buttons show the style of what's selected.
+    _textController.addListener(() {
+      if (_textAnchor != null) setState(() {});
+    });
     _lifecycle = AppLifecycleListener(
       onResume: () => _activatedAt = DateTime.now(),
     );
@@ -182,7 +205,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centres the whole drawing, zoomed out until it fits, for when the view
   /// has been moved away from it and it's lost.
-  void showDrawing() =>
+  void focusOnDrawing() =>
       _setView(CanvasView.showing(_editor.drawingBounds, _canvasSize));
 
   Point2 _toPage(Offset position) =>
@@ -197,6 +220,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedAtomId != null ||
       _editedBondId != null ||
       _editedRing != null ||
+      _textAnchor != null ||
       _pastePoint != null;
 
   void _onHover(PointerHoverEvent event) {
@@ -238,6 +262,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _applyLabel();
       return;
     }
+    if (_textAnchor != null) {
+      _applyText();
+      return;
+    }
     final opened = _ringOpeningClick;
     if (_editedRing != null &&
         opened != null &&
@@ -262,6 +290,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editor.press(_toPage(event.localPosition));
     final atomId = _editor.pressedAtomId;
     final bondId = _editor.pressedBondId;
+    final textId = _editor.pressActsOnSelection ? null : _editor.pressedTextId;
     final lastClick = _lastClick;
     _lastClick = null;
     _doubleClickWindow?.cancel();
@@ -277,7 +306,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       }
       // The first click already extended the atom with a bond; a double
       // click means the label, so that bond goes again.
-      if (lastClick.before.atoms.containsKey(atomId)) {
+      if (lastClick.before.molecule.atoms.containsKey(atomId)) {
         _editor.revertTo(lastClick.before);
       }
       _startEditing(atomId!);
@@ -295,16 +324,22 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _editor.cancel();
         _startPasting(position);
       });
-    } else if (atomId != null || bondId != null || ring != null) {
+    } else if (atomId != null ||
+        bondId != null ||
+        textId != null ||
+        ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
         // Dragging away ends the chance of a long press.
         if (_editor.pressedAtomId != atomId ||
             _editor.pressedBondId != bondId ||
+            _editor.pressedTextId != textId ||
             (ring != null && _editor.isDragging)) {
           return;
         }
         _editor.cancel();
-        if (atomId != null) {
+        if (textId != null) {
+          _startEditingText(textId);
+        } else if (atomId != null) {
           _startEditing(atomId);
         } else if (bondId != null) {
           _startEditingBond(bondId);
@@ -326,13 +361,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final wasEditing = _isEditing;
     if (_editedAtomId != null) {
       _applyLabel();
+    } else if (_textAnchor != null) {
+      _applyText();
     } else if (wasEditing) {
       _stopEditing();
     }
     final position = _toPage(event.localPosition);
     final (:atomId, :bondId) = _editor.itemAt(position);
+    final textId = _editor.textAt(position);
     final ring = _editor.ringInsideAt(position);
-    if (atomId != null) {
+    if (textId != null && atomId == null) {
+      _startEditingText(textId);
+    } else if (atomId != null) {
       _startEditing(atomId);
     } else if (bondId != null) {
       _startEditingBond(bondId);
@@ -376,10 +416,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _longPress?.cancel();
-    final before = _editor.molecule;
+    final before = _editor.document;
     final clickedAtomId = _editor.isDragging ? null : _editor.pressedAtomId;
     final clickedBondId = _editor.pressedBondId;
     final wasClick = !_editor.isDragging && _editor.hasPress;
+    final clickedTextId = wasClick && !_editor.pressActsOnSelection
+        ? _editor.pressedTextId
+        : null;
     final position = _toPage(event.localPosition);
     final clickedRing =
         wasClick &&
@@ -389,6 +432,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ? _editor.ringInsideAt(position)
         : null;
     _editor.release(position);
+    if (clickedTextId != null) {
+      _startEditingText(clickedTextId);
+      return;
+    }
     if (clickedRing != null) {
       _startEditingRing(clickedRing);
       _ringOpeningClick = event.localPosition;
@@ -466,7 +513,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     Offset position,
     int? atomId,
     int? bondId,
-    Molecule before,
+    Document before,
   ) {
     _lastClick = _Click(position, atomId, bondId, before);
     _doubleClickWindow?.cancel();
@@ -488,6 +535,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void _onRingDragMove(DragTargetDetails<RingTemplate> details) {
     final box = context.findRenderObject()! as RenderBox;
     if (_editedAtomId != null) _applyLabel();
+    if (_textAnchor != null) _applyText();
     if (_editedBondId != null) _stopEditing();
     widget.ringDragOverCanvas.value = true;
     _readModifiers();
@@ -519,6 +567,50 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       selection: TextSelection(baseOffset: 0, extentOffset: text.length),
     );
     setState(() => _editedAtomId = atomId);
+    widget.onChanged();
+  }
+
+  /// Opens the field for typing text [textId], or a new text centred on
+  /// [anchor] for a null one.
+  void _startEditingText(int? textId, [Point2? anchor]) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    final text = textId == null ? null : _editor.document.texts[textId];
+    _textController.load(
+      text == null ? StyledText.empty : StyledText.fromRuns(text.runs),
+    );
+    setState(() {
+      _editedTextId = text == null ? null : textId;
+      _textAnchor = text == null ? anchor : _editor.pageAnchorOf(textId!);
+    });
+    widget.onChanged();
+  }
+
+  /// For T: starts a text at the pointer, or edits the text under it.
+  /// Returns whether the pointer is over the canvas.
+  bool startTextAtPointer() {
+    final hover = _hoverPosition;
+    if (hover == null || _isEditing || _editor.hasPress) return false;
+    final position = _toPage(hover);
+    _startEditingText(_editor.textAt(position), position);
+    return true;
+  }
+
+  /// For Enter and clicking away, which keep what was typed, as for labels;
+  /// undo takes it back. A text emptied of letters goes.
+  void _applyText() {
+    final anchor = _textAnchor;
+    if (anchor == null) return;
+    _editor.setText(_editedTextId, anchor, _textController.styled.toRuns());
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  void _deleteText() {
+    if (_editedTextId case final textId?) _editor.deleteText(textId);
+    _stopEditing();
     widget.onChanged();
   }
 
@@ -599,6 +691,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void _stopEditing() => setState(() {
     _editedAtomId = null;
     _editedBondId = null;
+    _editedTextId = null;
+    _textAnchor = null;
     _editedRing = null;
     _pastePoint = null;
     _ringOpeningClick = null;
@@ -661,6 +755,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _longPress?.cancel();
     _doubleClickWindow?.cancel();
     _labelController.dispose();
+    _textController.dispose();
+    _textFocus.dispose();
     super.dispose();
   }
 
@@ -675,6 +771,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (_editedRing case final ring? when !isRing(_editor.molecule, ring)) {
       _editedRing = null;
+    }
+    if (_editedTextId case final textId?
+        when !_editor.document.texts.containsKey(textId)) {
+      _editedTextId = null;
+      _textAnchor = null;
     }
     final editedAtomId = _editedAtomId;
     final editedBondId = _editedBondId;
@@ -721,6 +822,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             onExit: _onExit,
             cursor: switch (_editor.hoveredSelectionPart) {
               _ when _panPointer != null => SystemMouseCursors.move,
+              // Texts are moved by dragging them.
+              SelectionPart.none when _editor.isOverText =>
+                SystemMouseCursors.move,
               SelectionPart.body => SystemMouseCursors.move,
               // Windows has no grab cursor, but a hand for clicking.
               SelectionPart.rotationHandle => SystemMouseCursors.click,
@@ -745,6 +849,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                             editedAtomId,
                             _labelController.text,
                           )
+                        : _textAnchor != null
+                        ? _editor.editingTextOf(
+                            _editedTextId,
+                            _textAnchor!,
+                            _textController.styled.toRuns(),
+                          )
                         : editedBondId != null
                         ? _editor.highlighting(bondId: editedBondId)
                         : editedRing != null
@@ -763,6 +873,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _labelField(editedAtomId),
           _atomActions(editedAtomId),
         ],
+        if (_textAnchor case final anchor?) ...[
+          _textField(anchor),
+          _textActions(anchor),
+        ],
         if (editedBondId != null) _bondActions(editedBondId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
@@ -772,7 +886,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// In the upper right corner: Show Drawing, which brings the whole drawing
+  /// In the upper right corner: Focus on Drawing, which brings the whole drawing
   /// back into view, and the zoom as a percentage of print size, between
   /// − and +, which everyone knows from zooming elsewhere.
   Widget _viewControls() {
@@ -784,7 +898,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _action('Show Drawing', showDrawing),
+          _action('Focus on Drawing', focusOnDrawing),
           _zoomButton(
             Icons.remove,
             'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)',
@@ -838,9 +952,167 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
   /// clipboard holds no drawing, so it's clear where pasting is.
+  /// Text starts a text there, so text can be added without a keyboard
+  /// shortcut.
   Widget _pasteActions(Point2 position) => _actionBar(_toScreen(position), 8, [
     _action('Paste', _canPaste ? () => _pasteHere(position) : null),
+    _action('Text', () {
+      _stopEditing();
+      _startEditingText(null, position);
+    }),
   ], takesFocus: true);
+
+  /// Below the text being typed. Its buttons belong with the field, so
+  /// clicking them doesn't count as clicking away, and each shows whether
+  /// the selection, or what's typed next, has its style.
+  Widget _textActions(Point2 anchor) {
+    final (_, bottomRight) = textBounds(
+      _typedText(anchor),
+      DrawingPainter.spanWidth,
+    );
+    Widget styleAction(
+      String name,
+      String shortcut,
+      bool selected,
+      VoidCallback toggle,
+    ) => TapRegion(
+      groupId: _labelTapGroup,
+      child: Tooltip(
+        message: shortcut,
+        child: _action(name, () {
+          toggle();
+          _textFocus.requestFocus();
+        }, selected: selected),
+      ),
+    );
+    final controller = _textController;
+    return _actionBar(
+      _toScreen(Point2(anchor.x, bottomRight.y)),
+      (HighlightLayout.padding + 2) * _pixelsPerPoint,
+      [
+        styleAction('Bold', 'Ctrl+B', controller.isBold, controller.toggleBold),
+        styleAction(
+          'Subscript',
+          'Ctrl+#',
+          controller.hasScript(TextScript.subscript),
+          () => controller.toggleScript(TextScript.subscript),
+        ),
+        styleAction(
+          'Superscript',
+          'Ctrl++',
+          controller.hasScript(TextScript.superscript),
+          () => controller.toggleScript(TextScript.superscript),
+        ),
+        TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
+      ],
+    );
+  }
+
+  /// The text being typed, laid out as the painter draws it.
+  TextOp _typedText(Point2 anchor) => renderText(
+    null,
+    TextItem(_textController.styled.toRuns(), position: pageToModel(anchor)),
+  );
+
+  /// Sits where the painter draws the text being typed, in the same font,
+  /// sizes and line spacing, so each line's caret lands on the drawn line.
+  /// Its text is transparent, as the label field's is: the painter draws
+  /// the text with its subscripts lowered and superscripts raised, which a
+  /// text field can't do. Enter and clicking away apply what was typed, and
+  /// Esc leaves the text as it was, as for labels; Shift+Enter starts a new
+  /// line. Enter is handled here, before the text field, which on Windows
+  /// would put in a line break of its own.
+  Widget _textField(Point2 anchor) {
+    final style = _labelStyle.copyWith(color: Colors.transparent);
+    final strut = StrutStyle(
+      fontFamily: AcsStyle.fontFamily,
+      fontSize: style.fontSize,
+      height: TextLayout.lineHeight / AcsStyle.fontSize,
+      leadingDistribution: TextLeadingDistribution.proportional,
+      forceStrutHeight: true,
+    );
+    final measured = TextPainter(
+      text: _textController.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: false,
+      ),
+      strutStyle: strut,
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final width = measured.width;
+    measured.dispose();
+    final line = TextPainter(
+      text: TextSpan(text: 'X', style: style),
+      strutStyle: strut,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final baseline = line.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    line.dispose();
+    // RenderEditable keeps this much room after the text for the caret.
+    const cursorWidth = 1.5;
+    const caretMargin = 1 + cursorWidth;
+    final screen = _toScreen(
+      Point2(
+        anchor.x,
+        anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2,
+      ),
+    );
+    return Positioned(
+      left: screen.dx - width / 2,
+      top: screen.dy - baseline,
+      width: width + caretMargin,
+      child: Focus(
+        onKeyEvent: (node, event) {
+          final key = event.logicalKey;
+          if (event is! KeyUpEvent &&
+              (key == LogicalKeyboardKey.enter ||
+                  key == LogicalKeyboardKey.numpadEnter)) {
+            if (HardwareKeyboard.instance.isShiftPressed) {
+              _textController.insertLineBreak();
+            } else if (event is KeyDownEvent) {
+              _applyText();
+            }
+            return KeyEventResult.handled;
+          }
+          if (event is KeyDownEvent && key == LogicalKeyboardKey.escape) {
+            _stopEditing();
+            widget.onChanged();
+            return KeyEventResult.handled;
+          }
+          return _textController.handleShortcut(event)
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        },
+        child: TextField(
+          key: ValueKey(('text', _editedTextId)),
+          controller: _textController,
+          focusNode: _textFocus,
+          autofocus: true,
+          maxLines: null,
+          keyboardType: TextInputType.multiline,
+          textAlign: TextAlign.center,
+          style: style,
+          strutStyle: strut,
+          cursorWidth: cursorWidth,
+          // Green would vanish on the green highlight.
+          cursorColor: Colors.black,
+          decoration: const InputDecoration(
+            isCollapsed: true,
+            border: InputBorder.none,
+          ),
+          groupId: _labelTapGroup,
+          onTapOutside: (event) {
+            _clickedAwayPointer = event.pointer;
+            _applyText();
+          },
+        ),
+      ),
+    );
+  }
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
@@ -1093,6 +1365,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 // The painter redraws the label as it's typed.
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _applyLabel(),
+                cursorColor: Colors.black,
                 groupId: _labelTapGroup,
                 // Anywhere else, on the canvas, a menu or a button.
                 onTapOutside: (event) {
@@ -1151,7 +1424,7 @@ final class _Click {
   final int? bondId;
 
   /// The drawing before the click changed it.
-  final Molecule before;
+  final Document before;
 
   /// Whether a press on [pressedAtomId] or [pressedBondId] at [pressedAt]
   /// makes this click a double click: on the same atom or bond, or on the
@@ -1163,7 +1436,7 @@ final class _Click {
     if (pressedBondId != null) return bondId == pressedBondId;
     if (pressedAtomId == null) return false;
     return atomId == null && bondId == null
-        ? !before.atoms.containsKey(pressedAtomId)
+        ? !before.molecule.atoms.containsKey(pressedAtomId)
         : atomId == pressedAtomId;
   }
 }

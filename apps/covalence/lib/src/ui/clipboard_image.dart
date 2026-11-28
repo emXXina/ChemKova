@@ -39,14 +39,14 @@ Future<void> copyDrawingAsImage(
 /// so copying still works between Covalence windows. Throws a
 /// [PlatformException] if the clipboard refuses it.
 Future<void> copyPart(
-  Molecule part, {
+  Document part, {
   bool circledCharges = false,
   bool whiteBackground = false,
 }) async {
   final file = writeCovalenceFile(part);
   try {
     await copyDrawingAsImage(
-      renderMolecule(part, circledCharges: circledCharges),
+      renderDocument(part, circledCharges: circledCharges),
       whiteBackground: whiteBackground,
       covalenceFile: file,
     );
@@ -57,7 +57,7 @@ Future<void> copyPart(
 
 /// What a Covalence window last copied, or null if the clipboard holds
 /// something else.
-Future<Molecule?> readCopiedPart() async {
+Future<Document?> readCopiedPart() async {
   String? text;
   try {
     text = await clipboardChannel.invokeMethod<String>('readDrawing');

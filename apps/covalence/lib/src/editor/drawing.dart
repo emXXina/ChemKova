@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:covalence_core/covalence_core.dart';
 
 import 'acs_style.dart';
@@ -45,6 +47,79 @@ final class LabelOp extends DrawOp {
   LabelSpan get lead => spans[leadIndex];
 
   Iterable<LabelSpan> get beforeLead => spans.take(leadIndex);
+}
+
+/// A text object, such as reagents above an arrow or a compound number:
+/// lines of spans, each centred on [anchor]'s x, the first with its capitals
+/// centred on [anchor]'s y, like a label, and each further one
+/// [TextLayout.lineHeight] lower. Exports turn it into a [LabelOp] for each
+/// line with [textLines], because only the UI can measure the spans.
+final class TextOp extends DrawOp {
+  const TextOp(this.textId, this.anchor, this.lines);
+
+  /// Null for a text that isn't in the drawing yet, such as a new one being
+  /// typed.
+  final int? textId;
+  final Point2 anchor;
+  final List<List<LabelSpan>> lines;
+}
+
+/// Line spacing of text objects, as a multiple of the font size.
+abstract final class TextLayout {
+  /// Room for a subscript on one line and a superscript on the next.
+  static const lineHeight = 1.2 * AcsStyle.fontSize;
+}
+
+/// A [LabelOp] for each line of [text] that isn't empty, centred as the
+/// screen draws it with [widthOf].
+List<LabelOp> textLines(TextOp text, SpanWidth widthOf) => [
+  for (final (i, line) in text.lines.indexed)
+    if (line.isNotEmpty) _lineLabel(text, i, line, widthOf),
+];
+
+LabelOp _lineLabel(
+  TextOp text,
+  int index,
+  List<LabelSpan> line,
+  SpanWidth widthOf,
+) {
+  final widths = [for (final span in line) widthOf(span)];
+  final width = widths.fold(0.0, (sum, width) => sum + width);
+  final left = text.anchor.x - width / 2;
+  return LabelOp(
+    Point2(
+      left + widths.first / 2,
+      text.anchor.y + index * TextLayout.lineHeight,
+    ),
+    line,
+  );
+}
+
+/// The box around [text], one font size high per line like a label's
+/// frame, and lower where the last line has subscripts. A text without
+/// letters, such as a new one, is a narrow box around its anchor, so it can
+/// still be shown and clicked.
+(Point2, Point2) textBounds(TextOp text, SpanWidth widthOf) {
+  var width = 0.0;
+  for (final line in text.lines) {
+    width = math.max(width, line.fold(0.0, (sum, span) => sum + widthOf(span)));
+  }
+  width = math.max(width, AcsStyle.fontSize / 2);
+  final last = text.lines.isEmpty ? const <LabelSpan>[] : text.lines.last;
+  final drop = last.any((span) => span.subscript)
+      ? AcsStyle.fontSize * LabelLayout.subscriptDrop
+      : 0.0;
+  final lineCount = math.max(1, text.lines.length);
+  return (
+    Point2(text.anchor.x - width / 2, text.anchor.y - AcsStyle.fontSize / 2),
+    Point2(
+      text.anchor.x + width / 2,
+      text.anchor.y +
+          (lineCount - 1) * TextLayout.lineHeight +
+          AcsStyle.fontSize / 2 +
+          drop,
+    ),
+  );
 }
 
 /// An atom's charge, such as + or 2−, beside its [label], or beside the atom
@@ -124,6 +199,14 @@ final class BondWarningOp extends WarningOp {
   final double width;
 }
 
+/// Highlights the text under the pointer, or the one being typed, behind its
+/// box. Shown on screen only; exports leave it out.
+final class TextHighlightOp extends DrawOp {
+  const TextHighlightOp(this.text);
+
+  final TextOp text;
+}
+
 /// Highlights the atom under the pointer, so it's clear that it can be
 /// clicked. Shown on screen only; exports leave it out.
 final class AtomHighlightOp extends DrawOp {
@@ -198,6 +281,14 @@ final class SelectedBondOp extends SelectionOp {
   final double width;
 }
 
+/// Behind a selected text, its box with the corners of [SelectedAtomOp]'s
+/// frame.
+final class SelectedTextOp extends SelectionOp {
+  const SelectedTextOp(this.text);
+
+  final TextOp text;
+}
+
 /// The rectangle being dragged to select what's inside it.
 final class SelectionBoxOp extends SelectionOp {
   const SelectionBoxOp(this.topLeft, this.bottomRight);
@@ -232,6 +323,8 @@ final class LabelSpan {
     this.text, {
     this.subscript = false,
     this.superscript = false,
+    this.raised = false,
+    this.bold = false,
   });
 
   final String text;
@@ -241,7 +334,23 @@ final class LabelSpan {
   /// 2+ charge.
   final bool superscript;
 
-  bool get small => subscript || superscript;
+  /// As small as a subscript, but above the line, as superscripts are in
+  /// text objects, such as the 2+ of Cu²⁺.
+  final bool raised;
+
+  /// For compound numbers in text objects; labels are never bold.
+  final bool bold;
+
+  bool get small => subscript || superscript || raised;
+
+  /// [text] in this span's style, such as for measuring one character.
+  LabelSpan withText(String text) => LabelSpan(
+    text,
+    subscript: subscript,
+    superscript: superscript,
+    raised: raised,
+    bold: bold,
+  );
 }
 
 /// Measures a label span in points. Only the UI knows the font, so it passes
@@ -255,6 +364,9 @@ abstract final class LabelLayout {
   static const capHeight = 0.72;
   static const subscriptScale = 0.7;
   static const subscriptDrop = 0.25;
+
+  /// How far a raised superscript's baseline sits above the line's.
+  static const superscriptRise = 0.33;
 
   /// Arial's capitals and digits are about this wide on average.
   static const averageWidth = 0.68;
@@ -277,20 +389,31 @@ List<double> spanLefts(LabelOp label, List<double> widths) {
 
 /// The baseline of [span] in [label]: capitals are centred on the anchor, and
 /// subscripts drop below them.
-double spanBaseline(LabelOp label, LabelSpan span) => span.superscript
-    ? label.anchor.y + spanFontSize(span) * LabelLayout.capHeight / 2
-    : label.anchor.y +
-          AcsStyle.fontSize * LabelLayout.capHeight / 2 +
-          (span.subscript ? AcsStyle.fontSize * LabelLayout.subscriptDrop : 0);
+double spanBaseline(LabelOp label, LabelSpan span) {
+  if (span.superscript) {
+    return label.anchor.y + spanFontSize(span) * LabelLayout.capHeight / 2;
+  }
+  final line = label.anchor.y + AcsStyle.fontSize * LabelLayout.capHeight / 2;
+  if (span.subscript) {
+    return line + AcsStyle.fontSize * LabelLayout.subscriptDrop;
+  }
+  if (span.raised) {
+    return line - AcsStyle.fontSize * LabelLayout.superscriptRise;
+  }
+  return line;
+}
 
 double spanFontSize(LabelSpan span) => span.small
     ? AcsStyle.fontSize * LabelLayout.subscriptScale
     : AcsStyle.fontSize;
 
 /// A span's width estimated from average character widths, for when the
-/// font isn't known.
+/// font isn't known. Bold letters are about a tenth wider.
 double estimateSpanWidth(LabelSpan span) =>
-    span.text.length * LabelLayout.averageWidth * spanFontSize(span);
+    span.text.length *
+    LabelLayout.averageWidth *
+    spanFontSize(span) *
+    (span.bold ? 1.1 : 1);
 
 /// The top-left and bottom-right corners of [label], estimated from average
 /// character widths because only the UI has font metrics. Close enough for hit

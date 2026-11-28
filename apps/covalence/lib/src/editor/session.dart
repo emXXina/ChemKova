@@ -5,12 +5,13 @@ import 'package:covalence_core/covalence_core.dart';
 import 'view.dart';
 import 'warnings.dart';
 
-/// The version [Session.encode] writes. Molecules are embedded as in
+/// The version [Session.encode] writes. Documents are embedded as in
 /// `.covalence` files, so this goes up whenever their format does, and
 /// [Session.decode] must keep reading every earlier version.
 ///
-/// Version 2 came with version 2 of `.covalence` files.
-const sessionFormatVersion = 2;
+/// Version 2 came with version 2 of `.covalence` files, and version 3 with
+/// theirs, which holds texts beside the molecule.
+const sessionFormatVersion = 3;
 
 /// What Covalence reopens with: the drawing, its undo history and its file,
 /// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing
@@ -33,7 +34,7 @@ final class Session {
   }
 
   /// Oldest first, as `Editor.history` gives it.
-  final List<Molecule> history;
+  final List<Document> history;
   final int historyIndex;
 
   /// The entry of [history] that matches the drawing's file, or null if none
@@ -50,7 +51,7 @@ final class Session {
   /// newly started Covalence, so there is nothing worth reopening.
   bool get isBlank =>
       history.length == 1 &&
-      history.single.atoms.isEmpty &&
+      history.single.isEmpty &&
       path == null &&
       importedFrom == null;
 
@@ -60,7 +61,7 @@ final class Session {
     'format': 'covalence-session',
     'version': sessionFormatVersion,
     'history': [
-      for (final molecule in history) covalenceMoleculeToJson(molecule),
+      for (final document in history) covalenceDocumentToJson(document),
     ],
     'historyIndex': historyIndex,
     'savedIndex': ?savedIndex,
@@ -96,8 +97,11 @@ final class Session {
     try {
       return Session(
         history: [
-          for (final molecule in _field<List<Object?>>(document, 'history'))
-            covalenceMoleculeFromJson(molecule),
+          for (final entry in _field<List<Object?>>(document, 'history'))
+            // Before version 3, each entry was a molecule on its own.
+            version < 3
+                ? Document(molecule: covalenceMoleculeFromJson(entry))
+                : covalenceDocumentFromJson(entry),
         ],
         historyIndex: _field<int>(document, 'historyIndex'),
         savedIndex: _field<int?>(document, 'savedIndex'),

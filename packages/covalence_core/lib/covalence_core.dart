@@ -1,4 +1,5 @@
 export 'src/chemical_element.dart';
+export 'src/document.dart';
 export 'src/molecule.dart';
 export 'src/formats/covalence_file.dart';
 export 'src/formats/molfile.dart';

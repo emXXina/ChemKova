@@ -120,10 +120,10 @@ Uint8List writeEmf(
         for (final (i, span) in spans.indexed) {
           final size = length(spanFontSize(span));
           final font = handleFor(
-            ('font', size),
+            ('font', size, span.bold),
             (handle) => records.addBytes(_extCreateFontIndirectW, [
               ..._int32s([handle]),
-              ..._logFont(size),
+              ..._logFont(size, bold: span.bold),
             ]),
           );
           if (font != selectedFont) {
@@ -134,15 +134,7 @@ Uint8List writeEmf(
             _extTextOutW,
             _textOut(x(lefts[i]), y(spanBaseline(op, span)), [
               for (final char in span.text.split(''))
-                length(
-                  widthOf(
-                    LabelSpan(
-                      char,
-                      subscript: span.subscript,
-                      superscript: span.superscript,
-                    ),
-                  ),
-                ),
+                length(widthOf(span.withText(char))),
             ], span.text),
           );
         }
@@ -192,10 +184,10 @@ const _advancedGraphicsMode = 2;
 
 /// A LogFontPanose object: the LOGFONTW that names Arial at [size] units, and
 /// the fields after it, left empty, which some readers expect.
-List<int> _logFont(int size) {
+List<int> _logFont(int size, {bool bold = false}) {
   final logFont = ByteData(320)
     ..setInt32(0, -size, Endian.little) // Negative: the em height, not cells.
-    ..setInt32(16, 400, Endian.little) // FW_NORMAL
+    ..setInt32(16, bold ? 700 : 400, Endian.little) // FW_BOLD or FW_NORMAL
     ..setUint8(23, 1); // DEFAULT_CHARSET
   for (final (i, unit) in AcsStyle.fontFamily.codeUnits.indexed) {
     logFont.setUint16(28 + 2 * i, unit, Endian.little);

@@ -526,7 +526,7 @@ void main() {
       ..press(modelToPage(const Point2(5, 5)))
       ..move(modelToPage(const Point2(5 + modelBondLength, 5)));
 
-    editor.load(loaded);
+    editor.load(Document(molecule: loaded));
 
     expect(editor.molecule, same(loaded));
     expect(editor.drawing.whereType<LineOp>(), isEmpty);
@@ -627,11 +627,11 @@ void main() {
     test('reverting takes back the last change without redo', () {
       final editor = Editor();
       click(editor, origin);
-      final methane = editor.molecule;
+      final methane = editor.document;
       click(editor, origin);
 
       expect(editor.revertTo(methane), isTrue);
-      expect(editor.molecule, same(methane));
+      expect(editor.document, same(methane));
       expect(editor.canRedo, isFalse);
       expect(editor.revertTo(methane), isFalse);
     });
@@ -641,7 +641,7 @@ void main() {
       click(editor, origin);
       editor.undo();
 
-      editor.load(Molecule());
+      editor.load(Document());
 
       expect(editor.canUndo, isFalse);
       expect(editor.canRedo, isFalse);
@@ -655,16 +655,16 @@ void main() {
       editor.undo();
       final history = editor.history;
       expect(history, hasLength(4));
-      expect(history[editor.historyIndex], same(editor.molecule));
+      expect(history[editor.historyIndex], same(editor.document));
 
       final restored = Editor()..loadHistory(history, editor.historyIndex);
 
-      expect(restored.molecule, same(editor.molecule));
+      expect(restored.document, same(editor.document));
       restored.redo();
-      expect(restored.molecule, same(history[3]));
+      expect(restored.document, same(history[3]));
       for (final step in history.reversed.skip(1)) {
         restored.undo();
-        expect(restored.molecule, same(step));
+        expect(restored.document, same(step));
       }
       expect(restored.canUndo, isFalse);
     });
@@ -910,8 +910,8 @@ void main() {
       final editor = drawn();
       expect(editor.selectedPart, isNull);
       editor.selectAll();
-      expect(editor.selectedPart!.atoms, hasLength(3));
-      expect(editor.selectedPart!.bonds, hasLength(1));
+      expect(editor.selectedPart!.molecule.atoms, hasLength(3));
+      expect(editor.selectedPart!.molecule.bonds, hasLength(1));
     });
 
     test('pastes a copy around the pointer, selected, in one step', () {
@@ -988,19 +988,21 @@ void main() {
     Editor crossing() {
       final carbon = ChemicalElement.parse('C');
       return Editor()..load(
-        Molecule(
-          atoms: {
-            0: Atom(carbon, position: const Point2(-1, -1)),
-            1: Atom(carbon, position: const Point2(1, 1)),
-            2: Atom(carbon, position: const Point2(-1, 1)),
-            3: Atom(carbon, position: const Point2(1, -1)),
-            4: Atom(carbon, position: const Point2(3, 0)),
-          },
-          bonds: {
-            0: const Bond(0, 1),
-            1: const Bond(2, 3),
-            2: const Bond(1, 4),
-          },
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: Atom(carbon, position: const Point2(-1, -1)),
+              1: Atom(carbon, position: const Point2(1, 1)),
+              2: Atom(carbon, position: const Point2(-1, 1)),
+              3: Atom(carbon, position: const Point2(1, -1)),
+              4: Atom(carbon, position: const Point2(3, 0)),
+            },
+            bonds: {
+              0: const Bond(0, 1),
+              1: const Bond(2, 3),
+              2: const Bond(1, 4),
+            },
+          ),
         ),
       );
     }
@@ -1329,13 +1331,15 @@ void main() {
       click(editor, origin);
       final atom = editor.molecule.atoms[0]!;
       editor.load(
-        editor.molecule.replaceAtom(
-          0,
-          Atom(
-            atom.element,
-            position: atom.position,
-            charge: 1,
-            chargeAngle: 170,
+        Document(
+          molecule: editor.molecule.replaceAtom(
+            0,
+            Atom(
+              atom.element,
+              position: atom.position,
+              charge: 1,
+              chargeAngle: 170,
+            ),
           ),
         ),
       );
@@ -1607,7 +1611,7 @@ void main() {
         ..undo()
         ..undo();
       expect(editor.selectedAtomIds, {0, 1});
-      editor.load(Molecule());
+      editor.load(Document());
       expect(editor.selectedAtomIds, isEmpty);
     });
 

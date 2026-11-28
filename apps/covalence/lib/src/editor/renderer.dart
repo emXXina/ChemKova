@@ -56,6 +56,47 @@ List<DrawOp> renderMolecule(
   ];
 }
 
+/// [document]'s molecule, as [renderMolecule] draws it, with its texts on
+/// top. [editedTextId] leaves out that text, because a preview of it is
+/// drawn instead while it's typed.
+List<DrawOp> renderDocument(
+  Document document, {
+  int? editedAtomId,
+  int? editedTextId,
+  bool circledCharges = false,
+}) => [
+  ...renderMolecule(
+    document.molecule,
+    editedAtomId: editedAtomId,
+    circledCharges: circledCharges,
+  ),
+  for (final MapEntry(key: id, value: text) in document.texts.entries)
+    if (id != editedTextId) renderText(id, text),
+];
+
+/// [text]'s runs split into lines at their line breaks, as [TextOp] spans.
+/// Windows line breaks count as one, as text fields show them.
+TextOp renderText(int? id, TextItem text) {
+  final lines = <List<LabelSpan>>[[]];
+  for (final run in text.runs) {
+    for (final (i, part) in run.text.split(_lineBreak).indexed) {
+      if (i > 0) lines.add([]);
+      if (part.isEmpty) continue;
+      lines.last.add(
+        LabelSpan(
+          part,
+          subscript: run.script == TextScript.subscript,
+          raised: run.script == TextScript.superscript,
+          bold: run.bold,
+        ),
+      );
+    }
+  }
+  return TextOp(id, modelToPage(text.position), lines);
+}
+
+final _lineBreak = RegExp('\r\n|\r|\n');
+
 /// The charge of [atomId] beside [label], or null if it has none. The label
 /// is passed in, so a preview of a label can carry the charge along.
 ChargeOp? chargeOf(
