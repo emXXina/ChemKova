@@ -116,6 +116,41 @@ void main() {
     );
   });
 
+  test('finds nothing wrong with a formula or a link in a chain', () {
+    expect(findWarnings(withEnd(Atom(carbon.element, alias: 'CH2OH'))), isEmpty);
+    final link = Molecule(
+      atoms: {
+        0: carbon,
+        1: Atom(carbon.element, position: const Point2(1.5, 0), alias: 'CO2'),
+        2: Atom(carbon.element, position: const Point2(3, 0)),
+      },
+      bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+    );
+    expect(findWarnings(link), isEmpty);
+  });
+
+  test('explains a link in a chain with a bond missing', () {
+    expect(
+      findWarnings(withEnd(Atom(carbon.element, alias: 'CO2'))).single.message,
+      'CO2 has 1 bond, but forms 2 bonds, so SMILES and molfile exports fill '
+      'the missing bond with a hydrogen.',
+    );
+  });
+
+  test('explains a link in a chain with a double bond', () {
+    final molecule = Molecule(
+      atoms: {
+        0: carbon,
+        1: Atom(carbon.element, position: const Point2(1.5, 0), alias: 'CO2'),
+      },
+      bonds: {0: const Bond(0, 1, order: BondOrder.double)},
+    );
+    expect(
+      findWarnings(molecule).single.message,
+      'CO2 can only form single bonds.',
+    );
+  });
+
   test('a known group with a charge it doesn\'t have is unknown', () {
     final carbon = ChemicalElement.parse('C');
     expect(

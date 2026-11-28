@@ -113,9 +113,16 @@ class DrawingPainter extends CustomPainter {
             ),
             _selectionFill,
           );
-        case HoverLabelOp(:final label):
-          _paintFrame(canvas, AtomFrame(label.anchor, label), _highlightFill);
+        case HoverLabelOp(:final label, :final hydrogens):
+          _paintFrame(
+            canvas,
+            AtomFrame(label.anchor, label, hydrogens: hydrogens),
+            _highlightFill,
+          );
           _paintLabel(canvas, label, _previewColor);
+          if (hydrogens != null) {
+            _paintLabel(canvas, hydrogens, _previewColor);
+          }
         case ValenceWarningOp(:final frame):
           _paintFrame(canvas, frame, _warningFill);
         case AtomHighlightOp(:final frame):
@@ -140,7 +147,7 @@ class DrawingPainter extends CustomPainter {
           // ends, which run into it from the atom's centre.
           canvas.drawRRect(
             RRect.fromRectAndRadius(
-              _labelBox(frame.label!).inflate(HighlightLayout.padding),
+              _frameBox(frame).inflate(HighlightLayout.padding),
               const Radius.circular(HighlightLayout.bandWidth / 2),
             ),
             _selectionFill,
@@ -207,9 +214,18 @@ class DrawingPainter extends CustomPainter {
         center: position,
         radius: HighlightLayout.unlabelledHalfSize,
       ),
-      final label => _labelBox(label).inflate(HighlightLayout.padding),
+      _ => _frameBox(frame).inflate(HighlightLayout.padding),
     };
     canvas.drawRRect(RRect.fromRectAndRadius(rect, _cornerRadius), fill);
+  }
+
+  /// The label's box, with the hydrogens above or below it taken in.
+  static Rect _frameBox(AtomFrame frame) {
+    final box = _labelBox(frame.label!);
+    return switch (frame.hydrogens) {
+      null => box,
+      final hydrogens => box.expandToInclude(_labelBox(hydrogens)),
+    };
   }
 
   /// One line high and centred on the atom, as wide as the text, like the

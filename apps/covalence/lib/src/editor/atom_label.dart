@@ -6,14 +6,25 @@ final _labelPattern = RegExp(r'^([A-Z][a-z]?)(?:H(\d*))?$');
 /// The symbol must start with a capital, so "Ho" stays holmium.
 final _hydrogensFirstPattern = RegExp(r'^H(\d*)([A-Z][a-z]?)$');
 
+/// Labels that name a group or an element, with each reading's name.
+/// Chemists drawing structures mean acetyl, propyl and tosyl far more often
+/// than actinium, praseodymium and tennessine, so typed exactly like this
+/// they're groups, and the atom's popup switches between the two.
+const ambiguousLabels = {
+  'Ac': (group: 'Acetyl', element: 'Actinium'),
+  'Pr': (group: 'Propyl', element: 'Praseodymium'),
+  'Ts': (group: 'Tosyl', element: 'Tennessine'),
+};
+
 /// Reads a typed atom label: an element symbol, optionally followed by its
 /// hydrogens, such as "O", "Cl" or "NH2", or preceded by them, such as "HO"
 /// or "H2N". The first letter may be lower case.
 /// [hydrogens] is null when the label names none. Returns null for anything
-/// else, including "CO", whose capital O can't belong to the symbol.
+/// else, including "CO", whose capital O can't belong to the symbol, and
+/// Ac, Pr and Ts, which are groups.
 ({ChemicalElement element, int? hydrogens})? parseAtomLabel(String text) {
   final trimmed = text.trim();
-  if (trimmed.isEmpty) return null;
+  if (trimmed.isEmpty || ambiguousLabels.containsKey(trimmed)) return null;
   final normalised = trimmed[0].toUpperCase() + trimmed.substring(1);
   final String symbol;
   final String? hydrogens;

@@ -220,6 +220,43 @@ void main() {
     List<String> spansOf(LabelOp label) =>
         label.spans.map((span) => span.text).toList();
 
+    test('hydrogens go below an atom whose bonds rise on both sides', () {
+      final nitrogen = ChemicalElement.parse('N');
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          1: Atom(nitrogen),
+          2: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      final anchor = modelToPage(const Point2(0, 0));
+
+      final labels = renderMolecule(molecule).whereType<LabelOp>().toList();
+
+      expect(labels.map(spansOf), [
+        ['N'],
+        ['H'],
+      ]);
+      expect(labels[1].anchor.x, anchor.x);
+      expect(labels[1].anchor.y, anchor.y + AcsStyle.fontSize);
+      // Turned over, they go above.
+      final flipped = Molecule(
+        atoms: {
+          for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+            id: Atom(
+              atom.element,
+              position: Point2(atom.position.x, -atom.position.y),
+            ),
+        },
+        bonds: molecule.bonds,
+      );
+      expect(
+        renderMolecule(flipped).whereType<LabelOp>().last.anchor.y,
+        anchor.y - AcsStyle.fontSize,
+      );
+    });
+
     LabelOp oxygenLabel(Point2 carbonPosition) => renderMolecule(
       Molecule(
         atoms: {
@@ -371,6 +408,92 @@ void main() {
       final label = labelWithBondTo(-modelBondLength, 'MeO');
       expect(spansOf(label), [('O', false), ('Me', false)]);
       expect(label.lead.text, 'O');
+    });
+
+    test('a link in a chain passes its bond on from its far letter', () {
+      // Ethyl–CO2–methyl, zigzagging as drawn.
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-2.598, 0)),
+          1: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          2: Atom(carbon, alias: 'CO2'),
+          3: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2), 2: const Bond(2, 3)},
+      );
+      final atom = modelToPage(const Point2(0, 0));
+      final methyl = modelToPage(const Point2(1.299, 0.75));
+      final onward = renderMolecule(molecule).whereType<LineOp>().singleWhere(
+        (line) => line.to.distanceTo(methyl) < 1e-6,
+      );
+      // It starts right of the C, past where the O is written.
+      expect(onward.from.x, greaterThan(atom.x + AcsStyle.fontSize * 0.6));
+    });
+
+    test('a word such as Ac sits on its atom as a whole, like an element', () {
+      final group = labelWithBondTo(-modelBondLength, 'Ac');
+      expect(spansOf(group), [('Ac', false)]);
+      expect(group.lead.text, 'Ac');
+      final boc = labelWithBondTo(-modelBondLength, 'NHBoc');
+      expect(boc.lead.text, 'N');
+    });
+
+    test('a second bond starts after the label it would cross', () {
+      // COOH with a bond from the left, and another off to the upper right.
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          1: Atom(carbon, alias: 'COOH'),
+          2: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      final atom = modelToPage(const Point2(0, 0));
+      final right = modelToPage(const Point2(1.299, 0.75));
+      final left = modelToPage(const Point2(-1.299, 0.75));
+      final lines = renderMolecule(molecule).whereType<LineOp>();
+
+      final crossing = lines.singleWhere(
+        (line) => line.to.distanceTo(right) < 1e-6,
+      );
+      // The methyl lies above the label rather than past it, so the bond
+      // starts above the letters instead of crossing them.
+      expect(
+        crossing.from.y,
+        lessThan(atom.y - LabelLayout.capHeight * AcsStyle.fontSize / 2),
+      );
+
+      // With both neighbours further away, the one past the label is
+      // bonded from its H.
+      final far = modelToPage(const Point2(4, 0.75));
+      final stretched = molecule
+          .replaceAtom(0, Atom(carbon, position: const Point2(-4, 0.75)))
+          .replaceAtom(2, Atom(carbon, position: const Point2(4, 0.75)));
+      final farLine = renderMolecule(stretched)
+          .whereType<LineOp>()
+          .singleWhere((line) => line.to.distanceTo(far) < 1e-6);
+      expect(farLine.from.x, greaterThan(atom.x + 2 * AcsStyle.fontSize));
+      // The bond from the left still ends at the C.
+      final before = lines.singleWhere(
+        (line) => line.from.distanceTo(left) < 1e-6,
+      );
+      expect(before.to.x, lessThan(atom.x));
+    });
+
+    test('a formula keeps the spelling it was typed with', () {
+      final typed = labelWithBondTo(modelBondLength, 'HOCH2');
+      expect(spansOf(typed), [
+        ('HO', false),
+        ('C', false),
+        ('H', false),
+        ('2', true),
+      ]);
+      expect(typed.lead.text, 'C');
+      final turned = labelWithBondTo(modelBondLength, 'CH2OH');
+      expect(spansOf(turned), [('HOH', false), ('2', true), ('C', false)]);
+      expect(turned.lead.text, 'C');
+      final left = labelWithBondTo(-modelBondLength, 'HOCH2');
+      expect(spansOf(left), [('C', false), ('H', false), ('2', true), ('OH', false)]);
     });
 
     test('ends at its last letter, not a subscript, on the right', () {

@@ -496,6 +496,34 @@ void main() {
       expect(find.textContaining('"COR" isn\'t an element'), findsOneWidget);
     });
 
+    testWidgets('Expand Label draws a typed group as its atoms', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      expect(find.text('Expand'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'OMe');
+      await tester.pump();
+      await tester.tap(find.text('Expand'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      final molecule = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor
+          .molecule;
+      expect(
+        molecule.atoms.values.map((atom) => atom.alias),
+        everyElement(isNull),
+      );
+      expect(
+        molecule.atoms.values.map((atom) => atom.element.symbol).toList()
+          ..sort(),
+        ['C', 'O'],
+      );
+    });
+
     testWidgets('Enter on an emptied label leaves the atom as it was', (
       tester,
     ) async {

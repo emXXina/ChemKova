@@ -167,6 +167,16 @@ String? _message(Molecule molecule, int atomId) {
       return '$typed has ${_bonds(bonds)}, but can form only '
           '${_bonds(group.bonds)}.';
     }
+    // A link in a chain, such as CO2, passes one bond on to its last atom,
+    // which a double bond can't share.
+    final count = molecule.bondIdsOf(atomId).length;
+    if (bonds > count) return '$typed can only form single bonds.';
+    if (count < group.bonds) {
+      final missing = group.bonds - count;
+      return '$typed has ${_bonds(count)}, but forms ${_bonds(group.bonds)}, '
+          'so SMILES and molfile exports fill the missing '
+          '${missing == 1 ? 'bond with a hydrogen' : 'bonds with hydrogens'}.';
+    }
     return null;
   }
   final valences = typicalValences(atom.element, atom.charge);

@@ -26,7 +26,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 
 ### Drawing
 
-- [ ] Hydrogens above or below the symbol when the bonds leave no room beside it, such as NH in the middle of a chain
 - [ ] Choose which side of a double bond its second line is drawn on, from the bond's popup. A double bond shared by two fused benzene rings, as in naphthalene, can be drawn inside either ring
 - [ ] Isotopes and radicals in labels
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
@@ -54,7 +53,6 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - [ ] Export As → JPG
 - [ ] More concise details for the export options, and no remark about a transparent background in the PNG option, now that the background toggle chooses it
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
-- [ ] Keep groups and free-text labels in molfiles as superatoms or aliases, so ChemDraw shows OMe rather than its atoms; molfile export writes known groups as their atoms and other free text as the atom's element
 
 ### Chemistry core
 
@@ -108,7 +106,15 @@ Features planned for Covalence, roughly in order. Move items between sections as
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright when a selection turns, so only their places move, and a selection of texts alone has no rotation handle.
 - Molfile and SMILES exports leave texts and arrows out.
-- Free text that isn't a known group isn't written the other way round when its bonds go to the right, since Covalence can't tell how it reads backwards; it only ends at its atom.
+- Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since Covalence can't tell how it reads backwards; it only ends at its atom.
+- Ac, Pr and Ts typed in lower case, as ac, are still read as the elements.
+- Reading a molfile turns superatoms back into labels only for end groups; links in a chain, such as CO₂, keep their atoms.
+- Groups with fused rings, such as Fmoc or adamantyl, aren't known yet, because the group layout draws only separate rings.
+- Formulas read the bonds of oxygen and sulfur from what fits, which suits CO₂Me and SO₂Ph but would give P(=O)(=O) for PO₃H₂, so groups like it need an entry in the table. A ligand such as PPh₃ on a metal counts as a link in a chain, as P can form five bonds, so it's warned about.
+- Formulas with brackets are written the other way round bracket by bracket, as in Me(HO)HC for CH(OH)Me, which chemists would rather write as MeCH(OH).
+- Expanding a link in a chain that's part of a ring, by Expand Label or in molfile exports, stretches its onward bond, as the ring can't move apart.
+- A link's onward bond starts at its label's far letter as measured letter by letter, without kerning, so it can sit a little off that letter's middle.
+- Drawings saved before links made room for their labels keep their short onward bonds until the label is typed again.
 
 ## Done
 
@@ -116,6 +122,15 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 28 November 2026
 
+- [x] Hydrogens go below the symbol when bonds leave no room beside it, such as NH in the middle of a chain, or above when the bonds go down
+- [x] The atom's popup shows whether Ac, Pr or Ts means the group or the element, and switches it; Expand Label is now called Expand
+- [x] Typing a link in a chain, such as CO₂, moves what comes after along by the label's width, so its onward bond keeps its length and angle; expanding it turns or mirrors what comes after so the chain zigzags on the way it went, keeping its stereocentres
+- [x] Molfile exports mark groups such as OMe as superatoms, so ChemDraw shows the label while RDKit reads the atoms, and keep other free text as atom aliases; opening a molfile turns them back into labels
+- [x] Ac, Pr and Ts are acetyl, propyl and tosyl rather than the elements
+- [x] A link in a chain, such as CO₂, starts its onward bond at the far end of its label, and expanding it carries the chain on in a zigzag instead of laying its atoms over the bond before it
+- [x] Labels are read as condensed formulas too, such as CH₂OH, CONHMe, C(O)Me, CH(OH)Me, B(OH)₂ or CH₂CO₂Me, typed either way round (HOH₂C, HOCH₂, MeOCH₂), and written the other way round when their bond comes from the right, keeping the spelling they were typed with for that way. Links in a chain, such as CO₂, CO, SO₂, NMe or (CH₂)₃, form two bonds and pass the second on to their last atom in exports, with a warning when a bond is missing or double. New groups: Cy, Mes, PMP, PMB, Tr, Piv, Alloc, Troc, MOM, SEM, THP, Ns, TBDPS, Bpin, N₃ and PO₃H₂
+- [x] Expand Label in the atom's popup draws a group as its atoms, in one undo step; groups are laid out clear of other atoms, here and in molfile exports, and what comes after a link in a chain moves on to make room
+- [x] Stereo warnings check the structure with known groups expanded, as SMILES does, so a Me label and a drawn CH₃ count as identical neighbours
 - [x] The warning for wedges and hashes that contradict each other says IUPAC recommends against drawing them like this, with a link to IUPAC's 2006 recommendations on drawing stereochemistry
 - [x] Arrows from the Templates panel: reaction, equilibrium, resonance and retrosynthesis, dragged onto the canvas or clicked for one to the right of the drawing. Dragging an arrow moves it, and dragging the round handle on one of its ends stretches and turns it in 15° steps; a click opens a popup with the four kinds and the trash can. Arrows are selected, moved, turned, copied and exported with the rest, and saved in `.covalence` version 4
 - [x] Common groups such as Me, OMe, CO₂Me, COOH, NO₂, Boc or OTBS are recognised in labels: written the other way round when their bond comes from the right (MeO, MeO₂C, HOOC, O₂N), without a warning unless they have too many bonds, and expanded into their atoms in SMILES and molfile exports, so the exported structure is the one drawn

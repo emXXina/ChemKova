@@ -1,5 +1,8 @@
 import 'package:covalence_core/covalence_core.dart';
 
+import 'drawing.dart';
+import 'renderer.dart';
+
 /// The file types Covalence opens and saves, chosen by file extension.
 enum FileFormat {
   covalence('Covalence drawing', 'covalence'),
@@ -19,11 +22,23 @@ enum FileFormat {
     return null;
   }
 
-  /// Molfiles hold only the molecule, without texts and arrows, and with
-  /// groups such as OMe as their atoms.
-  String write(Document document) => switch (this) {
+  /// Molfiles hold only the molecule, without texts and arrows. Groups such
+  /// as OMe go in as their atoms, marked as superatoms so other programs
+  /// show the label, and other free text as an alias of the atom's element.
+  /// [widthOf] measures labels, which links in a chain, such as CO2, start
+  /// their onward bond after.
+  String write(
+    Document document, {
+    SpanWidth widthOf = estimateSpanWidth,
+  }) => switch (this) {
     covalence => writeCovalenceFile(document),
-    molfile => writeMolfile(expandAbbreviations(document.molecule)),
+    molfile => () {
+      final (molecule, superatoms) = expandAbbreviationsToSuperatoms(
+        document.molecule,
+        onwardOffset: onwardOffsets(document.molecule, widthOf),
+      );
+      return writeMolfile(molecule, superatoms: superatoms);
+    }(),
   };
 
   /// Throws a [FormatException] if [text] can't be read in this format.

@@ -27,6 +27,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../editor/acs_style.dart';
+import '../editor/atom_label.dart';
 import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
@@ -1213,41 +1214,91 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
+  /// Below them, Expand shows while the typed label is a group Covalence
+  /// knows, and for Ac, Pr or Ts, a choice between the group and the
+  /// element, so it's clear which one the label means.
   Widget _atomActions(int atomId) {
     final position = _editor.pagePositionOf(atomId);
+    final typed = _typedLabel(atomId);
+    final rest = splitCharge(typed).rest;
+    final readings = ambiguousLabels[rest];
+    final atom = _editor.molecule.atoms[atomId]!;
+    final isElement = atom.alias == null && atom.element.symbol == rest;
+    Widget inField(Widget child) =>
+        TapRegion(groupId: _labelTapGroup, child: child);
     return _actionBar(
       _toScreen(position),
       0.75 * AcsStyle.fontSize * _pixelsPerPoint,
       [
         for (final (change, name) in [(1, 'Charge +'), (-1, 'Charge −')])
-          TapRegion(
-            groupId: _labelTapGroup,
-            child: _action(name, () => _changeCharge(atomId, change)),
-          ),
-        TapRegion(
-          groupId: _labelTapGroup,
-          child: _deleteAction(() => _deleteAtom(atomId)),
-        ),
+          inField(_action(name, () => _changeCharge(atomId, change))),
+        inField(_deleteAction(() => _deleteAtom(atomId))),
+      ],
+      moreRows: [
+        [
+          // Kept in place for Ac, Pr and Ts, so switching between the group
+          // and the element doesn't move the buttons.
+          if (_editor.isGroupLabel(typed, atomId: atomId))
+            inField(_action('Expand', () => _expandLabel(atomId)))
+          else if (readings != null)
+            inField(_action('Expand', null)),
+          if (readings != null) ...[
+            inField(
+              _action(
+                readings.group,
+                () => _setReading(atomId, rest, element: false),
+                selected: atom.alias == rest,
+              ),
+            ),
+            inField(
+              _action(
+                readings.element,
+                () => _setReading(atomId, rest, element: true),
+                selected: isElement,
+              ),
+            ),
+          ],
+        ],
       ],
     );
+  }
+
+  /// The field stays open, so the other reading is one click away.
+  void _setReading(int atomId, String label, {required bool element}) {
+    _editor.setLabelReading(atomId, label, element: element);
+    _showLabelText(atomId);
+    widget.onChanged();
+  }
+
+  /// The label as typed so far, or the atom's own while the field is empty.
+  String _typedLabel(int atomId) {
+    final typed = _labelController.text;
+    return typed.trim().isEmpty ? _editor.labelText(atomId) : typed;
+  }
+
+  void _expandLabel(int atomId) {
+    _editor.expandLabel(atomId, _typedLabel(atomId));
+    _stopEditing();
+    widget.onChanged();
   }
 
   /// Applies the label typed so far along with the charge, in one undo step.
   /// The field stays open with the new label, so a second click makes 2+.
   void _changeCharge(int atomId, int change) {
-    final typed = _labelController.text;
-    _editor.setAtomLabel(
-      atomId,
-      typed.trim().isEmpty ? _editor.labelText(atomId) : typed,
-      chargeChange: change,
-    );
+    _editor.setAtomLabel(atomId, _typedLabel(atomId), chargeChange: change);
+    _showLabelText(atomId);
+    widget.onChanged();
+  }
+
+  /// The field shows the atom's label again, selected, after a button in
+  /// its popup changed it.
+  void _showLabelText(int atomId) {
     final text = _editor.labelText(atomId);
     _labelController.value = TextEditingValue(
       text: text,
       selection: TextSelection(baseOffset: 0, extentOffset: text.length),
     );
     setState(() {});
-    widget.onChanged();
   }
 
   /// Centred below the middle of the bond. Esc closes it, like the label.

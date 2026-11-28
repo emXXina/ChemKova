@@ -185,9 +185,87 @@ void main() {
       expectRejected(
         molfile(
           atoms: [atomLine('C')],
-          properties: ['M  STY  1   1 SUP', 'M  END'],
+          // A polymer's repeating unit.
+          properties: ['M  STY  1   1 SRU', 'M  END'],
         ),
       );
+    });
+  });
+
+  group('groups and free text', () {
+    final carbon = ChemicalElement.parse('C');
+
+    /// A methyl with [label] on its right.
+    Molecule methylWith(String label, {int charge = 0}) => Molecule(
+      atoms: {
+        0: Atom(carbon),
+        1: Atom(
+          carbon,
+          position: const Point2(1.5, 0),
+          alias: label,
+          charge: charge,
+        ),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    String written(Molecule molecule) {
+      final (expanded, superatoms) = expandAbbreviationsToSuperatoms(molecule);
+      return writeMolfile(expanded, superatoms: superatoms);
+    }
+
+    test('writes known groups as superatoms', () {
+      final lines = written(methylWith('OMe')).split('\n');
+      expect(
+        lines,
+        containsAllInOrder([
+          'M  STY  1   1 SUP',
+          'M  SAL   1  2   2   3',
+          'M  SBL   1  1   1',
+          'M  SMT   1 OMe',
+          'M  END',
+        ]),
+      );
+    });
+
+    test('names a superatom as drawn, with its charge', () {
+      final molecule = methylWith('CO2', charge: -1);
+      expect(written(molecule), contains('M  SMT   1 CO2-'));
+      // With its bond from the right, it's written the other way round.
+      final turned = molecule.replaceAtom(
+        0,
+        Atom(carbon, position: const Point2(3, 0)),
+      );
+      expect(written(turned), contains('M  SMT   1 O2C-'));
+    });
+
+    test('reads superatoms of known groups back as labels', () {
+      for (final (label, charge) in [
+        ('OMe', 0),
+        ('CH2OH', 0),
+        ('CO2', -1),
+        ('Boc', 0),
+      ]) {
+        final read = readMolfile(written(methylWith(label, charge: charge)));
+        expect(read.atoms, hasLength(2), reason: label);
+        expect(read.atoms[1]!.alias, label);
+        expect(read.atoms[1]!.charge, charge);
+      }
+    });
+
+    test('keeps the atoms of a superatom that doesn\'t match its label', () {
+      final file = written(
+        methylWith('OMe'),
+      ).replaceFirst('M  SMT   1 OMe', 'M  SMT   1 OEt');
+      final read = readMolfile(file);
+      expect(read.atoms, hasLength(3));
+      expect(read.atoms.values.map((atom) => atom.alias), everyElement(isNull));
+    });
+
+    test('writes and reads other free text as an atom alias', () {
+      final file = written(methylWith('COR'));
+      expect(file, contains('A    2\nCOR\n'));
+      expect(readMolfile(file).atoms[1]!.alias, 'COR');
     });
   });
 

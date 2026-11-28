@@ -46,7 +46,11 @@ Future<void> copyPart(
   final file = writeCovalenceFile(part);
   try {
     await copyDrawingAsImage(
-      renderDocument(part, circledCharges: circledCharges),
+      renderDocument(
+        part,
+        circledCharges: circledCharges,
+        widthOf: DrawingPainter.spanWidth,
+      ),
       whiteBackground: whiteBackground,
       covalenceFile: file,
     );

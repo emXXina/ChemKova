@@ -16,11 +16,13 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// [editedAtomId] leaves out that atom's label and charge, because a preview
 /// of the label being typed is drawn instead, and its warnings, whose
 /// highlights would fit the old label rather than the preview.
-/// [circledCharges] draws charges in circles.
+/// [circledCharges] draws charges in circles. [widthOf] measures labels,
+/// which links in a chain, such as CO₂, start their onward bond after.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
   bool circledCharges = false,
+  SpanWidth widthOf = estimateSpanWidth,
 }) {
   final positions = {
     for (final MapEntry(:key, :value) in molecule.atoms.entries)
@@ -34,18 +36,22 @@ List<DrawOp> renderMolecule(
     for (final warning in findWarnings(molecule))
       if (warning.atomId != editedAtomId)
         if (warning.bondIds.isEmpty)
-          ValenceWarningOp(
-            AtomFrame(
-              positions[warning.atomId]!,
-              atomLabel(molecule, warning.atomId),
-            ),
-          )
+          ValenceWarningOp(atomFrame(molecule, warning.atomId))
         else
-          for (final bondId in warning.bondIds) _bondWarning(molecule, bondId),
-    for (final ops in _bondsWithGaps(molecule, positions, labelled).values)
+          for (final bondId in warning.bondIds)
+            _bondWarning(molecule, bondId, widthOf),
+    for (final ops in _bondsWithGaps(
+      molecule,
+      positions,
+      labelled,
+      widthOf,
+    ).values)
       ...ops,
     for (final id in labelled)
-      if (id != editedAtomId) atomLabel(molecule, id)!,
+      if (id != editedAtomId) ...[
+        atomLabel(molecule, id)!,
+        ?stackedHydrogens(molecule, id),
+      ],
     for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
       if (atom.charge != 0 && id != editedAtomId)
         chargeOf(
@@ -65,11 +71,13 @@ List<DrawOp> renderDocument(
   int? editedAtomId,
   int? editedTextId,
   bool circledCharges = false,
+  SpanWidth widthOf = estimateSpanWidth,
 }) => [
   ...renderMolecule(
     document.molecule,
     editedAtomId: editedAtomId,
     circledCharges: circledCharges,
+    widthOf: widthOf,
   ),
   for (final arrow in document.arrows.values) ...arrowOps(arrow),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
@@ -153,10 +161,18 @@ ChargeObstacle? _obstacle(
 }
 
 /// The same frame as a warning's, so both mark an atom alike.
-AtomHighlightOp atomHighlight(Molecule molecule, int atomId) {
-  final position = modelToPage(molecule.atoms[atomId]!.position);
-  return AtomHighlightOp(AtomFrame(position, atomLabel(molecule, atomId)));
-}
+AtomHighlightOp atomHighlight(Molecule molecule, int atomId) =>
+    AtomHighlightOp(atomFrame(molecule, atomId));
+
+/// What an atom's highlights surround: its label as drawn, with hydrogens
+/// above or below it.
+AtomFrame atomFrame(Molecule molecule, int atomId) => AtomFrame(
+  modelToPage(molecule.atoms[atomId]!.position),
+  atomLabel(molecule, atomId),
+  hydrogens: atomLabel(molecule, atomId) == null
+      ? null
+      : stackedHydrogens(molecule, atomId),
+);
 
 /// Inside the ring's bonds, shrunk towards its middle so it doesn't cover
 /// them and reads as the ring's inside rather than one of its bonds.
@@ -182,21 +198,29 @@ const _ringInset = 0.75;
 /// labels.
 const _bondHighlightWidth = HighlightLayout.bandWidth;
 
-BondHighlightOp bondHighlight(Molecule molecule, int bondId) {
-  final (from, to) = _band(molecule, bondId);
+BondHighlightOp bondHighlight(
+  Molecule molecule,
+  int bondId, {
+  SpanWidth widthOf = estimateSpanWidth,
+}) {
+  final (from, to) = _band(molecule, bondId, widthOf);
   return BondHighlightOp(from, to, _bondHighlightWidth);
 }
 
-BondWarningOp _bondWarning(Molecule molecule, int bondId) {
-  final (from, to) = _band(molecule, bondId);
+BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
+  final (from, to) = _band(molecule, bondId, widthOf);
   return BondWarningOp(from, to, _bondHighlightWidth);
 }
 
 /// Where a bond's highlight goes: along the bond, stopping short of labels.
-(Point2, Point2) _band(Molecule molecule, int bondId) {
+(Point2, Point2) _band(Molecule molecule, int bondId, SpanWidth widthOf) {
   final bond = molecule.bonds[bondId]!;
-  var from = modelToPage(molecule.atoms[bond.begin]!.position);
-  var to = modelToPage(molecule.atoms[bond.end]!.position);
+  final ends = _endsOf(molecule, bondId, {
+    for (final id in [bond.begin, bond.end])
+      id: modelToPage(molecule.atoms[id]!.position),
+  }, widthOf);
+  var from = ends[bond.begin]!;
+  var to = ends[bond.end]!;
   if (from.distanceTo(to) > 0) {
     final direction = (to - from).unit;
     const clearance = _labelClearance + _bondHighlightWidth / 2;
@@ -206,9 +230,185 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId) {
   return (from, to);
 }
 
+/// [positions], with the end of a link in a chain, such as CO₂, moved to
+/// its label's far letter for the bond it passes on, as in ChemDraw, so the
+/// bond doesn't cross the label's other letters.
+Map<int, Point2> _endsOf(
+  Molecule molecule,
+  int bondId,
+  Map<int, Point2> positions,
+  SpanWidth widthOf,
+) {
+  final bond = molecule.bonds[bondId]!;
+  for (final atomId in [bond.begin, bond.end]) {
+    if (farBond(molecule, atomId) != bondId) continue;
+    final at = positions[atomId]!;
+    final other = positions[bond.otherAtom(atomId)]!;
+    final offset = _farLetterOffset(molecule, atomId, widthOf);
+    // From the far letter while the bond still goes on past it.
+    if ((other.x - at.x - offset) * offset.sign > _labelClearance) {
+      return {...positions, atomId: Point2(at.x + offset, at.y)};
+    }
+    // Otherwise from where it leaves the label's box, which the bond's
+    // usual clearance then starts from.
+    final exit = _boxExit(molecule, atomId, at, other, widthOf);
+    if (exit <= _labelClearance) return positions;
+    final direction = (other - at).unit;
+    return {...positions, atomId: at + direction * (exit - _labelClearance)};
+  }
+  return positions;
+}
+
+/// How far from [at] towards [other] a line leaves the box around
+/// [atomId]'s label, with the ACS margin around its letters.
+double _boxExit(
+  Molecule molecule,
+  int atomId,
+  Point2 at,
+  Point2 other,
+  SpanWidth widthOf,
+) {
+  final label = fullLabel(molecule, atomId);
+  double widthOfAll(Iterable<LabelSpan> spans) =>
+      spans.fold(0.0, (sum, span) => sum + widthOf(span));
+  const margin = AcsStyle.marginWidth;
+  final left =
+      at.x - widthOfAll(label.beforeLead) - widthOf(label.lead) / 2 - margin;
+  final right = left + widthOfAll(label.spans) + 2 * margin;
+  const halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
+  final drop = label.spans.any((span) => span.subscript)
+      ? LabelLayout.subscriptDrop * AcsStyle.fontSize
+      : 0.0;
+  final top = at.y - halfCap - margin;
+  final bottom = at.y + halfCap + drop + margin;
+  final direction = (other - at).unit;
+  var exit = double.infinity;
+  if (direction.x > 0) exit = math.min(exit, (right - at.x) / direction.x);
+  if (direction.x < 0) exit = math.min(exit, (left - at.x) / direction.x);
+  if (direction.y > 0) exit = math.min(exit, (bottom - at.y) / direction.y);
+  if (direction.y < 0) exit = math.min(exit, (top - at.y) / direction.y);
+  return math.min(exit, at.distanceTo(other));
+}
+
+/// [onwardLabelOffset] in molfile units, for each atom, as
+/// [expandAbbreviation] takes it.
+double Function(int atomId) onwardOffsets(
+  Molecule molecule,
+  SpanWidth widthOf,
+) => (atomId) =>
+    pageToModel(Point2(onwardLabelOffset(molecule, atomId, widthOf), 0)).x;
+
+/// How far, in points to the right, the far letter of a link in a chain,
+/// such as the O of CO₂, lies from its atom, where its [onwardBond] starts,
+/// or 0 for other atoms.
+double onwardLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
+    onwardBond(molecule, atomId) == null
+    ? 0
+    : _farLetterOffset(molecule, atomId, widthOf);
+
+/// How far, in points to the right, the far letter of [atomId]'s label
+/// lies from the atom, where its [farBond] starts, or 0 without one.
+double farLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
+    farBond(molecule, atomId) == null
+    ? 0
+    : _farLetterOffset(molecule, atomId, widthOf);
+
+/// The bond that starts at the far letter of [atomId]'s label rather than
+/// on the atom, so it doesn't cross the text: a link's [onwardBond], or for
+/// other free text, such as COOH drawn with a second bond, the one that
+/// goes off furthest past the label's end, unless it's so steep that it
+/// clears the text anyway. Null for atoms without free text.
+int? farBond(Molecule molecule, int atomId) {
+  if (onwardBond(molecule, atomId) case final onward?) return onward;
+  final atom = molecule.atoms[atomId]!;
+  final bondIds = molecule.bondIdsOf(atomId);
+  if (atom.alias == null || bondIds.length < 2) return null;
+  final backwards = labelWrittenBackwards(molecule, atomId);
+  int? far;
+  var furthest = 0.6;
+  for (final bondId in bondIds) {
+    final other = molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!;
+    final offset = other.position - atom.position;
+    if (offset.length == 0) continue;
+    final along = backwards ? -offset.unit.x : offset.unit.x;
+    if (along > furthest) (far, furthest) = (bondId, along);
+  }
+  return far;
+}
+
+/// How far, in points to the right, the far letter of [atomId]'s label
+/// lies from the atom, or 0 when the atom's own letter is the far one.
+double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) {
+  final label = fullLabel(molecule, atomId);
+  final characters = [
+    for (final span in label.spans)
+      for (final character in span.text.split(''))
+        LabelSpan(character, subscript: span.subscript),
+  ];
+  final lead = label.beforeLead.fold(0, (sum, span) => sum + span.text.length);
+  final leadLength = label.lead.text.length;
+  final far = labelWrittenBackwards(molecule, atomId)
+      ? characters.indexWhere((span) => !span.subscript)
+      : characters.lastIndexWhere((span) => !span.subscript);
+  if (far < 0 || (far >= lead && far < lead + leadLength)) return 0;
+  double leftOf(int index) =>
+      characters.take(index).fold(0.0, (sum, span) => sum + widthOf(span));
+  final leadCentre = leftOf(lead) + widthOf(label.lead) / 2;
+  return leftOf(far) + widthOf(characters[far]) / 2 - leadCentre;
+}
+
 /// Null for atoms drawn without a label, such as carbons with bonds.
 LabelOp? atomLabel(Molecule molecule, int atomId) =>
-    _needsLabel(molecule, atomId) ? fullLabel(molecule, atomId) : null;
+    _needsLabel(molecule, atomId) ? drawnLabel(molecule, atomId) : null;
+
+/// [fullLabel] as drawn: without the hydrogens where they go above or below
+/// the symbol, drawn by [stackedHydrogens] instead.
+LabelOp drawnLabel(Molecule molecule, int atomId) {
+  final label = fullLabel(molecule, atomId);
+  return _hydrogensBelow(molecule, atomId) == null
+      ? label
+      : LabelOp(label.anchor, [label.lead]);
+}
+
+/// The hydrogens of an atom whose bonds leave no room beside it, as for NH
+/// in the middle of a chain, centred above or below its symbol, or null
+/// where they go beside it.
+LabelOp? stackedHydrogens(Molecule molecule, int atomId) {
+  final below = _hydrogensBelow(molecule, atomId);
+  if (below == null) return null;
+  final count = molecule.hydrogenCount(atomId);
+  final anchor = modelToPage(molecule.atoms[atomId]!.position);
+  return LabelOp(
+    Point2(anchor.x, anchor.y + (below ? 1 : -1) * AcsStyle.fontSize),
+    [
+      const LabelSpan('H'),
+      if (count > 1) LabelSpan('$count', subscript: true),
+    ],
+  );
+}
+
+/// Whether an element's hydrogens go below its symbol rather than above,
+/// or null where they go beside it: they need bonds going off to both
+/// sides, and go below when the bonds rise, above otherwise.
+bool? _hydrogensBelow(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  if (atom.alias != null || molecule.hydrogenCount(atomId) == 0) return null;
+  var left = false;
+  var right = false;
+  var rise = 0.0;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final other = molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!;
+    final offset = other.position - atom.position;
+    if (offset.length == 0) continue;
+    final unit = offset.unit;
+    // Bonds steeper than this don't take the room beside the symbol.
+    if (unit.x < -0.3) left = true;
+    if (unit.x > 0.3) right = true;
+    rise += unit.y;
+  }
+  if (!left || !right) return null;
+  return rise > 0;
+}
 
 /// The label of any atom, including carbons that are normally drawn without
 /// one, with the hydrogens it implies. [writtenCount] is a hydrogen count
@@ -273,7 +473,7 @@ LabelOp _aliasLabel(
   Point2 anchor,
   String alias,
 ) {
-  final atEnd = _hydrogensOnLeft(molecule, atomId);
+  final atEnd = labelWrittenBackwards(molecule, atomId);
   final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
   final spans = _aliasSpans(switch (group) {
     null => alias,
@@ -289,14 +489,38 @@ LabelOp _aliasLabel(
         LabelSpan(character, subscript: span.subscript),
   ];
   final lead = atEnd
-      ? characters.lastIndexWhere((span) => !span.subscript)
+      ? group?.reversedLead ??
+            characters.lastIndexWhere((span) => !span.subscript)
       : characters.indexWhere((span) => !span.subscript);
   if (lead < 0) return LabelOp(anchor, spans);
-  final before = _joined(characters.take(lead));
-  final after = _joined(characters.skip(lead + 1));
+  // A capital with the small letters after it, such as Ac, Me or Boc, sits
+  // on the atom as a whole, as an element symbol does, so Ac stays put
+  // whether it's acetyl or actinium.
+  bool isLower(int i) =>
+      i >= 0 &&
+      i < characters.length &&
+      !characters[i].subscript &&
+      RegExp('[a-z]').hasMatch(characters[i].text);
+  bool isUpper(int i) =>
+      i >= 0 && i < characters.length && RegExp('[A-Z]').hasMatch(characters[i].text);
+  var start = lead;
+  var end = lead + 1;
+  if (isLower(lead) && isUpper(lead - 1)) {
+    start = lead - 1;
+    while (isLower(start - 1) && isUpper(start - 2)) {
+      start--;
+    }
+  }
+  if (isUpper(start)) {
+    while (isLower(end)) {
+      end++;
+    }
+  }
+  final before = _joined(characters.take(start));
+  final after = _joined(characters.skip(end));
   return LabelOp(anchor, [
     ...before,
-    characters[lead],
+    LabelSpan([for (final c in characters.sublist(start, end)) c.text].join()),
     ...after,
   ], leadIndex: before.length);
 }
@@ -336,10 +560,15 @@ Map<int, List<DrawOp>> _bondsWithGaps(
   Molecule molecule,
   Map<int, Point2> positions,
   Set<int> labelled,
+  SpanWidth widthOf,
 ) {
+  final ends = {
+    for (final id in molecule.bonds.keys)
+      id: _endsOf(molecule, id, positions, widthOf),
+  };
   final drawn = {
     for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-      id: _bondLines(molecule, bond, positions, labelled),
+      id: _bondLines(molecule, bond, ends[id]!, labelled),
   };
   final ids = molecule.bonds.keys.toList();
   for (var i = 0; i < ids.length; i++) {
@@ -349,8 +578,8 @@ Map<int, List<DrawOp>> _bondsWithGaps(
       drawn[ids[i]] = _cutAround(
         drawn[ids[i]]!,
         drawn[ids[j]]!,
-        positions[front.begin]!,
-        positions[front.end]!,
+        ends[ids[j]]![front.begin]!,
+        ends[ids[j]]![front.end]!,
       );
     }
   }

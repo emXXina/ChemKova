@@ -62,6 +62,10 @@ void main() {
       'NH2O',
       'H2',
       'HOH',
+      // Acetyl, propyl and tosyl rather than elements.
+      'Ac',
+      'Pr',
+      'Ts',
     ]) {
       expect(parseAtomLabel(text), isNull, reason: text);
     }

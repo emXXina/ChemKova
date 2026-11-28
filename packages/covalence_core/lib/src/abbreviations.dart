@@ -2,11 +2,18 @@ import 'dart:math' as math;
 
 import 'chemical_element.dart';
 import 'molecule.dart';
+import 'valence.dart';
 
-/// A group written as a label, such as OMe or CO₂Me, that stands for atoms.
+/// A group written as a label, such as OMe, CO₂Me or CH₂OH, that stands for
+/// atoms.
 final class Abbreviation {
-  Abbreviation._(this.name, this.reversed, String fragment, this.charge)
-    : _fragment = _Fragment.parse(fragment);
+  Abbreviation._(
+    this.name,
+    this.reversed,
+    this._fragment,
+    this.charge, {
+    this.reversedLead,
+  });
 
   /// As written when its bond comes from the left, such as "CO2Me".
   final String name;
@@ -15,14 +22,20 @@ final class Abbreviation {
   /// atom it's bonded through still faces the bond.
   final String reversed;
 
+  /// Where in [reversed] the atom it's bonded through is written, when
+  /// that isn't its last letter, as in HOCH₂, or null.
+  final int? reversedLead;
+
   /// The charge typed with it, such as −1 for CO₂⁻, which the group's own
   /// atoms carry.
   final int charge;
 
   final _Fragment _fragment;
 
-  /// How many bonds it forms to the rest of the structure.
-  int get bonds => 1;
+  /// How many bonds it forms to the rest of the structure: 1 for an end
+  /// group such as OMe, 2 for a link in a chain, such as CO₂ in an ester or
+  /// NMe in a ring.
+  int get bonds => _fragment.out == null ? 1 : 2;
 
   /// The group's atoms and bonds, its first atom the one it's bonded
   /// through.
@@ -30,10 +43,22 @@ final class Abbreviation {
 }
 
 /// The group a label stands for, written either way round, such as "OMe" or
-/// "MeO", with the [charge] typed with it, or null for text Covalence
-/// doesn't know.
-Abbreviation? findAbbreviation(String text, {int charge = 0}) =>
-    _byText[(text, charge)];
+/// "MeO", "CH2OH" or "HOH2C", with the [charge] typed with it, or null for
+/// text Covalence doesn't know.
+///
+/// Besides the groups in its table, Covalence reads condensed formulas as
+/// chemists write them: elements with their hydrogens, known groups, counts
+/// and brackets, such as CH₂CH₂OH, CONHMe, C(O)Me, CH(OH)Me, B(OH)₂ or
+/// (CH₂)₃. Each atom bonds to the one before it that still has room, so in
+/// CO₂Me the methyl goes on the second oxygen, and an O or S without
+/// hydrogens takes a double bond where its atom has room for one, as in
+/// CHO or SO₂Ph. Formulas are only read without a charge.
+Abbreviation? findAbbreviation(String text, {int charge = 0}) {
+  if (_byText[(text, charge)] case final known?) return known;
+  if (charge != 0) return null;
+  if (_composed.length > 1000) _composed.clear();
+  return _composed.putIfAbsent(text, () => _compose(text));
+}
 
 final _byText = {
   for (final abbreviation in _abbreviations)
@@ -41,12 +66,22 @@ final _byText = {
       (text, abbreviation.charge): abbreviation,
 };
 
+final _composed = <String, Abbreviation?>{};
+
 /// Written for Covalence, in a SMILES subset that [_Fragment.parse] reads:
 /// the first atom is the one the group is bonded through. Spellings with a
-/// hyphen, such as t-Bu, are separate entries.
+/// hyphen, such as t-Bu, are separate entries. Groups that condensed
+/// formulas already give, such as OMe or CO₂Me, are listed too, so their
+/// usual spellings never depend on how a formula is read.
 final _abbreviations = [
   for (final (name, reversed, fragment, charge) in _table)
-    Abbreviation._(name, reversed, fragment, charge),
+    Abbreviation._(name, reversed, _Fragment.parse(fragment), charge),
+];
+
+/// The groups a condensed formula can contain, matched as written.
+final _neutralGroups = [
+  for (final abbreviation in _abbreviations)
+    if (abbreviation.charge == 0) abbreviation,
 ];
 
 const _phenyl = 'C1=CC=CC=C1';
@@ -70,21 +105,37 @@ const _table = [
   ('s-Bu', 's-Bu', 'C(C)CC', 0),
   ('tBu', 'tBu', _tBu, 0),
   ('t-Bu', 't-Bu', _tBu, 0),
+  ('Cy', 'Cy', 'C1CCCCC1', 0),
   ('Ph', 'Ph', _phenyl, 0),
   ('Bn', 'Bn', 'C$_phenyl', 0),
   ('Tol', 'Tol', _tolyl, 0),
+  ('Mes', 'Mes', 'C1=C(C)C=C(C)C=C1C', 0),
+  ('PMP', 'PMP', 'C1=CC=C(OC)C=C1', 0),
+  ('PMB', 'PMB', 'CC1=CC=C(OC)C=C1', 0),
+  ('Tr', 'Tr', 'C($_phenyl)($_phenyl)$_phenyl', 0),
+  ('Trt', 'Trt', 'C($_phenyl)($_phenyl)$_phenyl', 0),
   ('Ac', 'Ac', 'C(=O)C', 0),
+  ('Piv', 'Piv', 'C(=O)$_tBu', 0),
   ('Bz', 'Bz', 'C(=O)$_phenyl', 0),
   ('Boc', 'Boc', 'C(=O)O$_tBu', 0),
   ('Cbz', 'Cbz', 'C(=O)OC$_phenyl', 0),
+  ('Alloc', 'Alloc', 'C(=O)OCC=C', 0),
+  ('Troc', 'Troc', 'C(=O)OCC(Cl)(Cl)Cl', 0),
+  ('MOM', 'MOM', 'COC', 0),
+  ('SEM', 'SEM', 'COCC[Si](C)(C)C', 0),
+  ('THP', 'THP', 'C1OCCCC1', 0),
   ('Ts', 'Ts', 'S(=O)(=O)$_tolyl', 0),
   ('Ms', 'Ms', 'S(=O)(=O)C', 0),
   ('Tf', 'Tf', 'S(=O)(=O)C(F)(F)F', 0),
+  // 2-Nitrobenzenesulfonyl, as in the Fukuyama amine synthesis.
+  ('Ns', 'Ns', 'S(=O)(=O)C1=CC=CC=C1[N+](=O)[O-]', 0),
   ('TMS', 'TMS', '[Si](C)(C)C', 0),
   ('TES', 'TES', '[Si](CC)(CC)CC', 0),
   ('TBS', 'TBS', '[Si](C)(C)$_tBu', 0),
   ('TBDMS', 'TBDMS', '[Si](C)(C)$_tBu', 0),
   ('TIPS', 'TIPS', '[Si](C(C)C)(C(C)C)C(C)C', 0),
+  ('TBDPS', 'TBDPS', '[Si]($_phenyl)($_phenyl)$_tBu', 0),
+  ('Bpin', 'pinB', 'B1OC(C)(C)C(C)(C)O1', 0),
   ('OMe', 'MeO', 'OC', 0),
   ('OEt', 'EtO', 'OCC', 0),
   ('OiPr', 'iPrO', 'OC(C)C', 0),
@@ -111,6 +162,7 @@ const _table = [
   ('NHTs', 'TsHN', 'NS(=O)(=O)$_tolyl', 0),
   ('NHPh', 'PhHN', 'N$_phenyl', 0),
   ('NO2', 'O2N', '[N+](=O)[O-]', 0),
+  ('N3', 'N3', 'N=[N+]=[N-]', 0),
   ('CN', 'NC', 'C#N', 0),
   ('CF3', 'F3C', 'C(F)(F)F', 0),
   ('CCl3', 'Cl3C', 'C(Cl)(Cl)Cl', 0),
@@ -130,6 +182,8 @@ const _table = [
   ('SO2Me', 'MeO2S', 'S(=O)(=O)C', 0),
   ('SO2Ph', 'PhO2S', 'S(=O)(=O)$_phenyl', 0),
   ('SO3H', 'HO3S', 'S(=O)(=O)O', 0),
+  // A formula would give P(=O)(=O): the double-bond rule suits S, not P.
+  ('PO3H2', 'H2O3P', 'P(=O)(O)O', 0),
   ('PPh2', 'Ph2P', 'P($_phenyl)$_phenyl', 0),
   ('CO2', 'O2C', 'C(=O)[O-]', -1),
   ('COO', 'OOC', 'C(=O)[O-]', -1),
@@ -139,67 +193,302 @@ const _table = [
 
 /// [molecule] with every atom labelled with a known group replaced by the
 /// group's atoms, for exports that hold structures rather than drawings,
-/// such as SMILES. The atom keeps its id and place as the atom the group is
-/// bonded through, and the group's other atoms go out from it, away from its
-/// bonds, laid out with the usual bond length and angles. Other labels stay
-/// as they are.
-Molecule expandAbbreviations(Molecule molecule) {
-  var result = molecule;
-  for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
-    final alias = atom.alias;
-    if (alias == null) continue;
-    final abbreviation = findAbbreviation(alias, charge: atom.charge);
-    if (abbreviation == null) continue;
-    result = _expand(result, id, abbreviation);
-  }
-  return result;
+/// such as SMILES. Other labels stay as they are. [onwardOffset] is passed
+/// on to [expandAbbreviation] for each atom.
+Molecule expandAbbreviations(
+  Molecule molecule, {
+  double Function(int atomId)? onwardOffset,
+}) => expandAbbreviationsToSuperatoms(molecule, onwardOffset: onwardOffset).$1;
+
+/// Atoms that other programs can show as one label again, such as the two
+/// of OMe, which molfiles write as a superatom.
+final class Superatom {
+  const Superatom(this.label, this.atomIds);
+
+  /// As drawn, such as MeO when its bond comes from the right, with its
+  /// charge, as in CO2-.
+  final String label;
+  final Set<int> atomIds;
 }
 
-Molecule _expand(Molecule molecule, int atomId, Abbreviation abbreviation) {
+/// [expandAbbreviations], with the atoms each group became.
+(Molecule, List<Superatom>) expandAbbreviationsToSuperatoms(
+  Molecule molecule, {
+  double Function(int atomId)? onwardOffset,
+}) {
+  var result = molecule;
+  final superatoms = <Superatom>[];
+  for (final id in molecule.atoms.keys) {
+    final atom = molecule.atoms[id]!;
+    final group = atom.alias == null
+        ? null
+        : findAbbreviation(atom.alias!, charge: atom.charge);
+    if (group == null) continue;
+    final label = labelWrittenBackwards(result, id)
+        ? group.reversed
+        : group.name;
+    final before = result.atoms.keys.toSet();
+    result = expandAbbreviation(
+      result,
+      id,
+      onwardOffset: onwardOffset?.call(id) ?? 0,
+    )!;
+    superatoms.add(
+      Superatom(_withCharge(label, group.charge), {
+        id,
+        ...result.atoms.keys.where((atomId) => !before.contains(atomId)),
+      }),
+    );
+  }
+  return (result, superatoms);
+}
+
+String _withCharge(String label, int charge) => switch (charge) {
+  0 => label,
+  1 => '$label+',
+  -1 => '$label-',
+  _ => '$label${charge.abs()}${charge > 0 ? '+' : '-'}',
+};
+
+/// [atomIds] in [molecule] contracted into the atom that bonds them to the
+/// rest, labelled [label], if that's an end group Covalence knows that
+/// stands for the same atoms, as when reading a molfile's superatoms back.
+/// Null otherwise, leaving the atoms as they are, which keeps the structure.
+Molecule? contractSuperatom(Molecule molecule, Set<int> atomIds, String label) {
+  final crossing = [
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      if (atomIds.contains(bond.begin) != atomIds.contains(bond.end)) id,
+  ];
+  if (crossing.length != 1) return null;
+  final bond = molecule.bonds[crossing.single]!;
+  final attached = atomIds.contains(bond.begin) ? bond.begin : bond.end;
+
+  final signs = RegExp(r'^(.*?)(\d*)([+-])$').firstMatch(label);
+  final readings = [
+    (label, 0),
+    if (signs != null && signs[1]!.isNotEmpty)
+      (
+        signs[1]!,
+        (signs[2]!.isEmpty ? 1 : int.parse(signs[2]!)) *
+            (signs[3] == '+' ? 1 : -1),
+      ),
+    // A count before the sign may belong to the text, as in CO2-.
+    if (signs != null && signs[2]!.isNotEmpty)
+      ('${signs[1]}${signs[2]}', signs[3] == '+' ? 1 : -1),
+  ];
+  for (final (text, charge) in readings) {
+    final group = findAbbreviation(text, charge: charge);
+    if (group == null || group.bonds != 1) continue;
+    final probe = Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('C')),
+        1: Atom(
+          ChemicalElement.parse('C'),
+          position: const Point2(_bondLength, 0),
+          alias: text,
+          charge: charge,
+        ),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+    final expanded = expandAbbreviation(probe, 1)!;
+    final groupAtoms = expanded.atoms.keys.where((id) => id != 0).toSet();
+    if (_formula(expanded, groupAtoms) != _formula(molecule, atomIds)) {
+      continue;
+    }
+    var result = molecule;
+    for (final id in atomIds) {
+      if (id != attached) result = result.removeAtom(id);
+    }
+    final atom = molecule.atoms[attached]!;
+    return result.replaceAtom(
+      attached,
+      Atom(atom.element, position: atom.position, alias: text, charge: charge),
+    );
+  }
+  return null;
+}
+
+/// Elements with their counts, hydrogens and charge included, as text that
+/// compares equal for the same atoms.
+String _formula(Molecule molecule, Set<int> atomIds) {
+  final counts = <String, int>{};
+  var charge = 0;
+  for (final id in atomIds) {
+    final symbol = molecule.atoms[id]!.element.symbol;
+    counts[symbol] = (counts[symbol] ?? 0) + 1;
+    counts['H'] = (counts['H'] ?? 0) + molecule.hydrogenCount(id);
+    charge += molecule.atoms[id]!.charge;
+  }
+  final symbols = counts.keys.toList()..sort();
+  return '${[for (final symbol in symbols) '$symbol${counts[symbol]}'].join()}'
+      ' $charge';
+}
+
+/// The bond a link in a chain, such as CO₂, takes at the far end of its
+/// label, where the drawing starts it and expansion gives it to the link's
+/// last atom: the one whose neighbour lies furthest along the label as it
+/// reads, left to right, or right to left when it's written the other way
+/// round. Null unless [atomId] is labelled with a link and has two bonds or
+/// more.
+int? onwardBond(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
+  final alias = atom.alias;
+  if (alias == null) return null;
+  if (findAbbreviation(alias, charge: atom.charge)?.bonds != 2) return null;
+  final bondIds = molecule.bondIdsOf(atomId);
+  if (bondIds.length < 2) return null;
+  double x(int bondId) =>
+      molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position.x;
+  final byX = [...bondIds]..sort((a, b) => x(a).compareTo(x(b)));
+  return labelWrittenBackwards(molecule, atomId) ? byX.first : byX.last;
+}
+
+/// [molecule] with the group [atomId] is labelled with replaced by its
+/// atoms, or null if its label isn't a known group. The atom keeps its id
+/// and place as the atom the group is bonded through, and the group's other
+/// atoms go out from it, away from its bonds and clear of other atoms where
+/// they can, with the usual bond length and angles.
+///
+/// A link in a chain, such as CO₂, carries the chain on from the bond
+/// before it and passes its [onwardBond] to its last atom. What comes after
+/// it moves along to make room, turned as a whole so the chain zigzags on,
+/// which keeps its bonds' lengths and angles and the meaning of its wedges.
+/// A ring through the link can't move apart, so its bond stretches instead.
+///
+/// [onwardOffset] is how far right of the atom, in molfile units, the
+/// drawing starts the onward bond, at the far letter of the link's label,
+/// such as the O of CO₂. What comes after was drawn from there, so its
+/// direction counts from there, or what comes after would turn askew.
+Molecule? expandAbbreviation(
+  Molecule molecule,
+  int atomId, {
+  double onwardOffset = 0,
+}) {
+  final atom = molecule.atoms[atomId]!;
+  final alias = atom.alias;
+  if (alias == null) return null;
+  final abbreviation = findAbbreviation(alias, charge: atom.charge);
+  if (abbreviation == null) return null;
+
   final fragment = abbreviation._fragment;
   final group = fragment.molecule;
   final first = group.atoms[0]!;
+  final position = atom.position;
+  final out = fragment.out;
+  final outBond = out != null && out != 0 ? onwardBond(molecule, atomId) : null;
+  final beyond = outBond == null
+      ? const <int>{}
+      : _side(molecule, atomId, molecule.bonds[outBond]!.otherAtom(atomId));
+  final inserts = outBond != null && beyond.isNotEmpty;
+
+  final away = _awayFrom(molecule, atomId, [
+    for (final bondId in molecule.bondIdsOf(atomId))
+      if (!inserts || bondId != outBond) bondId,
+  ]);
+  final others = [
+    for (final MapEntry(key: id, value: other) in molecule.atoms.entries)
+      if (id != atomId && !beyond.contains(id)) other.position,
+  ];
+  final target = inserts
+      ? molecule.atoms[molecule.bonds[outBond]!.otherAtom(atomId)]!.position
+      : position;
+  final onward = _angle(Point2(position.x + onwardOffset, position.y), target);
+  final tail = [for (final id in beyond) molecule.atoms[id]!.position];
+  final heading = inserts ? _angle(position, _middle(tail)) : 0.0;
+
+  // The clearest placement, then the one turned least from the bonds it
+  // carries on from, with what comes after heading where it did, and the
+  // link's last atom where the next one was drawn.
+  const clearance = 0.75 * _bondLength;
+  Map<int, Point2>? placed;
+  _TailMove? move;
+  var bestCost = double.infinity;
+  for (var step = 0; step <= 6; step++) {
+    for (final sign in step == 0 ? const [1] : const [1, -1]) {
+      final angle = away + sign * step * math.pi / 12;
+      for (final mirrored in const [false, true]) {
+        final candidate = {
+          for (final MapEntry(key: id, value: local) in fragment.layout.entries)
+            id: _turned(
+              Point2(local.x, mirrored ? -local.y : local.y),
+              angle,
+              position,
+            ),
+        };
+        final atoms = [
+          for (final MapEntry(key: id, value: at) in candidate.entries)
+            if (id != 0) at,
+        ];
+        // Ties go to the zigzag, then to turning rather than mirroring.
+        final moves = inserts
+            ? [
+                for (final (i, direction) in _zigzag(
+                  fragment,
+                  candidate,
+                  angle,
+                ).indexed)
+                  for (final reflects in const [false, true])
+                    (
+                      _TailMove(
+                        target,
+                        onward,
+                        _step(candidate[out]!, direction),
+                        direction,
+                        reflects: reflects,
+                      ),
+                      i * 5 + (reflects ? 1 : 0),
+                    ),
+              ]
+            : const [(null, 0)];
+        for (final (tailMove, preference) in moves) {
+          final moved = [
+            if (tailMove != null)
+              for (final at in tail) tailMove.apply(at),
+          ];
+          final distance = math.min(
+            _nearest(atoms, others),
+            math.min(_nearest(moved, others), _nearest(moved, atoms)),
+          );
+          var cost = step * 15.0 + preference;
+          if (distance < clearance) {
+            cost += 1000 + (clearance - distance) * 100;
+          }
+          if (tailMove != null) {
+            final end = candidate[out]!;
+            cost +=
+                _degreesBetween(heading, _angle(end, _middle(moved))) +
+                _degreesBetween(onward, _angle(position, end)) / 2;
+          }
+          if (cost < bestCost) {
+            (placed, move, bestCost) = (candidate, tailMove, cost);
+          }
+        }
+      }
+    }
+  }
+
   var result = molecule.replaceAtom(
     atomId,
     Atom(
       first.element,
-      position: atom.position,
+      position: position,
       charge: first.charge,
       isotope: atom.isotope,
       radical: atom.radical,
+      explicitHydrogens: first.explicitHydrogens,
     ),
   );
-  // Away from the atom's bonds, as its label points.
-  var outX = 0.0;
-  var outY = 0.0;
-  for (final bondId in molecule.bondIdsOf(atomId)) {
-    final other =
-        molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position;
-    final dx = atom.position.x - other.x;
-    final dy = atom.position.y - other.y;
-    final length = math.sqrt(dx * dx + dy * dy);
-    if (length > 0) {
-      outX += dx / length;
-      outY += dy / length;
-    }
-  }
-  final angle = outX == 0 && outY == 0 ? 0.0 : math.atan2(outY, outX);
-  final cos = math.cos(angle);
-  final sin = math.sin(angle);
   final ids = <int, int>{0: atomId};
   for (final MapEntry(key: id, value: part) in group.atoms.entries) {
     if (id == 0) continue;
-    final local = fragment.layout[id]!;
     final int newId;
     (result, newId) = result.addAtom(
       Atom(
         part.element,
-        position: Point2(
-          atom.position.x + local.x * cos - local.y * sin,
-          atom.position.y + local.x * sin + local.y * cos,
-        ),
+        position: placed![id]!,
         charge: part.charge,
+        explicitHydrogens: part.explicitHydrogens,
       ),
     );
     ids[id] = newId;
@@ -209,16 +498,219 @@ Molecule _expand(Molecule molecule, int atomId, Abbreviation abbreviation) {
       Bond(ids[bond.begin]!, ids[bond.end]!, order: bond.order),
     );
   }
+  if (move != null) {
+    for (final id in beyond) {
+      final moved = result.atoms[id]!;
+      result = result.replaceAtom(
+        id,
+        Atom(
+          moved.element,
+          position: move.apply(moved.position),
+          charge: moved.charge,
+          isotope: moved.isotope,
+          radical: moved.radical,
+          explicitHydrogens: moved.explicitHydrogens,
+          alias: moved.alias,
+          chargeAngle: switch (moved.chargeAngle) {
+            final angle? => move.applyToDegrees(angle),
+            null => null,
+          },
+        ),
+      );
+    }
+    // Mirrored in the page, wedges turn into hashes to keep each
+    // stereocentre as it was, as if the paper were turned over too.
+    if (move.reflects) {
+      for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
+        if (!beyond.contains(bond.begin)) continue;
+        final stereo = switch (bond.stereo) {
+          BondStereo.wedge => BondStereo.hash,
+          BondStereo.hash => BondStereo.wedge,
+          _ => null,
+        };
+        if (stereo == null) continue;
+        result = result.replaceBond(
+          id,
+          Bond(bond.begin, bond.end, order: bond.order, stereo: stereo),
+        );
+      }
+    }
+  }
+  if (outBond != null) {
+    final bond = molecule.bonds[outBond]!;
+    final end = ids[out]!;
+    result = result.replaceBond(
+      outBond,
+      Bond(
+        bond.begin == atomId ? end : bond.begin,
+        bond.end == atomId ? end : bond.end,
+        order: bond.order,
+        stereo: bond.stereo,
+      ),
+    );
+  }
   return result;
 }
 
-/// A group's atoms, read from a SMILES subset: atoms of the organic subset
-/// or in brackets with a charge, such as [N+] or [Si], double and triple
-/// bonds, branches and ring closures. Aromatic lower-case atoms aren't
-/// needed, as the table writes rings in Kekulé form.
-final class _Fragment {
-  _Fragment._(this.molecule, this.layout);
+/// Directions for a link's onward bond, at the usual 120° to its last bond,
+/// first the one that zigzags, turning the other way from the bond before.
+List<double> _zigzag(_Fragment fragment, Map<int, Point2> placed, double into) {
+  final out = fragment.out!;
+  final parent = fragment.parents[out]!;
+  final along = _angle(placed[parent]!, placed[out]!);
+  final before = parent == 0
+      ? into
+      : _angle(placed[fragment.parents[parent]!]!, placed[parent]!);
+  final previous = math.sin(along - before);
+  final zig = previous > 0 ? -1 : 1;
+  return [along + zig * math.pi / 3, along - zig * math.pi / 3];
+}
 
+/// How what comes after an expanded link moves: its first atom from [from]
+/// to [to], and the rest with it, turned or mirrored so the bond to it
+/// points [towards] rather than [along], keeping every bond's length.
+final class _TailMove {
+  _TailMove(
+    this.from,
+    double along,
+    this.to,
+    double towards, {
+    required this.reflects,
+  }) : angle = reflects ? (along + towards) / 2 : towards - along;
+
+  final Point2 from;
+  final Point2 to;
+  final bool reflects;
+
+  /// The turn, or for a mirror image, the direction of its mirror line.
+  final double angle;
+
+  Point2 apply(Point2 point) {
+    final x = point.x - from.x;
+    final y = point.y - from.y;
+    if (!reflects) return _turned(Point2(x, y), angle, to);
+    final cos = math.cos(2 * angle);
+    final sin = math.sin(2 * angle);
+    return Point2(to.x + x * cos + y * sin, to.y + x * sin - y * cos);
+  }
+
+  /// A direction in degrees, such as where a charge sits.
+  double applyToDegrees(double degrees) {
+    final turned = reflects
+        ? 2 * angle * 180 / math.pi - degrees
+        : degrees + angle * 180 / math.pi;
+    return turned % 360;
+  }
+}
+
+double _degreesBetween(double a, double b) {
+  final difference = (a - b).abs() % (2 * math.pi);
+  return math.min(difference, 2 * math.pi - difference) * 180 / math.pi;
+}
+
+Point2 _middle(List<Point2> points) => Point2(
+  points.fold(0.0, (sum, point) => sum + point.x) / points.length,
+  points.fold(0.0, (sum, point) => sum + point.y) / points.length,
+);
+
+/// [point] turned by [angle] around the origin, then moved by [by].
+Point2 _turned(Point2 point, double angle, Point2 by) {
+  final cos = math.cos(angle);
+  final sin = math.sin(angle);
+  return Point2(
+    by.x + point.x * cos - point.y * sin,
+    by.y + point.x * sin + point.y * cos,
+  );
+}
+
+double _angle(Point2 from, Point2 to) =>
+    math.atan2(to.y - from.y, to.x - from.x);
+
+/// The direction away from [atomId]'s [bondIds], or along the x axis
+/// without them.
+double _awayFrom(Molecule molecule, int atomId, List<int> bondIds) {
+  final position = molecule.atoms[atomId]!.position;
+  var x = 0.0;
+  var y = 0.0;
+  for (final bondId in bondIds) {
+    final other =
+        molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position;
+    final dx = position.x - other.x;
+    final dy = position.y - other.y;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length > 0) {
+      x += dx / length;
+      y += dy / length;
+    }
+  }
+  return x == 0 && y == 0 ? 0.0 : math.atan2(y, x);
+}
+
+double _nearest(List<Point2> these, List<Point2> those) {
+  var nearest = double.infinity;
+  for (final a in these) {
+    for (final b in those) {
+      final dx = a.x - b.x;
+      final dy = a.y - b.y;
+      nearest = math.min(nearest, math.sqrt(dx * dx + dy * dy));
+    }
+  }
+  return nearest;
+}
+
+/// The atoms reachable from [start] without passing [atomId], or none if
+/// that leads back to another of [atomId]'s neighbours, as in a ring.
+Set<int> _side(Molecule molecule, int atomId, int start) {
+  final seen = {start};
+  final queue = [start];
+  while (queue.isNotEmpty) {
+    final at = queue.removeLast();
+    for (final bondId in molecule.bondIdsOf(at)) {
+      final next = molecule.bonds[bondId]!.otherAtom(at);
+      if (next == atomId) {
+        if (at != start) return const {};
+        continue;
+      }
+      if (seen.add(next)) queue.add(next);
+    }
+  }
+  return seen;
+}
+
+/// Whether [atomId]'s free-text label is written the other way round,
+/// ending at its atom, as MeO for OMe: when its bonds lean to the right.
+/// A label with two bonds or more, such as a link in a chain like CO₂,
+/// with one off to its left always reads left to right, so moving what
+/// comes after it to make room can't turn it round. The drawing and
+/// exports both follow this, so they agree.
+bool labelWrittenBackwards(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  final link = atom.alias != null && molecule.bondIdsOf(atomId).length >= 2;
+  var lean = 0.0;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final other =
+        molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position;
+    final dx = other.x - atom.position.x;
+    final dy = other.y - atom.position.y;
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length == 0) continue;
+    if (link && dx / length < -0.3) return false;
+    lean += dx / length;
+  }
+  // Leaves out rounding noise from bonds drawn straight up or down.
+  return lean > 1e-6;
+}
+
+/// A group's atoms, its first the one it's bonded through, and for a link
+/// in a chain, the atom that bonds onward.
+final class _Fragment {
+  _Fragment(this.molecule, this.parents, this.closures, {this.out})
+    : layout = _layOut(molecule, parents, closures, out);
+
+  /// Reads a SMILES subset: atoms of the organic subset or in brackets with
+  /// a charge, such as [N+] or [Si], double and triple bonds, branches and
+  /// ring closures. Aromatic lower-case atoms aren't needed, as the table
+  /// writes rings in Kekulé form.
   factory _Fragment.parse(String smiles) {
     final atoms = <int, Atom>{};
     final bonds = <(int, int, BondOrder)>[];
@@ -289,7 +781,7 @@ final class _Fragment {
           j: Bond(a, b, order: bondOrder),
       },
     );
-    return _Fragment._(molecule, _layOut(molecule, parents, rings));
+    return _Fragment(molecule, parents, rings);
   }
 
   final Molecule molecule;
@@ -298,6 +790,416 @@ final class _Fragment {
   /// origin and the bond to the rest of the structure coming in from the
   /// left, so the group points along the x axis.
   final Map<int, Point2> layout;
+
+  /// The atom a link in a chain bonds onward through, which may be the
+  /// first, as in NMe, or null for an end group.
+  final int? out;
+
+  /// Each atom's parent in the order it was read, and the ring closures,
+  /// which lay out a formula that contains the group.
+  final Map<int, int> parents;
+  final List<(int, int)> closures;
+}
+
+// Condensed formulas.
+
+sealed class _Token {
+  const _Token(this.count);
+
+  /// How often it's repeated, as in O₂ or (CH₂)₃.
+  final int count;
+}
+
+/// An element with the hydrogens written beside it, such as CH₂ or OH.
+final class _ElementToken extends _Token {
+  const _ElementToken(this.element, this.hydrogens, super.count);
+
+  final ChemicalElement element;
+  final int? hydrogens;
+}
+
+/// Hydrogens written after a count or a bracket, as in CO₂H.
+final class _HydrogenToken extends _Token {
+  const _HydrogenToken(super.count);
+}
+
+final class _GroupToken extends _Token {
+  const _GroupToken(this.group, super.count);
+
+  final Abbreviation group;
+}
+
+final class _BracketToken extends _Token {
+  const _BracketToken(this.inner, super.count);
+
+  final List<_Token> inner;
+}
+
+/// Readings tried per formula, so long text can't take long.
+const _maxReadings = 200;
+
+/// How a formula is read: from the atom it's bonded through, or towards
+/// it, as written when its bond comes from the right, with each atom's
+/// hydrogens before it, as in HOH₂C, or after it, as in HOCH₂.
+enum _Reading { forward, backwards, backwardsHydrogensAfter }
+
+/// Text typed either way round keeps its spelling for that way.
+Abbreviation? _compose(String text) {
+  if (text.isEmpty || text.length > 40) return null;
+  for (final reading in _Reading.values) {
+    var tried = 0;
+    for (final tokens in _tokenize(text, 0, text.length, reading)) {
+      if (++tried > _maxReadings) break;
+      final fragment = _Composer().compose(tokens);
+      if (fragment == null) continue;
+      final forward = reading == _Reading.forward;
+      final first = tokens.first;
+      return Abbreviation._(
+        forward ? text : _forwardText(tokens),
+        forward ? _reversedText(tokens) : text,
+        fragment,
+        0,
+        reversedLead:
+            reading == _Reading.backwardsHydrogensAfter &&
+                first is _ElementToken
+            ? text.length - _forwardText([first]).length
+            : null,
+      );
+    }
+  }
+  return null;
+}
+
+String _countText(int count) => count == 1 ? '' : '$count';
+
+String _forwardText(List<_Token> tokens) => [
+  for (final token in tokens) _forwardPart(token) + _countText(token.count),
+].join();
+
+String _forwardPart(_Token token) => switch (token) {
+  _ElementToken(:final element, :final hydrogens) =>
+    '${element.symbol}${hydrogens == null ? '' : 'H${_countText(hydrogens)}'}',
+  _HydrogenToken() => 'H',
+  _GroupToken(:final group) => group.name,
+  _BracketToken(:final inner) => '(${_forwardText(inner)})',
+};
+
+/// Each part written the other way round too, hydrogens before their atom,
+/// as in HOH₂C for CH₂OH.
+String _reversedText(List<_Token> tokens) => [
+  for (final token in tokens.reversed)
+    _reversedPart(token) + _countText(token.count),
+].join();
+
+String _reversedPart(_Token token) => switch (token) {
+  _ElementToken(:final element, :final hydrogens) =>
+    '${hydrogens == null ? '' : 'H${_countText(hydrogens)}'}${element.symbol}',
+  _HydrogenToken() => 'H',
+  _GroupToken(:final group) => group.reversed,
+  _BracketToken(:final inner) => '(${_reversedText(inner)})',
+};
+
+/// Every way [text] between [start] and [end] splits into parts, in the
+/// order they bond, so text read backwards comes out reversed. Longer
+/// groups come first.
+Iterable<List<_Token>> _tokenize(
+  String text,
+  int start,
+  int end,
+  _Reading reading,
+) sync* {
+  if (start == end) {
+    yield const [];
+    return;
+  }
+  for (final (token, next) in _tokensAt(text, start, end, reading)) {
+    for (final rest in _tokenize(text, next, end, reading)) {
+      yield reading == _Reading.forward ? [token, ...rest] : [...rest, token];
+    }
+  }
+}
+
+/// A count at [at], 1 without one, and where it ends; null for 0.
+(int, int)? _count(String text, int at, int end) {
+  var stop = at;
+  while (stop < end && _isDigit(text[stop])) {
+    stop++;
+  }
+  if (stop == at) return (1, at);
+  final count = int.parse(text.substring(at, stop));
+  return count == 0 ? null : (count, stop);
+}
+
+bool _isDigit(String char) => '0123456789'.contains(char);
+
+bool _isLower(String text, int at, int end) =>
+    at < end && text[at] != text[at].toUpperCase();
+
+/// An element symbol at [at] and where it ends, two letters first, but not
+/// hydrogen, which only comes with its atom.
+Iterable<(ChemicalElement, int)> _symbolsAt(
+  String text,
+  int at,
+  int end,
+) sync* {
+  for (final length in const [2, 1]) {
+    if (at + length > end) continue;
+    final symbol = text.substring(at, at + length);
+    if (symbol == 'H') continue;
+    if (ChemicalElement.tryParse(symbol) case final element?) {
+      yield (element, at + length);
+    }
+  }
+}
+
+Iterable<(_Token, int)> _tokensAt(
+  String text,
+  int at,
+  int end,
+  _Reading reading,
+) sync* {
+  if (text[at] == '(') {
+    var depth = 0;
+    var close = -1;
+    for (var i = at; i < end; i++) {
+      if (text[i] == '(') depth++;
+      if (text[i] == ')' && --depth == 0) {
+        close = i;
+        break;
+      }
+    }
+    if (close < 0) return;
+    final (count, next) = _count(text, close + 1, end) ?? (0, -1);
+    if (next < 0) return;
+    for (final inner in _tokenize(text, at + 1, close, reading)) {
+      if (inner.isNotEmpty) yield (_BracketToken(inner, count), next);
+    }
+    return;
+  }
+
+  final groups = [
+    for (final group in _neutralGroups)
+      if (reading == _Reading.forward ? group.name : group.reversed
+          case final written
+          when text.startsWith(written, at) && at + written.length <= end)
+        (group, written.length),
+  ]..sort((a, b) => b.$2.compareTo(a.$2));
+  for (final (group, length) in groups) {
+    if (_count(text, at + length, end) case (final count, final next)) {
+      yield (_GroupToken(group, count), next);
+    }
+  }
+
+  final hydrogenHere = text[at] == 'H' && !_isLower(text, at + 1, end);
+  if (reading != _Reading.backwards) {
+    if (hydrogenHere) {
+      if (_count(text, at + 1, end) case (final count, final next)) {
+        yield (_HydrogenToken(count), next);
+      }
+      return;
+    }
+    for (final (element, next) in _symbolsAt(text, at, end)) {
+      if (next < end && text[next] == 'H' && !_isLower(text, next + 1, end)) {
+        if (_count(text, next + 1, end) case (final hydrogens, final after)) {
+          yield (_ElementToken(element, hydrogens, 1), after);
+        }
+      } else if (_count(text, next, end) case (final count, final after)) {
+        yield (_ElementToken(element, null, count), after);
+      }
+    }
+    return;
+  }
+
+  if (hydrogenHere) {
+    final (hydrogens, symbolAt) = _count(text, at + 1, end) ?? (0, -1);
+    if (symbolAt < 0) return;
+    // An atom with its hydrogens before it has no count after it, so HO₂C
+    // reads as hydrogen, O₂, C.
+    for (final (element, next) in _symbolsAt(text, symbolAt, end)) {
+      if (next == end || !_isDigit(text[next])) {
+        yield (_ElementToken(element, hydrogens, 1), next);
+      }
+    }
+    yield (_HydrogenToken(hydrogens), symbolAt);
+    return;
+  }
+  for (final (element, next) in _symbolsAt(text, at, end)) {
+    if (_count(text, next, end) case (final count, final after)) {
+      yield (_ElementToken(element, null, count), after);
+    }
+  }
+}
+
+/// Builds a formula's atoms as it reads them, failing where an atom would
+/// get more bonds than it can form.
+final class _Composer {
+  final _elements = <ChemicalElement>[];
+  final _hydrogens = <int>[];
+
+  /// Atoms of known groups, which are complete and take no more bonds.
+  final _closed = <int>{};
+  final _bonds = <(int, int)>[];
+  final _orders = <int>[];
+  final _parents = <int, int>{};
+  final _closures = <(int, int)>[];
+
+  _Fragment? compose(List<_Token> tokens) {
+    try {
+      _read(tokens, null);
+    } on _NotAGroup {
+      return null;
+    }
+    if (_elements.isEmpty) return null;
+    _raiseBondOrders();
+    int? out;
+    final explicit = <int, int>{};
+    for (var atom = 0; atom < _elements.length; atom++) {
+      if (_closed.contains(atom)) continue;
+      final used = _used(atom);
+      final maximum = maximumValence(_elements[atom], 0);
+      if (maximum == null || used > maximum) return null;
+      final left = implicitHydrogenCount(_elements[atom], bondOrderSum: used);
+      if (left > 1 || (left == 1 && out != null)) return null;
+      if (left == 1) out = atom;
+      // Written hydrogens the element wouldn't get by itself stay fixed.
+      final attached = used - _hydrogens[atom] + left;
+      final implied = implicitHydrogenCount(
+        _elements[atom],
+        bondOrderSum: attached,
+      );
+      if (implied != _hydrogens[atom]) explicit[atom] = _hydrogens[atom];
+    }
+    final molecule = Molecule(
+      atoms: {
+        for (final (id, element) in _elements.indexed)
+          id: _groupAtoms[id] ?? Atom(element, explicitHydrogens: explicit[id]),
+      },
+      bonds: {
+        for (final (id, (a, b)) in _bonds.indexed)
+          id: Bond(a, b, order: BondOrder.values[_orders[id] - 1]),
+      },
+    );
+    return _Fragment(molecule, _parents, _closures, out: out);
+  }
+
+  /// The atoms of known groups as the table has them, with their charges.
+  final _groupAtoms = <int, Atom>{};
+
+  int _used(int atom) {
+    var used = _hydrogens[atom] + (atom == 0 ? 1 : 0);
+    for (final (i, (a, b)) in _bonds.indexed) {
+      if (a == atom || b == atom) used += _orders[i];
+    }
+    return used;
+  }
+
+  int _room(int atom) {
+    final maximum = maximumValence(_elements[atom], 0);
+    if (maximum == null) throw const _NotAGroup();
+    return maximum - _used(atom);
+  }
+
+  /// Room left at the usual valence, as hydrogens would fill it.
+  int _open(int atom) => _closed.contains(atom)
+      ? 0
+      : implicitHydrogenCount(_elements[atom], bondOrderSum: _used(atom));
+
+  int _addAtom(ChemicalElement element, int hydrogens, int? to) {
+    final id = _elements.length;
+    _elements.add(element);
+    _hydrogens.add(hydrogens);
+    if (to != null) _bond(to, id);
+    if (_room(id) < 0) throw const _NotAGroup();
+    return id;
+  }
+
+  void _bond(int from, int to) {
+    if (_room(from) < 1) throw const _NotAGroup();
+    _bonds.add((from, to));
+    _orders.add(1);
+    _parents[to] = from;
+  }
+
+  /// Reads [tokens] on from [current], the atom that takes the next bond,
+  /// and returns the atom that takes the one after them.
+  int? _read(List<_Token> tokens, int? current) {
+    for (final token in tokens) {
+      switch (token) {
+        case _ElementToken(:final element, :final hydrogens, :final count):
+          if (current == null && (count > 1 || _elements.isNotEmpty)) {
+            throw const _NotAGroup();
+          }
+          int? last;
+          for (var k = 0; k < count; k++) {
+            last = _addAtom(element, hydrogens ?? 0, current);
+            // A carbonyl or sulfonyl oxygen, as in CHO, CO₂Me or SO₂Ph.
+            if (current != null &&
+                hydrogens == null &&
+                (element.symbol == 'O' || element.symbol == 'S') &&
+                _room(current) >= 1 &&
+                _room(last) >= 1) {
+              _orders[_orders.length - 1] = 2;
+            }
+          }
+          if (current == null || _open(last!) >= 1) current = last;
+        case _HydrogenToken(:final count):
+          if (current == null) throw const _NotAGroup();
+          _hydrogens[current] += count;
+          if (_room(current) < 0) throw const _NotAGroup();
+        case _GroupToken(:final group, :final count):
+          if (current == null || group.bonds != 1) throw const _NotAGroup();
+          for (var k = 0; k < count; k++) {
+            _addGroup(group._fragment, current);
+          }
+        case _BracketToken(:final inner, :final count):
+          // A link such as CH₂ repeats along the chain; an end group such
+          // as CH₃ or OH repeats as branches on the atom before it.
+          var base = current;
+          for (var k = 0; k < count; k++) {
+            final out = _read(inner, base);
+            if (base == null || (out != base && _open(out!) >= 1)) base = out;
+          }
+          current = base;
+      }
+    }
+    return current;
+  }
+
+  void _addGroup(_Fragment fragment, int to) {
+    final offset = _elements.length;
+    for (final MapEntry(key: id, value: atom)
+        in fragment.molecule.atoms.entries) {
+      _elements.add(atom.element);
+      _hydrogens.add(0);
+      _closed.add(offset + id);
+      _groupAtoms[offset + id] = atom;
+    }
+    _bond(to, offset);
+    for (final bond in fragment.molecule.bonds.values) {
+      _bonds.add((offset + bond.begin, offset + bond.end));
+      _orders.add(bond.order.value);
+    }
+    for (final MapEntry(key: child, value: parent)
+        in fragment.parents.entries) {
+      _parents[offset + child] = offset + parent;
+    }
+    for (final (a, b) in fragment.closures) {
+      _closures.add((offset + a, offset + b));
+    }
+  }
+
+  /// Neighbours that both have room share it as a double or triple bond,
+  /// as in CN, CCH or CHCH₂.
+  void _raiseBondOrders() {
+    for (final (i, (a, b)) in _bonds.indexed) {
+      final shared = math.min(math.min(_open(a), _open(b)), 3 - _orders[i]);
+      if (shared > 0) _orders[i] += shared;
+    }
+  }
+}
+
+final class _NotAGroup implements Exception {
+  const _NotAGroup();
 }
 
 const _bondLength = 1.5;
@@ -308,6 +1210,7 @@ Map<int, Point2> _layOut(
   Molecule molecule,
   Map<int, int> parents,
   List<(int, int)> closures,
+  int? out,
 ) {
   // The atoms of each ring in order around it: the path between a ring
   // closure's ends through the atoms' parents.
@@ -329,26 +1232,27 @@ Map<int, Point2> _layOut(
       for (final member in ring) {
         final at = positions[member]!;
         final outward = math.atan2(at.y - centre.y, at.x - centre.x);
-        for (final next in _unplaced(molecule, member, positions)) {
-          positions[next] = _step(at, outward);
-          place(next, outward, 1);
+        // Two on one corner, as in pinacol's methyls, spread 60° apart.
+        final next = _unplaced(molecule, member, positions);
+        for (final (j, child) in next.indexed) {
+          final turn = outward + (j - (next.length - 1) / 2) * math.pi / 3;
+          positions[child] = _step(at, turn);
+          place(child, turn, 1);
         }
       }
       return;
     }
     // Branches that go on come first, so with three of them the chain goes
-    // straight on and the ends stick out to the sides, as in a tosyl group.
+    // straight on and the ends stick out to the sides, as in a tosyl group,
+    // and with two, the first zigzags on. A link's last atom goes on to the
+    // rest of the chain, so it counts that bond too.
+    int onward(int id) => molecule.bondIdsOf(id).length + (id == out ? 1 : 0);
     final next = _unplaced(molecule, atom, positions)
-      ..sort(
-        (a, b) => molecule
-            .bondIdsOf(b)
-            .length
-            .compareTo(molecule.bondIdsOf(a).length),
-      );
+      ..sort((a, b) => onward(b).compareTo(onward(a)));
     final turns = switch (next.length) {
       0 => const <double>[],
       1 => [side * math.pi / 3],
-      2 => [math.pi / 3, -math.pi / 3],
+      2 => [side * math.pi / 3, -side * math.pi / 3],
       _ => [0.0, math.pi / 2, -math.pi / 2, math.pi],
     };
     final at = positions[atom]!;

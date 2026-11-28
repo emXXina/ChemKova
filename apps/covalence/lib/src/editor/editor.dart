@@ -221,9 +221,18 @@ final class Editor {
   /// Draws charges in circles, on screen and in [exportDrawing].
   bool circledCharges = false;
 
+  /// The molecule as SMILES holds it, with known groups as their atoms.
+  Molecule get expandedMolecule => expandAbbreviations(
+    _molecule,
+    onwardOffset: onwardOffsets(_molecule, spanWidth),
+  );
+
   /// What exports show: the drawing without highlights or warnings.
-  List<DrawOp> get exportDrawing =>
-      renderDocument(_document, circledCharges: circledCharges);
+  List<DrawOp> get exportDrawing => renderDocument(
+    _document,
+    circledCharges: circledCharges,
+    widthOf: spanWidth,
+  );
 
   /// The atom, bond or charge under the pointer is highlighted behind
   /// everything else, and a charge keeps its highlight while it's dragged.
@@ -250,8 +259,11 @@ final class Editor {
     List<int>? ring,
   }) {
     final previewLabel = atomId != null && atomLabel(_molecule, atomId) == null
-        ? fullLabel(_molecule, atomId)
+        ? drawnLabel(_molecule, atomId)
         : null;
+    final previewHydrogens = previewLabel == null
+        ? null
+        : stackedHydrogens(_molecule, atomId!);
     final pending = _pendingDocument();
     final text = pending.texts[textId];
     final arrow = pending.arrows[arrowId];
@@ -269,7 +281,8 @@ final class Editor {
         ringHighlight(_molecule, ring),
       if (atomId != null && previewLabel == null)
         atomHighlight(_molecule, atomId),
-      if (bondId != null) bondHighlight(_molecule, bondId),
+      if (bondId != null)
+        bondHighlight(_molecule, bondId, widthOf: spanWidth),
       if (text != null) TextHighlightOp(renderText(textId, text)),
       if (arrow != null)
         BondHighlightOp(
@@ -280,7 +293,8 @@ final class Editor {
       for (final op in ops)
         if (op is ChargeOp && op.atomId == chargeAtomId) ChargeHighlightOp(op),
       ...ops,
-      if (previewLabel != null) HoverLabelOp(previewLabel),
+      if (previewLabel != null)
+        HoverLabelOp(previewLabel, hydrogens: previewHydrogens),
       if (arrow != null) ...[
         ArrowHandleOp(modelToPage(arrow.tail)),
         ArrowHandleOp(modelToPage(arrow.head)),
@@ -298,6 +312,7 @@ final class Editor {
       editedAtomId: editedAtomId,
       editedTextId: editedTextId,
       circledCharges: circledCharges,
+      widthOf: spanWidth,
     ))
       if (showWarnings || op is! WarningOp) op,
   ];
@@ -1061,9 +1076,130 @@ final class Editor {
     return applied;
   }
 
+  /// Whether [text], typed as a label, names a group Covalence knows, such
+  /// as OMe or CH2OH, rather than an element or other free text. Typed on
+  /// [atomId], Ac, Pr and Ts name the element when the atom is set to it.
+  bool isGroupLabel(String text, {int? atomId}) {
+    final typed = splitCharge(text);
+    final atom = atomId == null ? null : _molecule.atoms[atomId];
+    return typed.rest.isNotEmpty &&
+        parseAtomLabel(typed.rest) == null &&
+        (atom == null || !_keepsElement(atom, typed.rest)) &&
+        findAbbreviation(typed.rest, charge: typed.charge) != null;
+  }
+
+  /// Whether [label], such as Ac, stays the element [atom] already is,
+  /// rather than becoming the group, as the atom's popup set it.
+  static bool _keepsElement(Atom atom, String label) =>
+      ambiguousLabels.containsKey(label) &&
+      atom.alias == null &&
+      atom.element.symbol == label;
+
+  /// Sets whether [atomId], labelled with [label] such as Ac, is the group,
+  /// acetyl, or the element, actinium, keeping its charge, in one undo step.
+  void setLabelReading(int atomId, String label, {required bool element}) {
+    final atom = _molecule.atoms[atomId];
+    if (atom == null || !ambiguousLabels.containsKey(label)) return;
+    final before = _document;
+    final molecule = _molecule;
+    _molecule = _molecule.replaceAtom(
+      atomId,
+      element
+          ? Atom(
+              ChemicalElement.parse(label),
+              position: atom.position,
+              charge: atom.charge,
+              chargeAngle: atom.chargeAngle,
+            )
+          : Atom(
+              atom.element,
+              position: atom.position,
+              charge: atom.charge,
+              alias: label,
+              chargeAngle: atom.chargeAngle,
+            ),
+    );
+    _molecule = _withRoomForLabel(molecule, _molecule, atomId);
+    _recordChangeFrom(before);
+  }
+
+  /// A bond that goes off past a label's end, such as a link's in a chain,
+  /// like CO2, starts at the label's far letter, so what comes after it
+  /// moves along as the label grows or shrinks, keeping that bond's length
+  /// and angle. A ring through the label can't move apart, so there the
+  /// bond changes instead.
+  Molecule _withRoomForLabel(Molecule before, Molecule after, int atomId) {
+    final shift =
+        farLabelOffset(after, atomId, spanWidth) -
+        farLabelOffset(before, atomId, spanWidth);
+    final bondId = farBond(after, atomId) ?? farBond(before, atomId);
+    if (shift.abs() < 1e-6 || bondId == null) return after;
+    final side = _beyond(after, atomId, after.bonds[bondId]!.otherAtom(atomId));
+    final dx = pageToModel(Point2(shift, 0)).x;
+    var result = after;
+    for (final id in side) {
+      final atom = result.atoms[id]!;
+      result = result.replaceAtom(
+        id,
+        _copyAtom(
+          atom,
+          chargeAngle: atom.chargeAngle,
+          position: Point2(atom.position.x + dx, atom.position.y),
+        ),
+      );
+    }
+    return result;
+  }
+
+  /// The atoms reachable from [start] without passing [atomId], or none if
+  /// that leads back to [atomId] another way, as in a ring.
+  static Set<int> _beyond(Molecule molecule, int atomId, int start) {
+    final seen = {start};
+    final queue = [start];
+    while (queue.isNotEmpty) {
+      final at = queue.removeLast();
+      for (final bondId in molecule.bondIdsOf(at)) {
+        final next = molecule.bonds[bondId]!.otherAtom(at);
+        if (next == atomId) {
+          if (at != start) return const {};
+          continue;
+        }
+        if (seen.add(next)) queue.add(next);
+      }
+    }
+    return seen;
+  }
+
+  /// Applies [text] as the atom's label and draws the group it names as
+  /// its atoms, as exports expand it, in one undo step. Returns false,
+  /// changing nothing, unless [text] names a group Covalence knows.
+  bool expandLabel(int atomId, String text) {
+    if (!_molecule.atoms.containsKey(atomId) ||
+        !isGroupLabel(text, atomId: atomId)) {
+      return false;
+    }
+    final before = _document;
+    _applyLabel(atomId, text);
+    _molecule = expandAbbreviation(
+      _molecule,
+      atomId,
+      onwardOffset: onwardOffsets(_molecule, spanWidth)(atomId),
+    )!;
+    _clearHover();
+    _recordChangeFrom(before);
+    return true;
+  }
+
   /// With [keepCharge], the atom keeps its charge whatever [text] says, as
   /// when a key changes only its element.
   bool _applyLabel(int atomId, String text, {bool keepCharge = false}) {
+    final before = _molecule;
+    final applied = _applyLabelOnly(atomId, text, keepCharge: keepCharge);
+    if (applied) _molecule = _withRoomForLabel(before, _molecule, atomId);
+    return applied;
+  }
+
+  bool _applyLabelOnly(int atomId, String text, {required bool keepCharge}) {
     final atom = _molecule.atoms[atomId];
     if (atom == null || text.trim().isEmpty) return false;
 
@@ -1074,7 +1210,11 @@ final class Editor {
       return true;
     }
     final chargeAngle = charge == 0 ? null : atom.chargeAngle;
-    final label = parseAtomLabel(typed.rest);
+    final label =
+        parseAtomLabel(typed.rest) ??
+        (_keepsElement(atom, typed.rest)
+            ? (element: atom.element, hydrogens: null)
+            : null);
     final Atom changed;
     if (label == null) {
       changed = Atom(

@@ -40,8 +40,26 @@ const labels = [
   'NMe2', 'NEt2', 'NHMe', 'NHAc', 'NHBoc', 'NHCbz', 'NHTs', 'NHPh', 'NO2', //
   'CN', 'CF3', 'CCl3', 'CHO', 'COOH', 'CO2H', 'COOMe', 'CO2Me', 'COOEt', //
   'CO2Et', 'CO2tBu', 'CO2Bn', 'COMe', 'COPh', 'CONH2', 'CONMe2', 'SO2Me', //
-  'SO2Ph', 'SO3H', 'PPh2',
+  'SO2Ph', 'SO3H', 'PPh2', 'Cy', 'Mes', 'PMP', 'PMB', 'Tr', 'Trt', 'Piv', //
+  'Alloc', 'Troc', 'MOM', 'SEM', 'THP', 'Ns', 'TBDPS', 'Bpin', 'N3', //
+  'PO3H2',
+  // Condensed formulas, either way round.
+  'CH2OH', 'HOH2C', 'HOCH2', 'OCH3', 'CH2CH2OH', 'CH3CH2', 'CONHMe', //
+  'C(O)Me', 'CH(OH)Me', 'B(OH)2', 'C(CH3)3', 'CH2CO2Me', 'MeO2CH2C', //
+  'HO2CCH2', 'CH2Ph', 'PhCH2', 'COCl', 'SO2Cl', 'SO2NH2', 'CHCH2', 'CCH', //
+  'OCF3', 'NHNH2', 'CH2NMe2', 'OCH2Ph', 'BocNH', 'CH2OTBS',
 ];
+
+/// [label] between two methyls, as in H₃C–CO₂–CH₃, with one to the left
+/// and one to the right.
+Molecule between(String label) => Molecule(
+  atoms: {
+    0: Atom(carbon, position: const Point2(-1.5, 0)),
+    1: Atom(carbon, alias: label),
+    2: Atom(carbon, position: const Point2(1.5, 0)),
+  },
+  bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+);
 
 void main() {
   test('knows groups written either way round, with their charges', () {
@@ -50,8 +68,9 @@ void main() {
     expect(findAbbreviation('CO2Me')!.reversed, 'MeO2C');
     expect(findAbbreviation('COOH')!.reversed, 'HOOC');
     expect(findAbbreviation('NO2')!.reversed, 'O2N');
-    expect(findAbbreviation('CO2', charge: -1), isNotNull);
-    expect(findAbbreviation('CO2'), isNull);
+    expect(findAbbreviation('CO2', charge: -1)!.bonds, 1);
+    // Without the charge, the link in an ester.
+    expect(findAbbreviation('CO2')!.bonds, 2);
     expect(findAbbreviation('OMe', charge: 1), isNull);
     expect(findAbbreviation('R'), isNull);
     expect(findAbbreviation('ome'), isNull);
@@ -114,5 +133,224 @@ void main() {
   test('leaves labels it doesn\'t know as they are', () {
     final molecule = methylWith('R');
     expect(identical(expandAbbreviations(molecule), molecule), isTrue);
+    for (final text in ['COR', 'Ar', 'CH2R', 'Pd(PPh3)4', 'ome', 'CH']) {
+      expect(findAbbreviation(text), isNull, reason: text);
+    }
+  });
+
+  group('condensed formulas', () {
+    String smilesOf(String label) =>
+        writeSmiles(expandAbbreviations(methylWith(label)));
+
+    test('bond each atom to the one before that still has room', () {
+      expect(smilesOf('CH2OH'), 'CCO');
+      expect(smilesOf('CH2OMe'), 'CCOC');
+      expect(smilesOf('CH(OH)Me'), 'CC(O)C');
+      expect(smilesOf('C(CH3)3'), 'CC(C)(C)C');
+      expect(smilesOf('B(OH)2'), 'CB(O)O');
+    });
+
+    test('give oxygens and sulfurs double bonds where there is room', () {
+      expect(smilesOf('CHO'), 'CC=O');
+      expect(smilesOf('CH2CO2H'), 'CCC(=O)O');
+      expect(smilesOf('CONHMe'), 'CC(=O)NC');
+      expect(smilesOf('SO2Cl'), 'CS(=O)(=O)Cl');
+      expect(smilesOf('CCH'), 'CC#C');
+    });
+
+    test('read text written for a bond from the right', () {
+      for (final (typed, name) in [
+        ('HOH2C', 'CH2OH'),
+        ('HOCH2', 'CH2OH'),
+        ('MeOCH2', 'CH2OMe'),
+        ('CH3CH2', 'CH2CH3'),
+        ('HO2CCH2', 'CH2CO2H'),
+      ]) {
+        final group = findAbbreviation(typed)!;
+        expect(group.name, name, reason: typed);
+        // The way round it was typed keeps its spelling.
+        expect(group.reversed, typed);
+      }
+      expect(findAbbreviation('HOCH2')!.reversedLead, 2);
+      expect(findAbbreviation('CH3CH2')!.reversedLead, 3);
+      expect(findAbbreviation('HOH2C')!.reversedLead, isNull);
+      expect(findAbbreviation('CH2OH')!.reversed, 'HOH2C');
+      expect(findAbbreviation('CH(OH)Me')!.reversed, 'Me(HO)HC');
+    });
+
+    test('links in a chain form two bonds', () {
+      for (final link in ['CO2', 'CO', 'SO2', 'NMe', '(CH2)3', 'OCH2O']) {
+        expect(findAbbreviation(link)!.bonds, 2, reason: link);
+      }
+      expect(findAbbreviation('CH2OH')!.bonds, 1);
+    });
+  });
+
+  group('links in a chain', () {
+    test('bond onward through their last atom', () {
+      expect(writeSmiles(expandAbbreviations(between('CO2'))), 'CC(=O)OC');
+      expect(writeSmiles(expandAbbreviations(between('SO2'))), 'CS(C)(=O)=O');
+      expect(writeSmiles(expandAbbreviations(between('NMe'))), 'CN(C)C');
+      expect(writeSmiles(expandAbbreviations(between('(CH2)3'))), 'CCCCC');
+    });
+
+    test('carry the chain on in a zigzag, moving what comes after', () {
+      // Ethyl on the left and methyl on the right, zigzagging as drawn.
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-2.598, 0)),
+          1: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          2: Atom(carbon, alias: 'CO2'),
+          3: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2), 2: const Bond(2, 3)},
+      );
+      final expanded = expandAbbreviations(molecule);
+      Point2 at(int id) => expanded.atoms[id]!.position;
+      final oxygen = expanded.bonds[2]!.otherAtom(3);
+      // The ester oxygen takes the methyl's place, and the methyl goes on.
+      expect(expanded.atoms[oxygen]!.element.symbol, 'O');
+      expect(at(oxygen).x, closeTo(1.299, 1e-3));
+      expect(at(oxygen).y, closeTo(0.75, 1e-3));
+      expect(at(3).x, closeTo(2.598, 1e-3));
+      expect(at(3).y, closeTo(0, 1e-3));
+      // The carbonyl oxygen points away from the chain.
+      final carbonyl = expanded.atoms.keys.firstWhere(
+        (id) => id != oxygen && expanded.atoms[id]!.element.symbol == 'O',
+      );
+      expect(at(carbonyl).y, closeTo(-1.5, 1e-3));
+    });
+
+    /// Ethyl, then [label], then [tail] zigzagging on to the right.
+    Molecule chainWith(String label, List<Point2> tail) => Molecule(
+      atoms: {
+        0: Atom(carbon, position: const Point2(-2.598, 0)),
+        1: Atom(carbon, position: const Point2(-1.299, 0.75)),
+        2: Atom(carbon, alias: label),
+        for (final (i, at) in tail.indexed) 3 + i: Atom(carbon, position: at),
+      },
+      bonds: {
+        0: const Bond(0, 1),
+        1: const Bond(1, 2),
+        for (var i = 0; i < tail.length; i++)
+          2 + i: Bond(i == 0 ? 2 : 2 + i, 3 + i),
+      },
+    );
+
+    test('keep what comes after zigzagging the way it went', () {
+      final expanded = expandAbbreviations(
+        chainWith('CO2', const [Point2(1.299, 0.75), Point2(2.598, 0)]),
+      );
+      // Mirrored rather than turned, the ethyl goes on to the right instead
+      // of hanging down.
+      expect(expanded.atoms[3]!.position.x, closeTo(2.598, 1e-3));
+      expect(expanded.atoms[3]!.position.y, closeTo(0, 1e-3));
+      expect(expanded.atoms[4]!.position.x, closeTo(3.897, 1e-3));
+      expect(expanded.atoms[4]!.position.y, closeTo(0.75, 1e-3));
+    });
+
+    /// The handedness of [centre], with its neighbours renamed by [rename],
+    /// so centres in two molecules can be compared.
+    bool handedness(TetrahedralCentre centre, Map<int, int> rename) {
+      final ids = [
+        for (final id in centre.neighbours) id == null ? -1 : rename[id] ?? id,
+      ];
+      var inversions = 0;
+      for (var i = 0; i < ids.length; i++) {
+        for (var j = i + 1; j < ids.length; j++) {
+          if (ids[i] > ids[j]) inversions++;
+        }
+      }
+      return centre.isCounterClockwise ^ inversions.isOdd;
+    }
+
+    for (final hash in [false, true]) {
+      test('keep a stereocentre in what they mirror as it was, '
+          '${hash ? 'hashed' : 'wedged'}', () {
+        // A stereocentre on the ethyl after the link, with F going down.
+        final chain = chainWith('CO2', const [
+          Point2(1.299, 0.75),
+          Point2(2.598, 0),
+          Point2(3.897, 0.75),
+        ]);
+        final molecule = Molecule(
+          atoms: {
+            ...chain.atoms,
+            6: Atom(
+              ChemicalElement.parse('F'),
+              position: const Point2(2.598, -1.5),
+            ),
+          },
+          bonds: {
+            ...chain.bonds,
+            5: Bond(4, 6, stereo: hash ? BondStereo.hash : BondStereo.wedge),
+          },
+        );
+        final before = analyzeStereo(molecule).centres[4]!;
+        final expanded = expandAbbreviations(molecule);
+        final after = analyzeStereo(expanded).centres[4]!;
+
+        // Mirrored to zigzag on, so the F goes up and the wedge turns.
+        expect(expanded.atoms[6]!.position.y, greaterThan(0));
+        expect(
+          expanded.bonds[5]!.stereo,
+          hash ? BondStereo.wedge : BondStereo.hash,
+        );
+        expect(handedness(after, const {}), handedness(before, const {}));
+      });
+    }
+
+    test('count what comes after from where its bond starts', () {
+      // As the drawing makes room for the label, the ethyl after it was
+      // drawn from the label's far letter, 0.7 right of the atom.
+      const offset = 0.7;
+      final molecule = chainWith('CO2', const [
+        Point2(offset + 1.299, 0.75),
+        Point2(offset + 2.598, 0),
+      ]);
+      final expanded = expandAbbreviation(molecule, 2, onwardOffset: offset)!;
+      final a = expanded.atoms[3]!.position;
+      final b = expanded.atoms[4]!.position;
+      final degrees = math.atan2(b.y - a.y, b.x - a.x) * 180 / math.pi;
+      // Still at a multiple of 30°, not turned askew.
+      expect((degrees / 30 - (degrees / 30).round()).abs(), lessThan(1e-3));
+    });
+
+    test('keep the bond direction of a wedge they pass on', () {
+      final molecule = between(
+        'CO2',
+      ).replaceBond(1, const Bond(2, 1, stereo: BondStereo.wedge));
+      final bond = expandAbbreviations(molecule).bonds[1]!;
+      expect(bond.begin, 2);
+      expect(bond.stereo, BondStereo.wedge);
+    });
+  });
+
+  test('lays groups out clear of other atoms', () {
+    // A methyl where OMe's carbon would go straight on.
+    final molecule = methylWith('OMe')
+        .addAtom(
+          Atom(
+            carbon,
+            position: Point2(
+              1.5 + 1.5 * math.cos(math.pi / 3),
+              1.5 * math.sin(math.pi / 3),
+            ),
+          ),
+        )
+        .$1;
+    final expanded = expandAbbreviations(molecule);
+    for (final id in expanded.atoms.keys) {
+      for (final other in expanded.atoms.keys) {
+        if (id >= other) continue;
+        final a = expanded.atoms[id]!.position;
+        final b = expanded.atoms[other]!.position;
+        expect(
+          math.sqrt(math.pow(a.x - b.x, 2) + math.pow(a.y - b.y, 2)),
+          greaterThan(1),
+          reason: 'atoms $id and $other',
+        );
+      }
+    }
   });
 }

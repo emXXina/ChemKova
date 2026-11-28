@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../abbreviations.dart';
 import '../chemical_element.dart';
 import '../molecule.dart';
 
@@ -35,7 +36,11 @@ Molecule readMolfile(String text) {
     );
   }
 
-  _readProperties(lines, 4 + atomCount + bondCount, drafts);
+  final (:aliases, :superatoms) = _readProperties(
+    lines,
+    4 + atomCount + bondCount,
+    drafts,
+  );
 
   final bondOrderSums = List.filled(atomCount, 0);
   for (final bond in bonds.values) {
@@ -43,22 +48,39 @@ Molecule readMolfile(String text) {
     bondOrderSums[bond.end] += bond.order.value;
   }
 
+  Molecule molecule;
   try {
-    return Molecule(
+    molecule = Molecule(
       atoms: {
         for (var i = 0; i < atomCount; i++)
-          i: drafts[i].build(bondOrderSums[i]),
+          i: drafts[i].build(bondOrderSums[i], aliases[i + 1]),
       },
       bonds: bonds,
     );
   } on ArgumentError catch (error) {
     throw FormatException('Invalid molfile structure: ${error.message}');
   }
+  // Groups Covalence knows become labels again; others keep their atoms,
+  // which hold the structure.
+  for (final (:label, :atoms) in superatoms.values) {
+    if (label == null || atoms.any((index) => index > atomCount)) continue;
+    final ids = {for (final index in atoms) index - 1};
+    molecule = contractSuperatom(molecule, ids, label) ?? molecule;
+  }
+  return molecule;
 }
 
+/// [superatoms] are written as Sgroups of type SUP, so programs such as
+/// ChemDraw show them as their labels, and atoms with free-text labels as
+/// atom aliases, which show the text but hold only the atom's element.
+///
 /// Throws a [StateError] if the molecule doesn't fit the V2000 format, which
 /// allows at most 999 atoms and 999 bonds.
-String writeMolfile(Molecule molecule, {String name = ''}) {
+String writeMolfile(
+  Molecule molecule, {
+  String name = '',
+  List<Superatom> superatoms = const [],
+}) {
   final atomIds = molecule.atoms.keys.toList()..sort();
   final bondIds = molecule.bonds.keys.toList()..sort();
   if (atomIds.length > 999 || bondIds.length > 999) {
@@ -110,6 +132,30 @@ String writeMolfile(Molecule molecule, {String name = ''}) {
       if (molecule.atoms[id]!.isotope != null)
         (indexOf[id]!, molecule.atoms[id]!.isotope!),
   ]);
+  for (final id in atomIds) {
+    if (molecule.atoms[id]!.alias case final alias?) {
+      output
+        ..writeln('A  ${_pad(indexOf[id]!)}')
+        ..writeln(alias);
+    }
+  }
+  _writeProperty(output, 'STY', [
+    for (var i = 1; i <= superatoms.length; i++) (i, 0),
+  ], value: (_) => 'SUP');
+  for (final (i, superatom) in superatoms.indexed) {
+    final sgroup = _pad(i + 1);
+    final atoms = [for (final id in superatom.atomIds) indexOf[id]!]..sort();
+    final bonds = [
+      for (final id in bondIds)
+        if (molecule.bonds[id]! case final bond
+            when superatom.atomIds.contains(bond.begin) !=
+                superatom.atomIds.contains(bond.end))
+          bondIds.indexOf(id) + 1,
+    ];
+    _writeList(output, 'SAL', sgroup, atoms);
+    _writeList(output, 'SBL', sgroup, bonds);
+    output.writeln('M  SMT $sgroup ${superatom.label}');
+  }
   output.writeln('M  END');
   return output.toString();
 }
@@ -124,9 +170,10 @@ final class _AtomDraft {
   int? isotope;
   Radical radical = Radical.none;
 
-  Atom build(int bondOrderSum) => Atom(
+  Atom build(int bondOrderSum, String? alias) => Atom(
     element,
     position: position,
+    alias: alias,
     charge: charge,
     isotope: isotope,
     radical: radical,
@@ -216,15 +263,82 @@ Bond _readBond(String line, int lineNumber, int atomCount) {
   return Bond(begin - 1, end - 1, order: order, stereo: stereo);
 }
 
-void _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
+/// Sgroup properties that only say how a superatom is shown.
+const _superatomDisplay = {'SAP', 'SDS', 'SDI', 'SLB', 'SBV', 'SCL', 'SPA'};
+
+/// Atom aliases by molfile atom number, and superatoms by Sgroup number,
+/// with their labels and atom numbers.
+({
+  Map<int, String> aliases,
+  Map<int, ({String? label, List<int> atoms})> superatoms,
+})
+_readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
   var hasReplacedAtomBlockValues = false;
+  final aliases = <int, String>{};
+  final labels = <int, String>{};
+  final superatomAtoms = <int, List<int>>{};
 
   for (var i = start; i < lines.length; i++) {
     final line = lines[i];
     final lineNumber = i + 1;
-    if (line.startsWith('M  END')) return;
+    if (line.startsWith('M  END')) {
+      return (
+        aliases: aliases,
+        superatoms: {
+          for (final MapEntry(key: sgroup, value: atoms)
+              in superatomAtoms.entries)
+            sgroup: (label: labels[sgroup], atoms: atoms),
+        },
+      );
+    }
+
+    // An alias is shown instead of the atom's symbol, on the next line.
+    if (line.startsWith('A  ')) {
+      if (i + 1 >= lines.length) break;
+      aliases[_intField(line, 3, 3, lineNumber: lineNumber)] = lines[++i]
+          .trim();
+      continue;
+    }
 
     final type = line.startsWith('M  ') ? _field(line, 3, 3) : null;
+    if (type == 'STY') {
+      final count = _intField(line, 6, 3, lineNumber: lineNumber);
+      for (var entry = 0; entry < count; entry++) {
+        final offset = 9 + entry * 8;
+        final sgroup = _intField(line, offset + 1, 3, lineNumber: lineNumber);
+        // Other Sgroups, such as polymer repeat units, change the structure.
+        if (_field(line, offset + 5, 3) != 'SUP') {
+          throw FormatException(
+            'Line $lineNumber: unsupported molfile property "$line"',
+          );
+        }
+        superatomAtoms[sgroup] = [];
+      }
+      continue;
+    }
+    if (type == 'SAL' || type == 'SBL') {
+      final sgroup = _intField(line, 7, 3, lineNumber: lineNumber);
+      final count = _intField(line, 10, 3, lineNumber: lineNumber);
+      if (type == 'SAL') {
+        final atoms =
+            superatomAtoms[sgroup] ??
+            (throw FormatException(
+              'Line $lineNumber: refers to a missing superatom',
+            ));
+        for (var entry = 0; entry < count; entry++) {
+          atoms.add(_intField(line, 14 + entry * 4, 3, lineNumber: lineNumber));
+        }
+      }
+      continue;
+    }
+    if (type == 'SMT') {
+      labels[_intField(line, 7, 3, lineNumber: lineNumber)] = line.length > 11
+          ? line.substring(11).trim()
+          : '';
+      continue;
+    }
+    if (_superatomDisplay.contains(type)) continue;
+
     if (type != 'CHG' && type != 'RAD' && type != 'ISO') {
       throw FormatException(
         'Line $lineNumber: unsupported molfile property "$line"',
@@ -272,19 +386,38 @@ void _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
   throw const FormatException('Molfile has no "M  END" line');
 }
 
+/// [value] writes each entry's value, which is a number unless it's given.
 void _writeProperty(
   StringBuffer output,
   String type,
-  List<(int, int)> entries,
-) {
+  List<(int, int)> entries, {
+  String Function(int value)? value,
+}) {
   const entriesPerLine = 8;
   for (var i = 0; i < entries.length; i += entriesPerLine) {
     final chunk = entries.skip(i).take(entriesPerLine).toList();
     output.write('M  $type${_pad(chunk.length)}');
-    for (final (index, value) in chunk) {
-      output.write(' ${_pad(index)} ${_pad(value)}');
+    for (final (index, entry) in chunk) {
+      output.write(' ${_pad(index)} ${value?.call(entry) ?? _pad(entry)}');
     }
     output.writeln();
+  }
+}
+
+/// An Sgroup's atoms or bonds, at most 15 to a line.
+void _writeList(
+  StringBuffer output,
+  String type,
+  String sgroup,
+  List<int> entries,
+) {
+  const entriesPerLine = 15;
+  for (var i = 0; i < entries.length; i += entriesPerLine) {
+    final chunk = entries.skip(i).take(entriesPerLine).toList();
+    output.writeln(
+      'M  $type $sgroup${_pad(chunk.length)}'
+      '${[for (final entry in chunk) ' ${_pad(entry)}'].join()}',
+    );
   }
 }
 

@@ -216,8 +216,12 @@ void main() {
 
       expect(editor.hover(modelToPage(positionOf(editor, 1))), isTrue);
 
+      // With bonds off to both sides, the hydrogens go above or below, in
+      // the same highlight.
       final preview = editor.drawing.whereType<HoverLabelOp>().single;
-      expect(preview.label.spans.map((span) => span.text), ['C', 'H', '2']);
+      expect(preview.label.spans.map((span) => span.text), ['C']);
+      expect(preview.hydrogens!.spans.map((span) => span.text), ['H', '2']);
+      expect(preview.hydrogens!.anchor.x, preview.label.anchor.x);
     });
 
     test('adds nothing over an atom that already has a label', () {
@@ -481,6 +485,109 @@ void main() {
       final before = editor.molecule;
       expect(editor.setAtomLabel(0, 'HO'), isTrue);
       expect(editor.molecule, same(before));
+    });
+
+    test('Ac, Pr and Ts are groups rather than elements', () {
+      final editor = chainEnd()..setAtomLabel(1, 'Ac');
+
+      expect(editor.molecule.atoms[1]!.alias, 'Ac');
+      expect(editor.warnings, isEmpty);
+      expect(writeSmiles(expandAbbreviations(editor.molecule)), 'CC(=O)C');
+      expect(editor.isGroupLabel('Pr'), isTrue);
+      expect(editor.isGroupLabel('Ts'), isTrue);
+    });
+
+    test('the popup\'s reading makes Ac the element, and it stays so', () {
+      final editor = chainEnd()..setAtomLabel(1, 'Ac');
+
+      editor.setLabelReading(1, 'Ac', element: true);
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+      expect(editor.molecule.atoms[1]!.element.symbol, 'Ac');
+      expect(editor.isGroupLabel('Ac', atomId: 1), isFalse);
+      // Applying the label again, as Enter does, keeps the element.
+      editor.setAtomLabel(1, 'Ac');
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+
+      editor.setLabelReading(1, 'Ac', element: false);
+      expect(editor.molecule.atoms[1]!.alias, 'Ac');
+      editor.undo();
+      expect(editor.molecule.atoms[1]!.element.symbol, 'Ac');
+    });
+
+    test('a link in a chain moves what comes after along by its label', () {
+      final carbon = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+                1: Atom(carbon),
+                2: Atom(carbon, position: const Point2(1.299, 0.75)),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ),
+        );
+
+      editor.setAtomLabel(1, 'CO2');
+      final moved = editor.molecule.atoms[2]!.position;
+      expect(moved.x, greaterThan(1.299));
+      expect(moved.y, 0.75);
+      expect(editor.molecule.atoms[0]!.position.x, -1.299);
+
+      // An element moves it back.
+      editor.setAtomLabel(1, 'C');
+      expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
+    });
+
+    test('any label moves a bond past its end along, as COOH does', () {
+      final carbon = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+                1: Atom(carbon),
+                2: Atom(carbon, position: const Point2(1.299, 0.75)),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ),
+        );
+
+      editor.setAtomLabel(1, 'COOH');
+      final moved = editor.molecule.atoms[2]!.position.x;
+      // Past the whole label, which still reads COOH, not HOOC.
+      expect(moved, greaterThan(1.299 + 1.5));
+      expect(editor.labelLead(1), 'C');
+      editor.setAtomLabel(1, 'C');
+      expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
+    });
+
+    test('tells groups from elements and other free text', () {
+      final editor = Editor();
+      expect(editor.isGroupLabel('OMe'), isTrue);
+      expect(editor.isGroupLabel('HOCH2'), isTrue);
+      expect(editor.isGroupLabel('CO2-'), isTrue);
+      expect(editor.isGroupLabel('OH'), isFalse);
+      expect(editor.isGroupLabel('COR'), isFalse);
+    });
+
+    test('expanding a label draws its group as atoms in one undo step', () {
+      final editor = chainEnd()..setAtomLabel(1, 'CO2Me');
+      final labelled = editor.molecule;
+
+      expect(editor.expandLabel(1, 'CO2Me'), isTrue);
+
+      expect(editor.molecule.atoms, hasLength(5));
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+      expect(writeSmiles(editor.molecule), 'CC(=O)OC');
+      expect(editor.warnings, isEmpty);
+      editor.undo();
+      expect(editor.molecule, same(labelled));
+      expect(editor.expandLabel(1, 'COR'), isFalse);
     });
 
     test('an element replaces an alias again', () {

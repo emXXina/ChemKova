@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:covalence_core/covalence_core.dart'
-    show Document, Point2, expandAbbreviations, writeSmiles;
+    show Document, Point2, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -812,8 +812,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 'Saves a .mol file: an MDL V2000 molfile with the structure '
                 'and its 2D coordinates, which ChemDraw, ChemSketch and '
                 'RDKit open. Groups such as OMe or CO2Me go in as their '
-                'atoms, other free-text labels as their element, and texts '
-                'and arrows are left out.',
+                'atoms, which ChemDraw shows as the label; other free-text '
+                'labels go in as their element, shown with their text. '
+                'Texts and arrows are left out.',
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),
@@ -841,7 +842,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _copySmiles() async {
     try {
       await Clipboard.setData(
-        ClipboardData(text: writeSmiles(expandAbbreviations(_editor.molecule))),
+        ClipboardData(text: writeSmiles(_editor.expandedMolecule)),
       );
     } on PlatformException catch (error) {
       _showMessage('Couldn\'t copy SMILES: ${error.message}');
@@ -851,7 +852,10 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _export(FileFormat format) async {
     final path = await _askForPath(format.label, format.extension, 'Export');
     if (path == null) return;
-    await _write(path, format.write(_editor.document));
+    await _write(
+      path,
+      format.write(_editor.document, widthOf: DrawingPainter.spanWidth),
+    );
   }
 
   Future<void> _exportPdf() async {

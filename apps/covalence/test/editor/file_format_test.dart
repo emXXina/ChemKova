@@ -31,6 +31,24 @@ void main() {
     });
   }
 
+  test('molfiles keep known groups as superatoms, read back as labels', () {
+    final carbon = ChemicalElement.parse('C');
+    final document = Document(
+      molecule: Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(1.5, 0), alias: 'OMe'),
+        },
+        bonds: {0: const Bond(0, 1)},
+      ),
+    );
+
+    final file = FileFormat.molfile.write(document);
+
+    expect(file, contains('M  SMT   1 OMe'));
+    expect(FileFormat.molfile.read(file).molecule.atoms[1]!.alias, 'OMe');
+  });
+
   test('molfiles leave out texts, and covalence files keep them', () {
     final document = Document(
       texts: {

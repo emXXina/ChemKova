@@ -219,10 +219,13 @@ final class AtomHighlightOp extends DrawOp {
 /// [position] when it's drawn without one. Label frames are measured where
 /// the font is known, and the same way for hovering, warnings and typing.
 final class AtomFrame {
-  const AtomFrame(this.position, this.label);
+  const AtomFrame(this.position, this.label, {this.hydrogens});
 
   final Point2 position;
   final LabelOp? label;
+
+  /// Hydrogens drawn above or below the label, which the frame takes in.
+  final LabelOp? hydrogens;
 }
 
 /// Sizes of highlights in points.
@@ -323,9 +326,12 @@ final class ArrowHandleOp extends SelectionOp {
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.
 final class HoverLabelOp extends DrawOp {
-  const HoverLabelOp(this.label);
+  const HoverLabelOp(this.label, {this.hydrogens});
 
   final LabelOp label;
+
+  /// Hydrogens above or below [label], in the same highlight.
+  final LabelOp? hydrogens;
 }
 
 final class LabelSpan {
