@@ -3,6 +3,8 @@
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'text_formula.dart';
+
 /// How one character of a text object is drawn.
 final class CharStyle {
   const CharStyle({this.bold = false, this.script = TextScript.normal});
@@ -216,6 +218,89 @@ final class StyledText {
     if (at > 0 && !_isLineBreak(text[at - 1])) return styles[at - 1];
     if (at < text.length && !_isLineBreak(text[at])) return styles[at];
     return CharStyle.plain;
+  }
+
+  /// Whether [char] ends a word, which then may be written as a formula.
+  static bool endsWord(String char) => _wordEnds.contains(char) || char == ' ';
+
+  static const _wordEnds = {'\n', '\r', '\t', ',', ';', ':', '.', '!', '?'};
+
+  /// The start and end of the word around [at], which is empty between
+  /// two word ends.
+  (int, int) wordAround(int at) {
+    var start = at;
+    while (start > 0 && !endsWord(text[start - 1])) {
+      start--;
+    }
+    var end = at;
+    while (end < text.length && !endsWord(text[end])) {
+      end++;
+    }
+    return (start, end);
+  }
+
+  /// This text with the word that ends at [end] written as the formula it
+  /// was typed in lower case for, as [autoFormulaCase] reads it, such as
+  /// CH3 for ch3; or null to leave it. A word in [kept], which the user
+  /// put back as typed, stays, and so does one whose subscripts or
+  /// superscripts were set by hand.
+  StyledText? withFormulaCaseBefore(int end, {Set<String> kept = const {}}) {
+    final (start, _) = wordAround(end);
+    final word = text.substring(start, end);
+    if (kept.contains(word)) return null;
+    final cased = autoFormulaCase(word);
+    if (cased == null || cased.length != word.length) return null;
+    final asTyped = _typedAlone(word);
+    for (var i = 0; i < word.length; i++) {
+      if (styles[start + i].script != asTyped.styles[i].script) return null;
+    }
+    return StyledText(
+      text.substring(0, start) + cased + text.substring(end),
+      styles,
+    );
+  }
+
+  /// This text with every word from [start] to [end] written as a formula,
+  /// as the Formula button asks: in capitals where it reads as one, as
+  /// [formulaWordCase] says, and with subscripts and superscripts where
+  /// typing it would put them. Bold stays.
+  StyledText withFormulas(int start, int end) {
+    var result = this;
+    var at = start;
+    while (true) {
+      final (wordStart, wordEnd) = result.wordAround(at);
+      if (wordEnd > wordStart) {
+        final word = result.text.substring(wordStart, wordEnd);
+        final cased = formulaWordCase(word) ?? word;
+        if (cased.length == word.length) {
+          final fresh = _typedAlone(cased);
+          result = StyledText(
+            result.text.substring(0, wordStart) +
+                cased +
+                result.text.substring(wordEnd),
+            [
+              ...result.styles.take(wordStart),
+              for (var i = 0; i < cased.length; i++)
+                result.styles[wordStart + i].copyWith(
+                  script: fresh.styles[i].script,
+                ),
+              ...result.styles.skip(wordEnd),
+            ],
+          );
+        }
+      }
+      at = wordEnd + 1;
+      if (at > end || at > result.text.length) return result;
+    }
+  }
+
+  /// [word] typed on its own, styled as typing it would.
+  static StyledText _typedAlone(String word) {
+    var styled = StyledText.empty;
+    for (var i = 0; i < word.length; i++) {
+      styled = styled.autoStyled(i, word[i]);
+    }
+    return styled;
   }
 
   static const _closingBrackets = {')', ']', '}'};

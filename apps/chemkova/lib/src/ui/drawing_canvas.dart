@@ -694,6 +694,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void _applyText() {
     final anchor = _textAnchor;
     if (anchor == null) return;
+    _textController.finishWord();
     _editor.setText(_editedTextId, anchor, _textController.styled.toRuns());
     _stopEditing();
     widget.onChanged();
@@ -1181,6 +1182,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           'Ctrl++',
           controller.hasScript(TextScript.superscript),
           () => controller.toggleScript(TextScript.superscript),
+        ),
+        TapRegion(
+          groupId: _labelTapGroup,
+          child: _action('Formula', () {
+            controller.formatAsFormula();
+            _textFocus.requestFocus();
+          }),
         ),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
       ],

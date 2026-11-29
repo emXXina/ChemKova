@@ -325,12 +325,18 @@ class DrawingPainter extends CustomPainter {
   /// In points, with the font the screen draws in, so SVG exports place
   /// labels where the screen does. Remembered, because the editor measures
   /// every text's box as the pointer moves.
+  ///
+  /// It's where the caret would go after the span, as [TextPainter.width]
+  /// rounds up to a whole point, which adds up over a text's runs and puts
+  /// them apart from the text field's caret.
   static double spanWidth(LabelSpan span) {
     final key = (span.text, spanFontSize(span), span.bold);
     if (_widths[key] case final width?) return width;
     if (_widths.length >= _maxRememberedWidths) _widths.clear();
     final painter = _spanPainter(span, Colors.black);
-    final width = painter.width;
+    final width = painter
+        .getOffsetForCaret(TextPosition(offset: span.text.length), Rect.zero)
+        .dx;
     painter.dispose();
     return _widths[key] = width;
   }
@@ -343,7 +349,7 @@ class DrawingPainter extends CustomPainter {
       for (final span in label.spans) _spanPainter(span, color),
     ];
     final lefts = spanLefts(label, [
-      for (final painter in painters) painter.width,
+      for (final span in label.spans) spanWidth(span),
     ]);
     for (final (i, painter) in painters.indexed) {
       painter.paint(

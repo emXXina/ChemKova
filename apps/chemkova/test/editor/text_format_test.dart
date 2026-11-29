@@ -97,4 +97,63 @@ void main() {
     expect(isBlankText(const [TextRun(' a')]), isFalse);
     expect(isBlankText(const []), isTrue);
   });
+
+  group('formulas typed in lower case', () {
+    test('are written in capitals once the word ends', () {
+      final styled = typed('ch3 ');
+      final cased = styled.withFormulaCaseBefore(3)!;
+      expect(marked(cased), 'CH_3 ');
+    });
+
+    test('leave words that aren\'t formulas', () {
+      for (final text in ['no ', 'in ', 'ph ', '2 h ', 'r1 ', 'rt ']) {
+        final styled = typed(text);
+        expect(
+          styled.withFormulaCaseBefore(text.length - 1),
+          isNull,
+          reason: text,
+        );
+      }
+    });
+
+    test('find the word before the end, after earlier words', () {
+      final styled = typed('in thf,');
+      expect(styled.withFormulaCaseBefore(6)!.text, 'in THF,');
+    });
+
+    test('leave words put back as typed', () {
+      expect(typed('ch3 ').withFormulaCaseBefore(3, kept: {'ch3'}), isNull);
+    });
+
+    test('leave words with scripts set by hand', () {
+      final styled = typed('ch3 ').withStyle(2, 3, script: TextScript.normal);
+      expect(styled.withFormulaCaseBefore(3), isNull);
+    });
+  });
+
+  group('the Formula button', () {
+    test('writes the word at the caret as a formula', () {
+      final styled = StyledText.plain('in co, rt');
+      expect(styled.withFormulas(4, 4).text, 'in CO, rt');
+    });
+
+    test('sets subscripts, and keeps bold', () {
+      final styled = StyledText.plain('K2CO3').withStyle(0, 5, bold: true);
+      final formatted = styled.withFormulas(0, 0);
+      expect(marked(formatted), 'K_2CO_3');
+      expect(formatted.styles.every((style) => style.bold), isTrue);
+    });
+
+    test('formats every selected word', () {
+      final styled = StyledText.plain('pph3 and thf');
+      expect(marked(styled.withFormulas(0, 12)), 'PPh_3 and THF');
+    });
+  });
+
+  test('words end at spaces and punctuation', () {
+    final styled = StyledText.plain('in thf, rt');
+    expect(styled.wordAround(4), (3, 6));
+    expect(styled.wordAround(0), (0, 2));
+    expect(styled.wordAround(6), (3, 6));
+  });
 }

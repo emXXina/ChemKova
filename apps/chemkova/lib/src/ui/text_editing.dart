@@ -23,9 +23,20 @@ class StyledTextController extends TextEditingController {
   /// chemistry formatting takes over again for the next word.
   CharStyle? _typingStyle;
 
+  /// The text as typed before a word ending was written as a formula, and
+  /// the caret after the word's end, so Backspace right after puts it
+  /// back.
+  ({StyledText typed, int caret})? _recased;
+
+  /// Words put back as typed with Backspace, which stay that way while
+  /// this text is edited.
+  final _kept = <String>{};
+
   /// Starts editing [styled], all of it selected, so typing replaces it.
   void load(StyledText styled) {
     _typingStyle = null;
+    _recased = null;
+    _kept.clear();
     _styled = styled;
     super.value = TextEditingValue(
       text: styled.text,
@@ -33,11 +44,37 @@ class StyledTextController extends TextEditingController {
     );
   }
 
+  /// A word typed in lower case that reads as a formula, such as ch3 or
+  /// thf, is written as one once it ends, and Backspace right after puts it
+  /// back as typed.
   @override
   set value(TextEditingValue newValue) {
+    final recased = _recased;
     if (newValue.text != _styled.text) {
-      final edited = _styled.edited(newValue.text, typingStyle: _typingStyle);
+      _recased = null;
       final caret = newValue.selection.start;
+      if (recased != null && _undoesRecasing(newValue, recased.caret)) {
+        final typed = recased.typed.text;
+        final restored =
+            typed.substring(0, caret) + typed.substring(recased.caret);
+        _styled = recased.typed.edited(restored);
+        final (start, end) = _styled.wordAround(caret);
+        _kept.add(_styled.text.substring(start, end));
+        super.value = newValue.copyWith(text: restored);
+        return;
+      }
+      var edited = _styled.edited(newValue.text, typingStyle: _typingStyle);
+      if (newValue.text.length == _styled.text.length + 1 &&
+          caret > 0 &&
+          caret <= newValue.text.length &&
+          StyledText.endsWord(newValue.text[caret - 1])) {
+        if (edited.withFormulaCaseBefore(caret - 1, kept: _kept)
+            case final cased?) {
+          _recased = (typed: edited, caret: caret);
+          edited = cased;
+          newValue = newValue.copyWith(text: cased.text);
+        }
+      }
       if (newValue.text.length > _styled.text.length &&
           caret > 0 &&
           caret <= newValue.text.length &&
@@ -47,8 +84,42 @@ class StyledTextController extends TextEditingController {
       _styled = edited;
     } else if (newValue.selection != value.selection) {
       _typingStyle = null;
+      _recased = null;
     }
     super.value = newValue;
+  }
+
+  /// Whether [newValue] is Backspace on the word end typed before [caret].
+  bool _undoesRecasing(TextEditingValue newValue, int caret) {
+    final old = _styled.text;
+    return newValue.selection.isCollapsed &&
+        newValue.selection.start == caret - 1 &&
+        newValue.text == old.substring(0, caret - 1) + old.substring(caret);
+  }
+
+  /// Writes the word at the caret as a formula, as a word end would, for
+  /// when the text is applied right after it.
+  void finishWord() {
+    final range = selection;
+    if (!range.isValid || !range.isCollapsed) return;
+    final (_, end) = styled.wordAround(range.start);
+    if (styled.withFormulaCaseBefore(end, kept: _kept) case final cased?) {
+      _styled = cased;
+      super.value = value.copyWith(text: cased.text);
+    }
+  }
+
+  /// Writes the selected words, or the word at the caret, as formulas, in
+  /// capitals and with subscripts and superscripts, for the Formula button.
+  void formatAsFormula() {
+    final range = selection;
+    if (!range.isValid) return;
+    final formatted = styled.withFormulas(range.start, range.end);
+    final (start, end) = formatted.wordAround(range.start);
+    _kept.remove(text.substring(start, end));
+    _typingStyle = null;
+    _styled = formatted;
+    super.value = value.copyWith(text: formatted.text);
   }
 
   static final _endsWord = RegExp(r'\s');

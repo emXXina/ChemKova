@@ -167,10 +167,12 @@ String labelCase(String rest, int charge) {
 const _rarelyMeant = {'Nh', 'Cn', 'No', 'Ho'};
 
 /// Two-letter elements common in structures, whose small letters cost
-/// nothing in [labelCase]'s readings.
-const _common = {
+/// nothing in [labelCase]'s readings, and in formulas in texts. Co, Cs and
+/// Os are left out, so co2, cs2 and cos stay CO2, CS2 and COS.
+const commonElements = {
   'Li', 'Na', 'Mg', 'Al', 'Si', 'Cl', 'Br', 'Se', 'Sn', 'Zn', 'Cu', 'Fe', //
-  'Ni', 'Pd', 'Pt', 'Ag', 'Au', 'Hg', 'Ti',
+  'Ni', 'Pd', 'Pt', 'Ag', 'Au', 'Hg', 'Ti', 'Ca', 'Ba', 'Mn', 'Cr', 'Ru', //
+  'Rh', 'Ir', 'Mo', 'Ce', 'Ga', 'Ge', 'Pb', 'Sb', 'La', 'Sm',
 };
 
 /// Letters after a letter that may stay small, at most, so a long label
@@ -186,7 +188,7 @@ bool _isLetter(String char) => char.toLowerCase() != char.toUpperCase();
 /// letters' places from last to first.
 (int, int, List<int>) _rank(String candidate, Set<int> small) {
   final costly = small
-      .where((i) => !_common.contains(candidate.substring(i - 1, i + 1)))
+      .where((i) => !commonElements.contains(candidate.substring(i - 1, i + 1)))
       .length;
   final capitals = [
     for (var i = 0; i < candidate.length; i++)

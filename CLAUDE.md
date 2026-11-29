@@ -523,7 +523,7 @@ Text objects hold reagents, conditions and compound numbers (`TextItem` in the c
 
 - Its lines are centred on its position, the middle of the first line at half its capitals' height, like a label on its atom, `TextLayout.lineHeight` apart.
 - Arial 10 pt like labels, and bold where set.
-- Its box is measured with the screen's font (`Editor.spanWidth`, which the canvas sets to `DrawingPainter.spanWidth`), not estimated like labels.
+- Its box is measured with the screen's font (`Editor.spanWidth`, which the canvas sets to `DrawingPainter.spanWidth`), not estimated like labels. Each run is measured to where the caret would go after it, because `TextPainter.width` rounds up to a whole point, which adds up over a text's runs and puts the field's caret off the drawn text.
 
 ### Formatting
 
@@ -532,7 +532,13 @@ Text objects hold reagents, conditions and compound numbers (`TextItem` in the c
   - a sign after one becomes a superscript that takes those digits along, as in Cu²⁺;
   - a letter right after such a minus makes it a hyphen again, as in n-BuLi;
   - bold, and subscripts set by hand on letters, carry on.
-- The text's popup below it has Bold, Subscript and Superscript, and the trash can. Each shows whether the selection has it, or, with nothing selected, what's typed next, until the caret moves or a space or line break is typed, so the formatting as typed takes over again for the next word.
+- Words typed in lower case that are formulas get their capitals once they end, at a space, punctuation or line break, or when the text is applied (`StyledText.withFormulaCaseBefore`, `autoFormulaCase` in `lib/src/editor/text_formula.dart`), so ch3 becomes CH₃. Texts hold words as well as formulas, and No, In, As, He or Ph are elements and groups too, so only these count:
+  - words with a count after a letter or bracket, which plain words almost never have, as in ch3, k2co3 or zn(oac)2, and that read completely as element symbols, groups ChemKova knows and ligands such as dba or cod, without rare elements such as Te or Cd;
+  - the reagents and solvents in `reagentWords`, such as thf, dcm, hcl or n-buli. Words that are words too, such as TEA, TEMPO or NaH (German for near), are left out, and so are pH, Co and No.
+  - Readings take the fewest small letters, not counting those of groups, ligands or common elements (`commonElements`, shared with labels), then the fewest capitals, then the fewest small letters in groups, so co2 is CO₂, pph3 PPh₃ and caco3 CaCO₃. Co, Cs and Os aren't common, so cs2 and cos stay CS₂ and COS.
+  - Parts joined by a hyphen or slash are read on their own, as in H₂O-THF, and a charge or brackets around the word stay.
+  - Backspace right after puts the word back as typed, and it stays that way while the text is edited (`StyledTextController._kept`). Words with a capital, or with subscripts or superscripts set by hand, are left alone.
+- The text's popup below it has Bold, Subscript, Superscript, Formula and the trash can. Formula writes the selected words, or the word at the caret, as formulas, in capitals where they read as one (`formulaWordCase`, which also reads words without counts, so co becomes CO) and with subscripts and superscripts as typing would set them, keeping bold (`StyledText.withFormulas`). Bold, Subscript and Superscript each show whether the selection has it, or, with nothing selected, what's typed next, until the caret moves or a space or line break is typed, so the formatting as typed takes over again for the next word.
 - Ctrl+B, Ctrl+# and Ctrl++ do the same, as in the German Word on Windows. With Ctrl held, Windows reports some keys by their place on an English keyboard, such as + as =, so # and + are also matched by their physical keys, where \ and ] are on English keyboards.
 - Ctrl+= and Ctrl+Shift+=, Word's English shortcuts, are left out while ChemKova focuses on Windows with German keyboards, as Ctrl++ arrives as Ctrl+=.
 
