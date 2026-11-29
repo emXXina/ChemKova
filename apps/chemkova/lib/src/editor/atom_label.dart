@@ -113,6 +113,16 @@ final _symbolPattern = RegExp(r'^[A-Za-z][a-z]?$');
 
 final _countBeforeSign = RegExp(r'\d+([+\-−])$');
 
+/// Where the charge at the end of [text] starts, as [readLabel] reads it,
+/// with any spaces before it, or null for text without a charge. The label
+/// field hides it, as the charge is drawn apart from the label.
+int? chargeStart(String text) {
+  final read = readLabel(text);
+  if (read.charge == 0) return null;
+  final start = text.length - text.trimLeft().length + read.rest.length;
+  return start < text.length ? start : null;
+}
+
 /// [rest] in the case it's meant in, if it has no capitals after its first
 /// letter. Element symbols win, so "cl" stays chlorine and "co" cobalt, as
 /// with a lower-case first letter, except those chemists rarely mean typed

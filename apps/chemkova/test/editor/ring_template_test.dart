@@ -825,6 +825,86 @@ void main() {
       expect(editor.drawing.whereType<RingHighlightOp>(), isEmpty);
     });
 
+    test('the inside of a ring shows it can be dragged', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..hover(modelToPage(origin));
+      expect(editor.isOverMovable, isTrue);
+    });
+
+    test('dragging from inside a ring moves it in one undo step', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      final before = editor.molecule;
+      final to = modelToPage(const Point2(20, 3));
+
+      editor
+        ..press(modelToPage(origin))
+        ..move(to);
+      // Gone before they could be used, so they aren't shown.
+      expect(editor.drawing.whereType<RotationHandleOp>(), isEmpty);
+      expect(editor.drawing.whereType<ReflectHandleOp>(), isEmpty);
+      editor.release(to);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expectRegular(editor.molecule);
+      for (final MapEntry(key: id, value: atom) in before.atoms.entries) {
+        final moved = editor.molecule.atoms[id]!.position;
+        expect(moved.x - atom.position.x, closeTo(20, 1e-9));
+        expect(moved.y - atom.position.y, closeTo(3, 1e-9));
+      }
+      expect(editor.hasSelection, isFalse);
+      editor.undo();
+      expect(identical(editor.molecule, before), isTrue);
+    });
+
+    test('a dragged ring snaps and merges as a dragged selection does', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..addRingAt(RingTemplate.benzene, modelToPage(const Point2(20, 0)));
+      expect(editor.molecule.atoms, hasLength(12));
+      // Dropped a little off the first ring, it lands on it.
+      final to = modelToPage(const Point2(0.2, 0.1));
+
+      editor
+        ..press(modelToPage(const Point2(20, 0)))
+        ..move(to)
+        ..release(to);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('Esc drops a dragged ring where it was', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      final before = editor.molecule;
+
+      editor
+        ..press(modelToPage(origin))
+        ..move(modelToPage(const Point2(5, 0)))
+        ..cancel();
+
+      expect(identical(editor.molecule, before), isTrue);
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('Shift+drag from inside a ring still selects', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..extendsSelection = true;
+      final before = editor.molecule;
+      final to = modelToPage(const Point2(3, 3));
+
+      editor
+        ..press(modelToPage(const Point2(-3, -3)))
+        ..move(to)
+        ..release(to);
+
+      expect(identical(editor.molecule, before), isTrue);
+      expect(editor.selectedAtomIds, hasLength(6));
+    });
+
     test('a key does nothing without the pointer over the drawing', () {
       final editor = Editor();
       expect(editor.placeRingAtPointer(6), isFalse);

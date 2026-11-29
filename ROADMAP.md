@@ -108,7 +108,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - Up and down on the chair, boat and envelope templates aren't read as stereo, so substituents drawn on them need wedges or hashes to count in SMILES.
 - Molfiles have no bold or perspective bonds, so molfile exports write them as plain bonds.
 - Ring templates are carbon only; heterocycles such as pyridine or furan need their atoms relabelled after placing.
-- Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup, so an atom can't be placed there with a click; dragging from the inside still draws a bond.
+- Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup and dragging from there moves the ring, so an atom can't be placed there with a click.
 - Turning a selection with the mouse wheel doesn't merge atoms it turns onto, as dropping it does, so two atoms can end up on top of each other.
 - Dragging the charge of a selected atom clears the selection, because charges don't count as part of it.
 - The selection's box, and with it where its handle and popup go, is estimated from label sizes like hit testing, and leaves charges out.
@@ -245,6 +245,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Text that's there to be read can be selected and copied: warnings, Export As, dialogs, error messages and the session error bar
 - [x] Export As shows the warnings about SMILES and molfiles differing from the drawing at its top
 - [x] The pointer shows the move cursor over a charge, as over texts and arrows
+- [x] Dragging from inside a ring moves it, snapping and merging as a dragged selection does, with the move cursor over it
+- [x] Dragging a bond moves it with both its atoms; holding an atom and dragging on moves it, as does a green four-arrow handle above its open label, and above a bond's or ring's popup for those, whose tooltip names the other ways
 - [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
 - [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
 - [x] File menu: open and save ChemKova drawings (`.chemkova`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts

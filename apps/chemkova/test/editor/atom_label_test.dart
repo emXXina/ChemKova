@@ -99,6 +99,16 @@ void main() {
     }
   });
 
+  test('finds where the charge at the end of a label starts', () {
+    expect(chargeStart('C2+'), 1);
+    expect(chargeStart('Fe+2'), 2);
+    expect(chargeStart('O--'), 1);
+    expect(chargeStart('NH4+'), 3);
+    expect(chargeStart('nh4+'), 3);
+    expect(chargeStart(' Fe 2+'), 3);
+    expect(chargeStart('CH3'), isNull);
+  });
+
   test('keeps element symbols and text without a reading as typed', () {
     for (final (typed, rest, charge) in [
       ('cl', 'cl', 0),

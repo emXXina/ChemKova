@@ -878,6 +878,89 @@ void main() {
       expect(drawnMolecule(tester).atoms, isEmpty);
     });
 
+    testWidgets('holding an atom and dragging on moves it', (tester) async {
+      final atom = await placeAtom(tester);
+      final before = drawnMolecule(tester).atoms.values.single.position;
+
+      final gesture = await tester.startGesture(atom);
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      expect(find.byType(TextField), findsOneWidget);
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final molecule = drawnMolecule(tester);
+      expect(find.byType(TextField), findsNothing);
+      expect(molecule.atoms, hasLength(1));
+      expect(molecule.bonds, isEmpty);
+      expect(molecule.atoms.values.single.position.x, greaterThan(before.x));
+    });
+
+    testWidgets('the move handle above an open label moves the atom', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      final before = drawnMolecule(tester).atoms.values.single.position;
+      await holdOn(tester, atom);
+      final handle = find.byWidgetPredicate(
+        (widget) =>
+            widget is Tooltip &&
+            (widget.message ?? '').startsWith('Move (or hold the atom'),
+      );
+      expect(find.text('Move'), findsNothing);
+
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump();
+      expect(find.byType(TextField), findsNothing);
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final molecule = drawnMolecule(tester);
+      expect(molecule.atoms, hasLength(1));
+      expect(molecule.atoms.values.single.position.x, greaterThan(before.x));
+    });
+
+    testWidgets('the move handle above a bond popup moves the bond', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      final before = drawnMolecule(tester);
+      await holdOn(tester, atom + toEnd / 2);
+      final handle = find.byWidgetPredicate(
+        (widget) =>
+            widget is Tooltip &&
+            (widget.message ?? '').startsWith('Move (or drag the bond'),
+      );
+
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, 20));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      final molecule = drawnMolecule(tester);
+      expect(molecule.atoms, hasLength(2));
+      for (final MapEntry(key: id, value: atom) in before.atoms.entries) {
+        expect(
+          molecule.atoms[id]!.position.y,
+          lessThan(atom.position.y),
+          reason: 'molfile y points up, so dragging down lowers it',
+        );
+      }
+    });
+
     testWidgets('holding a bond offers its orders and Delete', (tester) async {
       final atom = await placeAtom(tester);
       await click(tester, atom);

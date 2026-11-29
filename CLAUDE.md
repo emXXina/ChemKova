@@ -23,6 +23,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the − and + buttons beside the zoom percentage,
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
+  - the selection's rotation and reflect handles, and the four-arrow handle above an atom's open label or a bond's or ring's popup, which moves it,
   - the ⌄ button that scrolls a list down,
   - the ⟵|⟶ button beside Double in the bond's popup, which switches the side of a double bond's second line,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
@@ -184,6 +185,10 @@ Each section describes one feature, with the code that implements it in brackets
 - Click to place atoms or extend chains. A click on a chain end continues its zigzag, or, after a lone bond, puts the new atom level with the other end, so three clicks on one spot draw a flat ∨ (`Editor._freeDirection`).
 - Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw.
 - Click a bond to cycle its order.
+- **Moving atoms and bonds:** a drag starting on an atom draws a bond, so atoms move in other ways, each moving them as a selection that lasts only while they're dragged (`Editor.startMoving`, `_Gesture.dragMoves`, `selectedWhileDragged`), so they snap and merge as a dragged selection does (see "Moving"), without rotation and reflect handles, as those would be gone before they could be used:
+  - dragging a bond moves it with both its atoms, with the move cursor over bonds; a click still cycles its order;
+  - holding an atom until its label opens and then dragging on picks it up, closing the label (`DrawingCanvasState._heldAtom`), once the pointer has moved by more than the usual slop;
+  - while an atom's label, or a bond's or ring's popup, is open, a move handle above it, or right of it at the canvas's top edge, is dragged to move it, applying a typed label first (`DrawingCanvasState._moveHandle`). It's four arrows drawn like the selection's rotation and reflect handles (`_MoveHandlePainter`), in green, as what it moves has the green highlight meanwhile. Its tooltip names the other ways, as it's how they're found: for an atom, holding and dragging on, or Shift+clicking it and dragging it; for a bond or ring, dragging it, or its inside, directly. The popup closes, but the handle's `Listener` keeps getting the pointer's events until it's let go.
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
   - Deleting a bond also removes ends left as lone unlabelled carbons.
   - Deleting an atom leaves its neighbours.
@@ -193,7 +198,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 - The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
 - Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
-- **Atom:** holding or double-clicking it opens its label for typing (see "Labels"), with the atom's popup below.
+- **Atom:** holding or double-clicking it opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with Expand and the readings of Ac, Pr and Ts in a second row.
 - **Bond:** holding or double-clicking it opens its popup:
   - first row: Single, Double, the ⟵|⟶ button that switches a double bond's side (greyed out where there's none to switch, so the buttons don't jump), Triple and the trash can;
   - second row, as one row would be too wide for small windows: Wedge, Hash, Wavy, Bold and Perspective;
@@ -251,6 +256,7 @@ Each section describes one feature, with the code that implements it in brackets
 - While a label is typed:
   - a hydrogen count written in it shows even where labels leave it out, such as BH₁ or NH₀ (`fullLabel`'s `writtenCount`), so the preview matches what's typed;
   - its atom's warning highlight is left out, because it would fit the old label rather than the preview.
+  - the charge at the end of the field's text, such as the 2+ of C2+, takes next to no room in the field (`chargeStart`, `_LabelEditingController`), because the charge is drawn apart from the label, so the field's selection and caret don't reach past the drawn label.
 - The caret is black, as green would vanish on the green highlight.
 
 ### Where hydrogens go
@@ -376,7 +382,7 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 
 ### Selecting
 
-- A drag from empty space, inside a ring too, selects what's inside its rectangle: atoms, the bonds between them, and texts and arrows whose middle it encloses.
+- A drag from empty space, or with Shift from inside a ring, selects what's inside its rectangle: atoms, the bonds between them, and texts and arrows whose middle it encloses.
 - `Editor` keeps what's selected as `_Parts`, a record of atom, text and arrow ids, which bounds, transforms and the selection's highlight take. A bond counts as selected when both its atoms are.
 - Ctrl+A selects everything.
 - There's no Edit menu on purpose: the rectangle selects without a keyboard.
@@ -492,6 +498,7 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 ### The ring's popup
 
 - Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`). Clicking, double-clicking, holding or right-clicking there opens the ring's popup instead of placing an atom.
+- Dragging from there moves the ring, with the move cursor over it: its atoms are selected while it's dragged and moved as a selection is (see "Moving"), so it snaps, merges and turns with the wheel the same way, and bonds to atoms outside it stretch. Dropping it, or Esc, leaves nothing selected, and it shows no rotation or reflect handle meanwhile (see "Moving atoms and bonds"). With Shift, a drag from inside a ring selects instead, as from empty space.
 - `ringAt` in `ring_template.dart` finds the smallest ring around a point, from the shortest ring through each bond, as the core has no ring perception yet.
 - The popup offers:
   - Saturated or Unsaturated, only what the ring isn't yet, so both for a partly unsaturated one such as cyclohexene (`Editor.canUnsaturateRing`);

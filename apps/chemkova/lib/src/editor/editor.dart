@@ -135,8 +135,10 @@ final class Editor {
     _PressKind.item || null => _hoveredSelectionPart,
   };
 
-  /// Whether a text, arrow or charge is under the pointer, or being dragged,
-  /// so the pointer can show that dragging moves it.
+  /// Whether a text, arrow, charge, bond or the inside of a ring is under
+  /// the pointer, or being dragged, so the pointer can show that dragging
+  /// moves it. Dragged bonds and rings move as the selection, which shows
+  /// it there.
   bool get isOverMovable {
     final gesture = _gesture;
     if (gesture != null && gesture.isDragging) {
@@ -147,6 +149,8 @@ final class Editor {
     }
     return _hoveredTextId != null ||
         _hoveredChargeAtomId != null ||
+        _hoveredBondId != null ||
+        _hoveredRing != null ||
         (_hoveredArrowId != null && _hoveredArrowEnd == null);
   }
 
@@ -1395,7 +1399,32 @@ final class Editor {
       arrowEnd: item.arrowEnd,
       clearedSelection: clearedSelection,
       extending: extending,
+      // With Shift, a drag from a bond does nothing, and one from inside
+      // a ring selects, as from empty space.
+      dragMoves: extending
+          ? null
+          : bondId != null
+          ? {_molecule.bonds[bondId]!.begin, _molecule.bonds[bondId]!.end}
+          : item.isNothing
+          ? ringAt(_molecule, position)?.toSet()
+          : null,
     );
+  }
+
+  /// Starts moving [atomIds] from [pagePosition] as a selection that lasts
+  /// only while they're dragged, so they snap and merge as it does: for an
+  /// atom picked up by holding it, or dragged by the handle in its popup.
+  void startMoving(Set<int> atomIds, Point2 pagePosition) {
+    _clearHover();
+    _ringKeyHeld = false;
+    _select((atoms: atomIds, texts: const {}, arrows: const {}));
+    _gesture = _Gesture(
+      pageToModel(pagePosition),
+      null,
+      null,
+      kind: _PressKind.selection,
+      selectedWhileDragged: true,
+    )..lastPosition = pagePosition;
   }
 
   void move(Point2 pagePosition) {
@@ -1409,6 +1438,14 @@ final class Editor {
     }
     // The reflect handle is a button, which reflects only when let go on.
     if (gesture.kind == _PressKind.reflectHandle) return;
+    if (gesture.dragMoves case final atomIds?
+        when gesture.kind == _PressKind.item) {
+      startMoving(atomIds, modelToPage(gesture.pressedAt));
+      _gesture!
+        ..lastPosition = pagePosition
+        ..current = position;
+      return;
+    }
     // From empty space, a drag selects what it encloses; only one from an
     // atom draws a bond, and one from a text or arrow moves it.
     if (gesture.kind != _PressKind.item ||
@@ -1475,9 +1512,10 @@ final class Editor {
           ...selected.difference(landings.keys.toSet()),
           ...landings.values,
         };
+        if (gesture.selectedWhileDragged) _select(_nothing);
         _recordChangeFrom(before);
       } else if (gesture.kind == _PressKind.selection) {
-        if (gesture.extending) {
+        if (gesture.extending && !gesture.selectedWhileDragged) {
           _toggleSelected(gesture.item);
         } else {
           _select(_nothing);
@@ -1523,7 +1561,10 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  void cancel() => _gesture = null;
+  void cancel() {
+    if (_gesture?.selectedWhileDragged ?? false) _select(_nothing);
+    _gesture = null;
+  }
 
   /// Replaces the drawing, for example with an opened file, and starts a new
   /// undo history.
@@ -2369,7 +2410,10 @@ final class Editor {
           angle: -turn,
         ),
       );
-    } else if (_rotationHandleOf(document, parts) case final handle?) {
+    } else if (_rotationHandleOf(document, parts) case final handle?
+        // A ring, bond or atom selected only while it's dragged has none,
+        // as they'd be gone before they could be used.
+        when !(gesture?.selectedWhileDragged ?? false)) {
       final turn = gesture == null ? 0.0 : _selectionTransform(gesture).turn;
       ops.add(RotationHandleOp(handle.centre, angle: -turn));
       if (turn == 0) ops.add(_reflectHandleOf(document, parts)!);
@@ -3205,6 +3249,8 @@ final class _Gesture {
     this.clearedSelection = false,
     this.extending = false,
     this.centre,
+    this.dragMoves,
+    this.selectedWhileDragged = false,
   });
 
   final Point2 pressedAt;
@@ -3226,6 +3272,14 @@ final class _Gesture {
 
   /// What a [_PressKind.rotationHandle] press turns the selection around.
   final Point2? centre;
+
+  /// The atoms a drag from the press moves: a pressed bond's, or those of
+  /// the ring whose inside was pressed.
+  final Set<int>? dragMoves;
+
+  /// Whether the selection being moved is selected only while it's
+  /// dragged, such as a ring dragged from its inside.
+  final bool selectedWhileDragged;
 
   /// Where the pointer is, once a drag selects, moves or turns.
   Point2? current;

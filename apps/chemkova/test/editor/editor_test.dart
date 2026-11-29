@@ -1064,6 +1064,75 @@ void main() {
     });
   });
 
+  group('moving bonds and atoms', () {
+    /// A chain of three atoms, 0 to 2, with bonds 0 and 1.
+    Editor chain() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, positionOf(editor, 1));
+      return editor;
+    }
+
+    test('dragging a bond moves its atoms in one undo step', () {
+      final editor = chain();
+      final before = editor.molecule;
+      final middle = pageToModel(editor.pageMidpointOf(0));
+      const offset = Point2(0, -5);
+
+      drag(editor, middle, middle + offset);
+
+      for (final id in [0, 1]) {
+        expectPoint(positionOf(editor, id), before.atoms[id]!.position + offset);
+      }
+      expectPoint(positionOf(editor, 2), before.atoms[2]!.position);
+      expect(editor.molecule.bonds, hasLength(2));
+      expect(editor.hasSelection, isFalse);
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('clicking a bond still changes its order', () {
+      final editor = chain();
+      click(editor, pageToModel(editor.pageMidpointOf(0)));
+      expect(editor.molecule.bonds[0]!.order, BondOrder.double);
+    });
+
+    test('a bond shows it can be dragged', () {
+      final editor = chain();
+      editor.hover(editor.pageMidpointOf(0));
+      expect(editor.isOverMovable, isTrue);
+    });
+
+    test('an atom picked up moves alone and merges where it lands', () {
+      final editor = chain();
+      final start = editor.pagePositionOf(2);
+      final onto = editor.pagePositionOf(0);
+
+      editor
+        ..startMoving({2}, start)
+        ..move(onto);
+      expect(editor.drawing.whereType<RotationHandleOp>(), isEmpty);
+      editor.release(onto);
+
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('an atom picked up but not moved stays', () {
+      final editor = chain();
+      final before = editor.molecule;
+      final at = editor.pagePositionOf(2);
+
+      editor
+        ..startMoving({2}, at)
+        ..release(at);
+
+      expect(editor.molecule, same(before));
+      expect(editor.hasSelection, isFalse);
+    });
+  });
+
   test('gives the middle of a bond on the page', () {
     final editor = Editor();
     click(editor, origin);
