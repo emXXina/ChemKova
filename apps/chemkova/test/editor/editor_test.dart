@@ -2070,21 +2070,20 @@ void main() {
       expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
     });
 
-    test('the reflect handle sits beside the rotation handle', () {
+    test('the rotation handle is centred above the selection', () {
       final editor = ethaneAndMethane();
       selectEthane(editor);
       final rotation = editor.drawing.whereType<RotationHandleOp>().single;
-      final reflect = editor.drawing.whereType<ReflectHandleOp>().single;
+      final bounds = editor.selectionBounds!;
 
-      expect(reflect.centre.y, rotation.centre.y);
-      expect(reflect.centre.x, greaterThan(rotation.centre.x));
-      editor.hover(reflect.centre);
-      expect(editor.hoveredSelectionPart, SelectionPart.reflectHandle);
-      editor.hover(rotation.centre);
-      expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
+      expect(
+        rotation.centre.x,
+        closeTo((bounds.topLeft.x + bounds.bottomRight.x) / 2, 1e-9),
+      );
+      expect(rotation.centre.y, lessThan(bounds.topLeft.y));
     });
 
-    test('a click on the reflect handle mirrors it left to right', () {
+    test('Mirror reflects it left to right', () {
       final carbon = ChemicalElement.parse('C');
       final oxygen = ChemicalElement.parse('O');
       final editor = Editor()
@@ -2120,10 +2119,8 @@ void main() {
       final middle = pageToModel(pageCentreOfSelection(editor)).x;
       final before = editor.molecule;
 
-      final reflect = editor.drawing.whereType<ReflectHandleOp>().single;
-      editor
-        ..press(reflect.centre)
-        ..release(reflect.centre);
+      expect(editor.canReflectSelection, isTrue);
+      expect(editor.reflectSelection(), isTrue);
 
       for (final id in before.atoms.keys) {
         final was = before.atoms[id]!.position;
@@ -2139,26 +2136,24 @@ void main() {
       expect(editor.molecule, same(before));
     });
 
-    test('a drag off the reflect handle leaves it as it was', () {
-      final editor = ethaneAndMethane();
-      selectEthane(editor);
-      final reflect = editor.drawing.whereType<ReflectHandleOp>().single;
-      final before = editor.molecule;
-      final away = reflect.centre + const Point2(30, 30);
-
-      editor
-        ..press(reflect.centre)
-        ..move(away)
-        ..release(away);
-
-      expect(editor.molecule, same(before));
-      expect(editor.selectedAtomIds, {0, 1});
+    test('a selection of texts alone can\'t be mirrored', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            texts: {
+              0: TextItem(const [TextRun('rt')], position: const Point2(0, 0)),
+            },
+          ),
+        )
+        ..selectAll();
+      expect(editor.canReflectSelection, isFalse);
+      expect(editor.reflectSelection(), isFalse);
     });
 
     test('without a selection there is nothing to reflect', () {
       final editor = Editor();
+      expect(editor.canReflectSelection, isFalse);
       expect(editor.reflectSelection(), isFalse);
-      expect(editor.drawing.whereType<ReflectHandleOp>(), isEmpty);
     });
 
     test('exports leave it out', () {

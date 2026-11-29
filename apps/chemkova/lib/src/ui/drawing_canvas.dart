@@ -115,11 +115,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _activePointer;
   int? _activeDevice;
 
-  /// Opens the label field when a press on an atom is held.
+  /// Opens a popup when a press is held, or picks up a held atom.
   Timer? _longPress;
 
-  /// The atom whose label holding it opened, with where the press was, as
-  /// dragging on from there picks it up and moves it.
+  /// The atom holding picked up, with where the press was, until the
+  /// pointer moves it or lets go: it's shown selected under the move
+  /// pointer, a drag moves it, and letting go without moving opens its
+  /// label, as holding other things opens their popups.
   ({int atomId, Offset from, PointerDeviceKind kind})? _heldAtom;
 
   /// The last click, while a second one would still make it a double click.
@@ -388,7 +390,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             from: event.localPosition,
             kind: event.kind,
           );
-          _startEditing(atomId);
+          _editor.startMoving({atomId}, _toPage(event.localPosition));
+          widget.onChanged();
         } else if (bondId != null) {
           _startEditingBond(bondId);
         } else {
@@ -455,14 +458,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (event.pointer != _activePointer) return;
     _readModifiers();
-    if (_heldAtom case (:final atomId, :final from, :final kind)?) {
+    if (_heldAtom case (atomId: _, :final from, :final kind)?) {
       // A held atom stays put until the pointer clearly moves on.
       if ((event.localPosition - from).distance <= computePanSlop(kind, null)) {
         return;
       }
       _heldAtom = null;
-      _stopEditing();
-      _editor.startMoving({atomId}, _toPage(from));
     }
     _editor.move(_toPage(event.localPosition));
     widget.onChanged();
@@ -475,8 +476,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (event.pointer != _activePointer) return;
     _activePointer = null;
-    _heldAtom = null;
     _longPress?.cancel();
+    if (_heldAtom case (:final atomId, from: _, kind: _)?) {
+      _heldAtom = null;
+      _editor.cancel();
+      _startEditing(atomId);
+      return;
+    }
     final before = _editor.document;
     final clickedAtomId = _editor.isDragging ? null : _editor.pressedAtomId;
     final clickedBondId = _editor.pressedBondId;
@@ -603,48 +609,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editor.cancel();
     widget.onChanged();
   }
-
-  /// Starts moving [atomIds] when their move handle is pressed, after
-  /// [close] closes the popup, applying a label as clicking away would. The
-  /// handle goes with it, but keeps getting the pointer's events until it's
-  /// let go.
-  void _pickUpByHandle(
-    Set<int> atomIds,
-    VoidCallback close,
-    PointerDownEvent event,
-  ) {
-    if (event.kind == PointerDeviceKind.mouse &&
-        event.buttons != kPrimaryMouseButton) {
-      return;
-    }
-    if (_activePointer != null) return;
-    close();
-    if (!atomIds.every(_editor.molecule.atoms.containsKey)) return;
-    _activePointer = event.pointer;
-    _activeDevice = event.device;
-    _readModifiers();
-    _editor.startMoving(atomIds, _toPage(_canvasPosition(event.position)));
-    widget.onChanged();
-  }
-
-  void _onHandleMove(PointerMoveEvent event) {
-    if (event.pointer != _activePointer) return;
-    _readModifiers();
-    _editor.move(_toPage(_canvasPosition(event.position)));
-    widget.onChanged();
-  }
-
-  void _onHandleUp(PointerUpEvent event) {
-    if (event.pointer != _activePointer) return;
-    _activePointer = null;
-    _editor.release(_toPage(_canvasPosition(event.position)));
-    widget.onChanged();
-  }
-
-  /// [global] in the canvas's own coordinates, for pointers pressed on a
-  /// popup above it.
-  Offset _canvasPosition(Offset global) =>
-      (context.findRenderObject()! as RenderBox).globalToLocal(global);
 
   void _onRingDragMove(DragTargetDetails<RingTemplate> details) {
     final box = context.findRenderObject()! as RenderBox;
@@ -916,6 +880,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _reflectSelection() {
+    _editor.reflectSelection();
+    widget.onChanged();
+  }
+
   void _deleteSelection() {
     _editor.deleteSelection();
     widget.onChanged();
@@ -1025,8 +994,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                   SystemMouseCursors.move,
                 SelectionPart.body => SystemMouseCursors.move,
                 // Windows has no grab cursor, but a hand for clicking.
-                SelectionPart.rotationHandle ||
-                SelectionPart.reflectHandle => SystemMouseCursors.click,
+                SelectionPart.rotationHandle => SystemMouseCursors.click,
                 SelectionPart.none => MouseCursor.defer,
               },
               child: Listener(
@@ -1074,21 +1042,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (editedAtomId != null) ...[
           _labelField(editedAtomId),
           _atomActions(editedAtomId),
-          _atomMoveHandle(editedAtomId),
         ],
         if (_textAnchor case final anchor?) ...[
           _textField(anchor),
           _textActions(anchor),
         ],
-        if (editedBondId != null) ...[
-          _bondActions(editedBondId),
-          _bondMoveHandle(editedBondId),
-        ],
+        if (editedBondId != null) _bondActions(editedBondId),
         if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
-        if (editedRing != null) ...[
-          _ringActions(editedRing),
-          _ringMoveHandle(editedRing),
-        ],
+        if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (_pastePoint case final position?) _pasteActions(position),
         if (!_isEditing) ?_hoveredWarnings(),
@@ -1205,8 +1166,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         icon: Icon(icon),
       );
 
-  /// Below the selection, so it can be copied, cut and deleted without a
-  /// keyboard. The rotation handle is above it.
+  /// Below the selection, so it can be copied, cut, mirrored and deleted
+  /// without a keyboard. The rotation handle is above it. Mirror shows only
+  /// for selections with atoms or arrows, as texts stay readable.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) =>
       _actionBar(
         _toScreen(
@@ -1219,6 +1181,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         [
           _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
           _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
+          // ⟵|⟶, a mirror with an arrow out to either side, says it better
+          // than a word, so it's an exception like the trash can.
+          if (_editor.canReflectSelection)
+            _pictureAction(
+              const CustomPaint(
+                size: Size.square(20),
+                painter: _MirrorIconPainter(),
+              ),
+              'Mirror',
+              _reflectSelection,
+            ),
           _deleteAction(_deleteSelection),
         ],
         top: bounds.topLeft.y,
@@ -2001,107 +1974,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     return width;
   }
 
-  /// Dragged to move the atom, for those who don't know they can hold it
-  /// and drag on, above its label as the selection's handles are above it.
-  Widget _atomMoveHandle(int atomId) {
-    final position = _toScreen(_editor.pagePositionOf(atomId));
-    final label = _editor.labelWhileTyping(atomId, _labelController.text);
-    final spans = label.spans.isEmpty
-        ? [LabelSpan(_editor.labelLead(atomId))]
-        : label.spans;
-    final symbolWidth = _labelWidth([
-      label.spans.isEmpty ? spans.single : label.lead,
-    ]);
-    final left =
-        position.dx -
-        (label.spans.isEmpty ? 0 : _labelWidth(label.beforeLead)) -
-        symbolWidth / 2;
-    final width = _labelWidth(spans);
-    return _moveHandle(
-      atomIds: {atomId},
-      above: Offset(
-        left + width / 2,
-        position.dy - _labelFieldReach * _pixelsPerPoint,
-      ),
-      right: Offset(left + width, position.dy),
-      tooltip: 'Move (or hold the atom and drag, or Shift+click and drag)',
-      close: _applyLabel,
-    );
-  }
-
-  Widget _bondMoveHandle(int bondId) {
-    final bond = _editor.molecule.bonds[bondId]!;
-    return _moveHandleOver({bond.begin, bond.end}, 'Move (or drag the bond)');
-  }
-
-  Widget _ringMoveHandle(List<int> ring) =>
-      _moveHandleOver(ring.toSet(), 'Move (or drag from inside the ring)');
-
-  /// Above the middle of [atomIds], or right of them, past the highlight
-  /// of their bonds.
-  Widget _moveHandleOver(Set<int> atomIds, String tooltip) {
-    final points = [
-      for (final id in atomIds) _toScreen(_editor.pagePositionOf(id)),
-    ];
-    final left = points.map((p) => p.dx).reduce(math.min);
-    final right = points.map((p) => p.dx).reduce(math.max);
-    final top = points.map((p) => p.dy).reduce(math.min);
-    final bottom = points.map((p) => p.dy).reduce(math.max);
-    final reach = HighlightLayout.bandWidth / 2 * _pixelsPerPoint;
-    return _moveHandle(
-      atomIds: atomIds,
-      above: Offset((left + right) / 2, top - reach),
-      right: Offset(right + reach, (top + bottom) / 2),
-      tooltip: tooltip,
-      close: _stopEditing,
-    );
-  }
-
-  /// Drawn like the selection's rotation and reflect handles, a symbol
-  /// without a button, but in ChemKova's green, as what it moves has the
-  /// green highlight while its popup is open. It sits above [above], the top
-  /// middle of what it moves, as far as the selection's handles keep from
-  /// it, or right of [right] at the canvas's top edge. The tooltip names the
-  /// other ways, as the handle is how they're found. [close] closes the
-  /// popup, or applies a label, first.
-  Widget _moveHandle({
-    required Set<int> atomIds,
-    required Offset above,
-    required Offset right,
-    required String tooltip,
-    required VoidCallback close,
-  }) {
-    final distance =
-        _MoveHandlePainter.distance * _pixelsPerPoint + _popupRoom / 2;
-    const grab = RotationHandleOp.radius + 2;
-    final size = 2 * grab * _pixelsPerPoint;
-    final over = above - Offset(0, distance);
-    final centre = over.dy - size / 2 >= 0 ? over : right + Offset(distance, 0);
-    return Positioned(
-      left: centre.dx - size / 2,
-      top: centre.dy - size / 2,
-      width: size,
-      height: size,
-      child: TapRegion(
-        groupId: _labelTapGroup,
-        child: Tooltip(
-          message: tooltip,
-          child: MouseRegion(
-            cursor: SystemMouseCursors.move,
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: (event) => _pickUpByHandle(atomIds, close, event),
-              onPointerMove: _onHandleMove,
-              onPointerUp: _onHandleUp,
-              onPointerCancel: _onCancel,
-              child: CustomPaint(painter: _MoveHandlePainter(_pixelsPerPoint)),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _labelField(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     final label = _editor.labelWhileTyping(atomId, _labelController.text);
@@ -2299,44 +2171,39 @@ class _BalancedText extends StatelessWidget {
   );
 }
 
-/// Four arrows out from the middle, in the sizes, in points, of the
-/// selection's rotation and reflect handles, so it reads as one of them.
-class _MoveHandlePainter extends CustomPainter {
-  _MoveHandlePainter(this.pixelsPerPoint);
-
-  final double pixelsPerPoint;
-
-  /// From the label's edge to the handle's middle, as the selection's
-  /// handles keep from its box.
-  static const distance = RotationHandleOp.radius + 4;
+/// ⟵|⟶: a bar where the mirror is, with an arrow out to either side.
+class _MirrorIconPainter extends CustomPainter {
+  const _MirrorIconPainter();
 
   static final _line = Paint()
-    ..color = chemKovaGreen
+    ..color = Colors.black
     ..style = PaintingStyle.stroke
-    ..strokeWidth = 0.9;
-  static final _head = Paint()..color = chemKovaGreen;
+    ..strokeWidth = 1.5;
+  static final _head = Paint()..color = Colors.black;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const radius = RotationHandleOp.radius;
-    canvas
-      ..translate(size.width / 2, size.height / 2)
-      ..scale(pixelsPerPoint);
-    for (final direction in const [
-      Offset(1, 0),
-      Offset(-1, 0),
-      Offset(0, 1),
-      Offset(0, -1),
-    ]) {
-      final across = Offset(-direction.dy, direction.dx);
-      final tip = direction * (radius + 1);
+    final centre = size.center(Offset.zero);
+    final half = size.width / 2;
+    canvas.drawLine(
+      centre - Offset(0, half * 0.8),
+      centre + Offset(0, half * 0.8),
+      _line,
+    );
+    for (final direction in const [-1.0, 1.0]) {
+      final tip = centre + Offset(direction * half, 0);
+      final back = Offset(direction * half * 0.4, 0);
       canvas
-        ..drawLine(Offset.zero, tip - direction * 2, _line)
+        ..drawLine(
+          centre + Offset(direction * half * 0.25, 0),
+          tip - back * 0.5,
+          _line,
+        )
         ..drawPath(
           Path()..addPolygon([
             tip,
-            tip - direction * 2.2 + across * 1.5,
-            tip - direction * 2.2 - across * 1.5,
+            tip - back + Offset(0, -half * 0.3),
+            tip - back + Offset(0, half * 0.3),
           ], true),
           _head,
         );
@@ -2344,8 +2211,7 @@ class _MoveHandlePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_MoveHandlePainter oldDelegate) =>
-      oldDelegate.pixelsPerPoint != pixelsPerPoint;
+  bool shouldRepaint(_MirrorIconPainter oldDelegate) => false;
 }
 
 class _ActionBarLayout extends SingleChildLayoutDelegate {

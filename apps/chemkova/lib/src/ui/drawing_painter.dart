@@ -176,8 +176,6 @@ class DrawingPainter extends CustomPainter {
             ..drawRect(rect, _selectionEdge);
         case RotationHandleOp(:final centre, :final angle):
           _paintRotationHandle(canvas, _offset(centre), angle);
-        case ReflectHandleOp(:final centre):
-          _paintReflectHandle(canvas, _offset(centre));
         case ArrowHandleOp(:final centre):
           canvas
             ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleFill)
@@ -217,33 +215,6 @@ class DrawingPainter extends CustomPainter {
         ], true),
         _handleArrowHead,
       );
-    }
-  }
-
-  /// ⟵|⟶: a bar where the mirror is, with an arrow out to either side.
-  static void _paintReflectHandle(Canvas canvas, Offset centre) {
-    const radius = RotationHandleOp.radius;
-    canvas.drawLine(
-      centre - const Offset(0, radius),
-      centre + const Offset(0, radius),
-      _handleArrow,
-    );
-    for (final direction in [-1.0, 1.0]) {
-      final tip = centre + Offset(direction * (radius + 1), 0);
-      canvas
-        ..drawLine(
-          centre + Offset(direction * 1.5, 0),
-          tip - Offset(direction * 2, 0),
-          _handleArrow,
-        )
-        ..drawPath(
-          Path()..addPolygon([
-            tip,
-            tip + Offset(-direction * 2.2, -1.5),
-            tip + Offset(-direction * 2.2, 1.5),
-          ], true),
-          _handleArrowHead,
-        );
     }
   }
 

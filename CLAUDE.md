@@ -23,7 +23,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the − and + buttons beside the zoom percentage,
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
-  - the selection's rotation and reflect handles, and the four-arrow handle above an atom's open label or a bond's or ring's popup, which moves it,
+  - the selection's rotation handle, and the Mirror button in its popup, ⟵|⟶, a mirror with an arrow out to either side, with Mirror as its tooltip,
   - the ⌄ button that scrolls a list down,
   - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
@@ -185,10 +185,12 @@ Each section describes one feature, with the code that implements it in brackets
 - Click to place atoms or extend chains. A click on a chain end continues its zigzag, or, after a lone bond, puts the new atom level with the other end, so three clicks on one spot draw a flat ∨ (`Editor._freeDirection`).
 - Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw.
 - Click a bond to cycle its order.
-- **Moving atoms and bonds:** a drag starting on an atom draws a bond, so atoms move in other ways, each moving them as a selection that lasts only while they're dragged (`Editor.startMoving`, `_Gesture.dragMoves`, `selectedWhileDragged`), so they snap and merge as a dragged selection does (see "Moving"), without rotation and reflect handles, as those would be gone before they could be used:
+- **Moving atoms and bonds:** a drag starting on an atom draws a bond, so atoms move in other ways, each moving them as a selection that lasts only while they're dragged (`Editor.startMoving`, `_Gesture.dragMoves`, `selectedWhileDragged`), so they snap and merge as a dragged selection does (see "Moving"), without a rotation handle or Mirror, as those would be gone before they could be used:
   - dragging a bond moves it with both its atoms, with the move cursor over bonds; a click still cycles its order;
-  - holding an atom until its label opens and then dragging on picks it up, closing the label (`DrawingCanvasState._heldAtom`), once the pointer has moved by more than the usual slop;
-  - while an atom's label, or a bond's or ring's popup, is open, a move handle above it, or right of it at the canvas's top edge, is dragged to move it, applying a typed label first (`DrawingCanvasState._moveHandle`). It's four arrows drawn like the selection's rotation and reflect handles (`_MoveHandlePainter`), in green, as what it moves has the green highlight meanwhile. Its tooltip names the other ways, as it's how they're found: for an atom, holding and dragging on, or Shift+clicking it and dragging it; for a bond or ring, dragging it, or its inside, directly. The popup closes, but the handle's `Listener` keeps getting the pointer's events until it's let go.
+  - holding an atom picks it up (`DrawingCanvasState._heldAtom`): once the hold time passes, it's shown selected, with the move pointer, and dragging on moves it, once the pointer has moved by more than the usual slop. Letting go without moving opens its label, as holding other things opens their popups, and leaves it unselected. It's the long press that picks things up on phones, so it works with touch;
+  - selecting it first, with a rectangle or Shift+click, and dragging it.
+
+  A green four-arrow move handle above an open label, and above bond and ring popups, was tried and dropped: it crowded the popups, and holding is the gesture people expect.
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
   - Deleting a bond also removes ends left as lone unlabelled carbons.
   - Deleting an atom leaves its neighbours.
@@ -199,7 +201,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 - The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
 - Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
-- **Atom:** holding or double-clicking it opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
+- **Atom:** holding it and letting go, or double-clicking it, opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
 - **Bond:** holding or double-clicking it opens its popup, one row of pictures, each the bond it makes drawn by the renderer (`BondPicture` in `lib/src/ui/bond_picture.dart`), with tooltips that name them, say what they're for, mentioning stereochemistry for the stereo bonds and its absence for the depth-only ones, and what choosing the selected one again does, in groups set apart by thin lines:
   - single, double, triple and the dashed partial bond;
   - wedge, hash and wavy, which carry stereo;
@@ -213,7 +215,7 @@ Each section describes one feature, with the code that implements it in brackets
   The popup stays open after Double, Wedge, Hash or Perspective, so the same button can switch the double bond's side or turn the bond around right away, and closes after every other choice.
 - Right-clicking an atom or bond opens the same popups, as an extra way for mouse users.
 - Popups are placed by `_ActionBarLayout` in `drawing_canvas.dart`, which keeps them inside the canvas and puts them above what they act on when there's no room below, and their first row wraps onto another line in a window too narrow for it.
-- Popups and the warning card keep the same room, `_popupRoom` (10 pixels), past the highlight of what they act on (`_popupGap`), so it isn't crowded: below a bond's lower end (`Editor.pageBelowBond`), or above its upper end (`pageTopOfBond`), so a slanted bond isn't covered, a ring's lowest atom, the selection, an arrow or a text, and below or above an atom's label field. Move handles keep their distance from the bonds' highlight rather than the atoms, plus half that room.
+- Popups and the warning card keep the same room, `_popupRoom` (10 pixels), past the highlight of what they act on (`_popupGap`), so it isn't crowded: below a bond's lower end (`Editor.pageBelowBond`), or above its upper end (`pageTopOfBond`), so a slanted bond isn't covered, a ring's lowest atom, the selection, an arrow or a text, and below or above an atom's label field.
 
 ## Bond styles
 
@@ -266,7 +268,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 ### Typing a label
 
-- Holding or double-clicking an atom opens its label for typing another element or free text. Free text is kept as an alias with a warning.
+- Holding an atom and letting go, or double-clicking it, opens its label for typing another element or free text. Free text is kept as an alias with a warning.
 - Labels typed in lower case, perhaps with a capital first letter, are read as they're meant (`readLabel`, `labelCase` in `atom_label.dart`), so ch4 is CH₄, ome OMe, nh4+ NH₄⁺ and co2- CO₂⁻:
   - element symbols win, so cl is chlorine and co cobalt, except nihonium, copernicium, nobelium and holmium typed all in lower case, so nh is NH and cn CN;
   - then groups in the table, whatever their case (`tableSpellingIgnoringCase` in the core), so boc is Boc rather than the formula BOC;
@@ -480,7 +482,7 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 ### Turning
 
 - While dragging, the mouse wheel turns it in 15° steps, around the atom or point grabbed, in the same undo step.
-- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It sits left of the reflect handle, the pair centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), and moves aside with the reflect handle when their place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
+- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It's centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), and moves aside when its place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
 - The mouse wheel over the selection turns it the same way; wheel turns in a row are one undo step.
 - Turning keeps it on the canvas, shifting it as little as needed.
 - Charges that were dragged turn with their atoms.
@@ -488,15 +490,14 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 
 ### Reflecting
 
-- The ⟵|⟶ handle to the right of the rotation handle (`ReflectHandleOp`) reflects the selection left to right across its box's middle with a click, in one undo step (`Editor.reflectSelection`). Top to bottom is the same followed by half a turn, so it needs no handle of its own.
-- It's a button: pressing it and letting go elsewhere does nothing. The hand pointer shows over it, as it does over the rotation handle.
+- **Mirror** in the selection's popup, ⟵|⟶ between Cut and the trash can (`_MirrorIconPainter`), with Mirror as its tooltip, reflects the selection left to right across its box's middle, in one undo step (`Editor.reflectSelection`). Top to bottom is the same followed by half a turn, so it needs no button of its own. It was a ⟵|⟶ handle beside the rotation handle at first, which crowded it.
 - Wedges and hashes stay, so stereocentres invert and the selection becomes its mirror image. Expand mirrors a group's tail the other way, swapping them, because there the molecule has to stay the same.
 - Charges dragged by hand and double bonds' second lines (`Bond.doubleBondSide`, for bonds with both atoms selected) are mirrored with it. Texts stay readable, so only their places move; arrows point the other way.
-- Like the rotation handle, it shows only for selections with atoms or arrows, and hides while the rotation handle is dragged or the wheel turns a dragged selection.
+- Like the rotation handle, it shows only for selections with atoms or arrows (`Editor.canReflectSelection`), and not while the selection is being dragged or turned.
 
 ### Copy, cut, paste and delete
 
-- The selection's popup below it holds Copy, Cut and the trash can, so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
+- The selection's popup below it holds Copy, Cut, Mirror (see "Reflecting") and the trash can, so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
 - Copying puts four formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
   - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead;
   - the EMF, PNG and bitmap of Copy image.
@@ -554,7 +555,7 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 ### The ring's popup
 
 - Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`). Clicking, double-clicking, holding or right-clicking there opens the ring's popup instead of placing an atom.
-- Dragging from there moves the ring, with the move cursor over it: its atoms are selected while it's dragged and moved as a selection is (see "Moving"), so it snaps, merges and turns with the wheel the same way, and bonds to atoms outside it stretch. Dropping it, or Esc, leaves nothing selected, and it shows no rotation or reflect handle meanwhile (see "Moving atoms and bonds"). With Shift, a drag from inside a ring selects instead, as from empty space.
+- Dragging from there moves the ring, with the move cursor over it: its atoms are selected while it's dragged and moved as a selection is (see "Moving"), so it snaps, merges and turns with the wheel the same way, and bonds to atoms outside it stretch. Dropping it, or Esc, leaves nothing selected, and it shows no rotation handle or Mirror meanwhile (see "Moving atoms and bonds"). With Shift, a drag from inside a ring selects instead, as from empty space.
 - `ringAt` in `ring_template.dart` finds the smallest ring around a point, from the shortest ring through each bond, as the core has no ring perception yet.
 - The popup offers:
   - Saturated or Unsaturated, only what the ring isn't yet, so both for a partly unsaturated one such as cyclohexene (`Editor.canUnsaturateRing`);

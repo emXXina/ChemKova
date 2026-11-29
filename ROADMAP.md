@@ -140,6 +140,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Mirror, a ⟵|⟶ button in the selection's popup, replaces the ⟵|⟶ handle beside the rotation handle; holding an atom picks it up, shown selected, to drag it, opening its label only when let go without moving, and the move handles above popups are gone
 - [x] Placeholders with two bonds take definitions with two attachment points, which Expand puts in with what comes after moved along; definitions show what belongs with them while edited; definitions, their attachment points and R groups light up together when one is hovered, dragged or edited; a fragment whose attachment points don't match its R group's bonds, or a definition nothing uses, gets a warning; a dragged fragment shows the text it would belong to; R1 in texts becomes R¹; Add Definition stays beside Expand, goes close below the definitions there and brings itself into view
 - [x] R-group definitions: Add Definition writes R¹ = with an attachment point, drawn as a wavy line across its bond, to draw a fragment on from; definitions written as labels or drawn after the text; Expand puts one in, or offers each; SMILES and molfiles leave the legend out, and Save molfile with R groups… writes an RGfile; R and Ar may have two bonds
 - [x] R, R¹ to R⁹, R′ and R″, X and Ar are placeholders: R and X keys over an atom, R then a digit or apostrophe for R¹ or R′, Ar switching to argon like Ac; SMILES writes `[*:1]` and `*`, molfiles R# with `M  RGP`, X and `*` with an alias

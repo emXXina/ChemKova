@@ -890,7 +890,15 @@ void main() {
 
       final gesture = await tester.startGesture(atom);
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
-      expect(find.byType(TextField), findsOneWidget);
+      // Picked up, shown selected, and the label only opens on letting go.
+      expect(find.byType(TextField), findsNothing);
+      expect(
+        tester
+            .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+            .editor
+            .selectedAtomIds,
+        hasLength(1),
+      );
       await gesture.moveBy(const Offset(20, 0));
       await tester.pump();
       await gesture.moveBy(const Offset(20, 0));
@@ -905,66 +913,23 @@ void main() {
       expect(molecule.atoms.values.single.position.x, greaterThan(before.x));
     });
 
-    testWidgets('the move handle above an open label moves the atom', (
+    testWidgets('letting go of a held atom leaves it where it was', (
       tester,
     ) async {
       final atom = await placeAtom(tester);
-      final before = drawnMolecule(tester).atoms.values.single.position;
-      await holdOn(tester, atom);
-      final handle = find.byWidgetPredicate(
-        (widget) =>
-            widget is Tooltip &&
-            (widget.message ?? '').startsWith('Move (or hold the atom'),
-      );
-      expect(find.text('Move'), findsNothing);
-
-      final gesture = await tester.startGesture(tester.getCenter(handle));
-      await tester.pump();
-      expect(find.byType(TextField), findsNothing);
-      await gesture.moveBy(const Offset(20, 0));
-      await tester.pump();
-      await gesture.moveBy(const Offset(20, 0));
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
-
-      final molecule = drawnMolecule(tester);
-      expect(molecule.atoms, hasLength(1));
-      expect(molecule.atoms.values.single.position.x, greaterThan(before.x));
-    });
-
-    testWidgets('the move handle above a bond popup moves the bond', (
-      tester,
-    ) async {
-      final atom = await placeAtom(tester);
-      await click(tester, atom);
-      await tester.pump();
       final before = drawnMolecule(tester);
-      await holdOn(tester, atom + toEnd / 2);
-      final handle = find.byWidgetPredicate(
-        (widget) =>
-            widget is Tooltip &&
-            (widget.message ?? '').startsWith('Move (or drag the bond'),
+
+      await holdOn(tester, atom);
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(drawnMolecule(tester), same(before));
+      expect(
+        tester
+            .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+            .editor
+            .selectedAtomIds,
+        isEmpty,
       );
-
-      final gesture = await tester.startGesture(tester.getCenter(handle));
-      await tester.pump();
-      await gesture.moveBy(const Offset(0, 20));
-      await tester.pump();
-      await gesture.moveBy(const Offset(0, 20));
-      await tester.pump();
-      await gesture.up();
-      await tester.pumpAndSettle();
-
-      final molecule = drawnMolecule(tester);
-      expect(molecule.atoms, hasLength(2));
-      for (final MapEntry(key: id, value: atom) in before.atoms.entries) {
-        expect(
-          molecule.atoms[id]!.position.y,
-          lessThan(atom.position.y),
-          reason: 'molfile y points up, so dragging down lowers it',
-        );
-      }
     });
 
     testWidgets('holding a bond offers its orders and Delete', (tester) async {
@@ -2361,6 +2326,24 @@ void main() {
       }
       await tester.pumpAndSettle();
     }
+
+    testWidgets('Mirror in the selection\'s popup reflects it', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+      final editor = editorOf(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      final before = editor.molecule;
+
+      await tester.tap(find.byTooltip('Mirror'));
+      await tester.pump();
+
+      expect(editor.molecule, isNot(same(before)));
+      expect(editor.selectedAtomIds, before.atoms.keys.toSet());
+    });
 
     testWidgets('Copy, then Paste on empty canvas, adds a selected copy', (
       tester,

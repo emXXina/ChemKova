@@ -323,14 +323,6 @@ final class RotationHandleOp extends SelectionOp {
   static const radius = 5.0;
 }
 
-/// The handle beside [RotationHandleOp] that reflects the selection left to
-/// right: a ⟵|⟶ at [centre], as wide as the rotation handle.
-final class ReflectHandleOp extends SelectionOp {
-  const ReflectHandleOp(this.centre);
-
-  final Point2 centre;
-}
-
 /// A round handle on an end of the arrow under the pointer, which a drag
 /// stretches and turns the arrow by.
 final class ArrowHandleOp extends SelectionOp {

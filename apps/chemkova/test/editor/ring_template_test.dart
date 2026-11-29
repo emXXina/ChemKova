@@ -863,7 +863,6 @@ void main() {
         ..move(to);
       // Gone before they could be used, so they aren't shown.
       expect(editor.drawing.whereType<RotationHandleOp>(), isEmpty);
-      expect(editor.drawing.whereType<ReflectHandleOp>(), isEmpty);
       editor.release(to);
 
       expect(editor.molecule.atoms, hasLength(6));
