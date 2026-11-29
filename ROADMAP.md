@@ -144,6 +144,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Labels typed in lower case are read as they're meant, such as ch4 as CH₄, ome as OMe or nh4+ as NH₄⁺
 - [x] Formulas typed in lower case in texts get their capitals once their word ends, such as ch3 as CH₃ or thf as THF, with Backspace to put them back; Formula in the text's popup formats any word as one
 - [x] Focus on Drawing in the canvas's upper right corner is now called Fit, as testers looking for it skipped the longer name
+- [x] Two-letter element keys: O then H typed quickly makes OH, B then R Br, and F then E Fe; B alone is now boron
 
 ### Saturday, 28 November 2026
 

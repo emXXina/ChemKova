@@ -192,7 +192,8 @@ Each section describes one feature, with the code that implements it in brackets
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
   - Deleting a bond also removes ends left as lone unlabelled carbons.
   - Deleting an atom leaves its neighbours.
-- **Element keys:** pressing C, H, N, O, S, P, F or I, or B for Br and L for Cl, changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field. S also moves the view down (see "The canvas view"), but only with no selection and no atom under the pointer.
+- **Element keys:** pressing C, H, N, O, S, P, F, I or B, or L for Cl, changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field. S also moves the view down (see "The canvas view"), but only with no selection and no atom under the pointer.
+- **Two-letter keys:** a second key within half a second of an element key, on the same atoms, makes a label of both instead, in the same undo step (`EditorScreen._elementKeyPairs`, `Editor.combineElement`): O then H is OH, which keeps its hydrogen as a typed label does, B then R is Br and F then E is Fe. Later, the second key does what it does alone.
 
 ## Hover and popups
 

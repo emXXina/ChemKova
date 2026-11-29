@@ -1018,6 +1018,91 @@ void main() {
       expect(editor.setSelectedElement('O'), isFalse);
       expect(editor.molecule, same(before));
     });
+
+    test('makes a two-letter label of the last change, in its undo step', () {
+      final editor = Editor();
+      click(editor, origin);
+      final carbon = editor.molecule;
+      editor
+        ..hover(modelToPage(origin))
+        ..setHoveredElement('B');
+
+      expect(editor.combineElement('Br'), isTrue);
+      expect(editor.molecule.atoms[0]!.element.symbol, 'Br');
+      editor.undo();
+      expect(editor.molecule, same(carbon));
+      expect(editor.canUndo, isTrue);
+    });
+
+    test('combines with a key that changed nothing', () {
+      final editor = Editor();
+      click(editor, origin);
+      final undoable = editor.canUndo;
+      editor
+        ..hover(modelToPage(origin))
+        ..setHoveredElement('C');
+
+      expect(editor.combineElement('Cl'), isTrue);
+      expect(editor.molecule.atoms[0]!.element.symbol, 'Cl');
+      editor.undo();
+      expect(editor.molecule.atoms[0]!.element.symbol, 'C');
+      expect(editor.canUndo, undoable);
+    });
+
+    test('OH keeps its hydrogen', () {
+      final editor = Editor();
+      click(editor, origin);
+      editor
+        ..hover(modelToPage(origin))
+        ..setHoveredElement('O')
+        ..combineElement('OH');
+
+      expect(editor.molecule.atoms[0]!.element.symbol, 'O');
+      expect(editor.molecule.hydrogenCount(0), 1);
+    });
+
+    test('combines selected atoms in one step', () {
+      final editor = Editor();
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      final before = editor.molecule;
+      editor
+        ..selectAll()
+        ..setSelectedElement('F');
+
+      expect(editor.combineElement('Fe'), isTrue);
+      expect(
+        [for (final atom in editor.molecule.atoms.values) atom.element.symbol],
+        ['Fe', 'Fe'],
+      );
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('doesn\'t combine with another atom or after another change', () {
+      final editor = Editor();
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      editor
+        ..hover(modelToPage(origin))
+        ..setHoveredElement('B')
+        ..hover(modelToPage(const Point2(modelBondLength, 0)));
+      expect(editor.combineElement('Br'), isFalse);
+
+      editor
+        ..setHoveredElement('B')
+        ..setCharge(1, 1);
+      final before = editor.molecule;
+      expect(editor.combineElement('Br'), isFalse);
+      expect(editor.molecule, same(before));
+    });
+
+    test('doesn\'t combine without an element key before', () {
+      final editor = Editor();
+      click(editor, origin);
+      editor.hover(modelToPage(origin));
+      expect(editor.combineElement('Br'), isFalse);
+    });
   });
 
   test('finds the atom or bond at a point', () {

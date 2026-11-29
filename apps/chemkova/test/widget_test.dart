@@ -1188,6 +1188,41 @@ void main() {
       },
     );
 
+    testWidgets('two letters typed quickly make a two-letter element', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await hoverOver(tester, atom);
+      String symbol() =>
+          drawnMolecule(tester).atoms.values.single.element.symbol;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.pump();
+      expect(symbol(), 'B');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pump();
+      expect(symbol(), 'Br');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+      await tester.pump();
+      expect(symbol(), 'F');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.pump();
+      expect(symbol(), 'O');
+      final molecule = drawnMolecule(tester);
+      expect(molecule.hydrogenCount(molecule.atoms.keys.single), 1);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.pump();
+      expect(symbol(), 'H');
+    });
+
     testWidgets('a letter typed in a label doesn\'t change the atom', (
       tester,
     ) async {

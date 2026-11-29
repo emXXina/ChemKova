@@ -177,6 +177,7 @@ class _EditorScreenState extends State<EditorScreen> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     _sessionTimer?.cancel();
+    _elementKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     super.dispose();
   }
@@ -534,15 +535,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (!_isDrawingKey) return false;
-    if (_elementKeys[event.logicalKey] case final symbol?) {
-      // A selection wins over the atom under the pointer, which may be
-      // outside it.
-      if (_editor.setSelectedElement(symbol) ||
-          _editor.setHoveredElement(symbol)) {
-        setState(() {});
-        return true;
-      }
-    }
+    if (_onElementKey(event.logicalKey)) return true;
     if (_chargeChange(event) case final change?) {
       if (_editor.changeHoveredCharge(change)) {
         setState(() {});
@@ -584,13 +577,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _onPanKey(KeyEvent event, Point2 direction) {
     if (event is KeyDownEvent) {
       _panKey = null;
-      if (_elementKeys[event.logicalKey] case final symbol?) {
-        if (_editor.setSelectedElement(symbol) ||
-            _editor.setHoveredElement(symbol)) {
-          setState(() {});
-          return true;
-        }
-      }
+      if (_onElementKey(event.logicalKey)) return true;
       _panKey = event.physicalKey;
     } else if (event.physicalKey != _panKey) {
       return true;
@@ -598,6 +585,40 @@ class _EditorScreenState extends State<EditorScreen> {
     _canvasKey.currentState?.panView(direction);
     return true;
   }
+
+  /// Changes the selected atoms, or else the atom under the pointer, to the
+  /// element of [key]. A key typed right after another on the same atoms
+  /// makes a two-letter label of both instead, such as Br from B and R, in
+  /// the same undo step.
+  bool _onElementKey(LogicalKeyboardKey key) {
+    final previous = _elementKey;
+    _elementKey = null;
+    _elementKeyTimer?.cancel();
+    if (_elementKeyPairs[(previous, key)] case final label?
+        when _editor.combineElement(label)) {
+      setState(() {});
+      return true;
+    }
+    final symbol = _elementKeys[key];
+    if (symbol == null) return false;
+    // A selection wins over the atom under the pointer, which may be
+    // outside it.
+    if (!_editor.setSelectedElement(symbol) &&
+        !_editor.setHoveredElement(symbol)) {
+      return false;
+    }
+    _elementKey = key;
+    _elementKeyTimer = Timer(_elementKeyPause, () => _elementKey = null);
+    setState(() {});
+    return true;
+  }
+
+  /// The element key pressed last, until [_elementKeyPause] has passed.
+  LogicalKeyboardKey? _elementKey;
+  Timer? _elementKeyTimer;
+
+  /// How long after an element key a second one still joins it.
+  static const _elementKeyPause = Duration(milliseconds: 500);
 
   /// The W, A, S or D key held to move the view, if any.
   PhysicalKeyboardKey? _panKey;
@@ -1260,8 +1281,8 @@ const _redoAlternativeShortcut = SingleActivator(
 );
 
 /// Pressed over an atom, with or without Shift, these change its element.
-/// Only elements with an obvious key are here: B is bromine and L chlorine,
-/// because they're drawn far more often than boron, and C is carbon.
+/// Only elements with an obvious key are here. L is chlorine, as C is
+/// carbon; bromine and iron are two keys in [_elementKeyPairs].
 final _elementKeys = {
   LogicalKeyboardKey.keyC: 'C',
   LogicalKeyboardKey.keyH: 'H',
@@ -1271,8 +1292,17 @@ final _elementKeys = {
   LogicalKeyboardKey.keyP: 'P',
   LogicalKeyboardKey.keyF: 'F',
   LogicalKeyboardKey.keyI: 'I',
-  LogicalKeyboardKey.keyB: 'Br',
+  LogicalKeyboardKey.keyB: 'B',
   LogicalKeyboardKey.keyL: 'Cl',
+};
+
+/// The second key, typed right after the first of [_elementKeys], makes
+/// the label these name instead. OH is typed as a label would be, so it
+/// keeps its hydrogen however many bonds the oxygen has.
+final _elementKeyPairs = <(LogicalKeyboardKey?, LogicalKeyboardKey), String>{
+  (LogicalKeyboardKey.keyO, LogicalKeyboardKey.keyH): 'OH',
+  (LogicalKeyboardKey.keyB, LogicalKeyboardKey.keyR): 'Br',
+  (LogicalKeyboardKey.keyF, LogicalKeyboardKey.keyE): 'Fe',
 };
 
 enum _UnsavedChoice { save, discard, cancel }

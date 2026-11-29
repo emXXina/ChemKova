@@ -901,9 +901,7 @@ final class Editor {
   bool setHoveredElement(String symbol) {
     final atomId = _hoveredAtomId ?? _hoveredChargeAtomId;
     if (atomId == null) return false;
-    final before = _document;
-    _applyLabel(atomId, symbol, keepCharge: true);
-    _recordChangeFrom(before);
+    _setElement({atomId}, symbol);
     return true;
   }
 
@@ -913,13 +911,48 @@ final class Editor {
   bool setSelectedElement(String symbol) {
     final ids = selectedAtomIds;
     if (ids.isEmpty) return false;
-    final before = _document;
-    for (final id in ids) {
-      _applyLabel(id, symbol, keepCharge: true);
-    }
-    _recordChangeFrom(before);
+    _setElement(ids, symbol);
     return true;
   }
+
+  /// Replaces the last element key's change with the label [label], such as
+  /// Br after B, in its undo step, if nothing else has changed since and it
+  /// changed the atoms that [setSelectedElement] or [setHoveredElement]
+  /// would change now. Returns whether it did.
+  bool combineElement(String label) {
+    final step = _elementStep;
+    final hovered = _hoveredAtomId ?? _hoveredChargeAtomId;
+    final ids = selectedAtomIds.isNotEmpty ? selectedAtomIds : {?hovered};
+    if (step == null ||
+        !identical(step.after, _document) ||
+        ids.length != step.atomIds.length ||
+        !ids.containsAll(step.atomIds)) {
+      return false;
+    }
+    if (!identical(step.before, step.after)) {
+      if (_undoStack.isEmpty || !identical(_undoStack.last, step.before)) {
+        return false;
+      }
+      _undoStack.removeLast();
+    }
+    _document = step.before;
+    _setElement(ids, label);
+    _elementStep = null;
+    return true;
+  }
+
+  void _setElement(Set<int> ids, String label) {
+    final before = _document;
+    for (final id in ids) {
+      _applyLabel(id, label, keepCharge: true);
+    }
+    _recordChangeFrom(before);
+    _elementStep = (atomIds: ids, before: before, after: _document);
+  }
+
+  /// The atoms the last element key changed, and the drawing before and
+  /// after, so [combineElement] can make a two-letter label of it.
+  ({Set<int> atomIds, Document before, Document after})? _elementStep;
 
   /// Adds [change] to the charge of the atom under the pointer, or of the
   /// charge under it. Returns whether there was one.
