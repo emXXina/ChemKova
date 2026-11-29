@@ -346,13 +346,13 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 
 ### Valence
 
-- Atoms with more bonds than their valence allows, or fewer because of typed hydrogens, get a light red highlight behind the atom or its label, shown on screen only.
+- Atoms with more bonds than their valence allows, or fewer because of typed hydrogens, get a light orange highlight behind the atom or its label, shown on screen only.
 - A plain-language explanation appears in a panel below the canvas. It names the atom's charge, as in "C with a charge of 2− has 3 bonds, but can form at most 2.", because a charge changes how many bonds an atom forms.
 - A hydrogen with more than one bond is flagged too.
 
 ### Stereo
 
-- Wedges and hashes that `analyzeStereo` leaves out of SMILES get a warning with a light red band behind them (`BondWarningOp`) and the reason in the panel.
+- Wedges and hashes that `analyzeStereo` leaves out of SMILES get a warning with a light orange band behind them (`BondWarningOp`) and the reason in the panel.
 - `MoleculeStereo.ignoredCentres` gives the reason as a `StereoProblem`, and `warnings.dart` words it. It's found, as SMILES finds it, on the structure with known groups expanded, so a Me label and a drawn CH₃ count as identical neighbours.
 - Wedges and hashes that contradict each other also get a link to IUPAC's 2006 recommendations on drawing stereochemistry (`AtomWarning.link`), shown after the warning in blue, as it leaves ChemKova, and opened in the browser with `url_launcher`.
 
@@ -360,6 +360,15 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 
 - It shows the first warning on one line, with Show all when there are more or when it's too long for the line.
 - The full list wraps long warnings.
+- Its text can be selected and copied, with Ctrl+C or the right-click menu (a `SelectionArea`); its buttons and link are left out of the selection. While it holds the selection, the drawing's keys are paused as while typing (`EditorScreen._isTyping`), and a click elsewhere gives it up.
+- "Warnings are deactivated." is in orange (`warningText`), like the warnings.
+
+### On hover
+
+- Hovering over a highlighted atom or bond shows its warnings in a light orange card below it, placed like a popup (`Editor.hoveredWarnings`, `DrawingCanvasState._hoveredWarnings`).
+- Its lines are balanced (`_BalancedText`), as narrow as the number of lines allows, so the last line never holds a lone word.
+- It's left out while a popup or field is open or the pointer is pressed. It lets the pointer through, so it leaves out the IUPAC link, which stays in the panel.
+- It adds to the panel rather than replacing it, as touch screens can't hover.
 
 ## Selection
 
@@ -621,7 +630,7 @@ The field works like the label field:
 
 - If a session file can't be written, such as a read-only one, the session moves to a new file.
 - A session that's out of date is deleted, or, if it can't be, marked by text in its lock file, and a starting ChemKova never reopens it.
-- If a session can't be saved, a red bar below the canvas says so, even with warnings turned off, and saving is retried every 5 s.
+- If a session can't be saved, a red bar below the canvas says so, even with warnings turned off, and saving is retried every 5 s. It's red rather than orange like the warnings, because it's an error, not a possible mistake in the drawing.
 
 ### Asking about unsaved changes
 

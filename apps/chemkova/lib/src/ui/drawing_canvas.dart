@@ -41,6 +41,7 @@ import '../editor/text_format.dart';
 import '../editor/view.dart';
 import 'drawing_painter.dart';
 import 'text_editing.dart';
+import 'theme.dart';
 
 /// Stays white in dark mode too, because structures are drawn for print.
 class DrawingCanvas extends StatefulWidget {
@@ -998,6 +999,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (_pastePoint case final position?) _pasteActions(position),
+        if (!_isEditing) ?_hoveredWarnings(),
         Positioned(top: 8, right: 8, child: _viewControls()),
       ],
     );
@@ -1499,6 +1501,54 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ], takesFocus: true);
   }
 
+  /// The explanation of the warnings whose highlight is under the pointer,
+  /// below it like a popup. The panel below the canvas still lists them, as
+  /// touch screens can't hover. It lets the pointer through, so it can't
+  /// hide what's under it from clicks, and so its link is left out.
+  Widget? _hoveredWarnings() {
+    final hovered = _editor.hoveredWarnings;
+    if (hovered == null) return null;
+    final (:warnings, :anchor, :onAtom) = hovered;
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: CustomSingleChildLayout(
+          delegate: _ActionBarLayout(
+            _toScreen(anchor),
+            onAtom ? 0.75 * AcsStyle.fontSize * _pixelsPerPoint : 12,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Material(
+              color: warningBackground,
+              elevation: 2,
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final warning in warnings)
+                      _BalancedText(
+                        warning.message,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF222222),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   KeyEventResult _closeOnEscape(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
@@ -1803,6 +1853,55 @@ class _SwitchSidePainter extends CustomPainter {
   @override
   bool shouldRepaint(_SwitchSidePainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// Wraps into lines of even length, as narrow as the lines it needs at the
+/// full width allow, so the last line doesn't end up with a lone word, as
+/// CSS's `text-wrap: balance` does.
+class _BalancedText extends StatelessWidget {
+  const _BalancedText(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        textWidthBasis: TextWidthBasis.longestLine,
+      );
+      int linesAt(double width) {
+        painter.layout(maxWidth: width);
+        return painter.computeLineMetrics().length;
+      }
+
+      final lines = linesAt(constraints.maxWidth);
+      var narrow = 0.0;
+      var wide = painter.width;
+      if (lines > 1) {
+        while (wide - narrow > 1) {
+          final middle = (narrow + wide) / 2;
+          if (linesAt(middle) > lines) {
+            narrow = middle;
+          } else {
+            wide = middle;
+          }
+        }
+      }
+      painter.dispose();
+      // Rounded up, as the Text may measure a fraction wider.
+      return SizedBox(
+        width: math.min(wide.ceilToDouble() + 1, constraints.maxWidth),
+        child: Text(text, style: style),
+      );
+    },
+  );
 }
 
 class _ActionBarLayout extends SingleChildLayoutDelegate {

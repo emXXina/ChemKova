@@ -45,7 +45,7 @@ enum WarningDisplay {
   compact,
   full,
 
-  /// No explanations and no red circles, only a reminder that they're off.
+  /// No explanations or highlights, only a reminder that they're off.
   off,
 }
 

@@ -219,7 +219,7 @@ final class Editor {
     _redoStack.clear();
   }
 
-  /// When false, [drawing] leaves out the red warning highlights.
+  /// When false, [drawing] leaves out the orange warning highlights.
   bool showWarnings = true;
 
   /// Draws charges in circles, on screen and in [exportDrawing].
@@ -657,6 +657,31 @@ final class Editor {
 
   /// Includes problems caused by the bond being drawn, matching [drawing].
   List<AtomWarning> get warnings => findWarnings(_pendingDocument().molecule);
+
+  /// The warnings whose highlight is under the pointer, the atom's own or
+  /// those that highlight the bond, with the atom's position or the bond's
+  /// middle on the page. Null when there are none, while warnings are off
+  /// and while the pointer is pressed.
+  ({List<AtomWarning> warnings, Point2 anchor, bool onAtom})?
+  get hoveredWarnings {
+    final atomId = _hoveredAtomId;
+    final bondId = _hoveredBondId;
+    if (!showWarnings || _gesture != null) return null;
+    if (atomId == null && bondId == null) return null;
+    final warnings = [
+      for (final warning in findWarnings(_molecule))
+        if (warning.bondIds.isEmpty
+            ? warning.atomId == atomId
+            : warning.bondIds.contains(bondId))
+          warning,
+    ];
+    if (warnings.isEmpty) return null;
+    return (
+      warnings: warnings,
+      anchor: atomId != null ? pagePositionOf(atomId) : pageMidpointOf(bondId!),
+      onAtom: atomId != null,
+    );
+  }
 
   bool get hasPress => _gesture != null;
 

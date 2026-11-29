@@ -151,10 +151,15 @@ class _EditorScreenState extends State<EditorScreen> {
     _backspaceShortcut,
   };
 
-  static bool get _isTyping =>
-      FocusManager.instance.primaryFocus?.context
-          ?.findAncestorWidgetOfExactType<EditableText>() !=
-      null;
+  /// Selected warning text in the panel counts too, so Ctrl+C copies it
+  /// rather than the drawing.
+  bool get _isTyping {
+    final focus = FocusManager.instance.primaryFocus;
+    return focus == _warningTextFocus ||
+        focus?.context?.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  final _warningTextFocus = FocusNode(debugLabel: 'Warning text');
 
   @override
   void initState() {
@@ -174,6 +179,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _lifecycle.dispose();
     _sessionTimer?.cancel();
     _ringDragOverCanvas.dispose();
+    _warningTextFocus.dispose();
     super.dispose();
   }
 
@@ -1070,6 +1076,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   display: _warningDisplay,
                   onDisplayChanged: _setWarningDisplay,
                   onLinkOpened: _openLink,
+                  selectionFocus: _warningTextFocus,
                 ),
             ],
           ),
@@ -1803,7 +1810,7 @@ class _AppMenuBar extends StatelessWidget {
   }
 }
 
-/// A slim status bar below the canvas, tinted red while it shows warnings.
+/// A slim status bar below the canvas, tinted orange while it shows warnings.
 /// In [WarningDisplay.full], the list of warnings opens above it.
 class _WarningPanel extends StatelessWidget {
   const _WarningPanel({
@@ -1811,7 +1818,13 @@ class _WarningPanel extends StatelessWidget {
     required this.onLinkOpened,
     required this.display,
     required this.onDisplayChanged,
+    required this.selectionFocus,
   });
+
+  /// Held while warning text is selected for copying, and given up on a
+  /// click elsewhere, which clears the selection, so the drawing's keys
+  /// work again.
+  final FocusNode selectionFocus;
 
   final List<AtomWarning> warnings;
   final WarningDisplay display;
@@ -1834,43 +1847,49 @@ class _WarningPanel extends StatelessWidget {
       color: off ? _offBackground : warningBackground,
       child: DefaultTextStyle(
         style: const TextStyle(fontSize: 13, color: _textColor),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Divider(height: 1),
-            if (full)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 160),
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final warning in warnings) _wrappedLine(warning),
-                    ],
-                  ),
-                ),
-              ),
-            SizedBox(
-              height: 30,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 12, right: 4),
-                child: Row(children: off ? _offRow() : _warningRow(full)),
-              ),
-            ),
-          ],
+        child: TapRegion(
+          onTapOutside: (_) => selectionFocus.unfocus(),
+          child: SelectionArea(
+            focusNode: selectionFocus,
+            child: _content(off, full),
+          ),
         ),
       ),
     );
   }
+
+  Widget _content(bool off, bool full) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 1),
+      if (full)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 160),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (final warning in warnings) _wrappedLine(warning)],
+            ),
+          ),
+        ),
+      SizedBox(
+        height: 30,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Row(children: off ? _offRow() : _warningRow(full)),
+        ),
+      ),
+    ],
+  );
 
   /// Right-aligned, so "Turn on" takes the place of "Turn off".
   List<Widget> _offRow() => [
     const Spacer(),
     const Text(
       'Warnings are deactivated.',
-      style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+      style: TextStyle(color: warningText, fontWeight: FontWeight.w600),
     ),
     const SizedBox(width: 4),
     _action('Turn on', WarningDisplay.compact),
@@ -1924,7 +1943,10 @@ class _WarningPanel extends StatelessWidget {
     );
   }
 
-  Widget _link(WarningLink link) => Tooltip(
+  Widget _link(WarningLink link) =>
+      SelectionContainer.disabled(child: _linkButton(link));
+
+  Widget _linkButton(WarningLink link) => Tooltip(
     message: link.url,
     child: MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1970,8 +1992,12 @@ class _WarningPanel extends StatelessWidget {
     },
   );
 
-  /// Underlined like a link, so it reads as clickable without a colour.
-  Widget _action(String label, WarningDisplay target) => TextButton(
+  /// Underlined like a link, so it reads as clickable without a colour. Left
+  /// out of the selection, which is for copying warnings.
+  Widget _action(String label, WarningDisplay target) =>
+      SelectionContainer.disabled(child: _actionButton(label, target));
+
+  Widget _actionButton(String label, WarningDisplay target) => TextButton(
     onPressed: () => onDisplayChanged(target),
     style: TextButton.styleFrom(
       foregroundColor: _textColor,
@@ -2001,7 +2027,7 @@ class _SessionErrorBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: warningBackground,
+      color: errorBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

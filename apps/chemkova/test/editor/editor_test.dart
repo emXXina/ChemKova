@@ -459,6 +459,55 @@ void main() {
       expect(editor.warnings, hasLength(1));
     });
 
+    test('explains the warning of the atom under the pointer', () {
+      final editor = chainEnd()..setAtomLabel(1, 'CH2');
+
+      editor.hover(editor.pagePositionOf(0));
+      expect(editor.hoveredWarnings, isNull);
+
+      editor.hover(editor.pagePositionOf(1));
+      final hovered = editor.hoveredWarnings!;
+      expect(hovered.warnings.single.atomId, 1);
+      expect(hovered.anchor.x, editor.pagePositionOf(1).x);
+      expect(hovered.anchor.y, editor.pagePositionOf(1).y);
+      expect(hovered.onAtom, isTrue);
+
+      editor.showWarnings = false;
+      expect(editor.hoveredWarnings, isNull);
+    });
+
+    test('explains the warning of a wedge under the pointer', () {
+      Atom at(String symbol, double x, double y) =>
+          Atom(ChemicalElement.parse(symbol), position: Point2(x, y));
+      // Two Cl make the wedge's atom no stereocentre.
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: at('C', 0, 0),
+                1: at('Cl', 0, 1.5),
+                2: at('Cl', -1.3, -0.75),
+                3: at('Br', 1.3, -0.75),
+              },
+              bonds: {
+                0: const Bond(0, 1, stereo: BondStereo.wedge),
+                1: const Bond(0, 2),
+                2: const Bond(0, 3),
+              },
+            ),
+          ),
+        );
+
+      editor.hover(editor.pageMidpointOf(1));
+      expect(editor.hoveredWarnings, isNull);
+
+      editor.hover(editor.pageMidpointOf(0));
+      final hovered = editor.hoveredWarnings!;
+      expect(hovered.warnings.single.bondIds, [0]);
+      expect(hovered.onAtom, isFalse);
+    });
+
     test('leaves the drawing untouched for an unchanged label', () {
       final editor = chainEnd();
       final before = editor.molecule;

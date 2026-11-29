@@ -202,7 +202,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Positive and negative charges on atoms: typed in the label (NH4+, O-, Fe2+), Charge + and Charge − in the atom's popup, or + and − over an atom; a bare charge beside unlabelled carbons, placed upper right clear of bonds, and draggable around its atom
 - [x] Style → Circled Charges, as many German textbooks draw them; ACS style leaves them plain
 - [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
-- [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and a red highlight on the marks
+- [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and an orange highlight on the marks
 - [x] Show all for a single warning too long for its line; the full list wraps long warnings
 - [x] Popups stay inside the window: moved sideways at its edges, and above what they act on when there's no room below
 
@@ -239,14 +239,16 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Holding on or double-clicking an atom makes its label editable, with the text selected so typing replaces it (for example C → O)
 - [x] Explain each warning in a panel at the bottom of the window, for users who don't see the problem at once or are new to chemistry
 - [x] Warn about too few bonds as well as too many, such as CH₂ typed on a chain end
-- [x] Warning bar at the bottom: the first or all warnings, or "Warnings are deactivated." (no red highlights); also View → Show Warnings
+- [x] Warning bar at the bottom: the first or all warnings, or "Warnings are deactivated." (no orange highlights); also View → Show Warnings
+- [x] Hovering over a highlighted atom or bond shows its warnings below it
+- [x] Warnings in the panel can be selected and copied
 - [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
 - [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
 - [x] File menu: open and save ChemKova drawings (`.chemkova`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts
 - [x] App shell that opens straight onto a blank canvas
 - [x] Draw carbon skeletons: place atoms, extend chains, drag bonds in 30° steps, cycle bond orders
 - [x] Clicking anywhere on a label hits its atom
-- [x] Light red highlight on atoms with too many bonds
+- [x] Light orange highlight on atoms with too many bonds
 
 ### Friday, 6 November 2026
 
