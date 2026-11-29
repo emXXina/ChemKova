@@ -932,7 +932,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               onExit: _onExit,
               cursor: switch (_editor.hoveredSelectionPart) {
                 _ when _panPointer != null => SystemMouseCursors.move,
-                // Texts are moved by dragging them.
+                // Texts and charges are moved by dragging them.
                 // Their ends are stretched, and Windows has no grab cursor.
                 SelectionPart.none when _editor.isOverArrowEnd =>
                   SystemMouseCursors.precise,

@@ -243,6 +243,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Hovering over a highlighted atom or bond shows its warnings below it
 - [x] Text that's there to be read can be selected and copied: warnings, Export As, dialogs, error messages and the session error bar
 - [x] Export As shows the warnings about SMILES and molfiles differing from the drawing at its top
+- [x] The pointer shows the move cursor over a charge, as over texts and arrows
 - [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
 - [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
 - [x] File menu: open and save ChemKova drawings (`.chemkova`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts

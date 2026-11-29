@@ -338,6 +338,7 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 - A charged carbon in a chain stays unlabelled, with a bare charge beside the vertex.
 - Charges are `ChargeOp`s, laid out by `chargeShape` in `lib/src/editor/charge_layout.dart` with the label widths of each output, because the charge sits outside the whole label, as in NH₄⁺: a fixed radius around an unlabelled atom, a fixed gap around a label.
 - Without a direction, it goes to the upper right, after the label, or the nearest direction clear of the atom's bonds.
+- The pointer turns into the move cursor over a charge, as it can be dragged (`Editor.isOverMovable`).
 - Dragging the charge turns it around its atom and keeps that as `Atom.chargeAngle` (degrees, molfile coordinates, saved in `.chemkova` files, which older readers ignore).
 - A charge right under the pointer wins over its atom, but the extra room around it, which makes the small sign easy to grab, counts only away from atoms.
 - Signs are drawn as lines, not glyphs, so every export draws them alike. ACS settings don't size them, so they follow ChemDraw's look.

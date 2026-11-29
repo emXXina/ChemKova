@@ -135,16 +135,18 @@ final class Editor {
     _PressKind.item || null => _hoveredSelectionPart,
   };
 
-  /// Whether a text or arrow is under the pointer, or being dragged, so the
-  /// pointer can show that dragging moves it.
+  /// Whether a text, arrow or charge is under the pointer, or being dragged,
+  /// so the pointer can show that dragging moves it.
   bool get isOverMovable {
     final gesture = _gesture;
-    if (gesture != null && gesture.current != null) {
+    if (gesture != null && gesture.isDragging) {
       return gesture.kind == _PressKind.item &&
           (gesture.textId != null ||
+              gesture.chargeAtomId != null ||
               (gesture.arrowId != null && gesture.arrowEnd == null));
     }
     return _hoveredTextId != null ||
+        _hoveredChargeAtomId != null ||
         (_hoveredArrowId != null && _hoveredArrowEnd == null);
   }
 

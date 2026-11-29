@@ -266,6 +266,7 @@ void main() {
 
       expect(editor.drawing.whereType<ChargeHighlightOp>(), hasLength(1));
       expect(editor.drawing.whereType<HoverLabelOp>(), isEmpty);
+      expect(editor.isOverMovable, isTrue);
     });
 
     test('dragging a charge turns it around its atom in one step', () {
@@ -277,6 +278,7 @@ void main() {
         ..press(from)
         ..move(below);
       expect(editor.isDragging, isTrue);
+      expect(editor.isOverMovable, isTrue);
       expect(chargeCentre().y, greaterThan(0));
       editor.release(below);
 
