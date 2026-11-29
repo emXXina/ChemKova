@@ -19,6 +19,7 @@ final class Settings {
     this.circledCharges = false,
     this.templatesSide = PanelSide.right,
     this.closedTemplateSections = const {},
+    this.closedFontWarning,
   });
 
   /// ChemKova normally closes without asking, because it reopens with the
@@ -43,12 +44,17 @@ final class Settings {
   /// The sections of the Templates panel shown closed, such as "rings".
   final Set<String> closedTemplateSections;
 
+  /// The widths measured for the label font whose warning was closed, so the
+  /// warning comes back once the fonts change (`lib/src/ui/label_font.dart`).
+  final String? closedFontWarning;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
     bool? circledCharges,
     PanelSide? templatesSide,
     Set<String>? closedTemplateSections,
+    String? closedFontWarning,
   }) => Settings(
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
@@ -58,6 +64,7 @@ final class Settings {
     templatesSide: templatesSide ?? this.templatesSide,
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
+    closedFontWarning: closedFontWarning ?? this.closedFontWarning,
   );
 
   @override
@@ -69,7 +76,8 @@ final class Settings {
       other.circledCharges == circledCharges &&
       other.templatesSide == templatesSide &&
       other.closedTemplateSections.length == closedTemplateSections.length &&
-      other.closedTemplateSections.containsAll(closedTemplateSections);
+      other.closedTemplateSections.containsAll(closedTemplateSections) &&
+      other.closedFontWarning == closedFontWarning;
 
   @override
   int get hashCode => Object.hash(
@@ -78,6 +86,7 @@ final class Settings {
     circledCharges,
     templatesSide,
     Object.hashAllUnordered(closedTemplateSections),
+    closedFontWarning,
   );
 
   String encode() => jsonEncode({
@@ -88,6 +97,7 @@ final class Settings {
     'circledCharges': circledCharges,
     'templatesSide': templatesSide.name,
     'closedTemplateSections': closedTemplateSections.toList(),
+    'closedFontWarning': ?closedFontWarning,
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -136,6 +146,10 @@ final class Settings {
       closedTemplateSections: switch (document['closedTemplateSections']) {
         final List<Object?> names => names.whereType<String>().toSet(),
         _ => defaults.closedTemplateSections,
+      },
+      closedFontWarning: switch (document['closedFontWarning']) {
+        final String fingerprint => fingerprint,
+        _ => defaults.closedFontWarning,
       },
     );
   }

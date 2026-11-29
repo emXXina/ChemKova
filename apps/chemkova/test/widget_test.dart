@@ -17,6 +17,7 @@ import 'package:chemkova/src/ui/settings_store.dart';
 import 'package:chemkova/src/ui/clipboard_image.dart';
 import 'package:chemkova/src/ui/copyable_area.dart';
 import 'package:chemkova/src/ui/drawing_canvas.dart';
+import 'package:chemkova/src/ui/label_font.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
 import 'package:chemkova/src/ui/window_title.dart';
@@ -224,6 +225,86 @@ void main() {
     settings.settings = const Settings();
     await openExportAs();
     expect(white(), isFalse);
+  });
+
+  group('the label font warning', () {
+    const warning = LabelFontWarning(
+      message: 'Arial isn\'t installed.',
+      fingerprint: '80.0,80.0',
+    );
+
+    testWidgets('shows below the canvas, even with warnings turned off', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ChemKovaApp(
+          session: Session(
+            history: [Document()],
+            historyIndex: 0,
+            savedIndex: null,
+            path: null,
+            importedFrom: null,
+            baseName: 'Untitled',
+            warningDisplay: WarningDisplay.off,
+          ),
+          settingsStore: MemorySettingsStore(),
+          labelFontWarning: warning,
+        ),
+      );
+      expect(find.text('Warnings are deactivated.'), findsOneWidget);
+      expect(find.text(warning.message), findsOneWidget);
+    });
+
+    testWidgets('stays closed until the fonts change', (tester) async {
+      final settings = MemorySettingsStore();
+      await tester.pumpWidget(
+        ChemKovaApp(settingsStore: settings, labelFontWarning: warning),
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text(warning.message), findsNothing);
+      expect(settings.settings.closedFontWarning, warning.fingerprint);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        ChemKovaApp(
+          settings: settings.settings,
+          settingsStore: settings,
+          labelFontWarning: warning,
+        ),
+      );
+      expect(find.text(warning.message), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        ChemKovaApp(
+          settings: settings.settings,
+          settingsStore: settings,
+          labelFontWarning: const LabelFontWarning(
+            message: 'Arial isn\'t installed.',
+            fingerprint: '90.0,90.0',
+          ),
+        ),
+      );
+      expect(find.text(warning.message), findsOneWidget);
+    });
+
+    testWidgets('shows in Export As even when closed', (tester) async {
+      final settings = Settings(closedFontWarning: warning.fingerprint);
+      await tester.pumpWidget(
+        ChemKovaApp(
+          settings: settings,
+          settingsStore: MemorySettingsStore(settings),
+          labelFontWarning: warning,
+        ),
+      );
+      expect(find.text(warning.message), findsNothing);
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+      expect(find.text(warning.message), findsOneWidget);
+    });
   });
 
   testWidgets('Export As shows that there is more in a small window', (

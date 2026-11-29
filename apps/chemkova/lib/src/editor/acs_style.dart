@@ -10,5 +10,8 @@ abstract final class AcsStyle {
   static const hashSpacing = 2.5;
   static const marginWidth = 1.6;
   static const fontFamily = 'Arial';
+
+  /// Fonts with Arial's widths, for systems without it, such as Linux.
+  static const fontFamilyFallback = ['Liberation Sans', 'Arimo'];
   static const fontSize = 10.0;
 }

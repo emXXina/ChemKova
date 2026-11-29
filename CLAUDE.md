@@ -722,7 +722,7 @@ The field works like the label field:
 
 - Shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`.
 - Read again when the File or Style menu or Export As opens, and on closing, so a change in one window counts in the others.
-- Among them: `circledCharges`, `closedTemplateSections`, `templatesSide` and `whiteExportBackground`. Whether warnings are shown is kept in the session instead.
+- Among them: `circledCharges`, `closedFontWarning`, `closedTemplateSections`, `templatesSide` and `whiteExportBackground`. Whether warnings are shown is kept in the session instead.
 
 ## Exports
 
@@ -744,6 +744,7 @@ The field works like the label field:
 - `ExportLayout` (`lib/src/editor/export_layout.dart`) picks what exports show and the box around it, for every image format.
 - **SVG:** draws the same drawing list as the screen, without highlights and warnings, in points. `writeSvg` (`lib/src/editor/svg_export.dart`) takes label widths from the UI (`DrawingPainter.spanWidth`), because only Flutter has font metrics; `drawing.dart` holds the label layout both use.
 - **PDF** (`lib/src/editor/pdf_export.dart`): one page cropped to the drawing, with labels in Helvetica, one of the fonts every PDF reader has, so no font is embedded. Helvetica is as wide as Arial, so the screen's measurements hold.
+- **Without Arial's widths:** labels ask for Arial, then Liberation Sans and Arimo (`AcsStyle.fontFamilyFallback`), which have its widths, then whatever the system offers. Flutter can't say which font it picked, so `checkLabelFont` (`lib/src/ui/label_font.dart`) measures common label characters at startup against Arial's widths, within 1.5%. If they differ, as on a Linux without Liberation Sans, PDF and SVG exports, and drawings opened elsewhere, may show gaps or overlaps around labels, so an orange bar below the canvas says so, with the commands that install Arial or Liberation Sans on the distribution `/etc/os-release` names (Arial only on Debian and Ubuntu, which package Microsoft's installer). It shows even with warnings turned off. Close keeps it away until the measured widths change (the `closedFontWarning` setting), and the same warning stays at the top of Export As.
 - **Copy image:** copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…), and as a CF_DIB bitmap of the same pixels (`lib/src/editor/dib_export.dart`), because Discord and other Chromium-based apps paste nothing else. The bitmap is always laid onto white and has no alpha, as most programs reading bitmaps drop it and would show black bonds on black. Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`). Linux has no EMF, so there the Linux runner puts an SVG (`writeSvg`) and the PNG on the clipboard instead (`linux/runner/clipboard_channel.cc`), and lets a clipboard manager keep them after ChemKova closes. The Dart side sends every format to both, and each runner takes what its system uses.
 
 ### Chemistry formats

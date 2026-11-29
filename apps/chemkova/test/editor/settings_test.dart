@@ -15,6 +15,7 @@ void main() {
       Settings(templatesSide: PanelSide.left),
       Settings(templatesSide: PanelSide.bottom),
       Settings(closedTemplateSections: {'rings'}),
+      Settings(closedFontWarning: '72.2,72.2'),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }
@@ -26,6 +27,7 @@ void main() {
     expect(const Settings().circledCharges, isFalse);
     expect(const Settings().templatesSide, PanelSide.right);
     expect(const Settings().closedTemplateSections, isEmpty);
+    expect(const Settings().closedFontWarning, isNull);
   });
 
   test('a missing or damaged setting keeps its default', () {
@@ -38,6 +40,7 @@ void main() {
         'circledCharges': ?value,
         'templatesSide': ?value,
         'closedTemplateSections': ?value,
+        'closedFontWarning': ?(value == 1 ? value : null),
       });
 
       expect(Settings.decode(text), const Settings());

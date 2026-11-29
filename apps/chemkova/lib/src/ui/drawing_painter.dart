@@ -294,6 +294,7 @@ class DrawingPainter extends CustomPainter {
       style: TextStyle(
         color: color,
         fontFamily: AcsStyle.fontFamily,
+        fontFamilyFallback: AcsStyle.fontFamilyFallback,
         fontSize: spanFontSize(span),
         fontWeight: span.bold ? FontWeight.bold : FontWeight.normal,
       ),

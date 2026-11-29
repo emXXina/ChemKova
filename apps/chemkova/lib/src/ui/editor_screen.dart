@@ -27,6 +27,7 @@ import '../editor/warnings.dart';
 import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
+import 'label_font.dart';
 import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
@@ -44,6 +45,7 @@ class EditorScreen extends StatefulWidget {
     this.settings = const Settings(),
     this.settingsError,
     this.settingsStore,
+    this.labelFontWarning,
   });
 
   /// The session to reopen, as ChemKova was when it was last closed.
@@ -64,6 +66,10 @@ class EditorScreen extends StatefulWidget {
 
   /// Keeps changed settings, or nothing without one, such as in tests.
   final SettingsStore? settingsStore;
+
+  /// Why labels may look different on other computers, or nothing when they
+  /// have Arial's widths, or in tests, whose font doesn't.
+  final LabelFontWarning? labelFontWarning;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -417,6 +423,17 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _setCircledCharges(bool circled) =>
       _changeSettings(_settings.copyWith(circledCharges: circled));
+
+  Future<void> _closeFontWarning() => _changeSettings(
+    _settings.copyWith(closedFontWarning: widget.labelFontWarning?.fingerprint),
+  );
+
+  /// Unless it was closed for the same fonts.
+  LabelFontWarning? get _shownFontWarning => switch (widget.labelFontWarning) {
+    final warning? when warning.fingerprint != _settings.closedFontWarning =>
+      warning,
+    _ => null,
+  };
 
   Future<void> _setTemplatesSide(PanelSide side) =>
       _changeSettings(_settings.copyWith(templatesSide: side));
@@ -873,6 +890,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (context) => _ExportDialog(
         warnings: [
+          ?widget.labelFontWarning?.message,
           for (final warning in _editor.exportWarnings) warning.message,
         ],
         footer: _ExportBackgroundToggle(
@@ -1149,13 +1167,16 @@ class _EditorScreenState extends State<EditorScreen> {
               Expanded(child: _canvasWithTemplates()),
               // A very short window has no room for it next to the menu.
               if (_sessionError case final error?) _SessionErrorBar(error),
-              if (constraints.maxHeight >= _minimumHeightForWarnings)
+              if (constraints.maxHeight >= _minimumHeightForWarnings) ...[
+                if (_shownFontWarning case final warning?)
+                  _FontWarningBar(warning.message, onClosed: _closeFontWarning),
                 _WarningPanel(
                   warnings: _editor.warnings,
                   display: _warningDisplay,
                   onDisplayChanged: _setWarningDisplay,
                   onLinkOpened: _openLink,
                 ),
+              ],
             ],
           ),
         ),
@@ -1378,8 +1399,9 @@ class _ExportDialog extends StatefulWidget {
     required this.children,
   });
 
-  /// How SMILES or molfile exports will differ from the drawing, above the
-  /// options, so it's read before choosing one.
+  /// How exports will differ from the drawing, such as SMILES leaving out a
+  /// wedge or PDFs spacing labels for another font, above the options, so
+  /// it's read before choosing one.
   final List<String> warnings;
 
   /// Below the options, outside their scroll area, so it's always in view.
@@ -2180,6 +2202,52 @@ class _SessionErrorBar extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Below the canvas, in the warnings' orange, as it's about how labels may
+/// look elsewhere. Shown even with warnings turned off, which are about
+/// mistakes in the drawing, and closed with its button until the fonts
+/// change.
+class _FontWarningBar extends StatelessWidget {
+  const _FontWarningBar(this.message, {required this.onClosed});
+
+  final String message;
+  final VoidCallback onClosed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: warningBackground,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: CopyableArea(
+                      child: Text(
+                        message,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: Color(0xFF222222),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton(onPressed: onClosed, child: const Text('Close')),
+              ],
             ),
           ),
         ],

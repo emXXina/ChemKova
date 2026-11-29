@@ -98,6 +98,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     inherit: false,
     color: Colors.black,
     fontFamily: AcsStyle.fontFamily,
+    fontFamilyFallback: AcsStyle.fontFamilyFallback,
     fontSize: AcsStyle.fontSize * _pixelsPerPoint,
     height: 1,
     letterSpacing: 0,
@@ -1293,6 +1294,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final style = _labelStyle.copyWith(color: Colors.transparent);
     final strut = StrutStyle(
       fontFamily: AcsStyle.fontFamily,
+      fontFamilyFallback: AcsStyle.fontFamilyFallback,
       fontSize: style.fontSize,
       height: TextLayout.lineHeight / AcsStyle.fontSize,
       leadingDistribution: TextLeadingDistribution.proportional,

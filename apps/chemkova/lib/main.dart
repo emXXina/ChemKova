@@ -9,6 +9,7 @@ import 'src/editor/session.dart';
 import 'src/editor/settings.dart';
 import 'src/ui/app_folder.dart';
 import 'src/ui/editor_screen.dart';
+import 'src/ui/label_font.dart';
 import 'src/ui/session_store.dart';
 import 'src/ui/settings_store.dart';
 import 'src/ui/theme.dart';
@@ -48,6 +49,7 @@ Future<void> main() async {
       settings: settings,
       settingsError: settingsError,
       settingsStore: settingsStore,
+      labelFontWarning: checkLabelFont(),
     ),
   );
 }
@@ -61,6 +63,7 @@ class ChemKovaApp extends StatelessWidget {
     this.settings = const Settings(),
     this.settingsError,
     this.settingsStore,
+    this.labelFontWarning,
   });
 
   final Session? session;
@@ -69,6 +72,7 @@ class ChemKovaApp extends StatelessWidget {
   final Settings settings;
   final String? settingsError;
   final SettingsStore? settingsStore;
+  final LabelFontWarning? labelFontWarning;
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +97,7 @@ class ChemKovaApp extends StatelessWidget {
         settings: settings,
         settingsError: settingsError,
         settingsStore: settingsStore,
+        labelFontWarning: labelFontWarning,
       ),
     );
   }
