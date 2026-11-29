@@ -78,7 +78,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] Windows installer
 - [ ] Machine-wide default for Ask About Unsaved Changes When Closing (registry under `HKEY_LOCAL_MACHINE\Software\ChemKova`), so IT can turn it on for lab PCs that wipe the user's profile, and with it the per-user setting, at logout
 - [ ] Review the licenses of the third-party libraries in Flutter's engine before the first release
-- [ ] Choose a license for ChemKova
 
 ### Website
 
@@ -146,6 +145,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 28 November 2026
 
+- [x] ChemKova is licensed under GPL-3.0-or-later, with a `LICENSE` file and an SPDX header in every source file
 - [x] The ⟵|⟶ button beside Double in the bond's popup switches the side of a double bond's second line, which then stays there; a double bond shared by fused rings, as in naphthalene, can be drawn inside either ring
 - [x] Double bonds in a ring draw their second line inside it even with substituents on both atoms, as in hexafluorobenzene
 - [x] Hydrogens go below the symbol when bonds leave no room beside it, such as NH in the middle of a chain, or above when the bonds go down
@@ -241,7 +241,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Warn about too few bonds as well as too many, such as CH₂ typed on a chain end
 - [x] Warning bar at the bottom: the first or all warnings, or "Warnings are deactivated." (no orange highlights); also View → Show Warnings
 - [x] Hovering over a highlighted atom or bond shows its warnings below it
-- [x] Warnings in the panel can be selected and copied
+- [x] Text that's there to be read can be selected and copied: warnings, Export As, dialogs, error messages and the session error bar
+- [x] Export As shows the warnings about SMILES and molfiles differing from the drawing at its top
 - [x] Free text as an atom label, such as COOH or R, kept as typed with a warning that it isn't an element
 - [x] `tool/check.ps1`: runs analyze, test and the app, and logs the output for Claude
 - [x] File menu: open and save ChemKova drawings (`.chemkova`), open molfiles, export molfiles via Export As (Ctrl+E), with optional shortcuts

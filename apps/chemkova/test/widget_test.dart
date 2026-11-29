@@ -15,6 +15,7 @@ import 'package:chemkova/src/editor/warnings.dart';
 import 'package:chemkova/src/ui/session_store.dart';
 import 'package:chemkova/src/ui/settings_store.dart';
 import 'package:chemkova/src/ui/clipboard_image.dart';
+import 'package:chemkova/src/ui/copyable_area.dart';
 import 'package:chemkova/src/ui/drawing_canvas.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
@@ -300,6 +301,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Export As…'));
       await tester.pumpAndSettle();
+      // Warnings at the top can push it out of view in the test's window.
+      await tester.ensureVisible(find.text(smilesOption));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(smilesOption));
       await tester.pumpAndSettle();
     }
@@ -422,6 +426,59 @@ void main() {
 
       expect(copied, writeSmiles(editor.molecule));
       expect(copied, isNot(contains('COR')));
+    });
+
+    testWidgets('Export As shows how exports differ from the drawing', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      editor.setAtomLabel(1, 'COR');
+      await tester.pump();
+
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+
+      final warning = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.textContaining('"COR" isn\'t an element'),
+      );
+      expect(warning, findsOneWidget);
+      // Like all of Export As, so it can be copied.
+      expect(
+        find.ancestor(of: warning, matching: find.byType(CopyableArea)),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: find.text(smilesOption),
+          matching: find.byType(CopyableArea),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Export As shows no warnings for a plain drawing', (
+      tester,
+    ) async {
+      await drawEthane(tester);
+
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.textContaining('SMILES and molfile exports'),
+        ),
+        findsNothing,
+      );
     });
   });
 
@@ -633,6 +690,19 @@ void main() {
       await tester.tap(find.text('Turn on'));
       await tester.pumpAndSettle();
       expect(message, findsOneWidget);
+    });
+
+    testWidgets('warnings can be selected for copying', (tester) async {
+      final atom = await placeAtom(tester);
+      await setLabel(tester, atom, 'CH2');
+
+      expect(
+        find.ancestor(
+          of: find.textContaining('but normally forms 4'),
+          matching: find.byType(SelectionArea),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a single warning too long for its line can be shown whole', (

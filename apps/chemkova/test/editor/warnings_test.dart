@@ -120,7 +120,10 @@ void main() {
   });
 
   test('finds nothing wrong with a formula or a link in a chain', () {
-    expect(findWarnings(withEnd(Atom(carbon.element, alias: 'CH2OH'))), isEmpty);
+    expect(
+      findWarnings(withEnd(Atom(carbon.element, alias: 'CH2OH'))),
+      isEmpty,
+    );
     final link = Molecule(
       atoms: {
         0: carbon,
@@ -164,6 +167,24 @@ void main() {
     );
   });
 
+  test('marks the warnings about exports differing from the drawing', () {
+    final element = carbon.element;
+    bool aboutExports(Molecule molecule) =>
+        findWarnings(molecule).single.aboutExports;
+
+    expect(aboutExports(withEnd(Atom(element, alias: 'COR'))), isTrue);
+    expect(aboutExports(withEnd(Atom(element, alias: 'CO2'))), isTrue);
+    expect(aboutExports(withEnd(Atom(element, explicitHydrogens: 2))), isFalse);
+    final overloaded = Molecule(
+      atoms: {
+        0: Atom(element, alias: 'OMe'),
+        1: Atom(element, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1, order: BondOrder.double)},
+    );
+    expect(aboutExports(overloaded), isFalse);
+  });
+
   test('finds nothing wrong with ordinary atoms', () {
     expect(findWarnings(withEnd(carbon)), isEmpty);
   });
@@ -198,6 +219,7 @@ void main() {
 
       expect(warning.atomId, 0);
       expect(warning.bondIds, [0]);
+      expect(warning.aboutExports, isTrue);
       expect(
         warning.message,
         'SMILES leaves out the hash at C: two of its neighbouring groups are '

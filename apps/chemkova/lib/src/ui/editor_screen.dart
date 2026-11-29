@@ -30,6 +30,7 @@ import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
 import 'template_panel.dart';
+import 'copyable_area.dart';
 import 'theme.dart';
 import 'window_title.dart';
 
@@ -151,15 +152,13 @@ class _EditorScreenState extends State<EditorScreen> {
     _backspaceShortcut,
   };
 
-  /// Selected warning text in the panel counts too, so Ctrl+C copies it
+  /// Selected text, such as a warning, counts too, so Ctrl+C copies it
   /// rather than the drawing.
-  bool get _isTyping {
-    final focus = FocusManager.instance.primaryFocus;
-    return focus == _warningTextFocus ||
-        focus?.context?.findAncestorWidgetOfExactType<EditableText>() != null;
-  }
-
-  final _warningTextFocus = FocusNode(debugLabel: 'Warning text');
+  static bool get _isTyping =>
+      CopyableArea.holdsFocus ||
+      FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>() !=
+          null;
 
   @override
   void initState() {
@@ -179,7 +178,6 @@ class _EditorScreenState extends State<EditorScreen> {
     _lifecycle.dispose();
     _sessionTimer?.cancel();
     _ringDragOverCanvas.dispose();
-    _warningTextFocus.dispose();
     super.dispose();
   }
 
@@ -365,8 +363,8 @@ class _EditorScreenState extends State<EditorScreen> {
     return showDialog<_UnsavedChoice>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
+        title: CopyableArea(child: Text(title)),
+        content: CopyableArea(child: Text(message)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, _UnsavedChoice.cancel),
@@ -824,6 +822,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final export = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) => _ExportDialog(
+        warnings: [
+          for (final warning in _editor.exportWarnings) warning.message,
+        ],
         footer: _ExportBackgroundToggle(
           white: _settings.whiteExportBackground,
           onChanged: _setWhiteExportBackground,
@@ -1029,7 +1030,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: CopyableArea(child: Text(message))));
   }
 
   @override
@@ -1076,7 +1077,6 @@ class _EditorScreenState extends State<EditorScreen> {
                   display: _warningDisplay,
                   onDisplayChanged: _setWarningDisplay,
                   onLinkOpened: _openLink,
-                  selectionFocus: _warningTextFocus,
                 ),
             ],
           ),
@@ -1282,7 +1282,15 @@ enum _UnsavedChoice { save, discard, cancel }
 /// don't fit, the bottom edge fades out with a ⌄ button on it until the end
 /// is reached, so it's clear that there's more; the button scrolls down.
 class _ExportDialog extends StatefulWidget {
-  const _ExportDialog({required this.footer, required this.children});
+  const _ExportDialog({
+    required this.warnings,
+    required this.footer,
+    required this.children,
+  });
+
+  /// How SMILES or molfile exports will differ from the drawing, above the
+  /// options, so it's read before choosing one.
+  final List<String> warnings;
 
   /// Below the options, outside their scroll area, so it's always in view.
   final Widget footer;
@@ -1340,106 +1348,113 @@ class _ExportDialogState extends State<_ExportDialog> {
       alignment: Alignment.topCenter,
       insetPadding: const EdgeInsets.fromLTRB(40, 96, 40, 24),
       clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-            child: Text('Export As', style: theme.textTheme.headlineSmall),
-          ),
-          Flexible(
-            // Metrics notifications come when opening details changes how
-            // much there is, scroll notifications when the user scrolls.
-            child: NotificationListener<Notification>(
-              onNotification: (notification) {
-                if (notification is ScrollNotification ||
-                    notification is ScrollMetricsNotification) {
-                  _update();
-                }
-                return false;
-              },
-              // The usual scrollbar, shown while scrolling or hovering, on
-              // every platform; Flutter only adds one by itself on desktops,
-              // and that one is turned off, or there would be two.
-              child: ScrollbarTheme(
-                // Kept off the dialog's rounded bottom corner.
-                data: ScrollbarTheme.of(context)
-                    .copyWith(mainAxisMargin: _scrollbarMargin),
-                child: Scrollbar(
-                  controller: _scroll,
-                  child: ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(context)
-                        .copyWith(scrollbars: false),
-                    child: Stack(
-                      children: [
-                        ShaderMask(
-                          blendMode: BlendMode.dstIn,
-                          shaderCallback: (bounds) => LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.black,
-                              _moreBelow ? Colors.transparent : Colors.black,
-                            ],
-                            stops: [
-                              bounds.height > _fadeHeight
-                                  ? 1 - _fadeHeight / bounds.height
-                                  : 0.0,
-                              1,
-                            ],
-                          ).createShader(bounds),
-                          child: SingleChildScrollView(
-                            controller: _scroll,
-                            padding: const EdgeInsets.fromLTRB(0, 12, 0, 8),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: widget.children,
+      child: CopyableArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+              child: Text('Export As', style: theme.textTheme.headlineSmall),
+            ),
+            Flexible(
+              // Metrics notifications come when opening details changes how
+              // much there is, scroll notifications when the user scrolls.
+              child: NotificationListener<Notification>(
+                onNotification: (notification) {
+                  if (notification is ScrollNotification ||
+                      notification is ScrollMetricsNotification) {
+                    _update();
+                  }
+                  return false;
+                },
+                // The usual scrollbar, shown while scrolling or hovering, on
+                // every platform; Flutter only adds one by itself on desktops,
+                // and that one is turned off, or there would be two.
+                child: ScrollbarTheme(
+                  // Kept off the dialog's rounded bottom corner.
+                  data: ScrollbarTheme.of(context)
+                      .copyWith(mainAxisMargin: _scrollbarMargin),
+                  child: Scrollbar(
+                    controller: _scroll,
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context)
+                          .copyWith(scrollbars: false),
+                      child: Stack(
+                        children: [
+                          ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (bounds) => LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.black,
+                                _moreBelow ? Colors.transparent : Colors.black,
+                              ],
+                              stops: [
+                                bounds.height > _fadeHeight
+                                    ? 1 - _fadeHeight / bounds.height
+                                    : 0.0,
+                                1,
+                              ],
+                            ).createShader(bounds),
+                            child: SingleChildScrollView(
+                              controller: _scroll,
+                              padding: const EdgeInsets.fromLTRB(0, 12, 0, 8),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (widget.warnings.isNotEmpty)
+                                    _ExportWarnings(widget.warnings),
+                                  ...widget.children,
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          // Room for its shadow.
-                          bottom: 8,
-                          child: Center(
-                            child: AnimatedOpacity(
-                              opacity: _moreBelow ? 1 : 0,
-                              duration: _scrollDuration,
-                              child: IgnorePointer(
-                                ignoring: !_moreBelow,
-                                // An icon alone, as an exception to naming
-                                // everything in text: it only scrolls, and
-                                // everyone knows it. A step lighter than the
-                                // dialog and raised, so it floats above the
-                                // list and doesn't look like an option.
-                                child: IconButton(
-                                  onPressed: _scrollDown,
-                                  tooltip: 'Scroll down',
-                                  visualDensity: VisualDensity.compact,
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: colors.surfaceContainerLow,
-                                    foregroundColor: colors.primary,
-                                    elevation: 3,
-                                    shadowColor: colors.shadow,
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            // Room for its shadow.
+                            bottom: 8,
+                            child: Center(
+                              child: AnimatedOpacity(
+                                opacity: _moreBelow ? 1 : 0,
+                                duration: _scrollDuration,
+                                child: IgnorePointer(
+                                  ignoring: !_moreBelow,
+                                  // An icon alone, as an exception to naming
+                                  // everything in text: it only scrolls, and
+                                  // everyone knows it. A step lighter than the
+                                  // dialog and raised, so it floats above the
+                                  // list and doesn't look like an option.
+                                  child: IconButton(
+                                    onPressed: _scrollDown,
+                                    tooltip: 'Scroll down',
+                                    visualDensity: VisualDensity.compact,
+                                    style: IconButton.styleFrom(
+                                      backgroundColor:
+                                          colors.surfaceContainerLow,
+                                      foregroundColor: colors.primary,
+                                      elevation: 3,
+                                      shadowColor: colors.shadow,
+                                    ),
+                                    icon: const Icon(Icons.keyboard_arrow_down),
                                   ),
-                                  icon: const Icon(Icons.keyboard_arrow_down),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          widget.footer,
-        ],
+            widget.footer,
+          ],
+        ),
       ),
     );
   }
@@ -1453,6 +1468,47 @@ double _exportRowWidth(BuildContext context) {
   const dialogMargins = 112.0;
   final available = MediaQuery.sizeOf(context).width - dialogMargins;
   return available < width ? available : width;
+}
+
+/// In the warnings' orange, as they're the warnings below the canvas that
+/// concern exports.
+class _ExportWarnings extends StatelessWidget {
+  const _ExportWarnings(this.messages);
+
+  final List<String> messages;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: _exportRowWidth(context),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        child: Material(
+          color: warningBackground,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final message in messages)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      message,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF222222),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Chooses between a transparent and a white background for image exports,
@@ -1818,13 +1874,7 @@ class _WarningPanel extends StatelessWidget {
     required this.onLinkOpened,
     required this.display,
     required this.onDisplayChanged,
-    required this.selectionFocus,
   });
-
-  /// Held while warning text is selected for copying, and given up on a
-  /// click elsewhere, which clears the selection, so the drawing's keys
-  /// work again.
-  final FocusNode selectionFocus;
 
   final List<AtomWarning> warnings;
   final WarningDisplay display;
@@ -1847,13 +1897,7 @@ class _WarningPanel extends StatelessWidget {
       color: off ? _offBackground : warningBackground,
       child: DefaultTextStyle(
         style: const TextStyle(fontSize: 13, color: _textColor),
-        child: TapRegion(
-          onTapOutside: (_) => selectionFocus.unfocus(),
-          child: SelectionArea(
-            focusNode: selectionFocus,
-            child: _content(off, full),
-          ),
-        ),
+        child: CopyableArea(child: _content(off, full)),
       ),
     );
   }
@@ -2034,15 +2078,17 @@ class _SessionErrorBar extends StatelessWidget {
           const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Text(
-              'ChemKova can\'t save the current session, so unsaved changes '
-              'will be lost on closing the window or during a crash. Save '
-              'your changes regularly to be safe. '
-              '(Reason given by $_system: $reason)',
-              style: const TextStyle(
-                fontSize: 13,
-                color: Colors.red,
-                fontWeight: FontWeight.w600,
+            child: CopyableArea(
+              child: Text(
+                'ChemKova can\'t save the current session, so unsaved changes '
+                'will be lost on closing the window or during a crash. Save '
+                'your changes regularly to be safe. '
+                '(Reason given by $_system: $reason)',
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.red,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),

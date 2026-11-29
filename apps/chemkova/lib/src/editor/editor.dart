@@ -658,6 +658,13 @@ final class Editor {
   /// Includes problems caused by the bond being drawn, matching [drawing].
   List<AtomWarning> get warnings => findWarnings(_pendingDocument().molecule);
 
+  /// The warnings about SMILES or molfile exports differing from the
+  /// drawing, for Export As, even while warnings are off.
+  List<AtomWarning> get exportWarnings => [
+    for (final warning in findWarnings(_molecule))
+      if (warning.aboutExports) warning,
+  ];
+
   /// The warnings whose highlight is under the pointer, the atom's own or
   /// those that highlight the bond, with the atom's position or the bond's
   /// middle on the page. Null when there are none, while warnings are off

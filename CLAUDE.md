@@ -26,6 +26,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the ⌄ button that scrolls a list down,
   - the ⟵|⟶ button beside Double in the bond's popup, which switches the side of a double bond's second line,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
+- **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
 - **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
@@ -360,7 +361,7 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 
 - It shows the first warning on one line, with Show all when there are more or when it's too long for the line.
 - The full list wraps long warnings.
-- Its text can be selected and copied, with Ctrl+C or the right-click menu (a `SelectionArea`); its buttons and link are left out of the selection. While it holds the selection, the drawing's keys are paused as while typing (`EditorScreen._isTyping`), and a click elsewhere gives it up.
+- Its text can be selected and copied, with Ctrl+C or the right-click menu (`CopyableArea`); its buttons and link are left out of the selection. While it holds the selection, the drawing's keys are paused as while typing (`EditorScreen._isTyping`), and a click elsewhere gives it up.
 - "Warnings are deactivated." is in orange (`warningText`), like the warnings.
 
 ### On hover
@@ -649,6 +650,8 @@ The field works like the label field:
 ### The Export As popup
 
 - File → Export As (Ctrl+E) chooses the format before the file dialog opens, so the dialog never asks for a file type.
+- Warnings about SMILES or molfile exports differing from the drawing, such as free text written as its element, a link's missing bond filled with hydrogen, or wedges SMILES leaves out (`AtomWarning.aboutExports`, `Editor.exportWarnings`), show at the top of it in a light orange card, even while warnings are off, as they're about what the file holds.
+- All its text, the warnings, the options' titles and their details, can be selected and copied.
 - Exports are grouped by where they go, such as For documents and slides or For chemistry programs and code.
 - Each option is a tonal button whose title starts with what it does, such as "Copy SMILES", with "…" when a file dialog follows, as in "Save molfile…". "Save" is on purpose, because users expect it for files and the Export As title already says it's an export.
 - Each option's ⓘ button shows a line below it that says exactly what it makes, such as EMF and a 300 dpi PNG, for technical users. It opens on click, not hover, so it works with touch.

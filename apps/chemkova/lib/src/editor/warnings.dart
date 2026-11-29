@@ -12,6 +12,7 @@ final class AtomWarning {
     this.message, {
     this.bondIds = const [],
     this.link,
+    this.aboutExports = false,
   });
 
   final int atomId;
@@ -23,6 +24,10 @@ final class AtomWarning {
   /// The wedges and hashes the warning is about, which are highlighted
   /// instead of the atom.
   final List<int> bondIds;
+
+  /// Whether SMILES or molfile exports differ from the drawing because of
+  /// it, such as free text written as its element, so Export As shows it.
+  final bool aboutExports;
 }
 
 final class WarningLink {
@@ -58,8 +63,8 @@ List<AtomWarning> findWarnings(Molecule molecule) {
   final ignoredCentres = analyzeStereo(expanded).ignoredCentres;
   return [
     for (final atomId in molecule.atoms.keys) ...[
-      if (_message(molecule, atomId) case final message?)
-        AtomWarning(atomId, message),
+      if (_message(molecule, atomId) case (final message, :final aboutExports)?)
+        AtomWarning(atomId, message, aboutExports: aboutExports),
       if (ignoredCentres[atomId] case final problem?)
         _stereoWarning(expanded, atomId, problem),
     ],
@@ -117,6 +122,7 @@ AtomWarning _stereoWarning(
     link: problem == StereoProblem.contradictoryMarks
         ? iupacStereoDrawingLink
         : null,
+    aboutExports: true,
   );
 }
 
@@ -154,7 +160,7 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
       '${bond.stereo.name} to turn it around.';
 }
 
-String? _message(Molecule molecule, int atomId) {
+(String, {bool aboutExports})? _message(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   final symbol = atom.element.symbol;
   final used = molecule.usedValence(atomId);
@@ -162,23 +168,34 @@ String? _message(Molecule molecule, int atomId) {
     final typed = withCharge(alias, atom.charge);
     final group = findAbbreviation(alias, charge: atom.charge);
     if (group == null) {
-      return '"$typed" isn\'t an element or a group ChemKova knows, so '
-          'SMILES and molfile exports write it as $symbol.';
+      return (
+        '"$typed" isn\'t an element or a group ChemKova knows, so '
+            'SMILES and molfile exports write it as $symbol.',
+        aboutExports: true,
+      );
     }
     final bonds = molecule.bondOrderSum(atomId);
     if (bonds > group.bonds) {
-      return '$typed has ${_bonds(bonds)}, but can form only '
-          '${_bonds(group.bonds)}.';
+      return (
+        '$typed has ${_bonds(bonds)}, but can form only '
+            '${_bonds(group.bonds)}.',
+        aboutExports: false,
+      );
     }
     // A link in a chain, such as CO2, passes one bond on to its last atom,
     // which a double bond can't share.
     final count = molecule.bondIdsOf(atomId).length;
-    if (bonds > count) return '$typed can only form single bonds.';
+    if (bonds > count) {
+      return ('$typed can only form single bonds.', aboutExports: false);
+    }
     if (count < group.bonds) {
       final missing = group.bonds - count;
-      return '$typed has ${_bonds(count)}, but forms ${_bonds(group.bonds)}, '
-          'so SMILES and molfile exports fill the missing '
-          '${missing == 1 ? 'bond with a hydrogen' : 'bonds with hydrogens'}.';
+      return (
+        '$typed has ${_bonds(count)}, but forms ${_bonds(group.bonds)}, '
+            'so SMILES and molfile exports fill the missing '
+            '${missing == 1 ? 'bond with a hydrogen' : 'bonds with hydrogens'}.',
+        aboutExports: true,
+      );
     }
     return null;
   }
@@ -193,12 +210,17 @@ String? _message(Molecule molecule, int atomId) {
       '$symbol with a charge of ${charge.abs()}${charge > 0 ? '+' : '−'}',
   };
   if (molecule.hasValenceProblem(atomId)) {
-    return '$subject has ${_bonds(used)}, but can form at most '
-        '${valences.last}.';
+    return (
+      '$subject has ${_bonds(used)}, but can form at most ${valences.last}.',
+      aboutExports: false,
+    );
   }
   if (molecule.hasUnfilledValence(atomId)) {
-    return '$subject has ${_bonds(used)}, but normally forms '
-        '${_listOf(valences)}.';
+    return (
+      '$subject has ${_bonds(used)}, but normally forms '
+          '${_listOf(valences)}.',
+      aboutExports: false,
+    );
   }
   return null;
 }
