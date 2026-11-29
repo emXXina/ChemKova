@@ -32,6 +32,13 @@ void main() {
     expect(marked(typed('CH2Cl2, 12 h')), 'CH_2Cl_2, 12 h');
   });
 
+  test('raises the numbers of R groups', () {
+    expect(marked(typed('R1 = Me')), 'R^1 = Me');
+    expect(marked(typed('R12, R2 = H')), 'R^1^2, R^2 = H');
+    expect(marked(typed('CR3')), 'CR_3');
+    expect(marked(typed('PhR2')), 'PhR_2');
+  });
+
   test('leaves numbers that stand alone on the line', () {
     expect(marked(typed('1a')), '1a');
     expect(marked(typed('80 °C, 2.5 equiv')), '80 °C, 2.5 equiv');

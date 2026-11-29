@@ -10,13 +10,14 @@ final _labelPattern = RegExp(r'^([A-Z][a-z]?)(?:H(\d*))?$');
 final _hydrogensFirstPattern = RegExp(r'^H(\d*)([A-Z][a-z]?)$');
 
 /// Labels that name a group or an element, with each reading's name.
-/// Chemists drawing structures mean acetyl, propyl and tosyl far more often
-/// than actinium, praseodymium and tennessine, so typed exactly like this
+/// Chemists drawing structures mean acetyl, propyl, tosyl and aryl far more
+/// often than actinium, praseodymium, tennessine and argon, so typed exactly like this
 /// they're groups, and the atom's popup switches between the two.
 const ambiguousLabels = {
   'Ac': (group: 'Acetyl', element: 'Actinium'),
   'Pr': (group: 'Propyl', element: 'Praseodymium'),
   'Ts': (group: 'Tosyl', element: 'Tennessine'),
+  'Ar': (group: 'Aryl', element: 'Argon'),
 };
 
 /// Reads a typed atom label: an element symbol, optionally followed by its
@@ -24,7 +25,7 @@ const ambiguousLabels = {
 /// or "H2N". The first letter may be lower case.
 /// [hydrogens] is null when the label names none. Returns null for anything
 /// else, including "CO", whose capital O can't belong to the symbol, and
-/// Ac, Pr and Ts, which are groups.
+/// Ac, Pr, Ts and Ar, which are groups.
 ({ChemicalElement element, int? hydrogens})? parseAtomLabel(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty || ambiguousLabels.containsKey(trimmed)) return null;
@@ -133,9 +134,13 @@ int? chargeStart(String text) {
 /// of common elements such as Si or Cl, then with the fewest capitals, and
 /// then with its small letters as late as can be. So "co2me" is CO2Me rather
 /// than Co2Me, and "sime3" SiMe3 rather than SIMe3. Text with no reading
-/// stays as typed.
+/// stays as typed. Placeholders come first, so "r1" is R1 and "ar" Ar,
+/// read as aryl as "ac" is acetyl.
 String labelCase(String rest, int charge) {
   if (!_smallAfterFirst(rest) || !_isLetter(rest[0])) return rest;
+  if (placeholderSpellingIgnoringCase(rest) case final placeholder?) {
+    return placeholder;
+  }
   final capitalised = rest[0].toUpperCase() + rest.substring(1);
   if (parseAtomLabel(capitalised) case final label?
       when rest[0] != rest[0].toLowerCase() ||

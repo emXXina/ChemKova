@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
+import '../editor/legend.dart';
 import '../editor/pdf_export.dart';
 import '../editor/ring_template.dart';
 import '../editor/session.dart';
@@ -535,7 +536,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (!_isDrawingKey) return false;
-    if (_onElementKey(event.logicalKey)) return true;
+    if (_onElementKey(event)) return true;
     if (_chargeChange(event) case final change?) {
       if (_editor.changeHoveredCharge(change)) {
         setState(() {});
@@ -577,7 +578,7 @@ class _EditorScreenState extends State<EditorScreen> {
   bool _onPanKey(KeyEvent event, Point2 direction) {
     if (event is KeyDownEvent) {
       _panKey = null;
-      if (_onElementKey(event.logicalKey)) return true;
+      if (_onElementKey(event)) return true;
       _panKey = event.physicalKey;
     } else if (event.physicalKey != _panKey) {
       return true;
@@ -587,19 +588,20 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   /// Changes the selected atoms, or else the atom under the pointer, to the
-  /// element of [key]. A key typed right after another on the same atoms
-  /// makes a two-letter label of both instead, such as Br from B and R, in
-  /// the same undo step.
-  bool _onElementKey(LogicalKeyboardKey key) {
-    final previous = _elementKey;
-    _elementKey = null;
+  /// element of the event's key. A key typed right after another on the
+  /// same atoms makes one label of both instead, such as Br from B and R,
+  /// in the same undo step.
+  bool _onElementKey(KeyEvent event) {
+    final previous = _elementLabel;
+    _elementLabel = null;
     _elementKeyTimer?.cancel();
-    if (_elementKeyPairs[(previous, key)] case final label?
+    if (_combinedLabel(previous, event) case final label?
         when _editor.combineElement(label)) {
+      _rememberElementLabel(label);
       setState(() {});
       return true;
     }
-    final symbol = _elementKeys[key];
+    final symbol = _elementKeys[event.logicalKey];
     if (symbol == null) return false;
     // A selection wins over the atom under the pointer, which may be
     // outside it.
@@ -607,14 +609,37 @@ class _EditorScreenState extends State<EditorScreen> {
         !_editor.setHoveredElement(symbol)) {
       return false;
     }
-    _elementKey = key;
-    _elementKeyTimer = Timer(_elementKeyPause, () => _elementKey = null);
+    _rememberElementLabel(symbol);
     setState(() {});
     return true;
   }
 
-  /// The element key pressed last, until [_elementKeyPause] has passed.
-  LogicalKeyboardKey? _elementKey;
+  void _rememberElementLabel(String label) {
+    _elementLabel = label;
+    _elementKeyTimer = Timer(_elementKeyPause, () => _elementLabel = null);
+  }
+
+  /// The label [previous], set by an element key just before, makes with
+  /// the key of [event], if any: a pair of [_elementKeyPairs], or for R a
+  /// digit from 1 to 9 for R¹ to R⁹, which wins over the ring that digit
+  /// places, or an apostrophe for R′, and another for R″.
+  static String? _combinedLabel(String? previous, KeyEvent event) {
+    if (previous == null) return null;
+    if (_elementKeyPairs[(previous, event.logicalKey)] case final label?) {
+      return label;
+    }
+    if (previous == 'R') {
+      if (_digit(event) case final digit? when digit > 0) return 'R$digit';
+    }
+    if ((previous == 'R' || previous == "R'") && event.character == "'") {
+      return "$previous'";
+    }
+    return null;
+  }
+
+  /// The label the element key pressed last made, until [_elementKeyPause]
+  /// has passed.
+  String? _elementLabel;
   Timer? _elementKeyTimer;
 
   /// How long after an element key a second one still joins it.
@@ -657,13 +682,17 @@ class _EditorScreenState extends State<EditorScreen> {
   /// keyboard's layout, such as Shift+3 on French keyboards, or the digit
   /// key itself, or the number pad.
   static int? _ringSize(KeyEvent event) {
-    final key = event.logicalKey;
-    final size = switch (_digitKeys.indexOf(key)) {
-      -1 => int.tryParse(event.character ?? ''),
-      final index => index % 10,
-    };
+    final size = _digit(event);
     return size != null && size >= 3 && size <= 8 ? size : null;
   }
+
+  /// The digit whatever key types it on the keyboard's layout, or the digit
+  /// key itself, or the number pad.
+  static int? _digit(KeyEvent event) =>
+      switch (_digitKeys.indexOf(event.logicalKey)) {
+        -1 => int.tryParse(event.character ?? ''),
+        final index => index % 10,
+      };
 
   static final _digitKeys = [
     LogicalKeyboardKey.digit0,
@@ -912,10 +941,24 @@ class _EditorScreenState extends State<EditorScreen> {
                 'RDKit open. Groups such as OMe or CO2Me go in as their '
                 'atoms, which ChemDraw shows as the label; other free-text '
                 'labels go in as their element, shown with their text. '
+                'R groups go in as R# atoms, without their definitions. '
                 'Texts and arrows are left out.',
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),
+          if (_editor.legend.definitions.isNotEmpty)
+            _ExportOption(
+              icon: Icons.save_outlined,
+              title: 'Save molfile with R groups…',
+              details:
+                  'Saves a .mol file as an MDL RGfile: the structure with '
+                  'its R groups as R# atoms, followed by each one\'s '
+                  'definitions with their attachment points, which ChemDraw '
+                  'and ChemAxon Marvin open. RDKit can\'t read RGfiles, so '
+                  'use Save molfile… or Copy SMILES for it. X and Ar with '
+                  'definitions go in as R groups too.',
+              onPressed: () => Navigator.pop(context, _exportRGroupMolfile),
+            ),
         ],
       ),
     );
@@ -953,6 +996,16 @@ class _EditorScreenState extends State<EditorScreen> {
     await _write(
       path,
       format.write(_editor.document, widthOf: DrawingPainter.spanWidth),
+    );
+  }
+
+  Future<void> _exportRGroupMolfile() async {
+    final format = FileFormat.molfile;
+    final path = await _askForPath(format.label, format.extension, 'Export');
+    if (path == null) return;
+    await _write(
+      path,
+      writeRGroupMolfile(_editor.document, DrawingPainter.spanWidth),
     );
   }
 
@@ -1282,7 +1335,8 @@ const _redoAlternativeShortcut = SingleActivator(
 
 /// Pressed over an atom, with or without Shift, these change its element.
 /// Only elements with an obvious key are here. L is chlorine, as C is
-/// carbon; bromine and iron are two keys in [_elementKeyPairs].
+/// carbon; bromine and iron are two keys in [_elementKeyPairs]. R and X
+/// aren't elements, but placeholders for an R group and a halogen.
 final _elementKeys = {
   LogicalKeyboardKey.keyC: 'C',
   LogicalKeyboardKey.keyH: 'H',
@@ -1294,15 +1348,17 @@ final _elementKeys = {
   LogicalKeyboardKey.keyI: 'I',
   LogicalKeyboardKey.keyB: 'B',
   LogicalKeyboardKey.keyL: 'Cl',
+  LogicalKeyboardKey.keyR: 'R',
+  LogicalKeyboardKey.keyX: 'X',
 };
 
 /// The second key, typed right after the first of [_elementKeys], makes
 /// the label these name instead. OH is typed as a label would be, so it
 /// keeps its hydrogen however many bonds the oxygen has.
-final _elementKeyPairs = <(LogicalKeyboardKey?, LogicalKeyboardKey), String>{
-  (LogicalKeyboardKey.keyO, LogicalKeyboardKey.keyH): 'OH',
-  (LogicalKeyboardKey.keyB, LogicalKeyboardKey.keyR): 'Br',
-  (LogicalKeyboardKey.keyF, LogicalKeyboardKey.keyE): 'Fe',
+final _elementKeyPairs = <(String, LogicalKeyboardKey), String>{
+  ('O', LogicalKeyboardKey.keyH): 'OH',
+  ('B', LogicalKeyboardKey.keyR): 'Br',
+  ('F', LogicalKeyboardKey.keyE): 'Fe',
 };
 
 enum _UnsavedChoice { save, discard, cancel }

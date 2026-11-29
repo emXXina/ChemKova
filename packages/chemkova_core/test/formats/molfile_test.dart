@@ -148,8 +148,9 @@ void main() {
     });
 
     test('query atoms', () {
-      expectRejected(molfile(atoms: [atomLine('R#')]));
+      expectRejected(molfile(atoms: [atomLine('Q')]));
     });
+
 
     test('aromatic and query bond types', () {
       expectRejected(

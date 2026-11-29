@@ -5,7 +5,9 @@ import 'dart:convert';
 
 import '../abbreviations.dart';
 import '../chemical_element.dart';
+import '../drawn_bonds.dart';
 import '../molecule.dart';
+import '../placeholders.dart';
 
 /// Throws a [FormatException] if the file is damaged or uses a feature this
 /// reader can't represent, such as V3000, query atoms or 3D coordinates.
@@ -16,6 +18,11 @@ Molecule readMolfile(String text) {
     throw const FormatException('Molfile is too short to contain a structure');
   }
 
+  if (lines.first.startsWith(r'$MDL')) {
+    throw const FormatException(
+      'Molfiles with R-group definitions (RGfiles) can\'t be opened yet',
+    );
+  }
   final counts = lines[3];
   if (counts.contains('V3000')) {
     throw const FormatException('V3000 molfiles are not supported yet');
@@ -76,6 +83,9 @@ Molecule readMolfile(String text) {
 /// [superatoms] are written as Sgroups of type SUP, so programs such as
 /// ChemDraw show them as their labels, and atoms with free-text labels as
 /// atom aliases, which show the text but hold only the atom's element.
+/// R groups are written as R# atoms with their numbers in `M  RGP`, as
+/// [rGroupNumbers] numbers them, X as the halogen query atom X, and Ar as
+/// any atom, `*`, with an alias. Attachment points are `*` without one.
 ///
 /// Throws a [StateError] if the molecule doesn't fit the V2000 format, which
 /// allows at most 999 atoms and 999 bonds.
@@ -84,6 +94,153 @@ String writeMolfile(
   String name = '',
   List<Superatom> superatoms = const [],
 }) {
+  final output = StringBuffer();
+  _writeHeader(output, name);
+  _writeCtab(
+    output,
+    molecule,
+    superatoms: superatoms,
+    rGroups: rGroupNumbers(molecule),
+  );
+  return output.toString();
+}
+
+void _writeHeader(StringBuffer output, String name) => output
+  ..writeln(name.split('\n').first)
+  ..writeln('  ChemKova')
+  ..writeln();
+
+/// The definitions of R groups, as an RGfile writes them: the fragments
+/// each R group stands for, by its label, such as R1 or Ar. Each fragment
+/// marks where it connects with an attachment point, its one `*` atom.
+typedef RGroupDefinitions = Map<String, List<Molecule>>;
+
+/// An RGfile, a molfile with R-group definitions, as ChemDraw and ChemAxon
+/// read it: [molecule] with each R group as an R# atom, followed by a block
+/// for each defined one holding its fragments, their attachment points left
+/// out and their atoms bonded to them marked in `M  APO`, as 1 and 2 in
+/// [attachmentOrder], or 3 for an atom bonded to both. An R# atom with two
+/// bonds has its neighbours in that order in `M  AAL`. Defined X and Ar
+/// atoms become R groups too, numbered after [rGroupNumbers]' numbers, as
+/// RGfiles define nothing else; their aliases keep their labels.
+/// [superatoms] are written as [writeMolfile] writes them, in [molecule]
+/// only.
+///
+/// Throws an [ArgumentError] if a fragment doesn't have one or two
+/// attachment points, each with one bond, and a [StateError] as
+/// [writeMolfile].
+String writeRGroupFile(
+  Molecule molecule,
+  RGroupDefinitions definitions, {
+  String name = '',
+  List<Superatom> superatoms = const [],
+}) {
+  final rGroups = rGroupNumbers(molecule);
+  final numberOf = <String, int>{
+    for (final MapEntry(key: id, value: number) in rGroups.entries)
+      molecule.atoms[id]!.alias!: number,
+  };
+  for (final atom in molecule.atoms.values) {
+    final label = placeholderOf(atom)?.label;
+    if (label == null ||
+        numberOf.containsKey(label) ||
+        !definitions.containsKey(label)) {
+      continue;
+    }
+    var next = 1;
+    while (numberOf.containsValue(next)) {
+      next++;
+    }
+    numberOf[label] = next;
+  }
+  final allRGroups = {
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      id: ?numberOf[placeholderOf(atom)?.label],
+  };
+  final output = StringBuffer()
+    ..writeln(r'$MDL  REV  1')
+    ..writeln(r'$MOL')
+    ..writeln(r'$HDR');
+  _writeHeader(output, name);
+  output
+    ..writeln(r'$END HDR')
+    ..writeln(r'$CTAB');
+  _writeCtab(
+    output,
+    molecule,
+    superatoms: superatoms,
+    rGroups: allRGroups,
+    attachmentOrders: true,
+  );
+  output.writeln(r'$END CTAB');
+  final defined = [
+    for (final MapEntry(key: label, value: number) in numberOf.entries)
+      if (definitions[label] case final fragments? when fragments.isNotEmpty)
+        (number, fragments),
+  ]..sort((a, b) => a.$1 - b.$1);
+  for (final (number, fragments) in defined) {
+    output
+      ..writeln(r'$RGP')
+      ..writeln(_pad(number).padLeft(4));
+    for (final fragment in fragments) {
+      final (member, attached) = _withoutAttachmentPoints(fragment);
+      output.writeln(r'$CTAB');
+      _writeCtab(
+        output,
+        member,
+        rGroups: rGroupNumbers(member),
+        attached: attached,
+      );
+      output.writeln(r'$END CTAB');
+    }
+    output.writeln(r'$END RGP');
+  }
+  output.writeln(r'$END MOL');
+  return output.toString();
+}
+
+/// [fragment] without its attachment points, and the `M  APO` value of
+/// each atom that was bonded to them.
+(Molecule, Map<int, int>) _withoutAttachmentPoints(Molecule fragment) {
+  final points = attachmentOrder(fragment, [
+    for (final MapEntry(key: id, value: atom) in fragment.atoms.entries)
+      if (isAttachmentPoint(atom)) id,
+  ]);
+  if (points.isEmpty ||
+      points.length > 2 ||
+      points.any((point) => fragment.bondIdsOf(point).length != 1)) {
+    throw ArgumentError.value(
+      fragment,
+      'fragment',
+      'Needs one or two attachment points with one bond each',
+    );
+  }
+  final attached = <int, int>{};
+  var member = fragment;
+  for (final (i, point) in points.indexed) {
+    final bond = fragment.bonds[fragment.bondIdsOf(point).single]!;
+    final atom = bond.otherAtom(point);
+    attached[atom] = (attached[atom] ?? 0) | (1 << i);
+    member = member.removeAtom(point);
+  }
+  return (member, attached);
+}
+
+/// The counts line, atoms, bonds and properties up to `M  END`. Atoms in
+/// [rGroups] are written as R# atoms with those numbers, and
+/// [attached] with their `M  APO` values, as a fragment's. With
+/// [attachmentOrders], R# atoms with two bonds get an `M  AAL` line, as in
+/// an RGfile's structure. Partial bonds
+/// are left out and unwedged hashes resolved ([resolveDrawnBonds]).
+void _writeCtab(
+  StringBuffer output,
+  Molecule drawn, {
+  List<Superatom> superatoms = const [],
+  required Map<int, int> rGroups,
+  Map<int, int> attached = const {},
+  bool attachmentOrders = false,
+}) {
+  final molecule = resolveDrawnBonds(drawn);
   final atomIds = molecule.atoms.keys.toList()..sort();
   final bondIds = molecule.bonds.keys.toList()..sort();
   if (atomIds.length > 999 || bondIds.length > 999) {
@@ -91,11 +248,9 @@ String writeMolfile(
   }
 
   final indexOf = {for (var i = 0; i < atomIds.length; i++) atomIds[i]: i + 1};
-  final output = StringBuffer()
-    ..writeln(name.split('\n').first)
-    ..writeln('  ChemKova')
-    ..writeln()
-    ..writeln(
+  String symbolOf(int id) =>
+      rGroups.containsKey(id) ? 'R#' : _symbol(molecule.atoms[id]!);
+  output.writeln(
       '${_pad(atomIds.length)}${_pad(bondIds.length)}'
       '  0  0  0  0  0  0  0  0999 V2000',
     );
@@ -106,7 +261,7 @@ String writeMolfile(
       ..write(_coordinate(atom.position.x))
       ..write(_coordinate(atom.position.y))
       ..write(_coordinate(0))
-      ..write(' ${atom.element.symbol.padRight(3)} 0  0  0  0  0')
+      ..write(' ${symbolOf(id).padRight(3)} 0  0  0  0  0')
       ..write(_pad(_valenceField(molecule, id)))
       ..writeln('  0  0  0  0  0  0');
   }
@@ -135,8 +290,13 @@ String writeMolfile(
       if (molecule.atoms[id]!.isotope != null)
         (indexOf[id]!, molecule.atoms[id]!.isotope!),
   ]);
+  _writeProperty(output, 'RGP', [
+    for (final id in atomIds)
+      if (rGroups[id] case final number?) (indexOf[id]!, number),
+  ]);
   for (final id in atomIds) {
-    if (molecule.atoms[id]!.alias case final alias?) {
+    if (molecule.atoms[id]!.alias case final alias?
+        when !_symbolSays(symbolOf(id), alias, rGroups[id])) {
       output
         ..writeln('A  ${_pad(indexOf[id]!)}')
         ..writeln(alias);
@@ -159,24 +319,65 @@ String writeMolfile(
     _writeList(output, 'SBL', sgroup, bonds);
     output.writeln('M  SMT $sgroup ${superatom.label}');
   }
+  _writeProperty(output, 'APO', [
+    for (final MapEntry(key: id, value: value) in attached.entries)
+      (indexOf[id]!, value),
+  ]);
+  for (final id in attachmentOrders ? atomIds : const <int>[]) {
+    if (!rGroups.containsKey(id) || molecule.bondIdsOf(id).length != 2) {
+      continue;
+    }
+    final [first, second] = attachmentNeighbours(molecule, id);
+    output.writeln(
+      'M  AAL ${_pad(indexOf[id]!)}${_pad(2)} '
+      '${_pad(indexOf[first]!)} ${_pad(1)} ${_pad(indexOf[second]!)} ${_pad(2)}',
+    );
+  }
   output.writeln('M  END');
-  return output.toString();
 }
 
+String _symbol(Atom atom) => switch (placeholderOf(atom)?.kind) {
+  null when isAttachmentPoint(atom) => '*',
+  null => atom.element.symbol,
+  PlaceholderKind.rGroup => 'R#',
+  PlaceholderKind.halogen => 'X',
+  PlaceholderKind.aryl => '*',
+};
+
+/// Whether the atom's [symbol], with its R-group number, already says
+/// [alias], so it needs no alias line.
+bool _symbolSays(String symbol, String alias, int? rGroup) => switch (symbol) {
+  'X' => alias == 'X',
+  '*' => alias == attachmentPointAlias,
+  'R#' => alias == 'R$rGroup',
+  _ => false,
+};
+
 final class _AtomDraft {
-  _AtomDraft(this.element, this.position, this.valenceField);
+  _AtomDraft(this.element, this.position, this.valenceField, {this.symbol});
 
   final ChemicalElement element;
   final Point2 position;
   final int valenceField;
+
+  /// R#, X or *, which name no element.
+  final String? symbol;
+  int? rGroup;
   int charge = 0;
+
+  String? get _placeholderAlias => switch (symbol) {
+    'R#' => rGroup == null ? 'R' : 'R$rGroup',
+    'X' => 'X',
+    '*' => attachmentPointAlias,
+    _ => null,
+  };
   int? isotope;
   Radical radical = Radical.none;
 
   Atom build(int bondOrderSum, String? alias) => Atom(
     element,
     position: position,
-    alias: alias,
+    alias: alias ?? _placeholderAlias,
     charge: charge,
     isotope: isotope,
     radical: radical,
@@ -202,8 +403,12 @@ _AtomDraft _readAtom(String line, int lineNumber) {
     'T' => 3,
     _ => null,
   };
+  final isPlaceholder = _placeholderSymbols.contains(symbol);
+  // Placeholders keep carbon as their element, as other aliases do.
   final element = hydrogenIsotope != null
       ? ChemicalElement.parse('H')
+      : isPlaceholder
+      ? ChemicalElement.parse('C')
       : ChemicalElement.tryParse(symbol);
   if (element == null) {
     throw FormatException('Line $lineNumber: unsupported atom "$symbol"');
@@ -219,6 +424,7 @@ _AtomDraft _readAtom(String line, int lineNumber) {
     element,
     Point2(x, y),
     _intField(line, 48, 3, lineNumber: lineNumber),
+    symbol: isPlaceholder ? symbol : null,
   )..isotope = hydrogenIsotope;
 
   switch (_intField(line, 36, 3, lineNumber: lineNumber)) {
@@ -233,6 +439,10 @@ _AtomDraft _readAtom(String line, int lineNumber) {
   }
   return draft;
 }
+
+/// R groups, halogens and any atom, which is an attachment point unless an
+/// alias names it, such as Ar.
+const _placeholderSymbols = {'R#', 'X', '*'};
 
 Bond _readBond(String line, int lineNumber, int atomCount) {
   final begin = _intField(line, 0, 3, lineNumber: lineNumber);
@@ -342,7 +552,7 @@ _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
     }
     if (_superatomDisplay.contains(type)) continue;
 
-    if (type != 'CHG' && type != 'RAD' && type != 'ISO') {
+    if (type != 'CHG' && type != 'RAD' && type != 'ISO' && type != 'RGP') {
       throw FormatException(
         'Line $lineNumber: unsupported molfile property "$line"',
       );
@@ -350,7 +560,7 @@ _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
 
     // The format says the first CHG or RAD line overrides all charges and
     // radicals from the atom block.
-    if (type != 'ISO' && !hasReplacedAtomBlockValues) {
+    if ((type == 'CHG' || type == 'RAD') && !hasReplacedAtomBlockValues) {
       hasReplacedAtomBlockValues = true;
       for (final draft in drafts) {
         draft
@@ -373,6 +583,8 @@ _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
           draft.charge = value;
         case 'ISO':
           draft.isotope = value;
+        case 'RGP':
+          draft.rGroup = value;
         case 'RAD':
           draft.radical = switch (value) {
             0 => Radical.none,
@@ -463,6 +675,8 @@ int _stereoCode(BondStereo stereo) => switch (stereo) {
   BondStereo.hash => 6,
   // Molfiles have no way to show depth alone.
   BondStereo.bold || BondStereo.perspective => 0,
+  // Left where neither end is clearly its stereocentre.
+  BondStereo.unwedgedHash => 0,
 };
 
 String _pad(int value) => value.toString().padLeft(3);

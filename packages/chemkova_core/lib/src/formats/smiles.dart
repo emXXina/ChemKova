@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import '../drawn_bonds.dart';
 import '../molecule.dart';
+import '../placeholders.dart';
 import '../stereo.dart';
 
 /// Atoms SMILES can write without brackets, with the valences a reader assumes.
@@ -24,15 +26,21 @@ const Map<String, List<int>> _organicSubset = {
 ///   the same structure drawn in a different order gives a different string.
 /// - Rings are written in Kekulé form, as drawn, such as `C1=CC=CC=C1`.
 /// - Stereochemistry has the limits described on [analyzeStereo].
+///
+/// R groups are written as `[*:1]`, numbered as [rGroupNumbers] numbers
+/// them, and X, Ar and attachment points as `*`, any atom.
 String writeSmiles(Molecule molecule) {
-  final writer = _SmilesWriter(molecule);
+  final writer = _SmilesWriter(resolveDrawnBonds(molecule));
   return writer.write();
 }
 
 final class _SmilesWriter {
-  _SmilesWriter(this._molecule) : _stereo = analyzeStereo(_molecule);
+  _SmilesWriter(this._molecule)
+    : _stereo = analyzeStereo(_molecule),
+      _rGroupNumbers = rGroupNumbers(_molecule);
 
   final Molecule _molecule;
+  final Map<int, int> _rGroupNumbers;
   final MoleculeStereo _stereo;
   final Set<int> _visited = {};
   final Set<int> _handledBonds = {};
@@ -132,6 +140,9 @@ final class _SmilesWriter {
 
   String _atomText(int atomId, int? parent) {
     final atom = _molecule.atoms[atomId]!;
+    if (placeholderOf(atom) != null || isAttachmentPoint(atom)) {
+      return _placeholderText(atomId);
+    }
     final symbol = atom.element.symbol;
     final hydrogens = _molecule.hydrogenCount(atomId);
     final chirality = _chiralityMark(atomId, parent);
@@ -154,6 +165,19 @@ final class _SmilesWriter {
     if (atom.charge > 0) text.write('+');
     if (atom.charge < 0) text.write('-');
     if (atom.charge.abs() > 1) text.write(atom.charge.abs());
+    text.write(']');
+    return text.toString();
+  }
+
+  String _placeholderText(int atomId) {
+    final charge = _molecule.atoms[atomId]!.charge;
+    final number = _rGroupNumbers[atomId];
+    if (charge == 0 && number == null) return '*';
+    final text = StringBuffer('[*');
+    if (charge > 0) text.write('+');
+    if (charge < 0) text.write('-');
+    if (charge.abs() > 1) text.write(charge.abs());
+    if (number != null) text.write(':$number');
     text.write(']');
     return text.toString();
   }
@@ -205,6 +229,7 @@ final class _SmilesWriter {
         },
         BondOrder.double => '=',
         BondOrder.triple => '#',
+        BondOrder.partial => throw StateError('Partial bonds are left out'),
       };
 
   String _ringDigit(int number) {

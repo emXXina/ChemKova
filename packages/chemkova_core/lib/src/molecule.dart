@@ -63,7 +63,13 @@ final class Atom {
 enum BondOrder {
   single(1),
   double(2),
-  triple(3);
+  triple(3),
+
+  /// Partial bonding of any kind, as in transition states, and hydrogen
+  /// bonds, drawn dashed. It isn't a covalent bond, so it doesn't count
+  /// towards valence, and stereo analysis and exchange formats leave it out
+  /// (`resolveDrawnBonds`).
+  partial(0);
 
   const BondOrder(this.value);
 
@@ -73,10 +79,23 @@ enum BondOrder {
 /// Wedge, hash, wavy and perspective bonds point from [Bond.begin] to
 /// [Bond.end].
 ///
+/// An unwedged hash, the same width all along, is a back edge in a ring,
+/// showing only depth, or elsewhere points away from the viewer like a
+/// hash, from whichever end `resolveDrawnBonds` finds is the stereocentre.
+///
 /// Bold and perspective bonds only show depth, as the front edge of a ring
 /// drawn in perspective and the bonds widening towards it, in Haworth
 /// projections and chair conformations. They carry no stereo.
-enum BondStereo { none, wedge, hash, wavy, crossed, bold, perspective }
+enum BondStereo {
+  none,
+  wedge,
+  hash,
+  wavy,
+  crossed,
+  bold,
+  perspective,
+  unwedgedHash,
+}
 
 /// The side of a double bond's second line, seen from [Bond.begin] towards
 /// [Bond.end] in molfile coordinates (y up).

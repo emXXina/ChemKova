@@ -12,7 +12,9 @@ import 'package:chemkova_core/chemkova_core.dart'
         Document,
         Point2,
         TextItem,
-        TextScript;
+        TextScript,
+        findPlaceholder,
+        isAttachmentPoint;
 import 'package:flutter/gestures.dart'
     show
         GestureBinding,
@@ -36,10 +38,12 @@ import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
 import '../editor/geometry.dart';
+import '../editor/legend.dart';
 import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/text_format.dart';
 import '../editor/view.dart';
+import 'bond_picture.dart';
 import 'drawing_painter.dart';
 import 'text_editing.dart';
 import 'theme.dart';
@@ -864,16 +868,32 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// The popup stays open for a double bond, so the same button can switch
+  /// the side of its second line right away.
   void _setBondOrder(int bondId, BondOrder order) {
     _editor.setBondOrder(bondId, order);
-    _stopEditing();
+    _keepOpenIf(order == BondOrder.double);
     widget.onChanged();
   }
 
+  /// The popup stays open for a wedge, hash or perspective bond, so the
+  /// same button can turn it around right away.
   void _setBondStereo(int bondId, BondStereo stereo) {
     _editor.setBondStereo(bondId, stereo);
-    _stopEditing();
+    _keepOpenIf(
+      stereo == BondStereo.wedge ||
+          stereo == BondStereo.hash ||
+          stereo == BondStereo.perspective,
+    );
     widget.onChanged();
+  }
+
+  void _keepOpenIf(bool open) {
+    if (open) {
+      setState(() {});
+    } else {
+      _stopEditing();
+    }
   }
 
   /// The popup stays open, so the line can be switched back at once.
@@ -883,6 +903,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// The popup closes, as a bond is seldom sent the other way right after.
   void _bringBondToFront(int bondId) {
     _editor.bringBondToFront(bondId);
     _stopEditing();
@@ -1194,12 +1215,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             bounds.bottomRight.y,
           ),
         ),
-        8,
+        _popupGap(HighlightLayout.bandWidth / 2),
         [
           _action('Copy (Ctrl+C)', widget.onCopy),
           _action('Cut (Ctrl+X)', widget.onCut),
           _deleteAction(_deleteSelection),
         ],
+        top: bounds.topLeft.y,
       );
 
   /// Opened by holding or right-clicking empty canvas, just below that
@@ -1207,19 +1229,24 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// clipboard holds no drawing, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
   /// shortcut.
-  Widget _pasteActions(Point2 position) => _actionBar(_toScreen(position), 8, [
-    _action('Paste (Ctrl+V)', _canPaste ? () => _pasteHere(position) : null),
-    _action('Text (T)', () {
-      _stopEditing();
-      _startEditingText(null, position);
-    }),
-  ], takesFocus: true);
+  Widget _pasteActions(Point2 position) => _actionBar(
+    _toScreen(position),
+    _popupGap(0),
+    [
+      _action('Paste (Ctrl+V)', _canPaste ? () => _pasteHere(position) : null),
+      _action('Text (T)', () {
+        _stopEditing();
+        _startEditingText(null, position);
+      }),
+    ],
+    takesFocus: true,
+  );
 
   /// Below the text being typed. Its buttons belong with the field, so
   /// clicking them doesn't count as clicking away, and each shows whether
   /// the selection, or what's typed next, has its style.
   Widget _textActions(Point2 anchor) {
-    final (_, bottomRight) = textBounds(
+    final (topLeft, bottomRight) = textBounds(
       _typedText(anchor),
       DrawingPainter.spanWidth,
     );
@@ -1241,7 +1268,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final controller = _textController;
     return _actionBar(
       _toScreen(Point2(anchor.x, bottomRight.y)),
-      (HighlightLayout.padding + 2) * _pixelsPerPoint,
+      _popupGap(HighlightLayout.padding),
       [
         styleAction('Bold', 'Ctrl+B', controller.isBold, controller.toggleBold),
         styleAction(
@@ -1265,6 +1292,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
       ],
+      top: topLeft.y,
     );
   }
 
@@ -1376,9 +1404,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
-  /// Below them, Expand shows while the typed label is a group ChemKova
-  /// knows, and for Ac, Pr or Ts, a choice between the group and the
-  /// element, so it's clear which one the label means.
+  /// Below them, for Ac, Pr, Ts or Ar, a choice between the group and the
+  /// element, so it's clear which one the label means, and after a divider
+  /// Expand while the typed label is a group ChemKova knows or a placeholder
+  /// with a definition, one for each of its options when it has several,
+  /// and Add Definition for any placeholder, greyed out for the element.
   Widget _atomActions(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     final typed = _typedLabel(atomId);
@@ -1386,24 +1416,24 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final readings = ambiguousLabels[rest];
     final atom = _editor.molecule.atoms[atomId]!;
     final isElement = atom.alias == null && atom.element.symbol == rest;
+    final isPlaceholder = _editor.isPlaceholderLabel(atomId, typed);
+    final options = isPlaceholder
+        ? _editor.definitionOptions(atomId, typed)
+        : const <DefinitionOption>[];
     Widget inField(Widget child) =>
         TapRegion(groupId: _labelTapGroup, child: child);
     return _actionBar(
       _toScreen(position),
-      0.75 * AcsStyle.fontSize * _pixelsPerPoint,
+      _popupGap(_labelFieldReach),
       [
-        for (final (change, name) in [(1, 'Charge +'), (-1, 'Charge −')])
-          inField(_action(name, () => _changeCharge(atomId, change))),
+        // An attachment point is no atom, so it has no charge.
+        if (!isAttachmentPoint(atom))
+          for (final (change, name) in [(1, 'Charge +'), (-1, 'Charge −')])
+            inField(_action(name, () => _changeCharge(atomId, change))),
         inField(_deleteAction(() => _deleteAtom(atomId))),
       ],
       moreRows: [
         [
-          // Kept in place for Ac, Pr and Ts, so switching between the group
-          // and the element doesn't move the buttons.
-          if (_editor.isGroupLabel(typed, atomId: atomId))
-            inField(_action('Expand', () => _expandLabel(atomId)))
-          else if (readings != null)
-            inField(_action('Expand', null)),
           if (readings != null) ...[
             inField(
               _action(
@@ -1419,7 +1449,36 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 selected: isElement,
               ),
             ),
+            _actionDivider,
           ],
+          if (_editor.isGroupLabel(typed, atomId: atomId))
+            inField(_action('Expand', () => _expandLabel(atomId)))
+          else if (isPlaceholder) ...[
+            if (options.length == 1)
+              inField(
+                _action(
+                  'Expand',
+                  () => _expandDefinition(atomId, options.single),
+                ),
+              )
+            else
+              for (final option in options)
+                inField(
+                  _action(
+                    'Expand to ${_editor.definitionName(option)}',
+                    () => _expandDefinition(atomId, option),
+                  ),
+                ),
+            inField(_action('Add Definition', () => _addDefinition(atomId))),
+          ]
+          // Greyed out for the element, such as argon, so the buttons
+          // don't jump when switching between the readings.
+          else if (readings != null)
+            if (findPlaceholder(rest) == null ||
+                _editor.legend.optionsFor(rest).isNotEmpty)
+              inField(_action('Expand', null))
+            else
+              inField(_action('Add Definition', null)),
         ],
       ],
     );
@@ -1436,6 +1495,65 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   String _typedLabel(int atomId) {
     final typed = _labelController.text;
     return typed.trim().isEmpty ? _editor.labelText(atomId) : typed;
+  }
+
+  /// Writes the start of the placeholder's definition below the drawing,
+  /// for its fragment to be drawn on from, or a label typed after it.
+  /// It may go below what's in view, so the view follows.
+  void _addDefinition(int atomId) {
+    final box = _editor.addDefinition(atomId, _typedLabel(atomId));
+    _stopEditing();
+    if (box != null) _bringIntoView(box);
+    widget.onChanged();
+  }
+
+  /// Moves the view as little as it takes to show [box], and zooms out
+  /// until it shows both [box] and what's in view now, if it doesn't fit.
+  void _bringIntoView(PageBox box) {
+    final visible = _editor.view.visiblePage(_canvasSize);
+    final margin = _viewMargin / _pixelsPerPoint;
+    final wanted = (
+      topLeft: box.topLeft - Point2(margin, margin),
+      bottomRight: box.bottomRight + Point2(margin, margin),
+    );
+    final fits =
+        wanted.bottomRight.x - wanted.topLeft.x <=
+            visible.bottomRight.x - visible.topLeft.x &&
+        wanted.bottomRight.y - wanted.topLeft.y <=
+            visible.bottomRight.y - visible.topLeft.y;
+    if (fits) {
+      final shift = Point2(
+        math.max(0, wanted.bottomRight.x - visible.bottomRight.x) +
+            math.min(0, wanted.topLeft.x - visible.topLeft.x),
+        math.max(0, wanted.bottomRight.y - visible.bottomRight.y) +
+            math.min(0, wanted.topLeft.y - visible.topLeft.y),
+      );
+      if (shift.x == 0 && shift.y == 0) return;
+      _setView(_editor.view.pannedBy(shift * -_pixelsPerPoint));
+      return;
+    }
+    _setView(
+      CanvasView.showing((
+        topLeft: Point2(
+          math.min(visible.topLeft.x, wanted.topLeft.x),
+          math.min(visible.topLeft.y, wanted.topLeft.y),
+        ),
+        bottomRight: Point2(
+          math.max(visible.bottomRight.x, wanted.bottomRight.x),
+          math.max(visible.bottomRight.y, wanted.bottomRight.y),
+        ),
+      ), _canvasSize),
+    );
+  }
+
+  /// Room in logical pixels that [_bringIntoView] leaves around what it
+  /// shows, clear of the view controls and panels at the edges.
+  static const _viewMargin = 48.0;
+
+  void _expandDefinition(int atomId, DefinitionOption option) {
+    _editor.expandPlaceholder(atomId, _typedLabel(atomId), option);
+    _stopEditing();
+    widget.onChanged();
   }
 
   void _expandLabel(int atomId) {
@@ -1463,66 +1581,115 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     setState(() {});
   }
 
-  /// Centred below the middle of the bond. Esc closes it, like the label.
-  /// Choosing the selected Wedge, Hash or Perspective again turns it around.
-  /// Right of Double, ⟵|⟶ switches the side of a double bond's second line;
-  /// it stays there, greyed out, for bonds it can't switch, so the buttons
-  /// don't jump. Bond orders and the trash can are on top, the kinds of
-  /// single bond below, as one row would be too wide for small windows.
-  /// Bring to Front and Move to Back come last, only for a bond crossing
-  /// others, and only what changes something.
+  /// Centred below the bond, level with its lower end, so it doesn't cover
+  /// a slanted one. Esc closes it, like the label.
+  /// The bonds show as pictures, as students often don't know their names,
+  /// in groups: orders with the dashed partial bond, then wedges, hashes
+  /// and wavy bonds, which carry stereo, then unwedged hashes, which carry
+  /// stereo outside rings and show depth in them, beside bold and
+  /// perspective bonds, which only show depth. The
+  /// tooltips name them and say what choosing them again does: the
+  /// selected Double switches the side of its second line, and the selected
+  /// Wedge, Hash or Perspective turns it around. For a bond crossing others, a picture of the
+  /// crossing as it would become brings it to the front or moves it back.
   Widget _bondActions(int bondId) {
-    final middle = _editor.pageMidpointOf(bondId);
     final bond = _editor.molecule.bonds[bondId]!;
     // Molfiles can give double bonds crossed lines, which are drawn plain.
     final plain =
         bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed;
+    Widget orderAction(BondOrder option, String tooltip) {
+      final selected = plain && option == bond.order;
+      final switchesSide =
+          selected &&
+          option == BondOrder.double &&
+          _editor.canSwitchDoubleBondSide(bondId);
+      return _pictureAction(
+        BondPicture(order: option),
+        tooltip,
+        switchesSide
+            ? () => _switchDoubleBondSide(bondId)
+            : () => _setBondOrder(bondId, option),
+        selected: selected,
+      );
+    }
+
+    Widget stereoAction(BondStereo option, String tooltip) {
+      final selected = bond.order == BondOrder.single && option == bond.stereo;
+      return _pictureAction(
+        BondPicture(stereo: option),
+        tooltip,
+        () => _setBondStereo(bondId, option),
+        selected: selected,
+      );
+    }
+
     return _actionBar(
-      _toScreen(middle),
-      12,
+      _toScreen(_editor.pageBelowBond(bondId)),
+      _popupGap(HighlightLayout.bandWidth / 2),
       [
-        for (final (option, name) in [
-          (BondOrder.single, 'Single'),
-          (BondOrder.double, 'Double'),
-          (BondOrder.triple, 'Triple'),
-        ]) ...[
-          _action(
-            name,
-            () => _setBondOrder(bondId, option),
-            selected: plain && option == bond.order,
+        orderAction(BondOrder.single, 'Single bond'),
+        orderAction(
+          BondOrder.double,
+          'Double bond (click again to put the second line on the other '
+          'side)',
+        ),
+        orderAction(BondOrder.triple, 'Triple bond'),
+        orderAction(
+          BondOrder.partial,
+          'Dashed bond, without stereochemistry: partial bond, as in a '
+          'transition state, or hydrogen bond',
+        ),
+        _actionDivider,
+        stereoAction(
+          BondStereo.wedge,
+          'Wedge, for stereochemistry: bond pointing towards you, from the '
+          'stereocentre at its narrow end (click again to turn it around)',
+        ),
+        stereoAction(
+          BondStereo.hash,
+          'Hash, for stereochemistry: bond pointing away from you, from the '
+          'stereocentre at its narrow end (click again to turn it around)',
+        ),
+        stereoAction(
+          BondStereo.wavy,
+          'Wavy bond, for stereochemistry: configuration unknown or mixed',
+        ),
+        _actionDivider,
+        stereoAction(
+          BondStereo.unwedgedHash,
+          'Plain hashed bond: in a ring, a back edge for depth; elsewhere, '
+          'for stereochemistry',
+        ),
+        _actionDivider,
+        stereoAction(
+          BondStereo.bold,
+          'Bold bond, for depth without stereochemistry: front edge of a '
+          'ring drawn in perspective',
+        ),
+        stereoAction(
+          BondStereo.perspective,
+          'Perspective bond, for depth without stereochemistry: widens '
+          'towards a bold front edge (click again to turn it around)',
+        ),
+        if (_editor.canBringBondToFront(bondId)) ...[
+          _actionDivider,
+          _pictureAction(
+            const CrossingPicture(inFront: true),
+            'Bring to front',
+            () => _bringBondToFront(bondId),
           ),
-          if (option == BondOrder.double)
-            _switchSideAction(
-              _editor.canSwitchDoubleBondSide(bondId)
-                  ? () => _switchDoubleBondSide(bondId)
-                  : null,
-            ),
+        ] else if (_editor.canMoveBondToBack(bondId)) ...[
+          _actionDivider,
+          _pictureAction(
+            const CrossingPicture(inFront: false),
+            'Move to back',
+            () => _moveBondToBack(bondId),
+          ),
         ],
         _deleteAction(() => _deleteBond(bondId)),
       ],
-      moreRows: [
-        [
-          for (final (option, name) in [
-            (BondStereo.wedge, 'Wedge'),
-            (BondStereo.hash, 'Hash'),
-            (BondStereo.wavy, 'Wavy'),
-            (BondStereo.bold, 'Bold'),
-            (BondStereo.perspective, 'Perspective'),
-          ])
-            _action(
-              name,
-              () => _setBondStereo(bondId, option),
-              selected: bond.order == BondOrder.single && option == bond.stereo,
-            ),
-        ],
-        [
-          if (_editor.canBringBondToFront(bondId))
-            _action('Bring to Front', () => _bringBondToFront(bondId)),
-          if (_editor.canMoveBondToBack(bondId))
-            _action('Move to Back', () => _moveBondToBack(bondId)),
-        ],
-      ],
       takesFocus: true,
+      top: _editor.pageTopOfBond(bondId),
     );
   }
 
@@ -1544,7 +1711,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           bounds.bottomRight.y,
         ),
       ),
-      8,
+      _popupGap(ArrowHandleOp.radius),
       [
         kindAction(ArrowKind.reaction, 'Reaction'),
         kindAction(ArrowKind.equilibrium, 'Equilibrium'),
@@ -1557,6 +1724,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ],
       ],
       takesFocus: true,
+      top: bounds.topLeft.y,
     );
   }
 
@@ -1571,15 +1739,23 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         .map((id) => modelToPage(molecule.atoms[id]!.position))
         .reduce((a, b) => a.y > b.y ? a : b);
     final centre = modelToPage(ringCentre(molecule, ring));
-    return _actionBar(_toScreen(Point2(centre.x, bottom.y)), 12, [
-      if (!_editor.isRingSaturated(ring))
-        _action('Saturated', () => _setRingSaturated(ring, true)),
-      if (_editor.canUnsaturateRing(ring))
-        _action('Unsaturated', () => _setRingSaturated(ring, false)),
-      if (_editor.canRotateDoubleBonds(ring))
-        _action('Rotate Double Bonds', () => _rotateDoubleBonds(ring)),
-      _deleteAction(() => _deleteRing(ring)),
-    ], takesFocus: true);
+    return _actionBar(
+      _toScreen(Point2(centre.x, bottom.y)),
+      _popupGap(HighlightLayout.bandWidth / 2),
+      [
+        if (!_editor.isRingSaturated(ring))
+          _action('Saturated', () => _setRingSaturated(ring, true)),
+        if (_editor.canUnsaturateRing(ring))
+          _action('Unsaturated', () => _setRingSaturated(ring, false)),
+        if (_editor.canRotateDoubleBonds(ring))
+          _action('Rotate Double Bonds', () => _rotateDoubleBonds(ring)),
+        _deleteAction(() => _deleteRing(ring)),
+      ],
+      takesFocus: true,
+      top: ring
+          .map((id) => modelToPage(molecule.atoms[id]!.position).y)
+          .reduce(math.min),
+    );
   }
 
   /// The explanation of the warnings whose highlight is under the pointer,
@@ -1589,18 +1765,37 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Widget? _hoveredWarnings() {
     final hovered = _editor.hoveredWarnings;
     if (hovered == null) return null;
-    final (:warnings, :anchor, :onAtom) = hovered;
+    final (:warnings, :anchor, :top, :onAtom) = hovered;
+    return _hoverCard(
+      anchor,
+      top: top,
+      onAtom: onAtom,
+      color: warningBackground,
+      lines: [for (final warning in warnings) warning.message],
+    );
+  }
+
+  Widget _hoverCard(
+    Point2 anchor, {
+    double? top,
+    required bool onAtom,
+    required Color color,
+    required List<String> lines,
+  }) {
     return Positioned.fill(
       child: IgnorePointer(
         child: CustomSingleChildLayout(
           delegate: _ActionBarLayout(
             _toScreen(anchor),
-            onAtom ? 0.75 * AcsStyle.fontSize * _pixelsPerPoint : 12,
+            _popupGap(
+              onAtom ? _labelFieldReach : HighlightLayout.bandWidth / 2,
+            ),
+            top: top == null ? null : _toScreen(Point2(0, top)).dy,
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
             child: Material(
-              color: warningBackground,
+              color: color,
               elevation: 2,
               borderRadius: BorderRadius.circular(4),
               child: Padding(
@@ -1612,9 +1807,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final warning in warnings)
+                    for (final line in lines)
                       _BalancedText(
-                        warning.message,
+                        line,
                         style: const TextStyle(
                           fontSize: 13,
                           color: Color(0xFF222222),
@@ -1639,10 +1834,22 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     return KeyEventResult.ignored;
   }
 
+  /// Room in logical pixels that popups, the warning card and move handles
+  /// keep from the highlight of what they act on, so it isn't crowded.
+  static const _popupRoom = 10.0;
+
+  /// The gap below an anchor for a popup, past a highlight reaching [reach]
+  /// points below it.
+  double _popupGap(double reach) => reach * _pixelsPerPoint + _popupRoom;
+
+  /// From an atom to the edge of its label field, in points.
+  static const _labelFieldReach = 0.75 * AcsStyle.fontSize;
+
   /// Centred [gap] logical pixels below [anchor], or above it when there's
   /// no room below, and moved sideways to stay inside the canvas. With
   /// [takesFocus], the bar has keyboard focus so Esc closes it; the atom's
-  /// bar leaves focus to the label field. [moreRows] go below the
+  /// bar leaves focus to the label field. [top], on the page, is the top of
+  /// what it acts on, when that isn't level with [anchor]. [moreRows] go below the
   /// actions, for bars too wide for one row; empty ones are left out.
   Widget _actionBar(
     Offset anchor,
@@ -1650,9 +1857,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     List<Widget> actions, {
     List<List<Widget>> moreRows = const [],
     bool takesFocus = false,
+    double? top,
   }) => Positioned.fill(
     child: CustomSingleChildLayout(
-      delegate: _ActionBarLayout(anchor, gap),
+      delegate: _ActionBarLayout(
+        anchor,
+        gap,
+        top: top == null ? null : _toScreen(Point2(0, top)).dy,
+      ),
       child: Focus(
         autofocus: takesFocus,
         canRequestFocus: takesFocus,
@@ -1666,7 +1878,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(mainAxisSize: MainAxisSize.min, children: actions),
+              // Wraps onto another line in windows too narrow for it.
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: actions,
+              ),
               for (final row in moreRows)
                 if (row.isNotEmpty)
                   Row(mainAxisSize: MainAxisSize.min, children: row),
@@ -1696,19 +1912,32 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     child: Text(label),
   );
 
-  /// A symbol instead of text, ⟵|⟶, small enough to sit beside Double, which
-  /// it belongs to. Drawn rather than typed, as fonts lack a matching glyph.
-  Widget _switchSideAction(VoidCallback? onPressed) => IconButton(
+  /// A picture instead of text, for bonds, whose names students often
+  /// don't know.
+  Widget _pictureAction(
+    Widget picture,
+    String tooltip,
+    VoidCallback onPressed, {
+    bool selected = false,
+  }) => IconButton(
     onPressed: onPressed,
-    tooltip: 'Switch side of double bond',
-    color: Colors.black,
-    visualDensity: VisualDensity.compact,
-    icon: Builder(
-      builder: (context) => CustomPaint(
-        size: const Size(18, 10),
-        painter: _SwitchSidePainter(IconTheme.of(context).color!),
-      ),
+    tooltip: tooltip,
+    iconSize: BondPicture.size.width,
+    style: IconButton.styleFrom(
+      backgroundColor: selected ? _selectedActionBackground : null,
+      padding: const EdgeInsets.all(5),
+      minimumSize: const Size(36, 36),
+      // Otherwise Flutter pads each button to 48 pixels for touch, which
+      // makes the bond popup too wide for small windows.
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
     ),
+    icon: picture,
+  );
+
+  static const _actionDivider = SizedBox(
+    height: 20,
+    child: VerticalDivider(width: 9, thickness: 1),
   );
 
   /// A red trash can instead of text, as an exception like the undo arrows:
@@ -1769,7 +1998,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       atomIds: {atomId},
       above: Offset(
         left + width / 2,
-        position.dy - 0.75 * AcsStyle.fontSize * _pixelsPerPoint,
+        position.dy - _labelFieldReach * _pixelsPerPoint,
       ),
       right: Offset(left + width, position.dy),
       tooltip: 'Move (or hold the atom and drag, or Shift+click and drag)',
@@ -1785,7 +2014,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Widget _ringMoveHandle(List<int> ring) =>
       _moveHandleOver(ring.toSet(), 'Move (or drag from inside the ring)');
 
-  /// Above the middle of [atomIds], or right of them.
+  /// Above the middle of [atomIds], or right of them, past the highlight
+  /// of their bonds.
   Widget _moveHandleOver(Set<int> atomIds, String tooltip) {
     final points = [
       for (final id in atomIds) _toScreen(_editor.pagePositionOf(id)),
@@ -1794,10 +2024,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final right = points.map((p) => p.dx).reduce(math.max);
     final top = points.map((p) => p.dy).reduce(math.min);
     final bottom = points.map((p) => p.dy).reduce(math.max);
+    final reach = HighlightLayout.bandWidth / 2 * _pixelsPerPoint;
     return _moveHandle(
       atomIds: atomIds,
-      above: Offset((left + right) / 2, top),
-      right: Offset(right, (top + bottom) / 2),
+      above: Offset((left + right) / 2, top - reach),
+      right: Offset(right + reach, (top + bottom) / 2),
       tooltip: tooltip,
       close: _stopEditing,
     );
@@ -1817,7 +2048,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     required String tooltip,
     required VoidCallback close,
   }) {
-    final distance = _MoveHandlePainter.distance * _pixelsPerPoint;
+    final distance =
+        _MoveHandlePainter.distance * _pixelsPerPoint + _popupRoom / 2;
     const grab = RotationHandleOp.radius + 2;
     final size = 2 * grab * _pixelsPerPoint;
     final over = above - Offset(0, distance);
@@ -1995,45 +2227,6 @@ class _PanArrowPainter extends CustomPainter {
       oldDelegate.direction != direction;
 }
 
-class _SwitchSidePainter extends CustomPainter {
-  const _SwitchSidePainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.3
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..style = PaintingStyle.stroke;
-    final middle = size.height / 2;
-    final head = size.height * 0.4;
-    canvas
-      ..drawLine(Offset(0, middle), Offset(size.width, middle), paint)
-      ..drawLine(
-        Offset(size.width / 2, 0),
-        Offset(size.width / 2, size.height),
-        paint,
-      )
-      ..drawPath(
-        Path()
-          ..moveTo(head, middle - head)
-          ..lineTo(0, middle)
-          ..lineTo(head, middle + head)
-          ..moveTo(size.width - head, middle - head)
-          ..lineTo(size.width, middle)
-          ..lineTo(size.width - head, middle + head),
-        paint,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_SwitchSidePainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
 /// Wraps into lines of even length, as narrow as the lines it needs at the
 /// full width allow, so the last line doesn't end up with a lone word, as
 /// CSS's `text-wrap: balance` does.
@@ -2133,10 +2326,15 @@ class _MoveHandlePainter extends CustomPainter {
 }
 
 class _ActionBarLayout extends SingleChildLayoutDelegate {
-  _ActionBarLayout(this.anchor, this.gap);
+  _ActionBarLayout(this.anchor, this.gap, {double? top})
+    : top = top ?? anchor.dy;
 
   final Offset anchor;
   final double gap;
+
+  /// The top of what the bar acts on, which it keeps [gap] above when
+  /// there's no room below.
+  final double top;
 
   /// Keeps the bar's shadow off the window's edge.
   static const _margin = 4.0;
@@ -2151,15 +2349,17 @@ class _ActionBarLayout extends SingleChildLayoutDelegate {
     final left = (anchor.dx - childSize.width / 2).clamp(_margin, maxLeft);
     final below = anchor.dy + gap;
     final fitsBelow = below + childSize.height <= size.height - _margin;
-    final top = fitsBelow
+    final y = fitsBelow
         ? below
-        : math.max(_margin, anchor.dy - gap - childSize.height);
-    return Offset(left, top);
+        : math.max(_margin, top - gap - childSize.height);
+    return Offset(left, y);
   }
 
   @override
   bool shouldRelayout(_ActionBarLayout oldDelegate) =>
-      anchor != oldDelegate.anchor || gap != oldDelegate.gap;
+      anchor != oldDelegate.anchor ||
+      gap != oldDelegate.gap ||
+      top != oldDelegate.top;
 }
 
 final class _Click {

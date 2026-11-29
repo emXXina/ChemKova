@@ -187,6 +187,14 @@ sealed class WarningOp extends DrawOp {
   const WarningOp();
 }
 
+/// Behind a text with a warning, such as an R-group definition nothing
+/// uses.
+final class TextWarningOp extends WarningOp {
+  const TextWarningOp(this.text);
+
+  final TextOp text;
+}
+
 final class ValenceWarningOp extends WarningOp {
   const ValenceWarningOp(this.frame);
 

@@ -98,6 +98,12 @@ const molfileOption = 'Save molfile…';
 const savedTitle = 'Untitled.chemkova - ChemKova';
 const unsavedTitle = '*Untitled.chemkova - ChemKova';
 
+const doubleTooltip =
+    'Double bond (click again to put the second line on the other side)';
+const wedgeTooltip =
+    'Wedge, for stereochemistry: bond pointing towards you, from the '
+    'stereocentre at its narrow end (click again to turn it around)';
+
 void main() {
   setUp(() {
     windowTitle = null;
@@ -713,7 +719,7 @@ void main() {
       await click(tester, atom);
       await tester.pump();
       await holdOn(tester, atom + toEnd / 2);
-      await tester.tap(find.text('Wedge'));
+      await tester.tap(find.byTooltip(wedgeTooltip));
       await tester.pumpAndSettle();
       final message = find.textContaining('SMILES leaves out the wedge');
       expect(tester.widget<Text>(message).maxLines, 1);
@@ -967,14 +973,14 @@ void main() {
       await tester.pump();
 
       await holdOn(tester, atom + toEnd / 2);
-      for (final action in ['Single', 'Double', 'Triple']) {
-        expect(find.text(action), findsOneWidget);
+      for (final tooltip in ['Single bond', doubleTooltip, 'Triple bond']) {
+        expect(find.byTooltip(tooltip), findsOneWidget);
       }
       expect(find.byTooltip('Delete'), findsOneWidget);
-      await tester.tap(find.text('Triple'));
+      await tester.tap(find.byTooltip('Triple bond'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Triple'), findsNothing);
+      expect(find.byTooltip('Triple bond'), findsNothing);
       expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.triple);
     });
 
@@ -985,15 +991,39 @@ void main() {
       await click(tester, atom);
       await tester.pump();
 
+      // The popup stays open, so the same button turns it around.
+      await holdOn(tester, atom + toEnd / 2);
       for (var i = 0; i < 2; i++) {
-        await holdOn(tester, atom + toEnd / 2);
-        await tester.tap(find.text('Wedge'));
+        await tester.tap(find.byTooltip(wedgeTooltip));
         await tester.pumpAndSettle();
       }
 
       final wedge = drawnMolecule(tester).bonds.values.single;
       expect(wedge.stereo, BondStereo.wedge);
       expect(wedge.begin, 1);
+    });
+
+    testWidgets('Double in the popup of a double bond switches its side', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await click(tester, atom + toEnd);
+      await tester.pump();
+      await holdOn(tester, atom + toEnd / 2);
+      await tester.tap(find.byTooltip(doubleTooltip));
+      await tester.pumpAndSettle();
+      expect(drawnMolecule(tester).bonds[0]!.doubleBondSide, isNull);
+
+      // The popup stays open, so the same button switches the side.
+      await tester.tap(find.byTooltip(doubleTooltip));
+      await tester.pumpAndSettle();
+
+      final bond = drawnMolecule(tester).bonds[0]!;
+      expect(bond.order, BondOrder.double);
+      expect(bond.doubleBondSide, isNotNull);
+      // The popup stays open, so it can be switched back.
+      expect(find.byTooltip(doubleTooltip), findsOneWidget);
     });
 
     testWidgets('a bond popup stays inside the window at its corner', (
@@ -1008,14 +1038,17 @@ void main() {
 
       await holdOn(tester, atom + toEnd / 2);
 
-      for (final part in [find.text('Single'), find.byTooltip('Delete')]) {
+      for (final part in [
+        find.byTooltip('Single bond'),
+        find.byTooltip('Delete'),
+      ]) {
         final rect = tester.getRect(part);
         expect(canvas.contains(rect.topLeft), isTrue);
         expect(canvas.contains(rect.bottomRight), isTrue);
       }
       // Above the bond, as there's no room below.
       expect(
-        tester.getRect(find.text('Single')).bottom,
+        tester.getRect(find.byTooltip('Single bond')).bottom,
         lessThan((atom + toEnd / 2).dy),
       );
     });
@@ -1078,14 +1111,16 @@ void main() {
       final firstBond = origin + const Offset(85, 85) * pixelsPerPoint;
 
       await rightClick(tester, firstBond);
-      expect(find.text('Move to Back'), findsNothing);
-      await tester.tap(find.text('Bring to Front'));
+      expect(find.byTooltip('Move to back'), findsNothing);
+      await tester.tap(find.byTooltip('Bring to front'));
       await tester.pumpAndSettle();
       expect(editor.molecule.bonds.keys, [1, 0]);
 
+      // The popup closes, so it's opened again for the other way.
+      expect(find.byTooltip('Move to back'), findsNothing);
       await rightClick(tester, firstBond);
-      expect(find.text('Bring to Front'), findsNothing);
-      await tester.tap(find.text('Move to Back'));
+      expect(find.byTooltip('Bring to front'), findsNothing);
+      await tester.tap(find.byTooltip('Move to back'));
       await tester.pumpAndSettle();
       expect(editor.molecule.bonds.keys, [0, 1]);
 
@@ -1112,7 +1147,7 @@ void main() {
 
       await rightClick(tester, atom + toEnd / 2);
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Double'), findsOneWidget);
+      expect(find.byTooltip(doubleTooltip), findsOneWidget);
 
       await rightClick(tester, atom + const Offset(-150, 100));
       expect(find.byTooltip('Delete'), findsNothing);

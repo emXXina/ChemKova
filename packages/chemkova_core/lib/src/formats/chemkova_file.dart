@@ -10,9 +10,10 @@ import '../molecule.dart';
 /// The version [writeChemKovaFile] writes. [readChemKovaFile] reads it and
 /// every earlier version, so new versions must keep old files readable.
 ///
-/// Version 2 added bold and perspective bonds, version 3 text objects and
-/// version 4 arrows, which earlier readers don't know.
-const chemKovaFormatVersion = 4;
+/// Version 2 added bold and perspective bonds, version 3 text objects,
+/// version 4 arrows and version 5 partial bonds, as order 0, and unwedged
+/// hashes, which earlier readers don't know.
+const chemKovaFormatVersion = 5;
 
 // The names of Radical, BondStereo, TextScript and ArrowKind values are
 // written into files, so renaming them breaks existing files.

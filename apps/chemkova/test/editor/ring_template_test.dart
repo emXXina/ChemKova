@@ -509,6 +509,26 @@ void main() {
   });
 
   group('rings in a drawing', () {
+    test('a partial bond, such as a hydrogen bond, closes no ring', () {
+      final carbon = ChemicalElement.parse('C');
+      final molecule = Molecule(
+        atoms: {
+          for (var i = 0; i < 4; i++)
+            i: Atom(carbon, position: Point2(i % 2 * 1.5, i ~/ 2 * 1.5)),
+        },
+        bonds: {
+          0: const Bond(0, 1),
+          1: const Bond(1, 3),
+          2: const Bond(3, 2),
+          3: const Bond(2, 0, order: BondOrder.partial),
+        },
+      );
+
+      expect(smallestRingThrough(molecule, 0, 1), isNull);
+      expect(smallestRingThrough(molecule, 2, 0), isNull);
+      expect(ringAt(molecule, const Point2(0.75, 0.75)), isNull);
+    });
+
     final benzene = addRing(
       Molecule(),
       RingTemplate.benzene,

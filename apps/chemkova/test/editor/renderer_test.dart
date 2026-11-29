@@ -29,6 +29,16 @@ double lengthOf(LineOp line) => line.from.distanceTo(line.to);
 double offsetFromAxis(LineOp line) => (line.from.y + line.to.y) / 2;
 
 void main() {
+  test('raises an R group\'s number and draws primes as ′', () {
+    String drawn(String label) => [
+      for (final span in placeholderSpans(findPlaceholder(label)!))
+        span.raised ? '^${span.text}' : span.text,
+    ].join();
+    expect(drawn('R1'), 'R^1');
+    expect(drawn("R''"), 'R″'.replaceAll('″', '′′'));
+    expect(drawn('Ar'), 'Ar');
+  });
+
   test('draws a bond at the ACS length and width', () {
     final drawing = renderMolecule(
       chain(
@@ -746,6 +756,46 @@ void main() {
       );
       for (var i = 1; i < hashes.length; i++) {
         expect(lengthOf(hashes[i]), greaterThan(lengthOf(hashes[i - 1])));
+      }
+    });
+
+    test('draws an unwedged hash as bold-width lines along the bond', () {
+      final drawing = renderMolecule(stereoBond(BondStereo.unwedgedHash));
+
+      final hashes = drawing.whereType<LineOp>().toList()..removeLast();
+      expect(hashes, hasLength(6));
+      for (final hash in hashes) {
+        expect(
+          lengthOf(hash) + AcsStyle.lineWidth,
+          closeTo(AcsStyle.boldWidth, 1e-9),
+        );
+      }
+    });
+
+    test('draws a partial bond as dashes from atom to atom', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+        },
+        bonds: {0: const Bond(0, 1, order: BondOrder.partial)},
+      );
+
+      final dashes = renderMolecule(molecule).whereType<LineOp>().toList();
+
+      expect(dashes.length, greaterThan(3));
+      expect(
+        dashes.first.from.distanceTo(modelToPage(const Point2(0, 0))),
+        lessThan(1e-9),
+      );
+      expect(
+        dashes.last.to.distanceTo(
+          modelToPage(const Point2(modelBondLength, 0)),
+        ),
+        lessThan(1e-9),
+      );
+      for (final dash in dashes) {
+        expect(lengthOf(dash), lessThan(AcsStyle.hashSpacing / 2));
       }
     });
 

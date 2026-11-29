@@ -25,7 +25,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the ⓘ button that shows an option's details,
   - the selection's rotation and reflect handles, and the four-arrow handle above an atom's open label or a bond's or ring's popup, which moves it,
   - the ⌄ button that scrolls a list down,
-  - the ⟵|⟶ button beside Double in the bond's popup, which switches the side of a double bond's second line,
+  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
@@ -157,7 +157,7 @@ A pure Dart package with no Flutter dependency.
 - A `Document` (`lib/src/document.dart`) is what's drawn: the molecule, the texts and the arrows. It's immutable like `Molecule`, so the editor's undo history keeps documents. `withMolecule` returns the document itself for its own molecule, so edits that change nothing keep it identical, which unsaved-changes checks rely on.
 - `.chemkova` is ChemKova's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout).
 - Readers must keep accepting every earlier version; the test with a fixed version 1 file guards that.
-- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows. Texts and arrows are written beside the molecule and left out when there are none.
+- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes. Texts and arrows are written beside the molecule and left out when there are none.
 - The session file embeds documents in the same JSON (`chemKovaDocumentToJson`), so its version goes up whenever theirs does. Sessions before version 3 hold bare molecules.
 - Molfiles, and CDXML later, are for exchange with other programs.
 
@@ -192,27 +192,35 @@ Each section describes one feature, with the code that implements it in brackets
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
   - Deleting a bond also removes ends left as lone unlabelled carbons.
   - Deleting an atom leaves its neighbours.
-- **Element keys:** pressing C, H, N, O, S, P, F, I or B, or L for Cl, changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field. S also moves the view down (see "The canvas view"), but only with no selection and no atom under the pointer.
-- **Two-letter keys:** a second key within half a second of an element key, on the same atoms, makes a label of both instead, in the same undo step (`EditorScreen._elementKeyPairs`, `Editor.combineElement`): O then H is OH, which keeps its hydrogen as a typed label does, B then R is Br and F then E is Fe. Later, the second key does what it does alone.
+- **Element keys:** pressing C, H, N, O, S, P, F, I or B, or L for Cl, or R or X for those placeholders (see "Placeholders"), changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field. S also moves the view down (see "The canvas view"), but only with no selection and no atom under the pointer.
+- **Two-letter keys:** a second key within half a second of an element key, on the same atoms, makes a label of both instead, in the same undo step (`EditorScreen._elementKeyPairs`, `Editor.combineElement`): O then H is OH, which keeps its hydrogen as a typed label does, B then R is Br and F then E is Fe. After R, a digit from 1 to 9 makes R¹ to R⁹, winning over the ring that digit places, and an apostrophe R′, with another R″ (`EditorScreen._combinedLabel`). A combined label can combine again, in the same step. Later, the second key does what it does alone.
 
 ## Hover and popups
 
 - The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
 - Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
-- **Atom:** holding or double-clicking it opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with Expand and the readings of Ac, Pr and Ts in a second row.
-- **Bond:** holding or double-clicking it opens its popup:
-  - first row: Single, Double, the ⟵|⟶ button that switches a double bond's side (greyed out where there's none to switch, so the buttons don't jump), Triple and the trash can;
-  - second row, as one row would be too wide for small windows: Wedge, Hash, Wavy, Bold and Perspective;
-  - third row, only for a bond crossing others: Bring to Front or Move to Back.
+- **Atom:** holding or double-clicking it opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
+- **Bond:** holding or double-clicking it opens its popup, one row of pictures, each the bond it makes drawn by the renderer (`BondPicture` in `lib/src/ui/bond_picture.dart`), with tooltips that name them, say what they're for, mentioning stereochemistry for the stereo bonds and its absence for the depth-only ones, and what choosing the selected one again does, in groups set apart by thin lines:
+  - single, double, triple and the dashed partial bond;
+  - wedge, hash and wavy, which carry stereo;
+  - the unwedged hash on its own, which carries stereo outside rings and shows depth in them;
+  - bold and perspective, which only show depth, set apart so they aren't taken for wedges;
+  - only for a bond crossing others, a picture of the crossing as it would become (`CrossingPicture`, see "Crossing bonds");
+  - and the trash can.
+
+  The pictures draw the bond shorter than it is, so the widths that set a wedge's point apart from a perspective bond's thin end are large enough to see.
+
+  The popup stays open after Double, Wedge, Hash or Perspective, so the same button can switch the double bond's side or turn the bond around right away, and closes after every other choice.
 - Right-clicking an atom or bond opens the same popups, as an extra way for mouse users.
-- Popups are placed by `_ActionBarLayout` in `drawing_canvas.dart`, which keeps them inside the canvas and puts them above what they act on when there's no room below.
+- Popups are placed by `_ActionBarLayout` in `drawing_canvas.dart`, which keeps them inside the canvas and puts them above what they act on when there's no room below, and their first row wraps onto another line in a window too narrow for it.
+- Popups and the warning card keep the same room, `_popupRoom` (10 pixels), past the highlight of what they act on (`_popupGap`), so it isn't crowded: below a bond's lower end (`Editor.pageBelowBond`), or above its upper end (`pageTopOfBond`), so a slanted bond isn't covered, a ring's lowest atom, the selection, an arrow or a text, and below or above an atom's label field. Move handles keep their distance from the bonds' highlight rather than the atoms, plus half that room.
 
 ## Bond styles
 
 ### Double bonds
 
 - The second line goes inside the smallest ring the bond is in (`smallestRingThrough` in `ring_template.dart`), so substituents on both atoms, as in hexafluorobenzene, can't push it out; outside rings it goes to the side with more neighbouring atoms. It's centred between labels and on a bond without neighbours.
-- The ⟵|⟶ button in the bond's popup moves it to the other side, keeping the popup open, and stores the side as `Bond.doubleBondSide` (left or right of `begin` towards `end`, in molfile coordinates), so it stays when the bonds around it change. Another bond order makes it automatic again. Mirroring a group's tail on Expand swaps it, as it swaps wedges and hashes.
+- Choosing the selected double bond again in the bond's popup moves it to the other side, keeping the popup open, as its tooltip says (`Editor.canSwitchDoubleBondSide`; elsewhere it does nothing), and stores the side as `Bond.doubleBondSide` (left or right of `begin` towards `end`, in molfile coordinates), so it stays when the bonds around it change. Another bond order makes it automatic again. Mirroring a group's tail on Expand swaps it, as it swaps wedges and hashes.
 - `.chemkova` files save it as `side` without a new version, as older readers ignore it, like `chargeAngle`. Molfiles and SMILES leave it out.
 
 ### Wedges, hashes and wavy bonds
@@ -221,10 +229,23 @@ Each section describes one feature, with the code that implements it in brackets
 - A wedge's point marks the stereocentre, its `Bond.begin`. Choosing the selected Wedge or Hash again turns it around.
 - Wedges are filled triangles (`PolygonOp`), as wide as a bold bond at their wide end. Hashes and wavy bonds are thin lines.
 
+### Unwedged hashes
+
+- `BondStereo.unwedgedHash`: a hashed bond whose lines are all as wide as a bold bond, from the same popup, with a short tooltip naming both uses.
+- In a ring, it's a back edge of a ring drawn in perspective, both atoms behind the page, showing only depth, so stereo analysis, SMILES and molfiles read it as a plain bond (`resolveDrawnBonds`). IUPAC's 2006 recommendations note this use (ST-0.3) but advise against hashed bonds for perspective (ST-3.3); older drawings use it.
+- Outside rings, it points away from the viewer, read from whichever end is the stereocentre (`resolveDrawnBonds` in the core's `drawn_bonds.dart`): IUPAC accepts it only towards an atom with at most one other neighbour, so the end with more is the stereocentre. Where both ends have more, either could be meant, so SMILES leaves it out with a warning and the IUPAC link (`StereoProblem.ambiguousHash`). Molfiles write it as a hash from its stereocentre, or as a plain bond where it's ambiguous.
+- IUPAC prefers the hash, which narrows towards the stereocentre, so the unwedged one is there for drawings that follow older conventions.
+
+### Partial bonds
+
+- `BondOrder.partial`, a dashed line along the bond (`_dashes` in `renderer.dart`), for partial bonds in transition states and hydrogen bonds, which IUPAC keeps apart from stereo bonds. It's chosen from the popup's orders, and clicking it changes nothing.
+- It isn't a covalent bond, so it counts 0 towards valence, so the donor of a hydrogen bond keeps its hydrogen, and stereo analysis, SMILES and molfiles leave it out (`resolveDrawnBonds`), as they leave out texts and arrows. Export As says so (`partialBondsLeftOut` in `warnings.dart`), but the canvas doesn't, as it's drawn on purpose.
+- It closes no rings either (`smallestRingThrough`, `ringAt`), so an intramolecular hydrogen bond gets no ring popup and doesn't pull a double bond's second line inside.
+
 ### Bold and perspective bonds
 
 - `BondStereo.bold` and `BondStereo.perspective`, from the same popup.
-- They only show depth, as the front edge of a ring drawn in perspective and the bonds widening towards it. They carry no stereo, so SMILES and warnings ignore them.
+- They only show depth, as the front edge of a ring drawn in perspective and the bonds widening towards it. They carry no stereo, so SMILES ignores them. As they look like wedges, one outside rings where a wedge would make a stereocentre gets a warning (see "Stereo" under "Warnings").
 - A perspective bond widens from a plain line at its `Bond.begin` to a bold bond's width at its `end`, without a point, as it marks no stereocentre.
 - Where bold ends meet, their edges are mitred into a sharp corner, as in ChemDraw (`_boldEnd` in `renderer.dart`).
 - Molfiles can't hold them and get plain bonds. `.chemkova` files went to version 2 for them, and the session with them.
@@ -232,14 +253,14 @@ Each section describes one feature, with the code that implements it in brackets
 ### Clicking a stereo bond
 
 - Clicking a wedge, hash or perspective bond turns it around instead of cycling bond orders, because drawing it from the wrong atom is the common mistake.
-- Clicking a wavy or bold bond changes nothing.
+- Clicking a wavy, bold or unwedged hashed bond changes nothing, as they look the same both ways.
 - Single, Double or Triple in the popup makes a stereo bond plain again.
 
 ### Crossing bonds
 
 - Where two bonds cross without sharing an atom, the one behind gets a gap of the ACS margin width on either side of the one in front (`_bondsWithGaps` in `renderer.dart`), on screen and in exports.
 - The bond later in `Molecule.bonds` goes in front, so a newly drawn bond does, as in ChemDraw.
-- Bring to Front and Move to Back in the bond's popup move it to the end or start of that order (`Molecule.moveBondToEnd`, `moveBondToStart`). They show only for a bond crossing others, and only the one that changes something. The bond keeps its id, so `.chemkova` files keep the order without a new field.
+- The crossing picture in the bond's popup, the bond across in black and another in grey with a gap in the one behind, brings it to the front or moves it to the back, moving it to the end or start of that order (`Molecule.moveBondToEnd`, `moveBondToStart`). It shows only for a bond crossing others, as the crossing would become, bringing it to the front where both would change something. The popup closes, as a bond is seldom sent the other way right after. The bond keeps its id, so `.chemkova` files keep the order without a new field.
 
 ## Labels
 
@@ -286,7 +307,7 @@ Each section describes one feature, with the code that implements it in brackets
 ### Ac, Pr and Ts
 
 - Typed exactly like this, they're acetyl, propyl and tosyl, not the elements (`parseAtomLabel`, `ambiguousLabels`), as chemists drawing structures mean them far more often.
-- The atom's popup shows which, as Acetyl or Actinium in its second row, after Expand, and switches it (`Editor.setLabelReading`). Expand stays there greyed out while the element is chosen, so the buttons don't jump.
+- The atom's popup shows which, as Acetyl or Actinium at the start of its second row, before a divider and Expand, and switches it (`Editor.setLabelReading`). Expand stays there greyed out while the element is chosen, so the buttons don't jump.
 - An atom set to the element keeps it when its label is applied again.
 - The reading matters beyond the picture: groups warn about extra bonds and export as their atoms, while actinium has no valence rules and exports as [Ac].
 
@@ -331,6 +352,37 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 - Molfiles write other free text as an atom alias (`A  ` lines), which shows the text on the atom's element.
 - Reading a molfile turns aliases back into labels, and superatoms of end groups ChemKova knows back into labels when their atoms match the label's (`contractSuperatom`). Other superatoms, links among them, keep their atoms, and other Sgroup types are still refused.
 
+## Placeholders
+
+R groups, X and Ar stand for a part of the structure left open (`Placeholder` in the core's `lib/src/placeholders.dart`).
+
+- **Labels:** R, R1 to R99, R', R'' and R''' are R groups, X a halogen and Ar an aryl group, typed in any case (`placeholderSpellingIgnoringCase`, which `labelCase` asks first). Aliases keep them as typed in ASCII, so R¹ is `R1` and R′ `R'`, which molfiles and other programs read; primes typed as ′ or ″ are kept as apostrophes too.
+- **Drawing:** ACS style raises the number, as in R¹, because a subscript would read as a count, as R₂ for two R groups; primes are drawn as ′ (`placeholderSpans` in `renderer.dart`). The R sits on the atom.
+- **Ar** is also argon, so it's in `ambiguousLabels` like Ac: typed, even as ar, it's aryl, and the atom's popup switches to Argon. As for Ac, Pr and Ts, the popup's second row starts with the two readings, then a divider, then Expand or Add Definition, greyed out while the element is chosen, so switching doesn't move the buttons.
+- **Warnings:** R and Ar may form two bonds, as in a linker –R– or an arylene –Ar–, and X one (`placeholderBonds`); more get a warning. Stereo analysis tells different placeholders apart (`_symmetryClasses` includes the label), so a centre with R¹ and R² is one, while one with R twice isn't.
+- **Numbers in exports:** `rGroupNumbers` gives each R group a number: R¹ keeps 1, and R, R′, R″ and R‴, in that order, take the lowest numbers no numbered one uses. Atoms with the same label share one.
+- **SMILES:** R groups are `[*:1]` with that number, which RDKit reads and its R-group decomposition writes, and X, Ar and attachment points `*`, any atom. A charge stays, as in `[*-:1]`.
+- **Molfiles:** R groups are `R#` atoms with their numbers in `M  RGP`, with an alias where the label isn't R and its number, such as for R or R′; X is the halogen query atom `X`, Ar `*` with the alias Ar, and an attachment point `*` without one. RDKit reads R# as `[1*]` and X as a halogen query. Reading turns them back into labels.
+
+### Attachment points
+
+- An atom labelled `*` (`attachmentPointAlias`, `isAttachmentPoint`), typed like any label. Aliases ride along in every copy and file, so it needs no field of its own and no new `.chemkova` version; older readers show a `*`.
+- With one bond it's drawn as a short wavy line across that bond's end, as IUPAC marks where a fragment connects (`attachmentMark` in `renderer.dart`, built from the wavy bond's `_wave`), without a label or hover label. Without bonds it shows its `*`, and a click draws its bond to the right, as after a definition's text (`_freeDirection`); with more than one it gets a warning.
+- Its popup has only the trash can, as it has no charge.
+- A hover card explaining it and Attachment Point in the empty canvas's popup were tried and dropped: the card was noise, and Add Definition gives an attachment point where it's needed.
+
+### Definitions
+
+- A legend beside the drawing says what placeholders stand for, as on paper (`readLegend` in `lib/src/editor/legend.dart`). Its definitions are texts whose first line is placeholders, an equals sign and perhaps labels separated by commas, such as "R¹ = Me, Et" or "R¹, R² = H", read whatever their scripts, so R1 typed with a subscript counts too.
+- A fragment with one or two attachment points belongs to the nearest definition text before it on its line: its first attachment point within a bond length above or below the text's first line, and after its end by at most ten bond lengths. So a fragment the text runs into isn't one.
+- **Order:** attachment points, and a placeholder's bonds, count left to right, then top to bottom (`attachmentOrder` in the core), so a linker drawn the way it's used keeps its direction.
+- **Showing what belongs together:** whenever a definition's text, one of its attachment points or a placeholder it defines is highlighted itself, by hovering, dragging, alone or in a dragged selection, such as a fragment moved by its attachment bond, or its popup or field being open, the others get the green highlight too (`Editor._definitionLinks`, read from the drawing as it would be, so a text dragged up to a fragment, or a fragment dragged up to a text, shows the other once it would take it). So it's clear a typed "R¹ = …" was read as a definition, and which fragment it takes. A placeholder links to all its definitions, an attachment point to its own fragment's attachment points and its definition. The fragment's other atoms and bonds link to nothing, as they're the structure drawn, so their popups look like any other.
+- **Warnings:** a definition nothing in the drawing uses, such as R² = Me without an R², gets a warning on its text, with an orange band behind it (`AtomWarning.onText`, `TextWarningOp`) and a card on hover; a placeholder in another definition's fragment counts as a use, as in R¹ = CH₂R². A fragment whose attachment points don't match the bonds of the placeholder it defines, such as one for an R with two bonds, gets a warning on its first attachment point (`legendWarnings`, which the renderer and `Editor._warningsOf` add to the molecule's), and isn't offered by Expand. Placeholders drawn with different numbers of bonds get none, as it's open which is meant.
+- **Add Definition**, in the second row of a placeholder's popup, after its Expand buttons, writes "R¹ =" a bond length below the drawing, or half a bond length below the box around the definitions there, fragments included, with a bond from an attachment point after it to draw on from, or for a placeholder with two bonds a carbon between two attachment points, in one undo step (`Editor.addDefinition`). The view follows, panning as little as it takes, or zooming out to show it with what was in view (`DrawingCanvasState._bringIntoView`).
+- **Expand** shows before it once there's a definition: one button, or "Expand to …" for each option when there are several, naming a fragment by its formula in Hill order, such as C₆H₅ (`optionName`). A label goes in as if typed; a fragment's atom bonded to the attachment point takes the placeholder's place, with the attachment bond laid onto the placeholder's bond, the fragment or its mirror image, whichever is clearer of the other atoms, with wedges and hashes swapped in a mirror image so its stereocentres stay (`expandFragment`). One undo step, and the definition goes, text and fragments, once no atom outside the legend has the placeholder (`Editor.expandPlaceholder`). A placeholder with two bonds takes fragments with two attachment points: the second takes the place of its second neighbour, and what lies beyond moves there as a whole, turned so its bond comes in along the attachment bond, or, where it's joined to the rest another way, as in a ring, the bond stretches instead. Only fragments with as many attachment points as the placeholder has bonds are offered.
+- Placeholders inside the legend's fragments get neither button, as they're definitions themselves.
+- **Exports:** SMILES, Save molfile… and their export warnings leave the legend's fragments out of the structure (`withoutLegend`); the texts are left out as ever. Export As shows **Save molfile with R groups…** while there are definitions, which writes an MDL RGfile (`writeRGroupMolfile`, the core's `writeRGroupFile`): the structure, then a `$RGP` block for each defined placeholder with a `$CTAB` for each option, its attachment points left out and the atoms bonded to them marked in `M  APO` as 1 and 2, or 3 for one bonded to both. R# atoms with two bonds get their neighbours in order in `M  AAL`, only in RGfiles, as ChemKova's molfile reader and others refuse it. Written labels become fragments of their own, with known groups as their atoms. Defined X and Ar become R# atoms too, numbered after the R groups, keeping their labels as aliases, as RGfiles define nothing else. ChemDraw and Marvin read RGfiles, RDKit doesn't, so plain molfiles stay the default. Opening an RGfile gives an error rather than a wrong structure.
+
 ## Charges
 
 ### Setting a charge
@@ -363,6 +415,7 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 
 - Wedges and hashes that `analyzeStereo` leaves out of SMILES get a warning with a light orange band behind them (`BondWarningOp`) and the reason in the panel.
 - `MoleculeStereo.ignoredCentres` gives the reason as a `StereoProblem`, and `warnings.dart` words it. It's found, as SMILES finds it, on the structure with known groups expanded, so a Me label and a drawn CH₃ count as identical neighbours.
+- Bold and perspective bonds outside rings get a warning where a wedge in their place, from the perspective bond's narrow end or either end of a bold one, would make a stereocentre that isn't one yet (`_depthOnlyAtCentres` in `warnings.dart`), as they only show depth and are easily taken for wedges.
 - Wedges and hashes that contradict each other also get a link to IUPAC's 2006 recommendations on drawing stereochemistry (`AtomWarning.link`), shown after the warning in blue, as it leaves ChemKova, and opened in the browser with `url_launcher`.
 
 ### The panel
@@ -401,9 +454,11 @@ What's drawn and what's exported must agree, and where they can't, a warning say
 
 Light blue (`SelectionOp`s, on screen only), drawn as one smooth shape:
 
-- round-ended bands from atom to atom behind bonds,
+- round-ended bands from atom to atom behind bonds, or from the far letter of a label a bond leaves from, as it's drawn (`bondEnds` in `renderer.dart`),
 - dots of the same width behind unlabelled atoms,
 - behind labels, the hover highlight's frame, with corners as round as the bands' ends, which run into it from the atom's centre.
+
+Selected atoms and texts, and already those a rectangle being dragged would select (`Editor._shownSelection`), leave out their warnings' orange highlights (`renderDocument`'s `quietAtomIds` and `quietTextIds`), which have the same shape and would hide the selection. They come back once it's cleared, and the panel still lists them.
 
 ### Moving
 
@@ -539,6 +594,7 @@ Text objects hold reagents, conditions and compound numbers (`TextItem` in the c
   - digits after a letter or closing bracket become subscripts, as in K₂CO₃ or Pd(PPh₃)₄;
   - a sign after one becomes a superscript that takes those digits along, as in Cu²⁺;
   - a letter right after such a minus makes it a hyphen again, as in n-BuLi;
+  - digits after an R on its own are superscripts instead, as in R¹ = Me, as R groups come up in texts far more often than formulas such as R₂NH;
   - bold, and subscripts set by hand on letters, carry on.
 - Words typed in lower case that are formulas get their capitals once they end, at a space, punctuation or line break, or when the text is applied (`StyledText.withFormulaCaseBefore`, `autoFormulaCase` in `lib/src/editor/text_formula.dart`), so ch3 becomes CH₃. Texts hold words as well as formulas, and No, In, As, He or Ph are elements and groups too, so only these count:
   - words with a count after a letter or bracket, which plain words almost never have, as in ch3, k2co3 or zn(oac)2, and that read completely as element symbols, groups ChemKova knows and ligands such as dba or cod, without rare elements such as Te or Cd;

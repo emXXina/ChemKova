@@ -218,6 +218,31 @@ void main() {
     expect(orders, [BondOrder.double, BondOrder.triple, BondOrder.single]);
   });
 
+  test('clicking a dashed partial bond changes nothing', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, origin);
+    editor.setBondOrder(0, BondOrder.partial);
+    final before = editor.document;
+
+    click(editor, positionOf(editor, 1) * 0.5);
+
+    expect(editor.document, same(before));
+  });
+
+  test('Export As says dashed bonds are left out, the drawing not', () {
+    final editor = Editor();
+    click(editor, origin);
+    click(editor, origin);
+    expect(editor.exportWarnings, isEmpty);
+
+    editor.setBondOrder(0, BondOrder.partial);
+
+    expect(editor.exportWarnings.single.message, contains('dashed bond'));
+    expect(editor.exportWarnings.single.bondIds, [0]);
+    expect(editor.warnings, isEmpty);
+  });
+
   group('hovering', () {
     Editor chainOfThree() {
       final editor = Editor();
@@ -506,6 +531,9 @@ void main() {
       final hovered = editor.hoveredWarnings!;
       expect(hovered.warnings.single.bondIds, [0]);
       expect(hovered.onAtom, isFalse);
+      // Cl is above C, so a card above the bond clears Cl's end.
+      expect(hovered.anchor.y, editor.pagePositionOf(0).y);
+      expect(hovered.top, editor.pagePositionOf(1).y);
     });
 
     test('leaves the drawing untouched for an unchanged label', () {
@@ -560,6 +588,45 @@ void main() {
       expect(writeSmiles(expandAbbreviations(editor.molecule)), 'CC(=O)C');
       expect(editor.isGroupLabel('Pr'), isTrue);
       expect(editor.isGroupLabel('Ts'), isTrue);
+    });
+
+    test('R, X and Ar are placeholders, in any case', () {
+      final editor = chainEnd();
+      for (final (typed, alias) in [
+        ('r', 'R'),
+        ('R1', 'R1'),
+        ('r2', 'R2'),
+        ("R'", "R'"),
+        ('x', 'X'),
+        ('Ar', 'Ar'),
+        ('ar', 'Ar'),
+      ]) {
+        editor.setAtomLabel(1, typed);
+        expect(editor.molecule.atoms[1]!.alias, alias, reason: typed);
+        expect(editor.warnings, isEmpty, reason: typed);
+      }
+      expect(writeSmiles(editor.molecule), 'C*');
+      editor.setAtomLabel(1, 'R1');
+      expect(writeSmiles(editor.molecule), 'C[*:1]');
+    });
+
+    test('Ar switches to argon like Ac', () {
+      final editor = chainEnd()..setAtomLabel(1, 'Ar');
+      editor.setLabelReading(1, 'Ar', element: true);
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+      expect(editor.molecule.atoms[1]!.element.symbol, 'Ar');
+    });
+
+    test('an R group may have two bonds, and X one', () {
+      final editor = chainEnd();
+      click(editor, editor.molecule.atoms[1]!.position);
+      editor.setAtomLabel(1, 'R1');
+      expect(editor.warnings, isEmpty);
+      editor.setAtomLabel(1, 'X');
+      expect(
+        editor.warnings.single.message,
+        'X has 2 bonds, but stands for a group that forms only 1.',
+      );
     });
 
     test('the popup\'s reading makes Ac the element, and it stays so', () {
@@ -1095,6 +1162,21 @@ void main() {
       final before = editor.molecule;
       expect(editor.combineElement('Br'), isFalse);
       expect(editor.molecule, same(before));
+    });
+
+    test('combines again, as R then two apostrophes make R″', () {
+      final editor = Editor();
+      click(editor, origin);
+      final carbon = editor.molecule;
+      editor
+        ..hover(modelToPage(origin))
+        ..setHoveredElement('R');
+      expect(editor.molecule.atoms[0]!.alias, 'R');
+      expect(editor.combineElement("R'"), isTrue);
+      expect(editor.combineElement("R''"), isTrue);
+      expect(editor.molecule.atoms[0]!.alias, "R''");
+      editor.undo();
+      expect(editor.molecule, same(carbon));
     });
 
     test('doesn\'t combine without an element key before', () {

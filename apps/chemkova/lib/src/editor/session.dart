@@ -13,9 +13,10 @@ import 'warnings.dart';
 /// [Session.decode] must keep reading every earlier version.
 ///
 /// Version 2 came with version 2 of `.chemkova` files, version 3 with
-/// theirs, which holds texts beside the molecule, and version 4 with theirs,
-/// which holds arrows.
-const sessionFormatVersion = 4;
+/// theirs, which holds texts beside the molecule, version 4 with theirs,
+/// which holds arrows, and version 5 with theirs, which holds partial bonds
+/// and unwedged hashes.
+const sessionFormatVersion = 5;
 
 /// What ChemKova reopens with: the drawing, its undo history and its file,
 /// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing

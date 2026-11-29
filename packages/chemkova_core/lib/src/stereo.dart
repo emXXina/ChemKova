@@ -3,7 +3,9 @@
 
 import 'dart:math' as math;
 
+import 'drawn_bonds.dart';
 import 'molecule.dart';
+import 'placeholders.dart';
 
 final class TetrahedralCentre {
   const TetrahedralCentre(this.neighbours, {required this.isCounterClockwise});
@@ -35,6 +37,10 @@ enum StereoProblem {
 
   /// Two neighbours are the same, and no other mark could make them differ.
   identicalNeighbours,
+
+  /// An unwedged hash starts there, whose ends both have more neighbours,
+  /// so either could be the stereocentre it describes.
+  ambiguousHash,
 }
 
 final class MoleculeStereo {
@@ -71,8 +77,11 @@ final class MoleculeStereo {
 ///
 /// A rare limit remains: an all-cis conjugated macrocycle can need directions
 /// that contradict each other, and the double bond that can't fit is left out.
+///
+/// Partial bonds don't count, and unwedged hashes are read as
+/// [resolveDrawnBonds] reads them.
 MoleculeStereo analyzeStereo(Molecule molecule) =>
-    _StereoAnalyzer(molecule).analyze();
+    _StereoAnalyzer(resolveDrawnBonds(molecule)).analyze();
 
 const _collinearTolerance = 0.05;
 const _smallestRingWithStereoDoubleBond = 8;
@@ -108,6 +117,12 @@ final class _StereoAnalyzer {
       centres[atomId] = centre;
       if (_hasIdenticalNeighbours(centre.neighbours.whereType<int>())) {
         dependentCentres.add(atomId);
+      }
+    }
+    for (final bond in _molecule.bonds.values) {
+      if (bond.stereo == BondStereo.unwedgedHash &&
+          !centres.containsKey(bond.begin)) {
+        _problems.putIfAbsent(bond.begin, () => StereoProblem.ambiguousHash);
       }
     }
     final candidates = [
@@ -395,7 +410,8 @@ final class _StereoAnalyzer {
       for (final MapEntry(key: id, value: atom) in _molecule.atoms.entries)
         id:
             '${atom.element.symbol},${atom.charge},${atom.isotope},'
-            '${atom.radical.name},${_molecule.hydrogenCount(id)}',
+            '${atom.radical.name},${_molecule.hydrogenCount(id)},'
+            '${placeholderOf(atom)?.label ?? isAttachmentPoint(atom)}',
     });
     while (true) {
       final refined = rank({

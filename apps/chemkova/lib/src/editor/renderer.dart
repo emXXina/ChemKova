@@ -10,6 +10,7 @@ import 'arrow_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'legend.dart';
 import 'ring_template.dart';
 import 'warnings.dart';
 
@@ -22,9 +23,12 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// highlights would fit the old label rather than the preview.
 /// [circledCharges] draws charges in circles. [widthOf] measures labels,
 /// which links in a chain, such as CO₂, start their onward bond after.
+/// [quietAtomIds] leave out those atoms' warnings, such as while they're
+/// selected, as the selection's highlight would be hidden behind them.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
+  Set<int> quietAtomIds = const {},
   bool circledCharges = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) {
@@ -38,9 +42,10 @@ List<DrawOp> renderMolecule(
   };
   return [
     for (final warning in findWarnings(molecule))
-      if (warning.atomId != editedAtomId)
+      if (warning.atomId != editedAtomId &&
+          !quietAtomIds.contains(warning.atomId))
         if (warning.bondIds.isEmpty)
-          ValenceWarningOp(atomFrame(molecule, warning.atomId))
+          ValenceWarningOp(atomFrame(molecule, warning.atomId!))
         else
           for (final bondId in warning.bondIds)
             _bondWarning(molecule, bondId, widthOf),
@@ -51,6 +56,7 @@ List<DrawOp> renderMolecule(
       widthOf,
     ).values)
       ...ops,
+    for (final id in molecule.atoms.keys) ...?attachmentMark(molecule, id),
     for (final id in labelled)
       if (id != editedAtomId) ...[
         atomLabel(molecule, id)!,
@@ -69,17 +75,29 @@ List<DrawOp> renderMolecule(
 
 /// [document]'s molecule, as [renderMolecule] draws it, with its arrows and
 /// texts on top. [editedTextId] leaves out that text, because a preview of it is
-/// drawn instead while it's typed.
+/// drawn instead while it's typed. [quietAtomIds] and [quietTextIds] leave
+/// out those items' warnings, as [renderMolecule]'s.
 List<DrawOp> renderDocument(
   Document document, {
   int? editedAtomId,
   int? editedTextId,
+  Set<int> quietAtomIds = const {},
+  Set<int> quietTextIds = const {},
   bool circledCharges = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) => [
+  for (final warning in legendWarnings(document, widthOf))
+    if (warning.textId case final textId?
+        when textId != editedTextId && !quietTextIds.contains(textId))
+      TextWarningOp(renderText(textId, document.texts[textId]!))
+    else if (warning.textId == null &&
+        warning.atomId != editedAtomId &&
+        !quietAtomIds.contains(warning.atomId))
+      ValenceWarningOp(atomFrame(document.molecule, warning.atomId!)),
   ...renderMolecule(
     document.molecule,
     editedAtomId: editedAtomId,
+    quietAtomIds: quietAtomIds,
     circledCharges: circledCharges,
     widthOf: widthOf,
   ),
@@ -154,6 +172,7 @@ ChargeObstacle? _obstacle(
     Bond(
       stereo: BondStereo.wedge ||
           BondStereo.hash ||
+          BondStereo.unwedgedHash ||
           BondStereo.wavy ||
           BondStereo.bold ||
           BondStereo.perspective,
@@ -232,6 +251,23 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
     if (_needsLabel(molecule, bond.end)) to = to - direction * clearance;
   }
   return (from, to);
+}
+
+/// Where bond [bondId] is drawn between, before it stops short of labels:
+/// its atoms, or the far letter of a label it leaves from, such as a link's
+/// onward bond, so a band along it, such as the selection's, follows the
+/// bond as drawn.
+(Point2, Point2) bondEnds(
+  Molecule molecule,
+  int bondId,
+  SpanWidth widthOf,
+) {
+  final bond = molecule.bonds[bondId]!;
+  final ends = _endsOf(molecule, bondId, {
+    for (final id in [bond.begin, bond.end])
+      id: modelToPage(molecule.atoms[id]!.position),
+  }, widthOf);
+  return (ends[bond.begin]!, ends[bond.end]!);
 }
 
 /// [positions], with the end of a link in a chain, such as CO₂, moved to
@@ -457,6 +493,7 @@ bool _hydrogensOnLeft(Molecule molecule, int atomId) {
 /// doesn't count: it's drawn beside the bare vertex, as in ACS style.
 bool _needsLabel(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
+  if (isAttachmentPoint(atom)) return molecule.bondIdsOf(atomId).isEmpty;
   return atom.alias != null ||
       atom.element.symbol != 'C' ||
       molecule.bondIdsOf(atomId).isEmpty ||
@@ -477,6 +514,9 @@ LabelOp _aliasLabel(
   Point2 anchor,
   String alias,
 ) {
+  if (findPlaceholder(alias) case final placeholder?) {
+    return LabelOp(anchor, placeholderSpans(placeholder));
+  }
   final atEnd = labelWrittenBackwards(molecule, atomId);
   final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
   final spans = _aliasSpans(switch (group) {
@@ -553,6 +593,19 @@ final _digitsOrNot = RegExp(r'\d+|\D+');
 List<LabelSpan> _aliasSpans(String alias) => [
   for (final match in _digitsOrNot.allMatches(alias))
     LabelSpan(match[0]!, subscript: match[0]!.startsWith(RegExp(r'\d'))),
+];
+
+/// R groups as ACS style writes them, with numbers raised, as in R¹, since
+/// a subscript would read as a count, and primes as ′ rather than the
+/// apostrophes they're typed and kept as. The R sits on the atom.
+List<LabelSpan> placeholderSpans(Placeholder placeholder) => [
+  LabelSpan(switch (placeholder.kind) {
+    PlaceholderKind.rGroup => 'R${'′' * placeholder.primes}',
+    PlaceholderKind.halogen => 'X',
+    PlaceholderKind.aryl => 'Ar',
+  }),
+  if (placeholder.number case final number?)
+    LabelSpan('$number', raised: true),
 ];
 
 /// Each bond's drawing, where bonds that cross leave a gap in the one behind,
@@ -733,6 +786,8 @@ List<DrawOp> _bondLines(
         return [_wedge(from, to, normal)];
       case BondStereo.hash:
         return _hashes(from, to, normal);
+      case BondStereo.unwedgedHash:
+        return _hashes(from, to, normal, wedged: false);
       case BondStereo.wavy:
         return _wave(from, to, normal);
       case BondStereo.bold:
@@ -793,6 +848,8 @@ List<DrawOp> _bondLines(
   switch (bond.order) {
     case BondOrder.single:
       return [LineOp(from, to)];
+    case BondOrder.partial:
+      return _dashes(from, to);
     case BondOrder.triple:
       return [LineOp(from, to), shifted(-spacing), shifted(spacing)];
     case BondOrder.double:
@@ -906,25 +963,71 @@ PolygonOp _wedge(Point2 from, Point2 to, Point2 normal) {
 /// Thin lines across the outline a wedge would have, [AcsStyle.hashSpacing]
 /// apart. The widest sits at [to], and none at the point, where it would
 /// only be a dot. Round caps add half a line width at each end, so lines are
-/// shortened by that to keep within the outline.
-List<LineOp> _hashes(Point2 from, Point2 to, Point2 normal) {
+/// shortened by that to keep within the outline. Unless [wedged], they're
+/// all as wide as a bold bond, centred in equal steps along the bond.
+List<LineOp> _hashes(
+  Point2 from,
+  Point2 to,
+  Point2 normal, {
+  bool wedged = true,
+}) {
   final length = from.distanceTo(to);
   final count = math.max(2, (length / AcsStyle.hashSpacing).round());
   final direction = (to - from).unit;
   return [
     for (var i = 1; i <= count; i++)
       () {
-        final fraction = i / count;
+        final fraction = wedged ? i / count : (i - 0.5) / count;
         final centre = from + direction * (length * fraction);
-        final extent = math.max(
-          AcsStyle.lineWidth,
-          AcsStyle.boldWidth * fraction,
-        );
+        final extent = wedged
+            ? math.max(AcsStyle.lineWidth, AcsStyle.boldWidth * fraction)
+            : AcsStyle.boldWidth;
         final half = normal * ((extent - AcsStyle.lineWidth) / 2);
         return LineOp(centre - half, centre + half);
       }(),
   ];
 }
+
+/// Dashes along the bond for a partial bond. ACS settings don't size them,
+/// so they follow ChemDraw's look: dashes and gaps about half a hash
+/// spacing long, a dash at each end.
+List<LineOp> _dashes(Point2 from, Point2 to) {
+  final length = from.distanceTo(to);
+  const period = AcsStyle.hashSpacing;
+  final count = math.max(2, (length / period).round());
+  // Round caps make each dash half a line width longer at both ends.
+  final dash = math.max(0.0, period / 2 - AcsStyle.lineWidth);
+  final step = (length - dash) / count;
+  final direction = (to - from).unit;
+  return [
+    for (var i = 0; i <= count; i++)
+      LineOp(
+        from + direction * (step * i),
+        from + direction * (step * i + dash),
+      ),
+  ];
+}
+
+/// The wavy line across the end of an attachment point's bond, as IUPAC
+/// marks where a fragment connects, or null for other atoms and for an
+/// attachment point without exactly one bond, which shows its `*` instead.
+List<LineOp>? attachmentMark(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  final bondIds = molecule.bondIdsOf(atomId);
+  if (!isAttachmentPoint(atom) || bondIds.length != 1) return null;
+  final at = modelToPage(atom.position);
+  final other = modelToPage(
+    molecule.atoms[molecule.bonds[bondIds.single]!.otherAtom(atomId)]!.position,
+  );
+  if (other.distanceTo(at) == 0) return null;
+  final along = (other - at).unit;
+  final across = along.perpendicular * _attachmentMarkHalfLength;
+  return _wave(at - across, at + across, along);
+}
+
+/// ChemDraw's look, as ACS settings don't size it: about as long as half a
+/// bond.
+const _attachmentMarkHalfLength = AcsStyle.bondLength / 4;
 
 /// ACS settings don't size wavy bonds, so these follow ChemDraw's look: a
 /// wave as wide as a wedge's wide end, with crests about a hash spacing

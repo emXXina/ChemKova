@@ -8,6 +8,10 @@ __pycache__/
 # Example PDFs by others, kept locally as references for the alignment plan.
 /Beispielbilder/
 
+# IUPAC's 2006 recommendations on drawing stereochemistry, which IUPAC holds
+# the copyright for, kept locally as a reference.
+/IUPAC_2006_graphical_representation_of_stereochemical_configuration.pdf
+
 # Personal Claude Code settings; shared ones go in .claude/settings.json.
 /.claude/settings.local.json
 

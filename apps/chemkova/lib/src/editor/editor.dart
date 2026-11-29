@@ -12,6 +12,7 @@ import 'charge_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'legend.dart';
 import 'renderer.dart';
 import 'ring_template.dart';
 import 'snapping.dart';
@@ -231,11 +232,15 @@ final class Editor {
   /// Draws charges in circles, on screen and in [exportDrawing].
   bool circledCharges = false;
 
-  /// The molecule as SMILES holds it, with known groups as their atoms.
-  Molecule get expandedMolecule => expandAbbreviations(
-    _molecule,
-    onwardOffset: onwardOffsets(_molecule, spanWidth),
-  );
+  /// The molecule as SMILES holds it, with known groups as their atoms and
+  /// without the legend's fragments.
+  Molecule get expandedMolecule {
+    final structure = withoutLegend(_document, spanWidth);
+    return expandAbbreviations(
+      structure,
+      onwardOffset: onwardOffsets(structure, spanWidth),
+    );
+  }
 
   /// What exports show: the drawing without highlights or warnings.
   List<DrawOp> get exportDrawing => renderDocument(
@@ -268,17 +273,29 @@ final class Editor {
     int? chargeAtomId,
     List<int>? ring,
   }) {
-    final previewLabel = atomId != null && atomLabel(_molecule, atomId) == null
+    final previewLabel =
+        atomId != null &&
+            atomLabel(_molecule, atomId) == null &&
+            !isAttachmentPoint(_molecule.atoms[atomId]!)
         ? drawnLabel(_molecule, atomId)
         : null;
     final previewHydrogens = previewLabel == null
         ? null
         : stackedHydrogens(_molecule, atomId!);
     final pending = _pendingDocument();
+    // A selection being dragged, such as a fragment moved by its bond,
+    // shows what it would belong to where it is dropped.
+    final draggedSelection = _gesture?.isDragging ?? false
+        ? _selectedParts
+        : _nothing;
     final text = pending.texts[textId];
     final arrow = pending.arrows[arrowId];
     final ops = [
-      for (final op in _render(pending))
+      // Selected items, and those a rectangle being dragged would select,
+      // leave out their warnings' highlights, which would hide the
+      // selection's; they come back once it's cleared, and the panel still
+      // lists them.
+      for (final op in _render(pending, selected: _shownSelection(pending)))
         // A charge beside a bare atom moves out of the way of its preview.
         if (op is ChargeOp && previewLabel != null && op.atomId == atomId)
           op.withLabel(previewLabel)
@@ -286,6 +303,11 @@ final class Editor {
           op,
     ];
     return [
+      ..._definitionLinks(
+        pending,
+        atomIds: {?atomId, ...draggedSelection.atoms},
+        textIds: {?textId, ...draggedSelection.texts},
+      ),
       ..._selectionOps(pending),
       if (ring != null && isRing(_molecule, ring))
         ringHighlight(_molecule, ring),
@@ -315,11 +337,14 @@ final class Editor {
     Document document, {
     int? editedAtomId,
     int? editedTextId,
+    _Parts? selected,
   }) => [
     for (final op in renderDocument(
       document,
       editedAtomId: editedAtomId,
       editedTextId: editedTextId,
+      quietAtomIds: selected?.atoms ?? const {},
+      quietTextIds: selected?.texts ?? const {},
       circledCharges: circledCharges,
       widthOf: spanWidth,
     ))
@@ -344,6 +369,7 @@ final class Editor {
       circled: circledCharges,
     );
     return [
+      ..._definitionLinks(_document, atomIds: {atomId}),
       if (drawnBefore || !typed)
         AtomHighlightOp(AtomFrame(label.anchor, shown)),
       ..._render(_pendingDocument(), editedAtomId: atomId),
@@ -386,16 +412,90 @@ final class Editor {
   /// clear where the text goes even before anything is typed; the field
   /// shows only its caret and selection.
   List<DrawOp> editingTextOf(int? textId, Point2 anchor, List<TextRun> runs) {
-    final preview = renderText(
-      textId,
-      TextItem(runs, position: pageToModel(anchor)),
-    );
+    final typed = TextItem(runs, position: pageToModel(anchor));
+    final preview = renderText(textId, typed);
+    final (withTyped, typedId) = _document.texts.containsKey(textId)
+        ? (_document.replaceText(textId!, typed), textId)
+        : _document.addText(typed);
     return [
+      ..._definitionLinks(withTyped, textIds: {typedId}),
       TextHighlightOp(preview),
       ..._render(_document, editedTextId: textId),
       preview,
     ];
   }
+
+  /// Highlights showing what belongs together when one of them is
+  /// highlighted itself, hovered, dragged, alone or in a selection, or
+  /// edited: a definition's text,
+  /// its fragments' attachment points and the placeholders it defines. So
+  /// it's clear a typed "R¹ = …" was read as a definition, and which
+  /// fragment it takes, also while its text is moved towards one. A
+  /// placeholder links to all its definitions, an attachment point only to
+  /// its own fragment's and its definition. Other atoms and bonds of a
+  /// fragment link to nothing, as they're part of the structure drawn.
+  List<DrawOp> _definitionLinks(
+    Document document, {
+    Set<int> atomIds = const {},
+    Set<int> textIds = const {},
+  }) {
+    final molecule = document.molecule;
+    final atoms = {
+      for (final id in atomIds)
+        if (molecule.atoms[id] case final atom?
+            when isAttachmentPoint(atom) || placeholderOf(atom) != null)
+          id: atom,
+    };
+    if (textIds.isEmpty && atoms.isEmpty) return const [];
+    final legend = readLegend(document, spanWidth);
+    if (legend.definitions.isEmpty) return const [];
+    final inFragments = legend.fragmentAtomIds;
+    final linked = <Definition>{};
+    final points = <int>{};
+    for (final definition in legend.definitions) {
+      if (textIds.contains(definition.textId)) {
+        linked.add(definition);
+        points.addAll(_pointsOf([definition]));
+      }
+    }
+    for (final MapEntry(key: id, value: atom) in atoms.entries) {
+      if (isAttachmentPoint(atom)) {
+        final holder = legend.definitionHolding(id);
+        if (holder == null) continue;
+        linked.add(holder);
+        for (final option in holder.options) {
+          if (option is FragmentOption && option.atomIds.contains(id)) {
+            points.addAll(option.attachmentPoints);
+          }
+        }
+      } else if (!inFragments.contains(id)) {
+        final definitions = legend.definitionsOf(placeholderOf(atom)!.label);
+        linked.addAll(definitions);
+        points.addAll(_pointsOf(definitions));
+      }
+    }
+    final labels = {for (final definition in linked) ...definition.labels};
+    return [
+      for (final definition in linked)
+        if (!textIds.contains(definition.textId))
+          TextHighlightOp(
+            renderText(definition.textId, document.texts[definition.textId]!),
+          ),
+      for (final point in points)
+        if (!atomIds.contains(point)) atomHighlight(molecule, point),
+      for (final MapEntry(key: id, value: other) in molecule.atoms.entries)
+        if (!atomIds.contains(id) &&
+            !inFragments.contains(id) &&
+            labels.contains(placeholderOf(other)?.label))
+          atomHighlight(molecule, id),
+    ];
+  }
+
+  static List<int> _pointsOf(Iterable<Definition> definitions) => [
+    for (final definition in definitions)
+      for (final option in definition.options)
+        if (option is FragmentOption) ...option.attachmentPoints,
+  ];
 
   /// Where text [textId] is centred on the page, as [editingTextOf] takes it.
   Point2 pageAnchorOf(int textId) =>
@@ -662,36 +762,69 @@ final class Editor {
   }
 
   /// Includes problems caused by the bond being drawn, matching [drawing].
-  List<AtomWarning> get warnings => findWarnings(_pendingDocument().molecule);
+  List<AtomWarning> get warnings => _warningsOf(_pendingDocument());
+
+  /// The molecule's warnings and those of the legend's definitions.
+  List<AtomWarning> _warningsOf(Document document) => [
+    ...findWarnings(document.molecule),
+    ...legendWarnings(document, spanWidth),
+  ];
 
   /// The warnings about SMILES or molfile exports differing from the
   /// drawing, for Export As, even while warnings are off.
-  List<AtomWarning> get exportWarnings => [
-    for (final warning in findWarnings(_molecule))
-      if (warning.aboutExports) warning,
-  ];
+  List<AtomWarning> get exportWarnings {
+    final molecule = withoutLegend(_document, spanWidth);
+    return [
+      for (final warning in findWarnings(molecule))
+        if (warning.aboutExports) warning,
+      ?partialBondsLeftOut(molecule),
+    ];
+  }
 
-  /// The warnings whose highlight is under the pointer, the atom's own or
-  /// those that highlight the bond, with the atom's position or the bond's
-  /// middle on the page. Null when there are none, while warnings are off
-  /// and while the pointer is pressed.
-  ({List<AtomWarning> warnings, Point2 anchor, bool onAtom})?
+  /// The warnings whose highlight is under the pointer, the atom's or
+  /// text's own or those that highlight the bond, with the atom's position or the point
+  /// below the bond on the page ([pageBelowBond]), and the top of what they
+  /// belong to, for a card that has to go above it. Null when there are
+  /// none, while warnings are off and while the pointer is pressed.
+  ({List<AtomWarning> warnings, Point2 anchor, double top, bool onAtom})?
   get hoveredWarnings {
     final atomId = _hoveredAtomId;
     final bondId = _hoveredBondId;
+    final textId = _hoveredTextId;
     if (!showWarnings || _gesture != null) return null;
+    if (textId != null) {
+      final warnings = [
+        for (final warning in _warningsOf(_document))
+          if (warning.textId == textId) warning,
+      ];
+      if (warnings.isEmpty) return null;
+      final (topLeft, bottomRight) = textBounds(
+        renderText(textId, _document.texts[textId]!),
+        spanWidth,
+      );
+      return (
+        warnings: warnings,
+        anchor: Point2((topLeft.x + bottomRight.x) / 2, bottomRight.y),
+        top: topLeft.y,
+        onAtom: false,
+      );
+    }
     if (atomId == null && bondId == null) return null;
     final warnings = [
-      for (final warning in findWarnings(_molecule))
-        if (warning.bondIds.isEmpty
-            ? warning.atomId == atomId
-            : warning.bondIds.contains(bondId))
+      for (final warning in _warningsOf(_document))
+        if (warning.textId == null &&
+            (warning.bondIds.isEmpty
+                ? warning.atomId == atomId
+                : warning.bondIds.contains(bondId)))
           warning,
     ];
     if (warnings.isEmpty) return null;
     return (
       warnings: warnings,
-      anchor: atomId != null ? pagePositionOf(atomId) : pageMidpointOf(bondId!),
+      anchor: atomId != null ? pagePositionOf(atomId) : pageBelowBond(bondId!),
+      top: atomId != null
+          ? pagePositionOf(atomId).y
+          : pageTopOfBond(bondId!),
       onAtom: atomId != null,
     );
   }
@@ -937,7 +1070,6 @@ final class Editor {
     }
     _document = step.before;
     _setElement(ids, label);
-    _elementStep = null;
     return true;
   }
 
@@ -1129,6 +1261,24 @@ final class Editor {
     return modelToPage(Point2((begin.x + end.x) / 2, (begin.y + end.y) / 2));
   }
 
+  /// Below the middle of bond [bondId], level with its lower end, where
+  /// popups and warnings for it go, so they don't cover a slanted bond.
+  Point2 pageBelowBond(int bondId) {
+    final bond = _molecule.bonds[bondId]!;
+    final middle = pageMidpointOf(bondId);
+    return Point2(
+      middle.x,
+      math.max(pagePositionOf(bond.begin).y, pagePositionOf(bond.end).y),
+    );
+  }
+
+  /// The page y of bond [bondId]'s upper end, which popups and warnings
+  /// for it keep clear of when they go above it.
+  double pageTopOfBond(int bondId) {
+    final bond = _molecule.bonds[bondId]!;
+    return math.min(pagePositionOf(bond.begin).y, pagePositionOf(bond.end).y);
+  }
+
   Point2 pagePositionOf(int atomId) =>
       modelToPage(_molecule.atoms[atomId]!.position);
 
@@ -1179,7 +1329,7 @@ final class Editor {
 
   /// Whether [text], typed as a label, names a group ChemKova knows, such
   /// as OMe or CH2OH, rather than an element or other free text. Typed on
-  /// [atomId], Ac, Pr and Ts name the element when the atom is set to it.
+  /// [atomId], Ac, Pr, Ts and Ar name the element when the atom is set to it.
   bool isGroupLabel(String text, {int? atomId}) {
     final typed = readLabel(text);
     final atom = atomId == null ? null : _molecule.atoms[atomId];
@@ -1290,6 +1440,188 @@ final class Editor {
     _recordChangeFrom(before);
     return true;
   }
+
+  /// The R-group definitions written beside the drawing.
+  Legend get legend => readLegend(_document, spanWidth);
+
+  /// The placeholder [text] names typed on [atomId], such as R1, or the
+  /// atom's own while [text] is empty, or null if it names none. Atoms in
+  /// the legend's fragments count as none, as they're only definitions.
+  String? _placeholderTyped(int atomId, String text) {
+    final atom = _molecule.atoms[atomId];
+    if (atom == null) return null;
+    final rest = readLabel(text).rest;
+    final label = rest.isEmpty
+        ? placeholderOf(atom)?.label
+        : findPlaceholder(rest)?.label;
+    if (label == null || _keepsElement(atom, rest)) return null;
+    return legend.fragmentAtomIds.contains(atomId) ? null : label;
+  }
+
+  /// Whether [text], typed on [atomId], names a placeholder, such as R1 or
+  /// Ar, for which Add Definition or Expand shows. Ar set to argon doesn't.
+  bool isPlaceholderLabel(int atomId, String text) =>
+      _placeholderTyped(atomId, text) != null;
+
+  /// What the placeholder [text] typed on [atomId] can be expanded to, in
+  /// the legend's order, or none.
+  List<DefinitionOption> definitionOptions(int atomId, String text) {
+    final label = _placeholderTyped(atomId, text);
+    final bonds = _molecule.bondIdsOf(atomId).length;
+    return label == null || bonds > 2
+        ? const []
+        : legend.optionsFor(label, bonds: math.max(1, bonds));
+  }
+
+  /// A button's name for [option], such as Me or C₆H₅.
+  String definitionName(DefinitionOption option) =>
+      optionName(_molecule, option, spanWidth);
+
+  /// Applies [text] as the label of [atomId] and puts [option] of its
+  /// definition in for it, in one undo step: a label as if typed, or a
+  /// fragment with its attachment bond laid onto the atom's bond. Once no
+  /// atom outside the legend has the placeholder any more, its definitions
+  /// go too. Returns false, changing nothing, unless it could.
+  bool expandPlaceholder(int atomId, String text, DefinitionOption option) {
+    final label = _placeholderTyped(atomId, text);
+    if (label == null) return false;
+    final before = _document;
+    final legendBefore = legend;
+    _applyLabel(atomId, text);
+    switch (option) {
+      case LabelOption(label: final written):
+        _applyLabel(atomId, written);
+      case FragmentOption():
+        final expanded = expandFragment(_molecule, atomId, option);
+        if (expanded == null) {
+          _document = before;
+          return false;
+        }
+        _molecule = expanded;
+    }
+    _removeUnusedDefinitions(legendBefore);
+    _clearHover();
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// Takes out the definitions of [legend] whose placeholders no atom
+  /// outside the legend's fragments has any more, with their fragments.
+  void _removeUnusedDefinitions(Legend legend) {
+    final inFragments = legend.fragmentAtomIds;
+    final used = {
+      for (final MapEntry(key: id, value: atom) in _molecule.atoms.entries)
+        if (!inFragments.contains(id)) ?placeholderOf(atom)?.label,
+    };
+    for (final definition in legend.definitions) {
+      if (definition.labels.any(used.contains)) continue;
+      _document = _document.removeText(definition.textId);
+      for (final option in definition.options) {
+        if (option is! FragmentOption) continue;
+        for (final id in option.atomIds) {
+          _molecule = _molecule.removeAtom(id);
+        }
+      }
+    }
+  }
+
+  /// Applies [text] as the label of [atomId] and, if it names a
+  /// placeholder, writes the start of its definition below the drawing, or
+  /// below the definitions already there: its label and an equals sign,
+  /// such as R¹ =, followed by a bond from an attachment point to draw the
+  /// fragment on from, or for a placeholder with two bonds, a carbon
+  /// between two attachment points, in one undo step. Returns where it
+  /// went on the page, so it can be brought into view, or null, changing
+  /// nothing, unless [text] names a placeholder.
+  PageBox? addDefinition(int atomId, String text) {
+    final label = _placeholderTyped(atomId, text);
+    if (label == null) return null;
+    final before = _document;
+    final definitions = legend.definitions;
+    _applyLabel(atomId, text);
+    final placeholder = findPlaceholder(label)!;
+    final spans = [...placeholderSpans(placeholder), const LabelSpan(' =')];
+    final width = spans.fold(0.0, (sum, span) => sum + spanWidth(span));
+    final double left;
+    final double line;
+    final legendBox = _boundsOf(_document, (
+      atoms: {
+        for (final definition in definitions)
+          for (final option in definition.options)
+            if (option is FragmentOption) ...option.atomIds,
+      },
+      texts: {for (final definition in definitions) definition.textId},
+      arrows: const <int>{},
+    ));
+    if (legendBox == null) {
+      final drawing = drawingBounds;
+      left = drawing?.topLeft.x ?? 0;
+      line =
+          (drawing?.bottomRight.y ?? 0) +
+          _drawingToDefinition +
+          AcsStyle.fontSize / 2;
+    } else {
+      left = [
+        for (final definition in definitions)
+          textBounds(
+            renderText(
+              definition.textId,
+              _document.texts[definition.textId]!,
+            ),
+            spanWidth,
+          ).$1.x,
+      ].reduce(math.min);
+      line =
+          legendBox.bottomRight.y +
+          _betweenDefinitions +
+          AcsStyle.fontSize / 2;
+    }
+    final (withText, _) = _document.addText(
+      TextItem([
+        for (final span in spans)
+          TextRun(
+            span.text,
+            script: span.raised ? TextScript.superscript : TextScript.normal,
+          ),
+      ], position: pageToModel(Point2(left + width / 2, line))),
+    );
+    _document = withText;
+    final pointAt = Point2(left + width + AcsStyle.bondLength / 2, line);
+    final carbon = ChemicalElement.parse('C');
+    final linker = _molecule.bondIdsOf(atomId).length == 2;
+    const step = AcsStyle.bondLength;
+    final ends = linker
+        ? [
+            pointAt + Point2(step * math.sqrt(3) / 2, -step / 2),
+            pointAt + Point2(step * math.sqrt(3), 0),
+          ]
+        : [pointAt + const Point2(step, 0)];
+    var molecule = _molecule;
+    var previous = -1;
+    for (final (i, page) in [pointAt, ...ends].indexed) {
+      final (added, id) = molecule.addAtom(
+        Atom(
+          carbon,
+          alias: i == 0 || (linker && i == 2) ? attachmentPointAlias : null,
+          position: pageToModel(page),
+        ),
+      );
+      molecule = previous < 0 ? added : added.addBond(Bond(previous, id)).$1;
+      previous = id;
+    }
+    _molecule = molecule;
+    _clearHover();
+    _recordChangeFrom(before);
+    return (
+      topLeft: Point2(left, line - step),
+      bottomRight: Point2(ends.last.x + step / 2, line + step),
+    );
+  }
+
+  /// The room above a new definition's text: below the drawing, and below
+  /// the definitions there already, with their fragments.
+  static const _drawingToDefinition = AcsStyle.bondLength;
+  static const _betweenDefinitions = AcsStyle.bondLength / 2;
 
   /// With [keepCharge], the atom keeps its charge whatever [text] says, as
   /// when a key changes only its element.
@@ -2386,20 +2718,32 @@ final class Editor {
 
   /// Highlights the selection, or what the rectangle being dragged would
   /// select, and draws the rotation handle.
-  List<DrawOp> _selectionOps(Document document) {
-    final molecule = document.molecule;
+  /// The rectangle being dragged to select, from where it was pressed to
+  /// where the pointer is, if any.
+  (Point2, Point2)? get _selectionBox {
     final gesture = _gesture;
     final current = gesture?.current;
-    final box =
-        gesture != null &&
+    return gesture != null &&
             current != null &&
             gesture.kind == _PressKind.item &&
             gesture.pressesNothing
         ? (gesture.pressedAt, current)
         : null;
-    final parts = box == null
-        ? _selectedPartsIn(document)
-        : _enclosed(document, gesture!, box.$2);
+  }
+
+  /// What's shown as selected: the selection, or while a rectangle is
+  /// dragged, what it would select.
+  _Parts _shownSelection(Document document) => switch (_selectionBox) {
+    null => _selectedPartsIn(document),
+    final box => _enclosed(document, _gesture!, box.$2),
+  };
+
+  List<DrawOp> _selectionOps(Document document) {
+    final molecule = document.molecule;
+    final gesture = _gesture;
+    final current = gesture?.current;
+    final box = _selectionBox;
+    final parts = _shownSelection(document);
     final selected = parts.atoms;
     final ops = <DrawOp>[
       for (final id in selected)
@@ -2530,13 +2874,9 @@ final class Editor {
 
   /// From atom to atom, even at labels, so the band runs into the label's
   /// highlight without a gap.
-  static SelectedBondOp _selectedBond(Molecule molecule, int bondId) {
-    final bond = molecule.bonds[bondId]!;
-    return SelectedBondOp(
-      modelToPage(molecule.atoms[bond.begin]!.position),
-      modelToPage(molecule.atoms[bond.end]!.position),
-      HighlightLayout.bandWidth,
-    );
+  SelectedBondOp _selectedBond(Molecule molecule, int bondId) {
+    final (from, to) = bondEnds(molecule, bondId, spanWidth);
+    return SelectedBondOp(from, to, HighlightLayout.bandWidth);
   }
 
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
@@ -3007,11 +3347,13 @@ final class Editor {
   }
 
   /// Clicking a wedge, hash or perspective bond turns it around, the most
-  /// common fix, as users often draw it from the wrong atom. Wavy and bold
-  /// bonds look the same both ways, so clicking them changes nothing. Bond
-  /// orders are in the popup, which makes such a bond plain.
+  /// common fix, as users often draw it from the wrong atom. Wavy, bold
+  /// and unwedged hashed bonds look the same both ways, and a dashed
+  /// partial bond is chosen on purpose, so clicking them changes nothing.
+  /// Bond orders are in the popup, which makes such a bond plain.
   void _cycleOrder(int bondId) {
     final bond = _molecule.bonds[bondId]!;
+    if (bond.order == BondOrder.partial) return;
     if (bond.order == BondOrder.single && bond.stereo != BondStereo.none) {
       if (_hasDirection(bond.stereo)) {
         _molecule = _molecule.replaceBond(
@@ -3021,11 +3363,11 @@ final class Editor {
       }
       return;
     }
-    const orders = BondOrder.values;
+    const orders = [BondOrder.single, BondOrder.double, BondOrder.triple];
     _molecule = _withOrder(
       _molecule,
       bondId,
-      orders[(bond.order.index + 1) % orders.length],
+      orders[(orders.indexOf(bond.order) + 1) % orders.length],
     );
   }
 
@@ -3056,7 +3398,13 @@ final class Editor {
   Point2 _freeDirection(int atomId) {
     final centre = _molecule.atoms[atomId]!.position;
     final neighbours = _neighbours(atomId);
-    if (neighbours.isEmpty) return unitAt(math.pi / 6);
+    // An attachment point leads on to the right, as after a definition's
+    // text.
+    if (neighbours.isEmpty) {
+      return isAttachmentPoint(_molecule.atoms[atomId]!)
+          ? unitAt(0)
+          : unitAt(math.pi / 6);
+    }
 
     if (neighbours.length == 1) {
       final neighbourId = neighbours.single;

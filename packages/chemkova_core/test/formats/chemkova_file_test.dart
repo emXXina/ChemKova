@@ -238,8 +238,9 @@ void main() {
 
     test('files from a newer version', () {
       expectRejected(
-        file({'atoms': [], 'bonds': []}, version: 5),
-        'The file needs a newer version of ChemKova (format version 5)',
+        file({'atoms': [], 'bonds': []}, version: chemKovaFormatVersion + 1),
+        'The file needs a newer version of ChemKova (format version '
+        '${chemKovaFormatVersion + 1})',
       );
     });
 

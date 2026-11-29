@@ -128,6 +128,14 @@ class DrawingPainter extends CustomPainter {
           }
         case ValenceWarningOp(:final frame):
           _paintFrame(canvas, frame, _warningFill);
+        case TextWarningOp(:final text):
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              _textBox(text).inflate(HighlightLayout.padding),
+              _cornerRadius,
+            ),
+            _warningFill,
+          );
         case AtomHighlightOp(:final frame):
           _paintFrame(canvas, frame, _highlightFill);
         case BondHighlightOp(:final from, :final to, :final width):

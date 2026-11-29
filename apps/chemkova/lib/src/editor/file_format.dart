@@ -4,6 +4,7 @@
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'drawing.dart';
+import 'legend.dart';
 import 'renderer.dart';
 
 /// The file types ChemKova opens and saves, chosen by file extension.
@@ -25,7 +26,8 @@ enum FileFormat {
     return null;
   }
 
-  /// Molfiles hold only the molecule, without texts and arrows. Groups such
+  /// Molfiles hold only the molecule, without texts and arrows, or the
+  /// fragments of R-group definitions. Groups such
   /// as OMe go in as their atoms, marked as superatoms so other programs
   /// show the label, and other free text as an alias of the atom's element.
   /// [widthOf] measures labels, which links in a chain, such as CO2, start
@@ -36,9 +38,10 @@ enum FileFormat {
   }) => switch (this) {
     chemkova => writeChemKovaFile(document),
     molfile => () {
+      final structure = withoutLegend(document, widthOf);
       final (molecule, superatoms) = expandAbbreviationsToSuperatoms(
-        document.molecule,
-        onwardOffset: onwardOffsets(document.molecule, widthOf),
+        structure,
+        onwardOffset: onwardOffsets(structure, widthOf),
       );
       return writeMolfile(molecule, superatoms: superatoms);
     }(),

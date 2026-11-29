@@ -123,12 +123,16 @@ final class StyledText {
   /// it along, as in Cu²⁺. A letter right after such a minus makes it a
   /// hyphen again, as in n-BuLi or H₂O-THF. Bold carries on from the
   /// character before, as in word processors, and so do subscripts and
-  /// superscripts set by hand on letters, as in S_N.
+  /// superscripts set by hand on letters, as in S_N. Digits after an R on
+  /// its own are superscripts, as in R¹ = Me, since R groups come up far
+  /// more often in texts than formulas such as R₂NH.
   StyledText autoStyled(int at, String char) {
     final previous = at > 0 ? text[at - 1] : null;
     final before = at > 0 ? styles[at - 1] : null;
     final bold = before?.bold ?? (at < text.length && styles[at].bold);
-    final script = _scriptAfter(previous, before, char);
+    final script = _isDigit(char) && _afterLoneR(at)
+        ? TextScript.superscript
+        : _scriptAfter(previous, before, char);
     var result = _inserted(at, char, CharStyle(bold: bold, script: script));
     if (script == TextScript.superscript && _isSign(char)) {
       result = result._restyled({
@@ -172,6 +176,20 @@ final class StyledText {
     return _isDigit(previous) || _isSign(previous)
         ? TextScript.normal
         : before.script;
+  }
+
+  /// Whether [at] comes right after an R on its own, perhaps with raised
+  /// digits after it, as in R¹ or R¹², rather than after an R in a word.
+  bool _afterLoneR(int at) {
+    var start = at;
+    while (start > 0 &&
+        _isDigit(text[start - 1]) &&
+        styles[start - 1].script == TextScript.superscript) {
+      start--;
+    }
+    if (start == 0 || text[start - 1] != 'R') return false;
+    return start == 1 ||
+        !(_isLetter(text[start - 2]) || _isDigit(text[start - 2]));
   }
 
   /// The digits in [script] right before [end], if a letter or bracket

@@ -4,18 +4,28 @@
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'atom_label.dart';
+import 'ring_template.dart';
 
-/// A problem with one atom, explained for users who may be new to chemistry.
+/// A problem with one atom, or with a text, such as an R-group definition
+/// nothing uses, explained for users who may be new to chemistry.
 final class AtomWarning {
   const AtomWarning(
-    this.atomId,
+    int this.atomId,
     this.message, {
     this.bondIds = const [],
     this.link,
     this.aboutExports = false,
-  });
+  }) : textId = null;
 
-  final int atomId;
+  const AtomWarning.onText(int this.textId, this.message)
+    : atomId = null,
+      bondIds = const [],
+      link = null,
+      aboutExports = false;
+
+  /// Null for a warning on a text.
+  final int? atomId;
+  final int? textId;
   final String message;
 
   /// Where users can read more, shown as a link after [message].
@@ -60,19 +70,107 @@ List<AtomWarning> findWarnings(Molecule molecule) {
   // neighbours, and Me and Et no longer are. Expanding keeps the ids of the
   // drawn atoms and bonds.
   final expanded = expandAbbreviations(molecule);
-  final ignoredCentres = analyzeStereo(expanded).ignoredCentres;
+  final stereo = analyzeStereo(expanded);
+  final depthOnly = _depthOnlyAtCentres(expanded, stereo);
   return [
     for (final atomId in molecule.atoms.keys) ...[
       if (_message(molecule, atomId) case (final message, :final aboutExports)?)
         AtomWarning(atomId, message, aboutExports: aboutExports),
-      if (ignoredCentres[atomId] case final problem?)
-        _stereoWarning(expanded, atomId, problem),
+      if (stereo.ignoredCentres[atomId] case final problem?)
+        _stereoWarning(resolveDrawnBonds(expanded), atomId, problem),
+      if (depthOnly[atomId] case final bondIds?)
+        _depthOnlyWarning(expanded, atomId, bondIds),
     ],
   ];
 }
 
+/// That SMILES and molfiles leave the dashed bonds out, which hold only
+/// covalent bonds, or null without any. It's for Export As only, as the
+/// dashed bonds are drawn on purpose.
+AtomWarning? partialBondsLeftOut(Molecule molecule) {
+  final bondIds = [
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      if (bond.order == BondOrder.partial) id,
+  ];
+  if (bondIds.isEmpty) return null;
+  return AtomWarning(
+    molecule.bonds[bondIds.first]!.begin,
+    bondIds.length == 1
+        ? 'The dashed bond is left out of SMILES and molfiles, as they '
+              'only hold covalent bonds.'
+        : 'The dashed bonds are left out of SMILES and molfiles, as they '
+              'only hold covalent bonds.',
+    bondIds: bondIds,
+    aboutExports: true,
+  );
+}
+
+/// The bold and perspective bonds outside rings at each atom that a wedge
+/// in their place would make a stereocentre. They only show depth, so
+/// they're most likely wedges chosen by mistake, as they look alike.
+Map<int, List<int>> _depthOnlyAtCentres(
+  Molecule molecule,
+  MoleculeStereo stereo,
+) {
+  final found = <int, List<int>>{};
+  for (final MapEntry(key: bondId, value: bond) in molecule.bonds.entries) {
+    // A perspective bond widens from its begin, as a wedge does from the
+    // stereocentre, and a bold bond could be meant from either end.
+    final ends = switch (bond.stereo) {
+      BondStereo.perspective => [bond.begin],
+      BondStereo.bold => [bond.begin, bond.end],
+      _ => const <int>[],
+    };
+    if (ends.isEmpty ||
+        smallestRingThrough(molecule, bond.begin, bond.end) != null) {
+      continue;
+    }
+    for (final atomId in ends) {
+      if (stereo.centres.containsKey(atomId) ||
+          stereo.ignoredCentres.containsKey(atomId)) {
+        continue;
+      }
+      final wedge = Bond(
+        atomId,
+        bond.otherAtom(atomId),
+        stereo: BondStereo.wedge,
+      );
+      final withWedge = analyzeStereo(molecule.replaceBond(bondId, wedge));
+      if (withWedge.centres.containsKey(atomId)) {
+        (found[atomId] ??= []).add(bondId);
+      }
+    }
+  }
+  return found;
+}
+
+AtomWarning _depthOnlyWarning(
+  Molecule molecule,
+  int atomId,
+  List<int> bondIds,
+) {
+  final stereos = {for (final id in bondIds) molecule.bonds[id]!.stereo};
+  final one = bondIds.length == 1;
+  final kind = stereos.length == 2
+      ? 'bold and perspective'
+      : stereos.single == BondStereo.bold
+      ? 'bold'
+      : 'perspective';
+  final symbol = molecule.atoms[atomId]!.element.symbol;
+  return AtomWarning(
+    atomId,
+    'The $kind ${one ? 'bond' : 'bonds'} at $symbol only '
+        '${one ? 'shows' : 'show'} depth, so SMILES has no stereochemistry '
+        'there. To show which way a bond points, use a wedge or hash.',
+    bondIds: bondIds,
+    aboutExports: true,
+  );
+}
+
 /// Wedges and hashes that SMILES leaves out, because the drawing would
-/// otherwise claim a stereochemistry the export doesn't have.
+/// otherwise claim a stereochemistry the export doesn't have. [molecule]
+/// is read as stereo analysis reads it, so unwedged hashes it could place
+/// are hashes from their stereocentre.
 AtomWarning _stereoWarning(
   Molecule molecule,
   int atomId,
@@ -83,17 +181,21 @@ AtomWarning _stereoWarning(
       if (molecule.bonds[bondId]! case final bond
           when bond.begin == atomId &&
               (bond.stereo == BondStereo.wedge ||
-                  bond.stereo == BondStereo.hash))
+                  bond.stereo == BondStereo.hash ||
+                  bond.stereo == BondStereo.unwedgedHash))
         bondId,
   ];
   final stereos = {for (final id in marks) molecule.bonds[id]!.stereo};
   final one = marks.length == 1;
-  // "Wedges and hashes" for both, so the message needn't list each bond.
-  final noun = stereos.length == 2
+  // "Wedges and hashes" for several kinds, so the message needn't list
+  // each bond.
+  final noun = stereos.length > 1
       ? 'wedges and hashes'
       : switch ((stereos.single, one)) {
           (BondStereo.hash, true) => 'hash',
           (BondStereo.hash, false) => 'hashes',
+          (BondStereo.unwedgedHash, true) => 'hashed bond',
+          (BondStereo.unwedgedHash, false) => 'hashed bonds',
           (_, true) => 'wedge',
           _ => 'wedges',
         };
@@ -114,12 +216,19 @@ AtomWarning _stereoWarning(
     StereoProblem.identicalNeighbours =>
       'two of its neighbouring groups are '
           'the same, so it isn\'t a stereocentre.',
+    StereoProblem.ambiguousHash =>
+      'a hashed bond without a narrow end only shows its stereocentre when '
+          'its other end has at most one more neighbour, and here both ends '
+          'have more. A hash, narrow at the stereocentre, says which end is '
+          'meant.',
   };
   return AtomWarning(
     atomId,
     'SMILES leaves out the $noun at $symbol: $reason',
     bondIds: marks,
-    link: problem == StereoProblem.contradictoryMarks
+    link:
+        problem == StereoProblem.contradictoryMarks ||
+            problem == StereoProblem.ambiguousHash
         ? iupacStereoDrawingLink
         : null,
     aboutExports: true,
@@ -164,6 +273,25 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
   final atom = molecule.atoms[atomId]!;
   final symbol = atom.element.symbol;
   final used = molecule.usedValence(atomId);
+  if (isAttachmentPoint(atom)) {
+    final bonds = molecule.bondOrderSum(atomId);
+    if (bonds <= 1) return null;
+    return (
+      'The attachment point has ${_bonds(bonds)}, but marks where one bond '
+          'leaves the fragment.',
+      aboutExports: false,
+    );
+  }
+  if (placeholderOf(atom) case final placeholder?) {
+    final bonds = molecule.bondOrderSum(atomId);
+    final most = placeholderBonds(atom);
+    if (bonds <= most) return null;
+    return (
+      '${placeholderName(placeholder)} has ${_bonds(bonds)}, but stands '
+          'for a group that forms ${most == 1 ? 'only 1' : 'at most $most'}.',
+      aboutExports: false,
+    );
+  }
   if (atom.alias case final alias?) {
     final typed = withCharge(alias, atom.charge);
     final group = findAbbreviation(alias, charge: atom.charge);
@@ -224,6 +352,20 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
   }
   return null;
 }
+
+/// As drawn, such as R¹ or R′, for messages.
+String placeholderName(Placeholder placeholder) {
+  final digits = placeholder.number?.toString().split('');
+  return switch (placeholder.kind) {
+    PlaceholderKind.rGroup =>
+      'R${digits?.map((d) => _superscriptDigits[int.parse(d)]).join() ?? ''}'
+          '${'′' * placeholder.primes}',
+    PlaceholderKind.halogen => 'X',
+    PlaceholderKind.aryl => 'Ar',
+  };
+}
+
+const _superscriptDigits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
 String _bonds(int count) => count == 1 ? '1 bond' : '$count bonds';
 

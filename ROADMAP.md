@@ -4,6 +4,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ## Now
 
+- [ ] Open RGfiles, reading their definitions back into a legend
 
 ## Next
 
@@ -139,11 +140,16 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Placeholders with two bonds take definitions with two attachment points, which Expand puts in with what comes after moved along; definitions show what belongs with them while edited; definitions, their attachment points and R groups light up together when one is hovered, dragged or edited; a fragment whose attachment points don't match its R group's bonds, or a definition nothing uses, gets a warning; a dragged fragment shows the text it would belong to; R1 in texts becomes R¹; Add Definition stays beside Expand, goes close below the definitions there and brings itself into view
+- [x] R-group definitions: Add Definition writes R¹ = with an attachment point, drawn as a wavy line across its bond, to draw a fragment on from; definitions written as labels or drawn after the text; Expand puts one in, or offers each; SMILES and molfiles leave the legend out, and Save molfile with R groups… writes an RGfile; R and Ar may have two bonds
+- [x] R, R¹ to R⁹, R′ and R″, X and Ar are placeholders: R and X keys over an atom, R then a digit or apostrophe for R¹ or R′, Ar switching to argon like Ac; SMILES writes `[*:1]` and `*`, molfiles R# with `M  RGP`, X and `*` with an alias
 - [x] A ⟵|⟶ handle beside the selection's rotation handle reflects it left to right, giving its mirror image
 - [x] The view moves with the arrow keys while nothing is selected, with W, A, S and D, and with small arrows below the zoom percentage
 - [x] Labels typed in lower case are read as they're meant, such as ch4 as CH₄, ome as OMe or nh4+ as NH₄⁺
 - [x] Formulas typed in lower case in texts get their capitals once their word ends, such as ch3 as CH₃ or thf as THF, with Backspace to put them back; Formula in the text's popup formats any word as one
 - [x] Focus on Drawing in the canvas's upper right corner is now called Fit, as testers looking for it skipped the longer name
+- [x] The bond's popup shows pictures of the bonds instead of their names, in one row grouped into orders, stereo bonds and bonds that only show depth; the selected double bond again switches its side, a picture of the crossing replaces Bring to Front and Move to Back, and a bold or perspective bond where a wedge would make a stereocentre gets a warning
+- [x] Unwedged hashed bonds, back edges showing depth in rings and elsewhere read from the end with more neighbours as IUPAC accepts them, and dashed partial bonds for transition states and hydrogen bonds, which don't count towards valence and which SMILES and molfiles leave out; `.chemkova` version 5
 - [x] Two-letter element keys: O then H typed quickly makes OH, B then R Br, and F then E Fe; B alone is now boron
 
 ### Saturday, 28 November 2026

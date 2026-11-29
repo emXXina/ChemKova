@@ -317,5 +317,99 @@ void main() {
         contains('nitrogen turns inside out quickly'),
       );
     });
+
+    test('reads an unwedged hash from the end with more neighbours', () {
+      final molecule = centre(
+        BondStereo.none,
+      ).replaceBond(0, const Bond(1, 0, stereo: BondStereo.unwedgedHash));
+
+      expect(findWarnings(molecule), isEmpty);
+    });
+
+    test('explains an unwedged hash that either end could be meant by', () {
+      final molecule = Molecule(
+        atoms: {
+          0: at('C', 0, 0),
+          1: at('C', 1.5, 0),
+          2: at('F', -0.75, 1.3),
+          3: at('Cl', -0.75, -1.3),
+          4: at('Br', 2.25, 1.3),
+          5: at('I', 2.25, -1.3),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.unwedgedHash),
+          1: const Bond(0, 2),
+          2: const Bond(0, 3),
+          3: const Bond(1, 4),
+          4: const Bond(1, 5),
+        },
+      );
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.atomId, 0);
+      expect(warning.bondIds, [0]);
+      expect(warning.link, iupacStereoDrawingLink);
+      expect(
+        warning.message,
+        startsWith('SMILES leaves out the hashed bond at C: a hashed bond '),
+      );
+    });
+
+    test('explains a perspective bond where a wedge would make a centre', () {
+      final warning = findWarnings(centre(BondStereo.perspective)).single;
+
+      expect(warning.atomId, 0);
+      expect(warning.bondIds, [0]);
+      expect(warning.aboutExports, isTrue);
+      expect(
+        warning.message,
+        'The perspective bond at C only shows depth, so SMILES has no '
+        'stereochemistry there. To show which way a bond points, use a '
+        'wedge or hash.',
+      );
+    });
+
+    test('explains a bold bond drawn from either end', () {
+      final molecule = centre(
+        BondStereo.none,
+      ).replaceBond(0, const Bond(1, 0, stereo: BondStereo.bold));
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.atomId, 0);
+      expect(warning.message, startsWith('The bold bond at C only shows'));
+    });
+
+    test('says nothing about depth where a wedge makes no centre', () {
+      expect(findWarnings(centre(BondStereo.bold, top: 'Cl')), isEmpty);
+      final widening = centre(
+        BondStereo.none,
+      ).replaceBond(0, const Bond(1, 0, stereo: BondStereo.perspective));
+      expect(findWarnings(widening), isEmpty);
+    });
+
+    test('says nothing about depth beside a wedge or in a ring', () {
+      final withWedge = centre(
+        BondStereo.bold,
+      ).replaceBond(1, const Bond(0, 2, stereo: BondStereo.hash));
+      expect(findWarnings(withWedge), isEmpty);
+
+      final ring = Molecule(
+        atoms: {
+          0: at('C', 0, 0),
+          1: at('C', 1.5, 0),
+          2: at('C', 0.75, 1.3),
+          3: at('F', -1.3, -0.75),
+        },
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.bold),
+          1: const Bond(1, 2),
+          2: const Bond(2, 0),
+          3: const Bond(0, 3),
+        },
+      );
+      expect(findWarnings(ring), isEmpty);
+    });
   });
 }
