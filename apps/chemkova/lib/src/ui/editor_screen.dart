@@ -823,7 +823,10 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     try {
       _show(
-        format.read(await file.readAsString()),
+        format.read(
+          await file.readAsString(),
+          widthOf: DrawingPainter.spanWidth,
+        ),
         path: format == FileFormat.chemkova ? file.path : null,
         importedFrom: format == FileFormat.chemkova ? null : file.name,
         baseName: _withoutExtension(file.name),

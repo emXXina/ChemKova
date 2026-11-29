@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/file_format.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/legend.dart';
 import 'package:chemkova/src/editor/renderer.dart';
@@ -53,6 +56,10 @@ Document drawing({
 );
 
 Editor editorWith(Document document) => Editor()..load(document);
+
+/// [document] saved as an RGfile and opened again.
+Document reopened(Document document) =>
+    FileFormat.molfile.read(writeRGroupMolfile(document, estimateSpanWidth));
 
 void main() {
   group('reading', () {
@@ -226,6 +233,111 @@ void main() {
     });
   });
 
+  group('opening an RGfile', () {
+    test('writes the definitions below the structure as a legend', () {
+      final document = reopened(drawing());
+
+      final legend = readLegend(document, estimateSpanWidth);
+      final definition = legend.definitions.single;
+      expect(definition.labels, ['R1']);
+      expect(definition.options.single, isA<FragmentOption>());
+      final structureBottom = [
+        for (final id in withoutLegend(document, estimateSpanWidth).atoms.keys)
+          modelToPage(document.molecule.atoms[id]!.position).y,
+      ].reduce(math.max);
+      for (final id in legend.fragmentAtomIds) {
+        expect(
+          modelToPage(document.molecule.atoms[id]!.position).y,
+          greaterThan(structureBottom),
+        );
+      }
+      expect(document.texts.values.single.text, 'R1 =');
+    });
+
+    test('written labels come back as the definition\'s text', () {
+      final document = reopened(drawing(written: 'H, Me', fragment: false));
+
+      expect(document.texts.values.single.text, 'R1 = H, Me');
+      expect(document.molecule.atoms, hasLength(2));
+      final options = readLegend(document, estimateSpanWidth).optionsFor('R1');
+      expect([for (final option in options) (option as LabelOption).label], [
+        'H',
+        'Me',
+      ]);
+    });
+
+    test('written labels and drawn fragments come back together', () {
+      // Moved left, as the longer text would run into the fragment.
+      final drawn = drawing(written: 'CO2Me');
+      final original = Document(
+        molecule: drawn.molecule,
+        texts: {0: drawn.texts[0]!.movedTo(const Point2(-4, -3))},
+      );
+      expect(
+        readLegend(original, estimateSpanWidth).optionsFor('R1'),
+        hasLength(2),
+      );
+      final document = reopened(original);
+
+      final text = document.texts.values.single;
+      expect(text.text, 'R1 = CO2Me');
+      final subscripts = text.runs.where(
+        (run) => run.script == TextScript.subscript,
+      );
+      expect(subscripts.single.text, '2');
+      final options = readLegend(document, estimateSpanWidth).optionsFor('R1');
+      expect(options.first, isA<LabelOption>());
+      expect(options.last, isA<FragmentOption>());
+    });
+
+    test('expands as the drawing it was saved from', () {
+      final editor = editorWith(reopened(drawing()));
+      final atomId = editor.molecule.atoms.entries
+          .firstWhere(
+            (entry) =>
+                entry.value.alias == 'R1' &&
+                !readLegend(
+                  editor.document,
+                  estimateSpanWidth,
+                ).fragmentAtomIds.contains(entry.key),
+          )
+          .key;
+      editor.expandPlaceholder(
+        atomId,
+        '',
+        editor.definitionOptions(atomId, '').single,
+      );
+      expect(writeSmiles(editor.molecule), 'COC');
+    });
+
+    test('fragments beyond the text\'s reach start a row of their own', () {
+      Molecule chain(int length) => Molecule(
+        atoms: {
+          0: Atom(carbon, alias: attachmentPointAlias),
+          for (var i = 1; i <= length; i++)
+            i: Atom(carbon, position: Point2(1.3 * i, i.isOdd ? 0.75 : 0)),
+        },
+        bonds: {for (var i = 0; i < length; i++) i: Bond(i, i + 1)},
+      );
+      final structure = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, alias: 'R1', position: const Point2(1.5, 0)),
+        },
+        bonds: {0: const Bond(0, 1)},
+      );
+      final text = writeRGroupFile(structure, {
+        'R1': [for (var i = 0; i < 5; i++) chain(6)],
+      });
+
+      final document = FileFormat.molfile.read(text);
+
+      expect(document.texts.length, greaterThan(1));
+      final legend = readLegend(document, estimateSpanWidth);
+      expect(legend.optionsFor('R1'), hasLength(5));
+    });
+  });
+
   test('an attachment point is drawn as a wavy line, without a label', () {
     final molecule = drawing().molecule;
     expect(atomLabel(molecule, 10), isNull);
@@ -315,6 +427,18 @@ void main() {
       expect(editor.definitionName(option), 'CH₂');
       editor.expandPlaceholder(1, '', option);
       expect(writeSmiles(editor.molecule), 'NCC');
+    });
+
+    test('a linker opened from an RGfile keeps its direction', () {
+      final editor = editorWith(reopened(linker()));
+      final atomId = editor.molecule.atoms.entries
+          .firstWhere((entry) => entry.value.alias == 'R1')
+          .key;
+      final option =
+          editor.definitionOptions(atomId, '').single as FragmentOption;
+      expect(option.attachmentPoints, hasLength(2));
+      editor.expandPlaceholder(atomId, '', option);
+      expect(writeSmiles(editor.molecule), 'NOCC');
     });
 
     test('the RGfile marks both attachment points', () {

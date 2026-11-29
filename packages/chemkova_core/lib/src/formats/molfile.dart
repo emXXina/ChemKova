@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../abbreviations.dart';
 import '../chemical_element.dart';
@@ -13,43 +14,223 @@ import '../placeholders.dart';
 /// reader can't represent, such as V3000, query atoms or 3D coordinates.
 /// Refusing is safer than silently loading a different structure.
 Molecule readMolfile(String text) {
+  if (isRGroupFile(text)) {
+    throw const FormatException(
+      'This is an RGfile, a molfile with R-group definitions',
+    );
+  }
+  return _readCtab(const LineSplitter().convert(text), 0).molecule;
+}
+
+/// Whether [text] is an RGfile, which [readRGroupFile] reads, rather than a
+/// plain molfile. Both use the .mol extension, as ChemDraw saves them.
+bool isRGroupFile(String text) => text.trimLeft().startsWith(r'$MDL');
+
+/// A fragment an R group stands for, from an RGfile, with its attachment
+/// points as atoms of their own, `*` as ChemKova draws them, the first
+/// where the R group's first bond goes.
+final class RGroupFragment {
+  RGroupFragment(this.molecule, List<int> attachmentPoints)
+    : attachmentPoints = List.unmodifiable(attachmentPoints);
+
+  final Molecule molecule;
+  final List<int> attachmentPoints;
+}
+
+/// What [readRGroupFile] reads: the structure, and the fragments each of
+/// its R groups stands for, by the R group's label, such as R1, or X or Ar
+/// where an alias says so.
+final class RGroupFile {
+  RGroupFile(this.molecule, Map<String, List<RGroupFragment>> definitions)
+    : definitions = Map.unmodifiable(definitions);
+
+  final Molecule molecule;
+  final Map<String, List<RGroupFragment>> definitions;
+}
+
+/// Reads an RGfile, as [writeRGroupFile] and ChemDraw write them. Its
+/// R-group logic (`M  LOG`), which says how often an R group occurs, and
+/// `M  AAL`, which ChemKova reads from where the bonds are drawn instead,
+/// are left out, as they don't change what's drawn. Throws a
+/// [FormatException] as [readMolfile] does, or if the blocks are out of
+/// order.
+RGroupFile readRGroupFile(String text) {
   final lines = const LineSplitter().convert(text);
-  if (lines.length < 4) {
-    throw const FormatException('Molfile is too short to contain a structure');
+  var i = lines.indexWhere((line) => line.trim().isNotEmpty);
+  void expect(String tag) {
+    if (i < 0 || i >= lines.length || !lines[i].startsWith(tag)) {
+      throw FormatException('Line ${i + 1}: expected "$tag" in the RGfile');
+    }
+    i++;
   }
 
-  if (lines.first.startsWith(r'$MDL')) {
-    throw const FormatException(
-      'Molfiles with R-group definitions (RGfiles) can\'t be opened yet',
+  // A molfile's three header lines go before the block, left empty.
+  _Ctab ctab({bool contract = true}) {
+    expect(r'$CTAB');
+    final start = i;
+    while (i < lines.length && !lines[i].startsWith(r'$END CTAB')) {
+      i++;
+    }
+    final block = ['', '', '', ...lines.sublist(start, i)];
+    expect(r'$END CTAB');
+    return _readCtab(
+      block,
+      start - 3,
+      inRGroupFile: true,
+      contract: contract,
     );
+  }
+
+  expect(r'$MDL');
+  expect(r'$MOL');
+  expect(r'$HDR');
+  i += 3;
+  expect(r'$END HDR');
+  final structure = ctab();
+  final labelOf = <int, String>{};
+  for (final MapEntry(key: id, value: number) in structure.rGroups.entries) {
+    labelOf.putIfAbsent(
+      number,
+      () => structure.molecule.atoms[id]?.alias ?? 'R$number',
+    );
+  }
+  final definitions = <String, List<RGroupFragment>>{};
+  while (i < lines.length && lines[i].startsWith(r'$RGP')) {
+    i++;
+    final number = _intField(
+      i < lines.length ? lines[i] : '',
+      0,
+      4,
+      lineNumber: i + 1,
+    );
+    i++;
+    final fragments = definitions[labelOf[number] ?? 'R$number'] ??= [];
+    while (i < lines.length && lines[i].startsWith(r'$CTAB')) {
+      // Groups contract once their attachment points are back, which bond
+      // them to the rest, as a molfile's superatoms are bonded.
+      final member = ctab(contract: false);
+      final fragment = _withAttachmentPoints(member.molecule, member.attached);
+      var molecule = fragment.molecule;
+      for (final (:label, :atomIds) in member.superatoms) {
+        molecule = contractSuperatom(molecule, atomIds, label) ?? molecule;
+      }
+      fragments.add(RGroupFragment(molecule, fragment.attachmentPoints));
+    }
+    expect(r'$END RGP');
+  }
+  expect(r'$END MOL');
+  return RGroupFile(structure.molecule, {
+    for (final MapEntry(key: label, value: fragments) in definitions.entries)
+      if (fragments.isNotEmpty) label: fragments,
+  });
+}
+
+/// [member] with an attachment point bonded to each atom `M  APO` marks,
+/// pointing away from its other bonds: one for 1 or 2, and two for 3.
+RGroupFragment _withAttachmentPoints(Molecule member, Map<int, int> attached) {
+  if (attached.isEmpty) {
+    throw const FormatException(
+      'An R-group fragment in the RGfile has no attachment point',
+    );
+  }
+  var molecule = member;
+  final points = <int, int>{};
+  for (final MapEntry(key: id, value: value) in attached.entries) {
+    final atom = member.atoms[id]!;
+    var awayX = 0.0;
+    var awayY = 0.0;
+    for (final bondId in member.bondIdsOf(id)) {
+      final other = member.atoms[member.bonds[bondId]!.otherAtom(id)]!;
+      final dx = atom.position.x - other.position.x;
+      final dy = atom.position.y - other.position.y;
+      final length = math.sqrt(dx * dx + dy * dy);
+      if (length == 0) continue;
+      awayX += dx / length;
+      awayY += dy / length;
+    }
+    final away = awayX.abs() + awayY.abs() < 1e-6
+        ? (member.bondIdsOf(id).isEmpty ? math.pi : math.pi / 2)
+        : math.atan2(awayY, awayX);
+    final orders = [
+      for (final order in [1, 2])
+        if (value & order != 0) order,
+    ];
+    for (final (i, order) in orders.indexed) {
+      final angle = orders.length == 1
+          ? away
+          : away + (i == 0 ? math.pi / 3 : -math.pi / 3);
+      final (added, pointId) = molecule.addAtom(
+        Atom(
+          ChemicalElement.parse('C'),
+          alias: attachmentPointAlias,
+          position: Point2(
+            atom.position.x + _bondLength * math.cos(angle),
+            atom.position.y + _bondLength * math.sin(angle),
+          ),
+        ),
+      );
+      molecule = added.addBond(Bond(id, pointId)).$1;
+      points[order] = pointId;
+    }
+  }
+  return RGroupFragment(molecule, [?points[1], ?points[2]]);
+}
+
+/// Bond length in molfile coordinates.
+const _bondLength = 1.5;
+
+/// A structure read from a `$CTAB` block, as [_readCtab] reads it.
+typedef _Ctab = ({
+  Molecule molecule,
+  Map<int, int> attached,
+  Map<int, int> rGroups,
+  List<({String label, Set<int> atomIds})> superatoms,
+});
+
+/// Reads a molfile's structure from [lines], which start with its three
+/// header lines, [offset] lines into the file, for line numbers in errors.
+/// [inRGroupFile] also accepts what RGfiles add, and returns the atoms
+/// `M  APO` marks and the R groups' numbers from `M  RGP`, by atom id.
+/// Superatoms of known groups become labels, unless not [contract], which
+/// returns them instead.
+_Ctab _readCtab(
+  List<String> lines,
+  int offset, {
+  bool inRGroupFile = false,
+  bool contract = true,
+}) {
+  if (lines.length < 4) {
+    throw const FormatException('Molfile is too short to contain a structure');
   }
   final counts = lines[3];
   if (counts.contains('V3000')) {
     throw const FormatException('V3000 molfiles are not supported yet');
   }
-  final atomCount = _intField(counts, 0, 3, lineNumber: 4);
-  final bondCount = _intField(counts, 3, 3, lineNumber: 4);
+  final atomCount = _intField(counts, 0, 3, lineNumber: offset + 4);
+  final bondCount = _intField(counts, 3, 3, lineNumber: offset + 4);
   if (lines.length < 4 + atomCount + bondCount) {
     throw const FormatException('Molfile ends before all atoms and bonds');
   }
 
   final drafts = [
-    for (var i = 0; i < atomCount; i++) _readAtom(lines[4 + i], 5 + i),
+    for (var i = 0; i < atomCount; i++) _readAtom(lines[4 + i], offset + 5 + i),
   ];
 
   final bonds = <int, Bond>{};
   for (var i = 0; i < bondCount; i++) {
     bonds[i] = _readBond(
       lines[4 + atomCount + i],
-      5 + atomCount + i,
+      offset + 5 + atomCount + i,
       atomCount,
     );
   }
 
-  final (:aliases, :superatoms) = _readProperties(
+  final (:aliases, :superatoms, :attached) = _readProperties(
     lines,
     4 + atomCount + bondCount,
     drafts,
+    offset: offset,
+    inRGroupFile: inRGroupFile,
   );
 
   final bondOrderSums = List.filled(atomCount, 0);
@@ -72,12 +253,29 @@ Molecule readMolfile(String text) {
   }
   // Groups ChemKova knows become labels again; others keep their atoms,
   // which hold the structure.
-  for (final (:label, :atoms) in superatoms.values) {
-    if (label == null || atoms.any((index) => index > atomCount)) continue;
-    final ids = {for (final index in atoms) index - 1};
-    molecule = contractSuperatom(molecule, ids, label) ?? molecule;
+  final groups = [
+    for (final (:label, :atoms) in superatoms.values)
+      if (label != null && atoms.every((index) => index <= atomCount))
+        (label: label, atomIds: {for (final index in atoms) index - 1}),
+  ];
+  if (contract) {
+    for (final (:label, :atomIds) in groups) {
+      molecule = contractSuperatom(molecule, atomIds, label) ?? molecule;
+    }
   }
-  return molecule;
+  return (
+    molecule: molecule,
+    superatoms: contract ? const [] : groups,
+    attached: {
+      for (final MapEntry(key: index, value: value) in attached.entries)
+        if (molecule.atoms.containsKey(index - 1)) index - 1: value,
+    },
+    rGroups: {
+      for (final (i, draft) in drafts.indexed)
+        if (draft.rGroup case final number? when molecule.atoms.containsKey(i))
+          i: number,
+    },
+  );
 }
 
 /// [superatoms] are written as Sgroups of type SUP, so programs such as
@@ -123,8 +321,10 @@ typedef RGroupDefinitions = Map<String, List<Molecule>>;
 /// bonds has its neighbours in that order in `M  AAL`. Defined X and Ar
 /// atoms become R groups too, numbered after [rGroupNumbers]' numbers, as
 /// RGfiles define nothing else; their aliases keep their labels.
-/// [superatoms] are written as [writeMolfile] writes them, in [molecule]
-/// only.
+/// [superatoms] are written as [writeMolfile] writes them, in [molecule],
+/// and [fragmentSuperatoms] in the fragments, by label and in the same
+/// order, such as for a group written as a label, which [readRGroupFile]
+/// reads back as that label.
 ///
 /// Throws an [ArgumentError] if a fragment doesn't have one or two
 /// attachment points, each with one bond, and a [StateError] as
@@ -134,6 +334,7 @@ String writeRGroupFile(
   RGroupDefinitions definitions, {
   String name = '',
   List<Superatom> superatoms = const [],
+  Map<String, List<List<Superatom>>> fragmentSuperatoms = const {},
 }) {
   final rGroups = rGroupNumbers(molecule);
   final numberOf = <String, int>{
@@ -176,18 +377,19 @@ String writeRGroupFile(
   final defined = [
     for (final MapEntry(key: label, value: number) in numberOf.entries)
       if (definitions[label] case final fragments? when fragments.isNotEmpty)
-        (number, fragments),
+        (number, fragments, fragmentSuperatoms[label] ?? const []),
   ]..sort((a, b) => a.$1 - b.$1);
-  for (final (number, fragments) in defined) {
+  for (final (number, fragments, groups) in defined) {
     output
       ..writeln(r'$RGP')
       ..writeln(_pad(number).padLeft(4));
-    for (final fragment in fragments) {
+    for (final (i, fragment) in fragments.indexed) {
       final (member, attached) = _withoutAttachmentPoints(fragment);
       output.writeln(r'$CTAB');
       _writeCtab(
         output,
         member,
+        superatoms: i < groups.length ? groups[i] : const [],
         rGroups: rGroupNumbers(member),
         attached: attached,
       );
@@ -479,24 +681,34 @@ Bond _readBond(String line, int lineNumber, int atomCount) {
 /// Sgroup properties that only say how a superatom is shown.
 const _superatomDisplay = {'SAP', 'SDS', 'SDI', 'SLB', 'SBV', 'SCL', 'SPA'};
 
-/// Atom aliases by molfile atom number, and superatoms by Sgroup number,
-/// with their labels and atom numbers.
+/// Atom aliases by molfile atom number, superatoms by Sgroup number, with
+/// their labels and atom numbers, and, with [inRGroupFile], the `M  APO`
+/// values by atom number. [offset] is where the lines start in the file.
 ({
   Map<int, String> aliases,
   Map<int, ({String? label, List<int> atoms})> superatoms,
+  Map<int, int> attached,
 })
-_readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
+_readProperties(
+  List<String> lines,
+  int start,
+  List<_AtomDraft> drafts, {
+  int offset = 0,
+  bool inRGroupFile = false,
+}) {
   var hasReplacedAtomBlockValues = false;
   final aliases = <int, String>{};
+  final attached = <int, int>{};
   final labels = <int, String>{};
   final superatomAtoms = <int, List<int>>{};
 
   for (var i = start; i < lines.length; i++) {
     final line = lines[i];
-    final lineNumber = i + 1;
+    final lineNumber = offset + i + 1;
     if (line.startsWith('M  END')) {
       return (
         aliases: aliases,
+        attached: attached,
         superatoms: {
           for (final MapEntry(key: sgroup, value: atoms)
               in superatomAtoms.entries)
@@ -551,8 +763,13 @@ _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
       continue;
     }
     if (_superatomDisplay.contains(type)) continue;
+    if (inRGroupFile && (type == 'AAL' || type == 'LOG')) continue;
 
-    if (type != 'CHG' && type != 'RAD' && type != 'ISO' && type != 'RGP') {
+    if (type != 'CHG' &&
+        type != 'RAD' &&
+        type != 'ISO' &&
+        type != 'RGP' &&
+        !(inRGroupFile && type == 'APO')) {
       throw FormatException(
         'Line $lineNumber: unsupported molfile property "$line"',
       );
@@ -579,6 +796,8 @@ _readProperties(List<String> lines, int start, List<_AtomDraft> drafts) {
       }
       final draft = drafts[index - 1];
       switch (type) {
+        case 'APO':
+          attached[index] = value;
         case 'CHG':
           draft.charge = value;
         case 'ISO':

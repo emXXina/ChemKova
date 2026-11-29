@@ -233,6 +233,149 @@ void main() {
       expect(() => readMolfile(text), throwsFormatException);
     });
 
+    group('reading', () {
+      test('reads the structure and each definition\'s fragments back', () {
+        final text = writeRGroupFile(chainWith(['R1', 'X']), {
+          'R1': [
+            fragment(['C']),
+            fragment(['C', 'O']),
+          ],
+          'X': [
+            fragment(['Cl']),
+          ],
+        });
+
+        final read = readRGroupFile(text);
+
+        expect(
+          [for (final atom in read.molecule.atoms.values) atom.alias],
+          [null, 'R1', 'X'],
+        );
+        expect(read.definitions.keys, unorderedEquals(['R1', 'X']));
+        final [methyl, hydroxymethyl] = read.definitions['R1']!;
+        expect(methyl.molecule.atoms, hasLength(2));
+        expect(hydroxymethyl.molecule.atoms, hasLength(3));
+        final chlorine = read.definitions['X']!.single;
+        final point = chlorine.attachmentPoints.single;
+        expect(isAttachmentPoint(chlorine.molecule.atoms[point]!), isTrue);
+        final [bondId] = chlorine.molecule.bondIdsOf(point);
+        final other = chlorine.molecule.bonds[bondId]!.otherAtom(point);
+        expect(chlorine.molecule.atoms[other]!.element.symbol, 'Cl');
+      });
+
+      test('a linker gets its attachment points in order', () {
+        final linker = Molecule(
+          atoms: {
+            0: Atom(_carbon, alias: attachmentPointAlias),
+            1: Atom(_carbon, position: const Point2(1.3, 0.75)),
+            2: Atom(ChemicalElement.parse('O'), position: const Point2(2.6, 0)),
+            3: Atom(
+              _carbon,
+              alias: attachmentPointAlias,
+              position: const Point2(3.9, 0.75),
+            ),
+          },
+          bonds: {
+            0: const Bond(0, 1),
+            1: const Bond(1, 2),
+            2: const Bond(2, 3),
+          },
+        );
+        final text = writeRGroupFile(chainWith(['R']), {
+          'R': [linker],
+        });
+
+        final member = readRGroupFile(text).definitions['R']!.single;
+
+        final [first, second] = member.attachmentPoints;
+        Atom neighbour(int point) => member.molecule.atoms[member
+            .molecule
+            .bonds[member.molecule.bondIdsOf(point).single]!
+            .otherAtom(point)]!;
+        expect(neighbour(first).element.symbol, 'C');
+        expect(neighbour(second).element.symbol, 'O');
+      });
+
+      test('an atom marked 3 gets both attachment points', () {
+        final text = writeRGroupFile(chainWith(['R']), {
+          'R': [
+            Molecule(
+              atoms: {
+                0: Atom(_carbon, alias: attachmentPointAlias),
+                1: Atom(_carbon, position: const Point2(1.3, 0.75)),
+                2: Atom(
+                  _carbon,
+                  alias: attachmentPointAlias,
+                  position: const Point2(2.6, 0),
+                ),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ],
+        });
+
+        final member = readRGroupFile(text).definitions['R']!.single;
+
+        expect(member.attachmentPoints, hasLength(2));
+        expect(member.molecule.atoms, hasLength(3));
+      });
+
+      test('reads a fragment\'s superatom back as its label', () {
+        final text = writeRGroupFile(
+          chainWith(['R1']),
+          {
+            'R1': [
+              fragment(['C']),
+              fragment(['C']),
+            ],
+          },
+          fragmentSuperatoms: {
+            'R1': [
+              [const Superatom('Me', {1})],
+            ],
+          },
+        );
+        expect(text, contains('M  SMT   1 Me'));
+
+        final [methyl, drawn] = readRGroupFile(text).definitions['R1']!;
+
+        expect(methyl.molecule.atoms, hasLength(2));
+        expect(
+          methyl.molecule.atoms.values.where((atom) => atom.alias == 'Me'),
+          hasLength(1),
+        );
+        expect(drawn.molecule.atoms.values.map((atom) => atom.alias), [
+          null,
+          attachmentPointAlias,
+        ]);
+      });
+
+      test('ignores R-group logic, which changes nothing drawn', () {
+        final text = writeRGroupFile(chainWith(['R1']), {
+          'R1': [
+            fragment(['C']),
+          ],
+        }).replaceFirst('M  END', 'M  LOG  1   1   0   0   0,1-\nM  END');
+        expect(readRGroupFile(text).definitions['R1'], hasLength(1));
+      });
+
+      test('refuses blocks out of order', () {
+        final text = writeRGroupFile(chainWith(['R1']), {
+          'R1': [
+            fragment(['C']),
+          ],
+        }).replaceFirst(r'$END RGP', '');
+        expect(() => readRGroupFile(text), throwsFormatException);
+      });
+
+      test('APO stays refused in plain molfiles', () {
+        final text = writeMolfile(
+          chainWith(['C']),
+        ).replaceFirst('M  END', 'M  APO  1   1   1\nM  END');
+        expect(() => readMolfile(text), throwsFormatException);
+      });
+    });
+
     test('refuses a fragment without an attachment point', () {
       expect(
         () => writeRGroupFile(chainWith(['R']), {

@@ -11,6 +11,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'renderer.dart';
+import 'text_format.dart';
 import 'warnings.dart';
 
 /// One thing a placeholder can stand for.
@@ -272,6 +273,15 @@ Molecule optionMolecule(
   DefinitionOption option,
   SpanWidth widthOf, {
   int bonds = 1,
+}) => optionMoleculeWithGroups(molecule, option, widthOf, bonds: bonds).$1;
+
+/// [optionMolecule], with the atoms each known group became, which an
+/// RGfile marks as superatoms, so the group reads back as its label.
+(Molecule, List<Superatom>) optionMoleculeWithGroups(
+  Molecule molecule,
+  DefinitionOption option,
+  SpanWidth widthOf, {
+  int bonds = 1,
 }) {
   final Molecule part;
   switch (option) {
@@ -299,7 +309,10 @@ Molecule optionMolecule(
         bonds: {0: const Bond(0, 1), if (bonds > 1) 1: const Bond(1, 2)},
       );
   }
-  return expandAbbreviations(part, onwardOffset: onwardOffsets(part, widthOf));
+  return expandAbbreviationsToSuperatoms(
+    part,
+    onwardOffset: onwardOffsets(part, widthOf),
+  );
 }
 
 /// An atom with [label], an element with its hydrogens, such as H or NH2,
@@ -579,18 +592,251 @@ String writeRGroupMolfile(Document document, SpanWidth widthOf) {
       .where((entry) => placeholderOf(entry.value)?.label == label)
       .map((entry) => structure.bondIdsOf(entry.key).length)
       .fold(1, math.max);
-  return writeRGroupFile(molecule, {
+  final fragments = {
     for (final label in labels)
       if (legend.optionsFor(label, bonds: bondsOf(label)) case final options
           when options.isNotEmpty)
         label: [
           for (final option in options)
-            optionMolecule(
+            optionMoleculeWithGroups(
               document.molecule,
               option,
               widthOf,
               bonds: bondsOf(label),
             ),
         ],
-  }, superatoms: superatoms);
+  };
+  return writeRGroupFile(
+    molecule,
+    {
+      for (final MapEntry(key: label, value: options) in fragments.entries)
+        label: [for (final (fragment, _) in options) fragment],
+    },
+    superatoms: superatoms,
+    fragmentSuperatoms: {
+      for (final MapEntry(key: label, value: options) in fragments.entries)
+        label: [for (final (_, groups) in options) groups],
+    },
+  );
+}
+
+/// The room from the structure to the first definition, and between rows
+/// of definitions, in points, as Add Definition leaves.
+const _structureToLegend = AcsStyle.bondLength;
+const _betweenRows = AcsStyle.bondLength / 2;
+
+/// The drawing of an opened RGfile: its structure, with its definitions
+/// below it, as Add Definition writes them, so they're read as a legend
+/// again: a text such as R¹ =, followed on its line by the fragments, each
+/// turned so its first attachment point is on the left, on the line, and
+/// its bond, or for a linker its second attachment point, points right.
+/// Fragments that don't fit within reach of the text start a row of their
+/// own with the text again.
+Document documentFromRGroupFile(RGroupFile file, SpanWidth widthOf) {
+  var molecule = file.molecule;
+  final atomBoxes = [
+    for (final id in molecule.atoms.keys) _atomBox(molecule, id),
+  ];
+  final left = atomBoxes.isEmpty
+      ? 0.0
+      : atomBoxes.map((box) => box.$1.x).reduce(math.min);
+  var top = atomBoxes.isEmpty
+      ? 0.0
+      : atomBoxes.map((box) => box.$2.y).reduce(math.max) + _structureToLegend;
+  final texts = <TextItem>[];
+
+  for (final MapEntry(key: label, value: fragments)
+      in file.definitions.entries) {
+    final placeholder = findPlaceholder(label);
+    if (placeholder == null) continue;
+    final written = [
+      for (final fragment in fragments) ?_writtenLabel(fragment),
+    ];
+    final halfLine = AcsStyle.fontSize / 2;
+    var pending = [
+      for (final fragment in fragments)
+        if (_writtenLabel(fragment) == null) _turnedRight(fragment),
+    ];
+    var firstRow = true;
+    while (firstRow || pending.isNotEmpty) {
+      final runs = [
+        for (final span in placeholderSpans(placeholder))
+          TextRun(
+            span.text,
+            script: span.raised ? TextScript.superscript : TextScript.normal,
+          ),
+        const TextRun(' ='),
+        if (firstRow && written.isNotEmpty)
+          ..._typed(' ${written.join(', ')}').toRuns(),
+      ];
+      firstRow = false;
+      final (textLeft, textRight) = textBounds(
+        renderText(null, TextItem(runs, position: const Point2(0, 0))),
+        widthOf,
+      );
+      final textWidth = textRight.x - textLeft.x;
+      // Laid out on a line at 0 first, then moved below what's above.
+      final textEnd = left + textWidth;
+      var cursor = textEnd + AcsStyle.bondLength / 2;
+      final row = <Molecule>[];
+      var rowTop = -halfLine;
+      var rowBottom = halfLine;
+      while (pending.isNotEmpty) {
+        final (fragment, point) = pending.first;
+        final at = modelToPage(fragment.atoms[point]!.position);
+        final boxes = [
+          for (final id in fragment.atoms.keys) _atomBox(fragment, id),
+        ];
+        final fragmentLeft = boxes.map((box) => box.$1.x).reduce(math.min);
+        final shiftX = cursor - math.min(fragmentLeft, at.x);
+        if (row.isNotEmpty &&
+            at.x + shiftX - textEnd > _textReach - AcsStyle.bondLength) {
+          break;
+        }
+        pending = pending.sublist(1);
+        final shift = Point2(shiftX, -at.y);
+        row.add(_movedBy(fragment, shift));
+        rowTop = math.min(
+          rowTop,
+          boxes.map((box) => box.$1.y + shift.y).reduce(math.min),
+        );
+        rowBottom = math.max(
+          rowBottom,
+          boxes.map((box) => box.$2.y + shift.y).reduce(math.max),
+        );
+        cursor =
+            boxes.map((box) => box.$2.x + shiftX).reduce(math.max) +
+            AcsStyle.bondLength;
+      }
+      final line = top - rowTop;
+      texts.add(
+        TextItem(
+          runs,
+          position: pageToModel(Point2(left + textWidth / 2, line)),
+        ),
+      );
+      for (final fragment in row) {
+        molecule = _added(molecule, _movedBy(fragment, Point2(0, line)));
+      }
+      top = line + rowBottom + _betweenRows;
+    }
+  }
+  var document = Document(molecule: molecule);
+  for (final text in texts) {
+    document = document.addText(text).$1;
+  }
+  return document;
+}
+
+/// The label [fragment] was written as, such as the Me of R¹ = Me, when
+/// it's one labelled atom with its attachment points, as an RGfile holds a
+/// label, or null for a fragment to draw. A carbon without a label stays
+/// drawn, as it was.
+String? _writtenLabel(RGroupFragment fragment) {
+  final molecule = fragment.molecule;
+  final atoms = [
+    for (final id in molecule.atoms.keys)
+      if (!fragment.attachmentPoints.contains(id)) id,
+  ];
+  if (atoms.length != 1) return null;
+  final id = atoms.single;
+  final label = atomLabel(molecule, id);
+  if (label == null) return null;
+  return withCharge(
+    fullLabel(molecule, id).spans.map((span) => span.text).join(),
+    molecule.atoms[id]!.charge,
+  );
+}
+
+/// [text] styled as typing it would, such as CO₂Me with its subscript.
+StyledText _typed(String text) {
+  var styled = StyledText.empty;
+  for (var i = 0; i < text.length; i++) {
+    styled = styled.autoStyled(i, text[i]);
+  }
+  return styled;
+}
+
+/// The box around atom [id] on the page, with its label.
+(Point2, Point2) _atomBox(Molecule molecule, int id) {
+  final position = modelToPage(molecule.atoms[id]!.position);
+  const half = Point2(
+    HighlightLayout.unlabelledHalfSize,
+    HighlightLayout.unlabelledHalfSize,
+  );
+  return switch (atomLabel(molecule, id)) {
+    null => (position - half, position + half),
+    final label => estimateLabelBounds(label),
+  };
+}
+
+/// [fragment] turned so its first attachment point's bond, or the way to
+/// its second one, points right, keeping its stereo, with that first
+/// point.
+(Molecule, int) _turnedRight(RGroupFragment fragment) {
+  final molecule = fragment.molecule;
+  final first = fragment.attachmentPoints.first;
+  final from = molecule.atoms[first]!.position;
+  final towards = fragment.attachmentPoints.length > 1
+      ? molecule.atoms[fragment.attachmentPoints[1]]!.position
+      : molecule
+            .atoms[molecule.bonds[molecule.bondIdsOf(first).first]!.otherAtom(
+              first,
+            )]!
+            .position;
+  final turn = -_angle(from, towards);
+  return (
+    Molecule(
+      atoms: {
+        for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+          id: _movedAtom(
+            atom,
+            from + _rotated(atom.position - from, turn),
+            chargeAngle: atom.chargeAngle == null
+                ? null
+                : atom.chargeAngle! + turn * 180 / math.pi,
+          ),
+      },
+      bonds: molecule.bonds,
+    ),
+    first,
+  );
+}
+
+/// [molecule] moved by [pageShift] on the page.
+Molecule _movedBy(Molecule molecule, Point2 pageShift) => Molecule(
+  atoms: {
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      id: _movedAtom(
+        atom,
+        pageToModel(modelToPage(atom.position) + pageShift),
+        chargeAngle: atom.chargeAngle,
+      ),
+  },
+  bonds: molecule.bonds,
+);
+
+/// [molecule] with [part]'s atoms and bonds added under new ids.
+Molecule _added(Molecule molecule, Molecule part) {
+  final ids = <int, int>{};
+  var result = molecule;
+  for (final MapEntry(key: id, value: atom) in part.atoms.entries) {
+    final (added, newId) = result.addAtom(atom);
+    result = added;
+    ids[id] = newId;
+  }
+  for (final bond in part.bonds.values) {
+    result = result
+        .addBond(
+          Bond(
+            ids[bond.begin]!,
+            ids[bond.end]!,
+            order: bond.order,
+            stereo: bond.stereo,
+            doubleBondSide: bond.doubleBondSide,
+          ),
+        )
+        .$1;
+  }
+  return result;
 }

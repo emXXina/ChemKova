@@ -48,8 +48,15 @@ enum FileFormat {
   };
 
   /// Throws a [FormatException] if [text] can't be read in this format.
-  Document read(String text) => switch (this) {
-    chemkova => readChemKovaFile(text),
-    molfile => Document(molecule: readMolfile(text)),
-  };
+  /// An RGfile, which ChemDraw also saves as .mol, gives the structure with
+  /// its definitions written below it, whose texts [widthOf] measures.
+  Document read(String text, {SpanWidth widthOf = estimateSpanWidth}) =>
+      switch (this) {
+        chemkova => readChemKovaFile(text),
+        molfile when isRGroupFile(text) => documentFromRGroupFile(
+          readRGroupFile(text),
+          widthOf,
+        ),
+        molfile => Document(molecule: readMolfile(text)),
+      };
 }
