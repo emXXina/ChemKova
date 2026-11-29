@@ -696,7 +696,7 @@ The field works like the label field:
 
 - ChemKova reopens as it was closed, without asking to save: the drawing with its unsaved changes and full undo history, its file, the warnings setting, and the window's position and size.
 - The screen saves this session 0.3 s after each change (`lib/src/editor/session.dart`, written by `lib/src/ui/session_store.dart` to `%APPDATA%\ChemKova\sessions\`), and once more when the window closes.
-- The Windows runner keeps the window placement in the registry under `HKEY_CURRENT_USER\Software\ChemKova` (`windows/runner/window_placement.cpp`).
+- The Windows runner keeps the window placement in the registry under `HKEY_CURRENT_USER\Software\ChemKova` (`windows/runner/window_placement.cpp`). The Linux runner keeps only the size and whether it's maximized, in `window.ini` beside the sessions (`linux/runner/window_size.cc`), as Wayland doesn't let apps place their windows. It's tracked while the window is open, leaving out maximized, full-screen and tiled sizes, and written when the window closes.
 - Tests pass no session store, so they never touch the real session.
 
 ### Several windows
