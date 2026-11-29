@@ -25,10 +25,15 @@ __pycache__/
 /.ripgreprc
 /.zprofile
 /.zshrc
+# Files the sandbox puts placeholders over, which can't be told apart from
+# real ones, so a real one added later must be added with git add -f.
+/.gitmodules
+/.mcp.json
+/.claude/launch.json
+/.claude/loop.md
+/.claude/scheduled_tasks.json
 # A rule ending in / matches only directories, so a real folder here is
-# included again, while the sandbox's placeholder file stays ignored. Files
-# such as .mcp.json or .gitmodules can't be told apart from their
-# placeholders this way, so they aren't listed.
+# included again, while the sandbox's placeholder file stays ignored.
 /.idea
 !/.idea/
 /.vscode

@@ -389,7 +389,7 @@ R groups, X and Ar stand for a part of the structure left open (`Placeholder` in
 
 - `Atom.charge`; the core already handled charges in valence, SMILES and molfiles.
 - Typed at the end of a label, such as NH4+, O- or Fe2+. A count before the sign counts as the charge only after a lone element symbol, so NH4+ keeps its hydrogens. Otherwise the label text writes the count after the sign, as in CH2+2.
-- The atom's popup has Charge + and Charge − before the trash can. They apply the typed label with the charge in one undo step and keep the field open, so a second click makes 2+.
+- The atom's popup has Charge + and Charge − before the trash can. They apply the typed label with the charge in one undo step and keep the field open, so a second click makes 2+. Their tooltips name the keys, + and −, which do the same over an atom.
 - \+ and − over an atom do the same. Element keys keep the charge, and Delete over a charge removes it.
 
 ### Drawing a charge
@@ -496,12 +496,12 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 
 ### Copy, cut, paste and delete
 
-- The selection's popup below it holds Copy (Ctrl+C), Cut (Ctrl+X) and the trash can, so it can be copied and deleted without a keyboard, the shortcuts named on the buttons so they're found. The keys do the same, and Delete or Backspace deletes it.
+- The selection's popup below it holds Copy, Cut and the trash can, so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
 - Copying puts four formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
   - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead;
   - the EMF, PNG and bitmap of Copy image.
   Elsewhere, without the channel, the file goes on as text.
-- Holding or right-clicking empty canvas opens a popup with Paste (Ctrl+V), greyed out while the clipboard holds no drawing, which pastes there, and Text (T) (see "Texts").
+- Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts"), with Ctrl+V and T in their tooltips.
 - Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`).
 - The pasted copy becomes the selection, merges with nothing, stays on the canvas, and is one undo step.
 
@@ -603,7 +603,7 @@ Text objects hold reagents, conditions and compound numbers (`TextItem` in the c
   - Parts joined by a hyphen or slash are read on their own, as in H₂O-THF, and a charge or brackets around the word stay.
   - Backspace right after puts the word back as typed, and it stays that way while the text is edited (`StyledTextController._kept`). Words with a capital, or with subscripts or superscripts set by hand, are left alone.
 - The text's popup below it has Bold, Subscript, Superscript, Formula and the trash can. Formula writes the selected words, or the word at the caret, as formulas, in capitals where they read as one (`formulaWordCase`, which also reads words without counts, so co becomes CO) and with subscripts and superscripts as typing would set them, keeping bold (`StyledText.withFormulas`). Bold, Subscript and Superscript each show whether the selection has it, or, with nothing selected, what's typed next, until the caret moves or a space or line break is typed, so the formatting as typed takes over again for the next word.
-- Ctrl+B, Ctrl+# and Ctrl++ do the same, as in the German Word on Windows. With Ctrl held, Windows reports some keys by their place on an English keyboard, such as + as =, so # and + are also matched by their physical keys, where \ and ] are on English keyboards.
+- Ctrl+B, Ctrl+# and Ctrl++ do the same, as in the German Word on Windows, shown as the buttons' tooltips, as popups name shortcuts only there. With Ctrl held, Windows reports some keys by their place on an English keyboard, such as + as =, so # and + are also matched by their physical keys, where \ and ] are on English keyboards.
 - Ctrl+= and Ctrl+Shift+=, Word's English shortcuts, are left out while ChemKova focuses on Windows with German keyboards, as Ctrl++ arrives as Ctrl+=.
 
 ### How the field works

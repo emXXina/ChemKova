@@ -1217,8 +1217,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         _popupGap(HighlightLayout.bandWidth / 2),
         [
-          _action('Copy (Ctrl+C)', widget.onCopy),
-          _action('Cut (Ctrl+X)', widget.onCut),
+          _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
+          _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
           _deleteAction(_deleteSelection),
         ],
         top: bounds.topLeft.y,
@@ -1233,11 +1233,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _toScreen(position),
     _popupGap(0),
     [
-      _action('Paste (Ctrl+V)', _canPaste ? () => _pasteHere(position) : null),
-      _action('Text (T)', () {
+      _action(
+        'Paste',
+        _canPaste ? () => _pasteHere(position) : null,
+        shortcut: 'Ctrl+V',
+      ),
+      _action('Text', () {
         _stopEditing();
         _startEditingText(null, position);
-      }),
+      }, shortcut: 'T'),
     ],
     takesFocus: true,
   );
@@ -1257,12 +1261,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       VoidCallback toggle,
     ) => TapRegion(
       groupId: _labelTapGroup,
-      child: Tooltip(
-        message: shortcut,
-        child: _action(name, () {
+      child: _action(
+        name,
+        () {
           toggle();
           _textFocus.requestFocus();
-        }, selected: selected),
+        },
+        selected: selected,
+        shortcut: shortcut,
       ),
     );
     final controller = _textController;
@@ -1428,8 +1434,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         // An attachment point is no atom, so it has no charge.
         if (!isAttachmentPoint(atom))
-          for (final (change, name) in [(1, 'Charge +'), (-1, 'Charge −')])
-            inField(_action(name, () => _changeCharge(atomId, change))),
+          for (final (change, name, key) in [
+            (1, 'Charge +', '+'),
+            (-1, 'Charge −', '−'),
+          ])
+            inField(
+              _action(
+                name,
+                () => _changeCharge(atomId, change),
+                shortcut: key,
+              ),
+            ),
         inField(_deleteAction(() => _deleteAtom(atomId))),
       ],
       moreRows: [
@@ -1896,21 +1911,29 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   static const _selectedActionBackground = Color(0xFFE4E4E4);
 
   /// Disabled for a null [onPressed].
+  /// A [shortcut], such as Ctrl+C, is its tooltip, so the popup stays short
+  /// while the key can be found; the tooltip doesn't repeat the label.
   Widget _action(
     String label,
     VoidCallback? onPressed, {
     bool selected = false,
-  }) => TextButton(
-    onPressed: onPressed,
-    style: TextButton.styleFrom(
-      foregroundColor: Colors.black,
-      backgroundColor: selected ? _selectedActionBackground : null,
-      visualDensity: VisualDensity.compact,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      textStyle: const TextStyle(fontSize: 13),
-    ),
-    child: Text(label),
-  );
+    String? shortcut,
+  }) {
+    final button = TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        foregroundColor: Colors.black,
+        backgroundColor: selected ? _selectedActionBackground : null,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        textStyle: const TextStyle(fontSize: 13),
+      ),
+      child: Text(label),
+    );
+    return shortcut == null
+        ? button
+        : Tooltip(message: shortcut, child: button);
+  }
 
   /// A picture instead of text, for bonds, whose names students often
   /// don't know.
