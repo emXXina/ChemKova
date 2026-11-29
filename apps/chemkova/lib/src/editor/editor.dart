@@ -638,8 +638,9 @@ final class Editor {
   /// such as where it's dropped, pointing right, or turned by [turn]
   /// radians clockwise on the page, as the wheel turns one being dragged.
   /// Without a place, it goes to the right of the drawing, at its middle
-  /// height, as the next step of a scheme, or to the middle of the page in
-  /// view on an empty page. It stays on the page in view.
+  /// height, as the next step of a scheme, even out of view, or to the
+  /// middle of the page in view on an empty page. Placed at [at], it stays
+  /// on the page in view.
   Arrow placeArrowAt(ArrowKind kind, {Point2? at, double turn = 0}) {
     final half = unitAt(turn) * (ArrowLayout.defaultLength / 2);
     final area = visiblePage;
@@ -656,7 +657,9 @@ final class Editor {
             : const Point2(0, 0));
     var tail = centre - half;
     var head = centre + half;
-    if (area != null) {
+    // Right of the drawing, it may be out of view, which the UI brings
+    // into view, as pushing it in would put it on the drawing.
+    if (area != null && (at != null || drawing == null)) {
       final reach = arrowHalfWidth(kind) + HighlightLayout.padding;
       final shift = shiftIntoView((
         topLeft:
@@ -2093,18 +2096,96 @@ final class Editor {
   /// Steps of the mouse wheel turn a ring by this much.
   static const ringTurnStep = math.pi / 12;
 
-  /// Places [template] on its own around [pagePosition], such as the middle
-  /// of the canvas, for a ring chosen without saying where. If the drawing
-  /// is already there, the ring goes to the right of all of it instead.
+  /// Places [template] on its own for a ring chosen without saying where:
+  /// around [pagePosition], such as the middle of the page in view, or the
+  /// free space nearest to it, as [_freeSpot] finds it.
   void addRingAt(RingTemplate template, Point2 pagePosition) {
-    var centre = pageToModel(pagePosition);
-    final clearance = template.radius + modelBondLength;
-    final atoms = _molecule.atoms.values;
-    if (atoms.any((atom) => atom.position.distanceTo(centre) < clearance)) {
-      final right = atoms.map((atom) => atom.position.x).reduce(math.max);
-      centre = Point2(right + clearance, centre.y);
+    final reach =
+        modelToPage(Point2(template.radius, 0)).x +
+        HighlightLayout.unlabelledHalfSize;
+    final centre = _freeSpot(pagePosition, Point2(reach, reach));
+    _placeRing(template, RingTarget.space(pageToModel(centre)));
+  }
+
+  /// Where the middle of something [halfSize] around it goes when it's
+  /// placed without a position: at [preferred], such as the middle of the
+  /// page in view, if that's a bond length clear of every item's box, or
+  /// else at the clear spot on the page in view nearest to it, or else to
+  /// the right of the drawing at its middle height, as a clicked arrow
+  /// goes, even out of view, which the UI then brings into view. In page
+  /// coordinates.
+  Point2 _freeSpot(Point2 preferred, Point2 halfSize) {
+    final taken = _itemBoxes(_document);
+    if (taken.isEmpty) return preferred;
+    const room = AcsStyle.bondLength;
+    bool isClear(Point2 middle) => taken.every(
+      (box) =>
+          middle.x + halfSize.x + room <= box.topLeft.x ||
+          middle.x - halfSize.x - room >= box.bottomRight.x ||
+          middle.y + halfSize.y + room <= box.topLeft.y ||
+          middle.y - halfSize.y - room >= box.bottomRight.y,
+    );
+    if (isClear(preferred)) return preferred;
+    if (visiblePage case final area?) {
+      const step = room / 2;
+      final candidates = <Point2>[];
+      final left = area.topLeft.x + halfSize.x;
+      final right = area.bottomRight.x - halfSize.x;
+      final top = area.topLeft.y + halfSize.y;
+      final bottom = area.bottomRight.y - halfSize.y;
+      // On a grid through the preferred spot, so a spot level with it is
+      // found where there's one.
+      for (var i = -((preferred.x - left) / step).floor();
+          preferred.x + i * step <= right;
+          i++) {
+        for (var j = -((preferred.y - top) / step).floor();
+            preferred.y + j * step <= bottom;
+            j++) {
+          candidates.add(Point2(preferred.x + i * step, preferred.y + j * step));
+        }
+      }
+      // Of spots as near, the one to the right comes first, then the one
+      // below, as a scheme reads on.
+      int nearness(Point2 a, Point2 b) {
+        final da = (a - preferred).length;
+        final db = (b - preferred).length;
+        if ((da - db).abs() > 1e-6) return da.compareTo(db);
+        if ((a.x - b.x).abs() > 1e-6) return b.x.compareTo(a.x);
+        return b.y.compareTo(a.y);
+      }
+
+      candidates.sort(nearness);
+      for (final candidate in candidates) {
+        if (isClear(candidate)) return candidate;
+      }
     }
-    _placeRing(template, RingTarget.space(centre));
+    final drawing = drawingBounds!;
+    return Point2(
+      drawing.bottomRight.x + room + halfSize.x,
+      (drawing.topLeft.y + drawing.bottomRight.y) / 2,
+    );
+  }
+
+  /// The box of each item on the page: each connected structure with its
+  /// labels, each text and each arrow.
+  List<PageBox> _itemBoxes(Document document) {
+    final boxes = <PageBox>[];
+    final seen = <int>{};
+    for (final id in document.molecule.atoms.keys) {
+      if (seen.contains(id)) continue;
+      final structure = _structureOf(document.molecule, id);
+      seen.addAll(structure);
+      boxes.add(
+        _boundsOf(document, (atoms: structure, texts: {}, arrows: {}))!,
+      );
+    }
+    for (final id in document.texts.keys) {
+      boxes.add(_boundsOf(document, (atoms: {}, texts: {id}, arrows: {}))!);
+    }
+    for (final id in document.arrows.keys) {
+      boxes.add(_boundsOf(document, (atoms: {}, texts: {}, arrows: {id}))!);
+    }
+    return boxes;
   }
 
   /// Adds [template] at [target] in one undo step and selects all of it,
@@ -2644,9 +2725,9 @@ final class Editor {
   /// Adds [part], such as one copied, and selects it instead of what was
   /// selected, so it can be moved, turned or deleted at once. Its middle
   /// goes to [at], such as where a popup was opened, or else to the
-  /// pointer. Without either, it goes where a ring chosen without a place
-  /// does: the middle of the page in view, or to the right of the drawing
-  /// if that's taken. It stays on the page in view, and merges with nothing.
+  /// pointer, and stays on the page in view. Without either, it goes where
+  /// a ring chosen without a place does, as [_freeSpot] finds it. It merges
+  /// with nothing.
   /// Returns whether anything was added.
   bool paste(Document part, {Point2? at}) {
     if (part.isEmpty || _gesture != null) return false;
@@ -2659,25 +2740,9 @@ final class Editor {
             (area == null ? middle : (area.topLeft + area.bottomRight) * 0.5)) -
         middle;
     if (placed == null) {
-      const clearance = Point2(AcsStyle.bondLength, AcsStyle.bondLength);
-      final taken = [
-        for (final atom in _molecule.atoms.values) modelToPage(atom.position),
-        for (final text in _document.texts.values) modelToPage(text.position),
-        for (final arrow in _document.arrows.values) ...[
-          modelToPage(arrow.tail),
-          modelToPage(arrow.head),
-        ],
-      ];
-      final from = bounds.topLeft + shift - clearance;
-      final to = bounds.bottomRight + shift + clearance;
-      if (taken.any(
-        (p) => p.x >= from.x && p.x <= to.x && p.y >= from.y && p.y <= to.y,
-      )) {
-        final right = taken.map((p) => p.x).reduce(math.max);
-        shift = Point2(right + AcsStyle.bondLength - bounds.topLeft.x, shift.y);
-      }
-    }
-    if (area != null) {
+      final halfSize = (bounds.bottomRight - bounds.topLeft) * 0.5;
+      shift = _freeSpot(middle + shift, halfSize) - middle;
+    } else if (area != null) {
       shift =
           shift +
           shiftIntoView((

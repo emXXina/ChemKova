@@ -1509,13 +1509,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void _addDefinition(int atomId) {
     final box = _editor.addDefinition(atomId, _typedLabel(atomId));
     _stopEditing();
-    if (box != null) _bringIntoView(box);
+    if (box != null) bringIntoView(box);
     widget.onChanged();
   }
 
   /// Moves the view as little as it takes to show [box], and zooms out
   /// until it shows both [box] and what's in view now, if it doesn't fit.
-  void _bringIntoView(PageBox box) {
+  void bringIntoView(PageBox box) {
     final visible = _editor.view.visiblePage(_canvasSize);
     final margin = _viewMargin / _pixelsPerPoint;
     final wanted = (
@@ -1552,7 +1552,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// Room in logical pixels that [_bringIntoView] leaves around what it
+  /// Room in logical pixels that [bringIntoView] leaves around what it
   /// shows, clear of the view controls and panels at the edges.
   static const _viewMargin = 48.0;
 

@@ -455,8 +455,8 @@ R groups, X and Ar stand for a part of the structure left open (`Placeholder` in
 
 - Any press outside the selection clears it. A click then does nothing else, while a drag selects or draws as usual.
 - A click on the selection only clears it too.
-- Opening a popup or label field clears it.
 - **Light selections:** a ring or arrow just placed from a number key or the Templates panel is selected, so it can be moved, turned and mirrored right away, but lightly (`Editor._lightSelection`): a press on it clears it, and a click on its atoms, bonds or ring does what it would do anyway, such as drawing on from an atom, cycling a bond or opening a ring's popup, so placing a ring costs no extra click. A click beside it only clears it, as for any selection, so getting rid of it places no atom. A drag from it still moves it, and it stays selected and light once dropped. Keys that act on the selection or what's under the pointer, such as element keys, + and − or Delete, act on what's under the pointer over a light selection, so O over one atom of a new ring changes only that atom (`_pointerWinsOverSelection`), and clear the selection, as drawing on from it does (`_dropLightSelection`). Deleting a ring just placed keeps what it shares with other rings, as its popup's trash can does (`_placedRingSelected`). Any other selecting, such as Shift+click or a rectangle, makes it an ordinary selection.
+- Opening a popup or label field clears it.
 - Esc clears it, but first drops whatever is being dragged, such as a bond, a moved or turned selection or a selection rectangle, leaving the drawing as it was.
 - New and Open clear it.
 - Undo and redo keep it, without atoms they take away, so undoing a move leaves the same atoms selected.
@@ -519,7 +519,7 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
   - the pictures of Copy image: the EMF, PNG and bitmap on Windows, the SVG and PNG on Linux.
   Elsewhere, without the channel, the file goes on as text.
 - Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts"), with Ctrl+V and T in their tooltips.
-- Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`).
+- Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes, with the view following (`Editor.paste`).
 - The pasted copy becomes the selection, merges with nothing, stays on the canvas, and is one undo step.
 
 ### Shift
@@ -548,9 +548,9 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 
 - Rings holds pictures of every ring from three to eight atoms, saturated and unsaturated, side by side, or in two rows when the panel lies along the top or bottom.
 - **Dragging** a ring onto the canvas shows it where it would go and drops it there. The mouse wheel turns it meanwhile (`Editor.turnDraggedRing`), keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startRingDrag`).
-- **Clicking** one places it in the middle of the canvas, or to the right of the drawing if that's taken.
-- The geometry is in `lib/src/editor/ring_template.dart`, without Flutter.
+- **Clicking** one places it where there's room (`Editor._freeSpot`): in the middle of the page in view if it's a bond length clear of every item's box (each structure with its labels, each text and each arrow), or else at the clear spot in view nearest to the middle, the one to the right and then below winning among spots as near, or else, with no room in view, to the right of the drawing at its middle height, as a clicked arrow goes, and the view follows (`DrawingCanvasState.bringIntoView`, as for Add Definition). It used to go to the middle unless an atom was there, and landed on texts and arrows.
 - Either way, the ring is then a light selection (see "What clears it" under "Selection"), so it's moved, turned and mirrored as any selection is.
+- The geometry is in `lib/src/editor/ring_template.dart`, without Flutter.
 
 ### Number keys
 
@@ -646,8 +646,8 @@ The field works like the label field:
 - From the Arrows section of the Templates panel, below Conformations. Their pictures are templates like the rings, named by tooltips such as "Reaction arrow".
 - Dragged onto the canvas, they're shown where they'd go, centred on the pointer (`Editor.dragArrow`, `dropArrow`).
 - Clicked, one goes to the right of the drawing at its middle height, as the next step of a scheme, or in the middle of the page in view when it's empty (`Editor.placeArrowAt`).
-- Either way it's horizontal, `ArrowLayout.defaultLength` (3 bond lengths) long and kept on the canvas.
 - Either way, it's then a light selection, as a placed ring is (see "What clears it" under "Selection").
+- Either way it's horizontal and `ArrowLayout.defaultLength` (3 bond lengths) long. A dropped one is kept on the canvas; a clicked one right of the drawing may lie beyond the view, which then follows it, as pushing it back would put it on the drawing.
 
 ### Drawing
 

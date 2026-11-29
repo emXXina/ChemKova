@@ -7,7 +7,7 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova_core/chemkova_core.dart'
-    show Document, Point2, writeSmiles;
+    show ArrowKind, Document, Point2, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -730,6 +730,20 @@ class _EditorScreenState extends State<EditorScreen> {
       () =>
           _editor.addRingAt(template, (page.topLeft + page.bottomRight) * 0.5),
     );
+    _showSelection();
+  }
+
+  void _addArrow(ArrowKind kind) {
+    setState(() => _editor.addArrow(kind));
+    _showSelection();
+  }
+
+  /// Brings what was just placed without a position into view, as it goes
+  /// right of the drawing when there's no room in view.
+  void _showSelection() {
+    if (_editor.selectionBounds case final box?) {
+      _canvasKey.currentState?.bringIntoView(box);
+    }
   }
 
   void _undo() => setState(_editor.undo);
@@ -767,6 +781,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final part = await readCopiedPart();
     if (part == null || !mounted) return;
     setState(() => _editor.paste(part, at: at));
+    _showSelection();
   }
 
   void _deleteHovered() {
@@ -1186,7 +1201,7 @@ class _EditorScreenState extends State<EditorScreen> {
       onSectionToggled: _toggleTemplateSection,
       onPressed: _addRing,
       onRingDragStarted: _editor.startRingDrag,
-      onArrowPressed: (kind) => setState(() => _editor.addArrow(kind)),
+      onArrowPressed: _addArrow,
       onArrowDragStarted: _editor.startArrowDrag,
       overCanvas: _ringDragOverCanvas,
       onMoveStarted: () => setState(() => _movingTemplates = true),

@@ -3,6 +3,7 @@
 
 import 'dart:math' as math;
 
+import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -1252,6 +1253,56 @@ void main() {
       final xs = [for (final a in editor.molecule.atoms.values) a.position.x]
         ..sort();
       expect(xs[6] - xs[5], greaterThan(modelBondLength));
+    });
+
+    test('a ring chosen without a place avoids texts too, in view', () {
+      const view = (topLeft: Point2(0, 0), bottomRight: Point2(400, 300));
+      const middle = Point2(200, 150);
+      final editor = Editor()
+        ..visiblePage = view
+        ..setText(null, middle, const [TextRun('- NAD+')]);
+      final text = editor.drawingBounds!;
+
+      editor.addRingAt(RingTemplate.benzene, middle);
+
+      final ring = [
+        for (final atom in editor.molecule.atoms.values)
+          modelToPage(atom.position),
+      ];
+      expect(ring, hasLength(6));
+      for (final corner in ring) {
+        expect(corner.x, inInclusiveRange(0, 400));
+        expect(corner.y, inInclusiveRange(0, 300));
+        final clear =
+            corner.x < text.topLeft.x - AcsStyle.bondLength ||
+            corner.x > text.bottomRight.x + AcsStyle.bondLength ||
+            corner.y < text.topLeft.y - AcsStyle.bondLength ||
+            corner.y > text.bottomRight.y + AcsStyle.bondLength;
+        expect(clear, isTrue);
+      }
+    });
+
+    test('without room in view, a ring goes right of the drawing', () {
+      const view = (topLeft: Point2(0, 0), bottomRight: Point2(60, 60));
+      const middle = Point2(30, 30);
+      final editor = Editor()
+        ..visiblePage = view
+        ..addRingAt(RingTemplate.benzene, middle);
+      final first = editor.molecule.atoms.keys.toSet();
+      final right = first
+          .map((id) => modelToPage(editor.molecule.atoms[id]!.position).x)
+          .reduce(math.max);
+
+      editor.addRingAt(RingTemplate.benzene, middle);
+
+      final second = editor.molecule.atoms.keys.toSet().difference(first);
+      expect(second, hasLength(6));
+      for (final id in second) {
+        expect(
+          modelToPage(editor.molecule.atoms[id]!.position).x,
+          greaterThan(right + AcsStyle.bondLength),
+        );
+      }
     });
   });
 

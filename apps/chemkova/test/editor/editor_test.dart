@@ -3,6 +3,7 @@
 
 import 'dart:math' as math;
 
+import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -1484,7 +1485,7 @@ void main() {
       expect((bounds.topLeft.x + bounds.bottomRight.x) / 2, closeTo(100, 1e-9));
     });
 
-    test('without a pointer, pastes beside the drawing, in view', () {
+    test('without a pointer, pastes into free space in view', () {
       final editor = Editor()
         ..visiblePage = (
           topLeft: const Point2(0, 0),
@@ -1499,10 +1500,12 @@ void main() {
 
       final pasted = editor.molecule.atoms[editor.selectedAtomIds.single]!;
       final page = modelToPage(pasted.position);
-      expect(page.x, greaterThan(200));
-      expect(page.x, lessThan(400));
-      // A lone carbon's label, CH₄, reaches lower for its subscript.
-      expect(page.y, closeTo(150, 2));
+      expect(page.x, inInclusiveRange(0, 400));
+      expect(page.y, inInclusiveRange(0, 300));
+      expect(
+        page.distanceTo(const Point2(200, 150)),
+        greaterThan(AcsStyle.bondLength),
+      );
     });
 
     test('keeps charges, labels and stereo bonds', () {

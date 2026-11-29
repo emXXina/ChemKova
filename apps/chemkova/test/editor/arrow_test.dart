@@ -111,6 +111,18 @@ void main() {
       expect(tailOf(editor, id).x, closeTo(right + AcsStyle.bondLength, 1e-9));
     });
 
+    test('without a place, it stays right of the drawing out of view', () {
+      final editor = Editor()
+        ..visiblePage = (topLeft: const Point2(0, 0), bottomRight: page)
+        ..setText(null, page, const [TextRun('A')]);
+      final right = editor.drawingBounds!.bottomRight.x;
+
+      final id = editor.addArrow(ArrowKind.reaction);
+
+      expect(tailOf(editor, id).x, closeTo(right + AcsStyle.bondLength, 1e-9));
+      expect(editor.selectedArrowIds, {id});
+    });
+
     test('a dragged arrow shows where it would go and drops there', () {
       final editor = Editor()..dragArrow(ArrowKind.resonance, page);
       expect(editor.drawing.whereType<PolygonOp>(), hasLength(2));
