@@ -91,17 +91,27 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 
 Run Claude Code for this project from WSL, not native Windows. `.claude/settings.json` requires a working sandbox (`failIfUnavailable`), and native Windows Claude Code has none yet, so it exits on startup.
 
-Windows and WSL share one checkout but use different path formats. Run the commands for each package on the side it belongs to, and never run `pub get` for a package on the other side, or it rewrites `.dart_tool/package_config.json` with paths the first side can't read.
+There are two clones of the repository: one on Windows, and one in WSL's own filesystem at `~/ChemKova` for Linux development. Each has its own `.dart_tool/` and `build/`, because `pub get` writes absolute paths that the other side can't read. Keep them in step through GitHub, and run each clone's commands on its own side.
 
-### App (`apps/chemkova`, Windows PowerShell)
+### App on Windows (`apps/chemkova`, Windows PowerShell)
 
-Flutter is only installed on Windows, so Claude Code edits the app and the user runs these. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
+The user runs these in the Windows clone. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
 
 - Check everything: `.\tool\check.ps1` runs analyze and test, then starts the app if both pass (`-NoRun` skips starting it). It writes all output to `apps/chemkova/build/check.log`, so read that log instead of asking the user to paste output.
 - Install packages: `flutter pub get`
 - Run: `flutter run -d windows`
 - Analyze: `flutter analyze`
 - Run tests: `flutter test`
+
+### App on Linux (`apps/chemkova`, WSL clone)
+
+Flutter is installed in WSL at `/opt/flutter`, on the `stable` channel, so `flutter upgrade` works; upgrade it together with the Windows one. Claude Code runs these itself in the sandbox. Packages come from the usual `~/.pub-cache`, as Flutter breaks with a `PUB_CACHE` inside the project; `pub get` and first builds need `pub.dev` and `storage.googleapis.com`.
+
+- Install packages: `flutter pub get`
+- Analyze: `flutter analyze`
+- Run tests: `flutter test`
+- Build: `flutter build linux --debug`
+- Run: `GDK_BACKEND=x11 flutter run -d linux` (the user's `~/.bashrc` sets `GDK_BACKEND=x11`). WSLg draws in software on this PC (`llvmpipe`), and through Wayland even release builds are too slow to test with; X11 is much faster. Don't force Mesa's D3D12 driver (`GALLIUM_DRIVER=d3d12`): it hangs here.
 
 ### Core (`packages/chemkova_core`, WSL)
 
@@ -114,10 +124,6 @@ Run these from `packages/chemkova_core`. `PUB_CACHE` and the Python environment 
 - Regenerate the RDKit reference molecules: `.venv/bin/python tool/rdkit/generate_fixtures.py`
 - Check output against RDKit: `dart run tool/export_conformance.dart | .venv/bin/python tool/rdkit/verify.py`
 - Stress-test stereo: `.venv/bin/python tool/rdkit/generate_fixtures.py "$TMPDIR/stress.json" 100`, then `dart run tool/export_conformance.dart "$TMPDIR/stress.json" | .venv/bin/python tool/rdkit/verify.py`
-
-### Checking the app's editor logic in WSL
-
-`lib/src/editor/` has no Flutter imports, so Claude Code can check it in WSL: copy it and its tests into a scratch package that depends on `chemkova_core` by path, swap `flutter_test` for `test`, then run `dart pub get --offline` with `PUB_CACHE` pointing at `packages/chemkova_core/.pub-cache`, and `dart test`.
 
 ## Architecture
 
