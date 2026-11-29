@@ -329,7 +329,7 @@ class TemplatePanel extends StatelessWidget {
       ),
     ),
     child: Tooltip(
-      message: template.name,
+      message: _ringTooltip(template),
       waitDuration: const Duration(milliseconds: 500),
       child: Semantics(
         label: template.name,
@@ -345,6 +345,15 @@ class TemplatePanel extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A ring's name with the number key that places it, as in Undo (Ctrl+Z).
+/// The key places the saturated ring, and pressing it again the
+/// unsaturated one; conformations have no key.
+String _ringTooltip(RingTemplate template) {
+  if (template.conformation != null) return template.name;
+  final presses = template.unsaturated ? ' twice' : '';
+  return '${template.name} (${template.size}$presses)';
 }
 
 /// A ring drawn as it will be placed, with its double bonds inside. For

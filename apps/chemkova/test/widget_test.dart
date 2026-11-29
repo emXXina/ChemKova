@@ -1817,7 +1817,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.byTooltip('Benzene'));
+      await tester.tap(find.byTooltip('Benzene (6 twice)'));
       await tester.pump();
 
       final molecule = moleculeOf(tester);
@@ -1847,7 +1847,7 @@ void main() {
       await tester.pumpWidget(const ChemKovaApp());
       final centre = tester.getCenter(find.byType(DrawingCanvas));
       final gesture = await tester.startGesture(
-        tester.getCenter(find.byTooltip('Cyclopentane')),
+        tester.getCenter(find.byTooltip('Cyclopentane (5)')),
       );
       await gesture.moveBy(const Offset(-40, 0));
       await gesture.moveTo(centre);
@@ -1870,7 +1870,7 @@ void main() {
       };
 
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.byTooltip('Benzene'));
+      await tester.tap(find.byTooltip('Benzene (6 twice)'));
       await tester.pump();
       final before = doubles();
 
@@ -1887,7 +1887,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.byTooltip('Benzene'));
+      await tester.tap(find.byTooltip('Benzene (6 twice)'));
       await tester.pump();
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
 
@@ -1918,7 +1918,7 @@ void main() {
 
     testWidgets('Delete deletes the ring whose popup is open', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.byTooltip('Benzene'));
+      await tester.tap(find.byTooltip('Benzene (6 twice)'));
       await tester.pump();
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
       expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
@@ -1935,7 +1935,7 @@ void main() {
       await tester.pumpWidget(const ChemKovaApp());
       final centre = tester.getCenter(find.byType(DrawingCanvas));
       final gesture = await tester.startGesture(
-        tester.getCenter(find.byTooltip('Cyclopentane')),
+        tester.getCenter(find.byTooltip('Cyclopentane (5)')),
         kind: PointerDeviceKind.mouse,
       );
       await gesture.moveBy(const Offset(-40, 0));
@@ -1961,7 +1961,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.byTooltip('Benzene'));
+      await tester.tap(find.byTooltip('Benzene (6 twice)'));
       await tester.pump();
       final centre = tester.getCenter(find.byType(DrawingCanvas));
       await tester.tapAt(centre);
@@ -2061,12 +2061,28 @@ void main() {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.tap(find.text('Rings'));
       await tester.pump();
-      expect(find.byTooltip('Benzene'), findsNothing);
+      expect(find.byTooltip('Benzene (6 twice)'), findsNothing);
       expect(find.byType(RingPicture), findsNWidgets(14));
 
       await tester.tap(find.text('Rings'));
       await tester.pump();
       expect(find.byType(RingPicture), findsNWidgets(26));
+    });
+
+    testWidgets('ring tooltips name the key that places them', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      for (final tooltip in [
+        'Cyclopropane (3)',
+        'Cyclopropene (3 twice)',
+        'Cyclohexane (6)',
+        'Benzene (6 twice)',
+        'Cyclooctatetraene (8 twice)',
+      ]) {
+        expect(find.byTooltip(tooltip), findsOneWidget);
+      }
+      expect(find.byTooltip('Cyclohexane, chair'), findsOneWidget);
     });
 
     Rect panel(WidgetTester tester) =>
