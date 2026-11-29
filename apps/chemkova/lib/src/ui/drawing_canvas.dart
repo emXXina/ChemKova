@@ -1123,8 +1123,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         8,
         [
-          _action('Copy', widget.onCopy),
-          _action('Cut', widget.onCut),
+          _action('Copy (Ctrl+C)', widget.onCopy),
+          _action('Cut (Ctrl+X)', widget.onCut),
           _deleteAction(_deleteSelection),
         ],
       );
@@ -1135,8 +1135,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Text starts a text there, so text can be added without a keyboard
   /// shortcut.
   Widget _pasteActions(Point2 position) => _actionBar(_toScreen(position), 8, [
-    _action('Paste', _canPaste ? () => _pasteHere(position) : null),
-    _action('Text', () {
+    _action('Paste (Ctrl+V)', _canPaste ? () => _pasteHere(position) : null),
+    _action('Text (T)', () {
       _stopEditing();
       _startEditingText(null, position);
     }),

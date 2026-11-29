@@ -2221,7 +2221,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      await tester.tap(find.text('Copy'));
+      await tester.tap(find.text('Copy (Ctrl+C)'));
       await waitFor(tester, () => clipboard != null);
       expect(clipboard!['emf'], isNotNull);
       expect(clipboard!['png'], isNotNull);
@@ -2232,7 +2232,7 @@ void main() {
         buttons: kSecondaryMouseButton,
       );
       await tester.pump();
-      final button = find.widgetWithText(TextButton, 'Paste');
+      final button = find.widgetWithText(TextButton, 'Paste (Ctrl+V)');
       await waitFor(
         tester,
         () => tester.widget<TextButton>(button).onPressed != null,
@@ -2281,7 +2281,7 @@ void main() {
         buttons: kSecondaryMouseButton,
       );
       await waitFor(tester, () => false, tries: 10);
-      final button = find.widgetWithText(TextButton, 'Paste');
+      final button = find.widgetWithText(TextButton, 'Paste (Ctrl+V)');
       expect(tester.widget<TextButton>(button).onPressed, isNull);
     });
 
@@ -2358,7 +2358,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.widgetWithText(TextButton, 'Text'));
+      await tester.tap(find.widgetWithText(TextButton, 'Text (T)'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '1');
       // With nothing selected, it's for what's typed next, until the caret

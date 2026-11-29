@@ -434,12 +434,12 @@ Light blue (`SelectionOp`s, on screen only), drawn as one smooth shape:
 
 ### Copy, cut, paste and delete
 
-- The selection's popup below it holds Copy, Cut and the trash can, so it can be copied and deleted without a keyboard. Ctrl+C and Ctrl+X do the same, and Delete or Backspace deletes it.
+- The selection's popup below it holds Copy (Ctrl+C), Cut (Ctrl+X) and the trash can, so it can be copied and deleted without a keyboard, the shortcuts named on the buttons so they're found. The keys do the same, and Delete or Backspace deletes it.
 - Copying puts four formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
   - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead;
   - the EMF, PNG and bitmap of Copy image.
   Elsewhere, without the channel, the file goes on as text.
-- Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts").
+- Holding or right-clicking empty canvas opens a popup with Paste (Ctrl+V), greyed out while the clipboard holds no drawing, which pastes there, and Text (T) (see "Texts").
 - Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`).
 - The pasted copy becomes the selection, merges with nothing, stays on the canvas, and is one undo step.
 
