@@ -2113,7 +2113,7 @@ void main() {
       expect(editor.molecule.atoms, isEmpty);
     });
 
-    testWidgets('Focus on Drawing brings a drawing back that was moved away', (
+    testWidgets('Fit brings a drawing back that was moved away', (
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
@@ -2123,7 +2123,7 @@ void main() {
       await tester.pump();
       editor.view = const CanvasView(origin: Point2(5000, 5000));
 
-      await tester.tap(find.text('Focus on Drawing'));
+      await tester.tap(find.text('Fit'));
       await tester.pump();
 
       final canvas = tester.getRect(find.byType(DrawingCanvas));

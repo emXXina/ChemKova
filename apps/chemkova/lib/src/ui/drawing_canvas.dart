@@ -233,7 +233,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centres the whole drawing, zoomed out until it fits, for when the view
   /// has been moved away from it and it's lost.
-  void focusOnDrawing() =>
+  void fitDrawing() =>
       _setView(CanvasView.showing(_editor.drawingBounds, _canvasSize));
 
   Point2 _toPage(Offset position) =>
@@ -1076,7 +1076,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// In the upper right corner: Focus on Drawing, which brings the whole drawing
+  /// In the upper right corner: Fit, which brings the whole drawing
   /// back into view, and the zoom as a percentage of print size, between
   /// − and +, which everyone knows from zooming elsewhere. Below them, on a
   /// card of their own lined up on the right, arrows move the view, for those
@@ -1090,7 +1090,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _action('Focus on Drawing', focusOnDrawing),
+              Tooltip(
+                message: 'Fit the drawing into view',
+                child: _action('Fit', fitDrawing),
+              ),
               _zoomButton(
                 Icons.remove,
                 'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)',

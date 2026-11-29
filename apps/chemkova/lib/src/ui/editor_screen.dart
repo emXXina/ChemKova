@@ -772,7 +772,7 @@ class _EditorScreenState extends State<EditorScreen> {
         importedFrom: format == FileFormat.chemkova ? null : file.name,
         baseName: _withoutExtension(file.name),
       );
-      _canvasKey.currentState?.focusOnDrawing();
+      _canvasKey.currentState?.fitDrawing();
     } on FormatException catch (error) {
       _showMessage('Couldn\'t open ${file.name}: ${error.message}');
     } on FileSystemException catch (error) {

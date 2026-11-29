@@ -614,7 +614,7 @@ The field works like the label field:
   - Both repeat while held.
   - The arrow keys don't move focus between buttons, as Flutter's default traversal would: the app leaves Flutter's `DirectionalFocusIntent` shortcuts out of its `shortcuts` (`ChemKovaApp`), while text fields and open menus still get the keys. Overriding them wouldn't do, as shortcut activators have no equality, so the default would stay and be found first. A key that acts on the drawing also takes focus from a button clicked before it (`EditorScreen._onKey`), so no focus ring shows up on it.
 - In the canvas's upper right corner:
-  - Focus on Drawing centres the whole drawing, zoomed out until it fits but never beyond the default;
+  - Fit centres the whole drawing, zoomed out until it fits but never beyond the default, with a tooltip saying so. It's one word beside the zoom, the usual name for it, because testers searching for it skipped the longer Show Drawing and Focus on Drawing. A fit symbol was tried and dropped, as it's also full screen elsewhere;
   - the zoom shows as a percentage between − and + buttons that step through `CanvasView.steps`;
   - below them, on a small card of its own lined up with their right edge, four arrows with tails pointing out from the middle (`_PanArrowPainter`) move the view a step per click, repeating while held (`_RepeatingButton`), for mice without a middle button and, later, touch screens.
 - 100% is print size, the size in documents at 96 pixels per inch. ChemKova starts at 200%, because bonds at their real 14.4 pt are fiddly to hit.
