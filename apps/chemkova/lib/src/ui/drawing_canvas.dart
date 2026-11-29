@@ -931,7 +931,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                   SystemMouseCursors.move,
                 SelectionPart.body => SystemMouseCursors.move,
                 // Windows has no grab cursor, but a hand for clicking.
-                SelectionPart.rotationHandle => SystemMouseCursors.click,
+                SelectionPart.rotationHandle ||
+                SelectionPart.reflectHandle => SystemMouseCursors.click,
                 SelectionPart.none => MouseCursor.defer,
               },
               child: Listener(

@@ -131,6 +131,7 @@ final class Editor {
   SelectionPart get hoveredSelectionPart => switch (_gesture?.kind) {
     _PressKind.selection => SelectionPart.body,
     _PressKind.rotationHandle => SelectionPart.rotationHandle,
+    _PressKind.reflectHandle => SelectionPart.reflectHandle,
     _PressKind.item || null => _hoveredSelectionPart,
   };
 
@@ -284,8 +285,7 @@ final class Editor {
         ringHighlight(_molecule, ring),
       if (atomId != null && previewLabel == null)
         atomHighlight(_molecule, atomId),
-      if (bondId != null)
-        bondHighlight(_molecule, bondId, widthOf: spanWidth),
+      if (bondId != null) bondHighlight(_molecule, bondId, widthOf: spanWidth),
       if (text != null) TextHighlightOp(renderText(textId, text)),
       if (arrow != null)
         BondHighlightOp(
@@ -733,7 +733,8 @@ final class Editor {
       arrowEnd = item.arrowEnd;
       chargeAtomId = item.chargeAtomId;
       part = _selectionPartAt(pagePosition, item);
-      if (part == SelectionPart.rotationHandle) {
+      if (part == SelectionPart.rotationHandle ||
+          part == SelectionPart.reflectHandle) {
         atomId = null;
         bondId = null;
         textId = null;
@@ -1297,8 +1298,9 @@ final class Editor {
       a.alias == b.alias &&
       a.chargeAngle == b.chargeAngle;
 
-  /// A press on the selection moves it, and one on its rotation handle
-  /// turns it. Any other press clears it, unless [extendsSelection], and a
+  /// A press on the selection moves it, one on its rotation handle turns
+  /// it, and a click on its reflect handle reflects it. Any other press
+  /// clears it, unless [extendsSelection], and a
   /// click then does nothing else, while a drag draws as usual.
   void press(Point2 pagePosition) {
     _clearHover();
@@ -1314,6 +1316,14 @@ final class Editor {
           null,
           kind: _PressKind.rotationHandle,
           centre: _selectionCentre(),
+        );
+        return;
+      case SelectionPart.reflectHandle:
+        _gesture = _Gesture(
+          position,
+          null,
+          null,
+          kind: _PressKind.reflectHandle,
         );
         return;
       case SelectionPart.body:
@@ -1363,6 +1373,8 @@ final class Editor {
         position.distanceTo(gesture.pressedAt) < _dragThreshold) {
       return;
     }
+    // The reflect handle is a button, which reflects only when let go on.
+    if (gesture.kind == _PressKind.reflectHandle) return;
     // From empty space, a drag selects what it encloses; only one from an
     // atom draws a bond, and one from a text or arrow moves it.
     if (gesture.kind != _PressKind.item ||
@@ -1412,6 +1424,13 @@ final class Editor {
 
     final before = _document;
     final current = gesture.current;
+    if (gesture.kind == _PressKind.reflectHandle) {
+      if (_selectionPartAt(pagePosition, const _Item()) ==
+          SelectionPart.reflectHandle) {
+        reflectSelection();
+      }
+      return;
+    }
     if (gesture.kind != _PressKind.item) {
       if (current != null) {
         final moved = _withSelectionTransformed(_document, gesture);
@@ -2086,19 +2105,44 @@ final class Editor {
   static const _handleDistance = RotationHandleOp.radius + 4;
   static const _handleGrabRadius = RotationHandleOp.radius + 2;
 
-  /// Above the middle of the selection, or where that's off the page in
-  /// view, such as at its top edge, to its right, its left or below it.
-  /// Only selections with atoms or arrows have one, because texts stay
-  /// upright and turning them alone would only move them about.
-  RotationHandleOp? _rotationHandleOf(Document document, _Parts parts) {
+  /// Above the selection, or where that's off the page in view, such as at
+  /// its top edge, to its right, its left or below it. Only selections with
+  /// atoms or arrows have one, because texts stay upright and turning them
+  /// alone would only move them about.
+  RotationHandleOp? _rotationHandleOf(Document document, _Parts parts) =>
+      switch (_handlePlacesOf(document, parts)) {
+        (:final rotation, reflect: _) => RotationHandleOp(rotation),
+        null => null,
+      };
+
+  /// To the right of the rotation handle, wherever that goes.
+  ReflectHandleOp? _reflectHandleOf(Document document, _Parts parts) =>
+      switch (_handlePlacesOf(document, parts)) {
+        (rotation: _, :final reflect) => ReflectHandleOp(reflect),
+        null => null,
+      };
+
+  /// How far apart the rotation and reflect handles' centres are.
+  static const _handleSpacing = 2 * RotationHandleOp.radius + 4;
+
+  /// Where the rotation and reflect handles go, side by side: centred on
+  /// the selection above or below it, and level with its middle beside it,
+  /// as the popup below it could hide one under the other.
+  ({Point2 rotation, Point2 reflect})? _handlePlacesOf(
+    Document document,
+    _Parts parts,
+  ) {
     if (parts.atoms.isEmpty && parts.arrows.isEmpty) return null;
     final (:topLeft, :bottomRight) = _boundsOf(document, parts)!;
     final middle = (topLeft + bottomRight) * 0.5;
+    const half = _handleSpacing / 2;
+    ({Point2 rotation, Point2 reflect}) pair(double left, double y) =>
+        (rotation: Point2(left, y), reflect: Point2(left + _handleSpacing, y));
     final places = [
-      Point2(middle.x, topLeft.y - _handleDistance),
-      Point2(bottomRight.x + _handleDistance, middle.y),
-      Point2(topLeft.x - _handleDistance, middle.y),
-      Point2(middle.x, bottomRight.y + _handleDistance),
+      pair(middle.x - half, topLeft.y - _handleDistance),
+      pair(bottomRight.x + _handleDistance, middle.y),
+      pair(topLeft.x - _handleDistance - _handleSpacing, middle.y),
+      pair(middle.x - half, bottomRight.y + _handleDistance),
     ];
     final area = visiblePage;
     const radius = RotationHandleOp.radius;
@@ -2108,8 +2152,9 @@ final class Editor {
             place.y >= area.topLeft.y + radius &&
             place.x <= area.bottomRight.x - radius &&
             place.y <= area.bottomRight.y - radius);
-    return RotationHandleOp(
-      places.firstWhere(inView, orElse: () => places.first),
+    return places.firstWhere(
+      (place) => inView(place.rotation) && inView(place.reflect),
+      orElse: () => places.first,
     );
   }
 
@@ -2132,6 +2177,11 @@ final class Editor {
     if (handle != null &&
         pagePosition.distanceTo(handle.centre) <= _handleGrabRadius) {
       return SelectionPart.rotationHandle;
+    }
+    final reflect = _reflectHandleOf(_document, parts);
+    if (reflect != null &&
+        pagePosition.distanceTo(reflect.centre) <= _handleGrabRadius) {
+      return SelectionPart.reflectHandle;
     }
     if (item.chargeAtomId != null || item.arrowEnd != null) {
       return SelectionPart.none;
@@ -2288,6 +2338,7 @@ final class Editor {
     } else if (_rotationHandleOf(document, parts) case final handle?) {
       final turn = gesture == null ? 0.0 : _selectionTransform(gesture).turn;
       ops.add(RotationHandleOp(handle.centre, angle: -turn));
+      if (turn == 0) ops.add(_reflectHandleOf(document, parts)!);
     }
     return ops;
   }
@@ -2474,7 +2525,9 @@ final class Editor {
     _Gesture gesture,
   ) {
     final current = gesture.current;
-    if (current == null || gesture.kind == _PressKind.item) {
+    if (current == null ||
+        gesture.kind == _PressKind.item ||
+        gesture.kind == _PressKind.reflectHandle) {
       return (move: (point) => point, turn: 0);
     }
     if (gesture.kind == _PressKind.rotationHandle) {
@@ -2627,26 +2680,50 @@ final class Editor {
 
   /// Charges turned by hand turn with their atoms; ones placed automatically
   /// find their place again. Texts stay upright, so only their places move;
-  /// arrows turn.
+  /// arrows turn. When [move] [reflects] left to right, charges and the
+  /// second lines of double bonds are mirrored with it.
   static Document _transformed(
     Document document,
     _Parts parts,
     Point2 Function(Point2) move,
-    double turn,
-  ) {
+    double turn, {
+    bool reflects = false,
+  }) {
     final molecule = document.molecule;
     var result = molecule;
     for (final id in parts.atoms) {
       final atom = molecule.atoms[id]!;
-      final angle = atom.chargeAngle;
+      final angle = switch (atom.chargeAngle) {
+        null => null,
+        final angle when reflects => _degrees(180 - angle, turn),
+        final angle => _degrees(angle, turn),
+      };
       result = result.replaceAtom(
         id,
-        _copyAtom(
-          atom,
-          position: move(atom.position),
-          chargeAngle: angle == null ? null : _degrees(angle, turn),
-        ),
+        _copyAtom(atom, position: move(atom.position), chargeAngle: angle),
       );
+    }
+    if (reflects) {
+      for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
+        final side = bond.doubleBondSide;
+        if (side == null ||
+            !parts.atoms.contains(bond.begin) ||
+            !parts.atoms.contains(bond.end)) {
+          continue;
+        }
+        result = result.replaceBond(
+          id,
+          Bond(
+            bond.begin,
+            bond.end,
+            order: bond.order,
+            stereo: bond.stereo,
+            doubleBondSide: side == DoubleBondSide.left
+                ? DoubleBondSide.right
+                : DoubleBondSide.left,
+          ),
+        );
+      }
     }
     var moved = document.withMolecule(result);
     for (final id in parts.texts) {
@@ -2693,6 +2770,32 @@ final class Editor {
         : _selectionCentre()!;
     final turn = -steps * ringTurnStep;
     _stepSelection((point) => _turned(point, centre, turn), turn, centre);
+    return true;
+  }
+
+  /// Reflects the selection left to right across the middle of its box, in
+  /// one undo step, keeping it on the page in view. Wedges and hashes stay
+  /// as they are, so stereocentres invert and it becomes its mirror image,
+  /// as reflecting it in a mirror would. Returns whether it reflected.
+  bool reflectSelection() {
+    if (_gesture != null ||
+        _rotationHandleOf(_document, _selectedParts) == null) {
+      return false;
+    }
+    final mirror = _selectionCentre()!.x * 2;
+    final placement = _keptInView((
+      move: (point) => Point2(mirror - point.x, point.y),
+      turn: 0,
+    ));
+    final before = _document;
+    _document = _transformed(
+      _document,
+      _selectedParts,
+      placement.move,
+      0,
+      reflects: true,
+    );
+    _recordChangeFrom(before);
     return true;
   }
 
@@ -2999,7 +3102,7 @@ final class _PlacedRing {
 }
 
 /// Which part of the selection is at a point.
-enum SelectionPart { none, body, rotationHandle }
+enum SelectionPart { none, body, rotationHandle, reflectHandle }
 
 /// Which end of an arrow.
 enum ArrowEnd { tail, head }
@@ -3044,6 +3147,9 @@ enum _PressKind {
 
   /// On the selection's rotation handle.
   rotationHandle,
+
+  /// On the selection's reflect handle, which a click reflects it by.
+  reflectHandle,
 }
 
 final class _Gesture {

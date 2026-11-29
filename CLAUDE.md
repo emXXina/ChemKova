@@ -392,11 +392,19 @@ Light blue (`SelectionOp`s, on screen only), drawn as one smooth shape:
 ### Turning
 
 - While dragging, the mouse wheel turns it in 15° steps, around the atom or point grabbed, in the same undo step.
-- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), and moves aside to the right, left or below when its place is off the canvas.
+- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It sits left of the reflect handle, the pair centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), and moves aside with the reflect handle when their place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
 - The mouse wheel over the selection turns it the same way; wheel turns in a row are one undo step.
 - Turning keeps it on the canvas, shifting it as little as needed.
 - Charges that were dragged turn with their atoms.
 - Texts keep upright while their places turn, so a selection of texts alone has no rotation handle. Arrows turn with it, so a selection with arrows has the handle.
+
+### Reflecting
+
+- The ⟵|⟶ handle to the right of the rotation handle (`ReflectHandleOp`) reflects the selection left to right across its box's middle with a click, in one undo step (`Editor.reflectSelection`). Top to bottom is the same followed by half a turn, so it needs no handle of its own.
+- It's a button: pressing it and letting go elsewhere does nothing. The hand pointer shows over it, as it does over the rotation handle.
+- Wedges and hashes stay, so stereocentres invert and the selection becomes its mirror image. Expand mirrors a group's tail the other way, swapping them, because there the molecule has to stay the same.
+- Charges dragged by hand and double bonds' second lines (`Bond.doubleBondSide`, for bonds with both atoms selected) are mirrored with it. Texts stay readable, so only their places move; arrows point the other way.
+- Like the rotation handle, it shows only for selections with atoms or arrows, and hides while the rotation handle is dragged or the wheel turns a dragged selection.
 
 ### Copy, cut, paste and delete
 

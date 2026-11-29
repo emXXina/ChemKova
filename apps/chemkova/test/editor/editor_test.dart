@@ -1444,12 +1444,13 @@ void main() {
       final first = positionOf(editor, 0);
       final second = positionOf(editor, 1);
 
-      // The handle is straight above the middle; a quarter turn clockwise,
-      // and a little more, puts the pointer to its right.
+      // A quarter turn clockwise from the handle, and a little more.
+      final start = (pageToModel(handle.centre) - centre).angle;
+      final to = modelToPage(centre + unitAt(start - math.pi / 2 - 0.03) * 3);
       editor
         ..press(handle.centre)
-        ..move(modelToPage(centre + const Point2(3, -0.1)))
-        ..release(modelToPage(centre + const Point2(3, -0.1)));
+        ..move(to)
+        ..release(to);
 
       Point2 turned(Point2 point) {
         final d = point - centre;
@@ -1635,8 +1636,9 @@ void main() {
       final first = positionOf(editor, 0);
       editor.snaps = false;
 
-      // A tenth of a radian clockwise from straight up.
-      final to = centre + unitAt(math.pi / 2 - 0.1) * 3;
+      // A tenth of a radian clockwise from the handle.
+      final start = (pageToModel(handle.centre) - centre).angle;
+      final to = centre + unitAt(start - 0.1) * 3;
       editor
         ..press(handle.centre)
         ..move(modelToPage(to))
@@ -1757,6 +1759,97 @@ void main() {
       editor.hover(handle.centre);
 
       expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
+    });
+
+    test('the reflect handle sits beside the rotation handle', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final rotation = editor.drawing.whereType<RotationHandleOp>().single;
+      final reflect = editor.drawing.whereType<ReflectHandleOp>().single;
+
+      expect(reflect.centre.y, rotation.centre.y);
+      expect(reflect.centre.x, greaterThan(rotation.centre.x));
+      editor.hover(reflect.centre);
+      expect(editor.hoveredSelectionPart, SelectionPart.reflectHandle);
+      editor.hover(rotation.centre);
+      expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
+    });
+
+    test('a click on the reflect handle mirrors it left to right', () {
+      final carbon = ChemicalElement.parse('C');
+      final oxygen = ChemicalElement.parse('O');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon),
+                1: Atom(carbon, position: const Point2(1.299, 0.75)),
+                2: Atom(oxygen, position: const Point2(2.598, 0)),
+                3: Atom(carbon, position: const Point2(1.299, 2.25)),
+                4: Atom(
+                  carbon,
+                  position: const Point2(0, -6),
+                  charge: 1,
+                  chargeAngle: 30,
+                ),
+              },
+              bonds: {
+                0: const Bond(0, 1, stereo: BondStereo.wedge),
+                1: const Bond(
+                  1,
+                  2,
+                  order: BondOrder.double,
+                  doubleBondSide: DoubleBondSide.left,
+                ),
+                2: const Bond(1, 3),
+              },
+            ),
+          ),
+        )
+        ..selectAll();
+      final middle = pageToModel(pageCentreOfSelection(editor)).x;
+      final before = editor.molecule;
+
+      final reflect = editor.drawing.whereType<ReflectHandleOp>().single;
+      editor
+        ..press(reflect.centre)
+        ..release(reflect.centre);
+
+      for (final id in before.atoms.keys) {
+        final was = before.atoms[id]!.position;
+        expectPoint(positionOf(editor, id), Point2(2 * middle - was.x, was.y));
+      }
+      // Mirrored, wedges stay, so the stereocentre inverts.
+      expect(editor.molecule.bonds[0]!.stereo, BondStereo.wedge);
+      expect(editor.molecule.bonds[1]!.doubleBondSide, DoubleBondSide.right);
+      expect(editor.molecule.atoms[4]!.chargeAngle, 150);
+      expect(editor.selectedAtomIds, before.atoms.keys.toSet());
+
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
+    test('a drag off the reflect handle leaves it as it was', () {
+      final editor = ethaneAndMethane();
+      selectEthane(editor);
+      final reflect = editor.drawing.whereType<ReflectHandleOp>().single;
+      final before = editor.molecule;
+      final away = reflect.centre + const Point2(30, 30);
+
+      editor
+        ..press(reflect.centre)
+        ..move(away)
+        ..release(away);
+
+      expect(editor.molecule, same(before));
+      expect(editor.selectedAtomIds, {0, 1});
+    });
+
+    test('without a selection there is nothing to reflect', () {
+      final editor = Editor();
+      expect(editor.reflectSelection(), isFalse);
+      expect(editor.drawing.whereType<ReflectHandleOp>(), isEmpty);
     });
 
     test('exports leave it out', () {

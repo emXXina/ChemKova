@@ -103,7 +103,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 - Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts; Bold, Subscript and Superscript in the text's popup fix them.
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
-- Texts stay upright when a selection turns, so only their places move, and a selection of texts alone has no rotation handle.
+- Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Molfile and SMILES exports leave texts and arrows out.
 - Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
 - Ac, Pr and Ts typed in lower case, as ac, are still read as the elements.
@@ -118,6 +118,10 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Sunday, 29 November 2026
+
+- [x] A ⟵|⟶ handle beside the selection's rotation handle reflects it left to right, giving its mirror image
 
 ### Saturday, 28 November 2026
 
