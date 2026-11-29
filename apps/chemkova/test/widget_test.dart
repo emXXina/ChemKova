@@ -105,6 +105,9 @@ const wedgeTooltip =
     'Wedge, for stereochemistry: bond pointing towards you, from the '
     'stereocentre at its narrow end (click again to turn it around)';
 
+/// The tooltip of the ring popup's Rotate Double Bonds picture.
+const rotateDoubleBonds = 'Rotate double bonds';
+
 void main() {
   setUp(() {
     windowTitle = null;
@@ -1873,11 +1876,11 @@ void main() {
 
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
       expect(moleculeOf(tester).atoms, hasLength(6));
-      await tester.tap(find.text('Rotate Double Bonds'));
+      await tester.tap(find.byTooltip(rotateDoubleBonds));
       await tester.pump();
       expect(doubles(), hasLength(3));
       expect(doubles(), isNot(before));
-      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+      expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
     });
 
     testWidgets('the ring popup saturates, unsaturates and deletes', (
@@ -1888,20 +1891,29 @@ void main() {
       await tester.pump();
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
 
-      expect(find.text('Unsaturated'), findsNothing);
-      await tester.tap(find.text('Saturated'));
+      VoidCallback? onPressed(String tooltip) => tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (widget) => widget is IconButton && widget.tooltip == tooltip,
+            ),
+          )
+          .onPressed;
+
+      // The same buttons whatever the ring is, so they don't jump.
+      expect(onPressed('Unsaturated'), isNotNull);
+      await tester.tap(find.byTooltip('Saturated'));
       await tester.pump();
       expect(doubleBonds(moleculeOf(tester)), 0);
-      expect(find.text('Saturated'), findsNothing);
-      expect(find.text('Rotate Double Bonds'), findsNothing);
-      await tester.tap(find.text('Unsaturated'));
+      expect(find.byTooltip('Saturated'), findsOneWidget);
+      expect(onPressed(rotateDoubleBonds), isNull);
+      await tester.tap(find.byTooltip('Unsaturated'));
       await tester.pump();
       expect(doubleBonds(moleculeOf(tester)), 3);
 
       await tester.tap(find.byTooltip('Delete'));
       await tester.pump();
       expect(moleculeOf(tester).atoms, isEmpty);
-      expect(find.text('Saturated'), findsNothing);
+      expect(find.byTooltip('Saturated'), findsNothing);
     });
 
     testWidgets('Delete deletes the ring whose popup is open', (tester) async {
@@ -1909,12 +1921,12 @@ void main() {
       await tester.tap(find.byTooltip('Benzene'));
       await tester.pump();
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
-      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+      expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await tester.pump();
       expect(moleculeOf(tester).atoms, isEmpty);
-      expect(find.text('Rotate Double Bonds'), findsNothing);
+      expect(find.byTooltip(rotateDoubleBonds), findsNothing);
     });
 
     testWidgets('the wheel turns a ring dragged from the panel', (
@@ -1957,7 +1969,7 @@ void main() {
       await tester.tapAt(centre);
       await tester.pump(kDoubleTapTimeout);
 
-      expect(find.text('Rotate Double Bonds'), findsOneWidget);
+      expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
       expect(moleculeOf(tester).atoms, hasLength(6));
     });
 
@@ -2733,12 +2745,17 @@ void main() {
 
       await click(tester, centre);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Equilibrium'));
+      // The popup's picture, not the Templates panel's of the same name.
+      final equilibrium = find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton && widget.tooltip == 'Equilibrium arrow',
+      );
+      await tester.tap(equilibrium);
       await tester.pumpAndSettle();
 
       expect(editor.document.arrows.values.single.kind, ArrowKind.equilibrium);
       expect(editor.molecule.atoms, isEmpty);
-      expect(find.widgetWithText(TextButton, 'Equilibrium'), findsNothing);
+      expect(equilibrium, findsNothing);
     });
 
     testWidgets('its popup\'s trash can deletes it', (tester) async {

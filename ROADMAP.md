@@ -44,7 +44,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] A way to add to the selection and take out of it on touch screens, the touch counterpart of Shift+click and Shift+drag with a keyboard
 - [ ] Show each ring template's key, 3 to 8, when hovering over it in the Templates panel, so the shortcuts are easy to discover
 - [ ] Restructure the Templates panel along the top or bottom of the window, so opening or closing a section moves the others around less
-- [ ] Rework the popup menus so they keep their shape instead of changing as options come and go, such as the ring popup offering only what the ring isn't yet, and try symbols for their commands, alongside or in place of text
+- [ ] Rework the other popup menus so they keep their shape instead of changing as options come and go, as the ring popup now does, and try symbols for their commands, alongside or in place of text
 - [ ] A new drawing shouldn't be called "Untitled.chemkova" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
 - [ ] Selectable warning texts, so users can copy them somewhere else, for example to look them up
 
@@ -143,6 +143,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] The arrow and ring popups are laid out like the bond's, as one row of pictures with tooltips, the current one marked; the ring popup keeps its shape, greying out what doesn't apply
 - [x] Mirror, a ⟵|⟶ button in the selection's popup, replaces the ⟵|⟶ handle beside the rotation handle; holding an atom picks it up, shown selected, to drag it, opening its label only when let go without moving, and the move handles above popups are gone
 - [x] Placeholders with two bonds take definitions with two attachment points, which Expand puts in with what comes after moved along; definitions show what belongs with them while edited; definitions, their attachment points and R groups light up together when one is hovered, dragged or edited; a fragment whose attachment points don't match its R group's bonds, or a definition nothing uses, gets a warning; a dragged fragment shows the text it would belong to; R1 in texts becomes R¹; Add Definition stays beside Expand, goes close below the definitions there and brings itself into view
 - [x] R-group definitions: Add Definition writes R¹ = with an attachment point, drawn as a wavy line across its bond, to draw a fragment on from; definitions written as labels or drawn after the text; Expand puts one in, or offers each; SMILES and molfiles leave the legend out, and Save molfile with R groups… writes an RGfile; R and Ar may have two bonds

@@ -25,7 +25,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the ⓘ button that shows an option's details,
   - the selection's rotation handle, and the Mirror button in its popup, ⟵|⟶, a mirror with an arrow out to either side, with Mirror as its tooltip,
   - the ⌄ button that scrolls a list down,
-  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name,
+  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow and ring popups' pictures, with tooltips naming them,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
@@ -564,9 +564,9 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 - Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`). Clicking, double-clicking, holding or right-clicking there opens the ring's popup instead of placing an atom.
 - Dragging from there moves the ring, with the move cursor over it: its atoms are selected while it's dragged and moved as a selection is (see "Moving"), so it snaps, merges and turns with the wheel the same way, and bonds to atoms outside it stretch. Dropping it, or Esc, leaves nothing selected, and it shows no rotation handle or Mirror meanwhile (see "Moving atoms and bonds"). With Shift, a drag from inside a ring selects instead, as from empty space.
 - `ringAt` in `ring_template.dart` finds the smallest ring around a point, from the shortest ring through each bond, as the core has no ring perception yet.
-- The popup offers:
-  - Saturated or Unsaturated, only what the ring isn't yet, so both for a partly unsaturated one such as cyclohexene (`Editor.canUnsaturateRing`);
-  - Rotate Double Bonds, shown only where they can move, which moves the ring's double bonds round, such as to benzene's other Kekulé structure;
+- The popup is laid out like the bond's, one row of pictures of a ring of its size, drawn as the Templates panel draws them (`RingPicture`, up to eight atoms, which stands for larger rings too), with tooltips naming them, in groups set apart by thin lines. It always has the same pictures, so they don't jump, and greys out what doesn't apply, dimming the picture as a text button would be:
+  - Saturated and Unsaturated, with what the ring is marked, neither for a partly unsaturated one such as cyclohexene, and Unsaturated greyed out where no double bond fits (`Editor.canUnsaturateRing`);
+  - Rotate Double Bonds, the ring with its double bonds moved round by one bond and a circular arrow in its middle (`RingPicture.rotated`), with the tooltip Rotate double bonds, greyed out where they can't move, which moves them round clockwise on the page, as the picture's arrow shows, whichever way round `ringAt` lists the ring (`rotateDoubleBonds`), such as to benzene's other Kekulé structure;
   - the trash can, which deletes the ring but keeps what another ring shares with it, so naphthalene leaves benzene, and removes atoms it leaves as lone unlabelled carbons.
 - It stays open after each choice except deleting.
 
@@ -653,7 +653,7 @@ The field works like the label field:
 - The pointer over an arrow highlights it, with a round handle on each end (`ArrowHandleOp`).
 - Dragging the arrow moves it, with the move cursor.
 - Dragging a handle, with the precise cursor, stretches and turns it around the other end, in 15° steps unless Shift is held, never shorter than a bond.
-- A click, double-click, hold or right-click opens its popup: Reaction, Equilibrium and the trash can, and below them, as one row would be too wide for small windows, Resonance and Retrosynthesis. The current kind is marked.
+- A click, double-click, hold or right-click opens its popup, laid out like the bond's: one row with a picture of each kind, drawn as the Templates panel draws them (`ArrowPicture`), with tooltips naming them and the current kind marked, then a thin line and the trash can.
 - Delete over an arrow, or with its popup open, deletes it.
 
 ### Turning

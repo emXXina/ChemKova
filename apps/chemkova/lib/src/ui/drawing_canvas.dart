@@ -45,6 +45,7 @@ import '../editor/text_format.dart';
 import '../editor/view.dart';
 import 'bond_picture.dart';
 import 'drawing_painter.dart';
+import 'template_panel.dart';
 import 'text_editing.dart';
 import 'theme.dart';
 
@@ -1683,17 +1684,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// Below the arrow, with its four kinds by name and the one it is
-  /// marked, in two rows, as one would be too wide for small windows.
-  /// Delete and Backspace delete it too, as for bonds.
+  /// Below the arrow, laid out like the bond's: a picture of each kind,
+  /// drawn as the Templates panel draws them, with the one it is marked and
+  /// tooltips naming them, then the trash can. Delete and Backspace delete
+  /// it too, as for bonds.
   Widget _arrowActions(int arrowId) {
     final bounds = _editor.arrowBoundsOf(arrowId);
     final kind = _editor.document.arrows[arrowId]!.kind;
-    Widget kindAction(ArrowKind option, String name) => _action(
-      name,
-      () => _setArrowKind(arrowId, option),
-      selected: option == kind,
-    );
     return _actionBar(
       _toScreen(
         Point2(
@@ -1703,42 +1700,73 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ),
       _popupGap(ArrowHandleOp.radius),
       [
-        kindAction(ArrowKind.reaction, 'Reaction'),
-        kindAction(ArrowKind.equilibrium, 'Equilibrium'),
+        for (final option in ArrowKind.values)
+          _pictureAction(
+            ArrowPicture(option, width: BondPicture.size.width),
+            TemplatePanel.arrowName(option),
+            () => _setArrowKind(arrowId, option),
+            selected: option == kind,
+          ),
+        _actionDivider,
         _deleteAction(() => _deleteArrow(arrowId)),
-      ],
-      moreRows: [
-        [
-          kindAction(ArrowKind.resonance, 'Resonance'),
-          kindAction(ArrowKind.retrosynthesis, 'Retrosynthesis'),
-        ],
       ],
       takesFocus: true,
       top: bounds.topLeft.y,
     );
   }
 
-  /// Below the ring, so it doesn't hide it. It stays open, except after
-  /// Delete, so the double bonds can be moved round again and again. It
-  /// offers only what applies: what the ring isn't yet, so both for a
-  /// partly unsaturated one such as cyclohexene, and Rotate Double Bonds
-  /// only where they can move.
+  /// Below the ring, so it doesn't hide it, laid out like the bond's, with
+  /// the same pictures whatever the ring is, so they don't jump: the ring
+  /// saturated and unsaturated, drawn as the Templates panel draws rings of
+  /// its size, with what it is marked, neither for a partly unsaturated one
+  /// such as cyclohexene, and Unsaturated greyed out where no double bond
+  /// fits; Rotate Double Bonds, the ring with its double bonds moved round,
+  /// greyed out where they can't move; then the trash can. It stays open,
+  /// except after Delete, so the double bonds can be moved round again and
+  /// again.
   Widget _ringActions(List<int> ring) {
     final molecule = _editor.molecule;
     final bottom = ring
         .map((id) => modelToPage(molecule.atoms[id]!.position))
         .reduce((a, b) => a.y > b.y ? a : b);
     final centre = modelToPage(ringCentre(molecule, ring));
+    final saturated = _editor.isRingSaturated(ring);
+    final canUnsaturate = _editor.canUnsaturateRing(ring);
+    // Templates go up to eight atoms, which stands for larger rings too.
+    final size = math.min(ring.length, 8);
+    Widget picture({bool unsaturated = false, bool rotated = false}) =>
+        RingPicture(
+          RingTemplate(size, unsaturated: unsaturated),
+          size: _ringPictureSize,
+          rotated: rotated,
+        );
     return _actionBar(
       _toScreen(Point2(centre.x, bottom.y)),
       _popupGap(HighlightLayout.bandWidth / 2),
       [
-        if (!_editor.isRingSaturated(ring))
-          _action('Saturated', () => _setRingSaturated(ring, true)),
-        if (_editor.canUnsaturateRing(ring))
-          _action('Unsaturated', () => _setRingSaturated(ring, false)),
-        if (_editor.canRotateDoubleBonds(ring))
-          _action('Rotate Double Bonds', () => _rotateDoubleBonds(ring)),
+        _pictureAction(
+          picture(),
+          'Saturated',
+          () => _setRingSaturated(ring, true),
+          selected: saturated,
+        ),
+        _pictureAction(
+          picture(unsaturated: true),
+          'Unsaturated',
+          saturated && !canUnsaturate
+              ? null
+              : () => _setRingSaturated(ring, false),
+          selected: !saturated && !canUnsaturate,
+        ),
+        _actionDivider,
+        _pictureAction(
+          picture(unsaturated: true, rotated: true),
+          'Rotate double bonds',
+          _editor.canRotateDoubleBonds(ring)
+              ? () => _rotateDoubleBonds(ring)
+              : null,
+        ),
+        _actionDivider,
         _deleteAction(() => _deleteRing(ring)),
       ],
       takesFocus: true,
@@ -1747,6 +1775,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           .reduce(math.min),
     );
   }
+
+  /// In logical pixels, as tall as the bond pictures are wide, so a ring
+  /// reads clearly beside them.
+  static const _ringPictureSize = 22.0;
 
   /// The explanation of the warnings whose highlight is under the pointer,
   /// below it like a popup. The panel below the canvas still lists them, as
@@ -1912,10 +1944,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// A picture instead of text, for bonds, whose names students often
   /// don't know.
+  /// Greyed out without [onPressed], as a text button is, since a picture
+  /// keeps its own colours.
   Widget _pictureAction(
     Widget picture,
     String tooltip,
-    VoidCallback onPressed, {
+    VoidCallback? onPressed, {
     bool selected = false,
   }) => IconButton(
     onPressed: onPressed,
@@ -1930,7 +1964,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
     ),
-    icon: picture,
+    icon: onPressed == null ? Opacity(opacity: 0.38, child: picture) : picture,
   );
 
   static const _actionDivider = SizedBox(

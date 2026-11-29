@@ -52,6 +52,42 @@ Molecule chain(List<Point2> positions) {
 }
 
 void main() {
+  test('double bonds always rotate clockwise, whichever way round the '
+      'ring is given', () {
+    // A pentagon going round clockwise, with double bonds at 0–1 and 2–3.
+    final carbon = ChemicalElement.parse('C');
+    final ring = [0, 1, 2, 3, 4];
+    final molecule = Molecule(
+      atoms: {
+        for (final i in ring)
+          i: Atom(
+            carbon,
+            position: Point2(
+              math.cos(math.pi / 2 - i * 2 * math.pi / 5),
+              math.sin(math.pi / 2 - i * 2 * math.pi / 5),
+            ),
+          ),
+      },
+      bonds: {
+        for (final i in ring)
+          i: Bond(
+            i,
+            (i + 1) % 5,
+            order: i == 0 || i == 2 ? BondOrder.double : BondOrder.single,
+          ),
+      },
+    );
+    Set<int> doubles(Molecule result) => {
+      for (final MapEntry(key: id, value: bond) in result.bonds.entries)
+        if (bond.order == BondOrder.double) id,
+    };
+    expect(doubles(rotateDoubleBonds(molecule, ring)!), {1, 3});
+    expect(
+      doubles(rotateDoubleBonds(molecule, ring.reversed.toList())!),
+      {1, 3},
+    );
+  });
+
   test('names the rings', () {
     expect(const RingTemplate(3).name, 'Cyclopropane');
     expect(const RingTemplate(8).name, 'Cyclooctane');

@@ -747,10 +747,17 @@ double _area(List<Point2> polygon) {
   return twice / 2;
 }
 
-/// [molecule] with the double bonds of [ring] moved round by as few bonds
-/// as give a different arrangement that fits, such as the other Kekulé
-/// structure of benzene; null if none does, or the ring has none.
-Molecule? rotateDoubleBonds(Molecule molecule, List<int> ring) {
+/// [molecule] with the double bonds of [given] moved round clockwise by as
+/// few bonds as give a different arrangement that fits, such as the other
+/// Kekulé structure of benzene; null if none does, or the ring has none.
+Molecule? rotateDoubleBonds(Molecule molecule, List<int> given) {
+  // Clockwise, so they always move round clockwise on the page, as the
+  // popup's picture shows. Molfile y points up, so a clockwise ring has a
+  // negative signed area there, as on the page.
+  final ring =
+      _area([for (final id in given) molecule.atoms[id]!.position]) > 0
+      ? given.reversed.toList()
+      : given;
   final size = ring.length;
   final edges = [
     for (var i = 0; i < size; i++)
