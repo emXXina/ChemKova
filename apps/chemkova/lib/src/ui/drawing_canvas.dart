@@ -29,6 +29,8 @@ import 'package:flutter/gestures.dart'
         kMiddleMouseButton,
         kPrimaryMouseButton,
         kSecondaryMouseButton;
+import 'package:flutter/rendering.dart'
+    show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1071,6 +1073,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
+        if (selectionBounds != null) ?_rotationHandleTooltip(),
         if (_pastePoint case final position?) _pasteActions(position),
         if (!_isEditing) ?_hoveredWarnings(),
         Positioned(top: 8, right: 8, child: _viewControls()),
@@ -1185,6 +1188,33 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         visualDensity: VisualDensity.compact,
         icon: Icon(icon),
       );
+
+  /// The rotation handle is painted with the drawing, so its tooltip sits
+  /// on a box over it that lets the pointer through to the canvas, which
+  /// still grabs and turns it.
+  Widget? _rotationHandleTooltip() {
+    final centre = _editor.restingRotationHandle;
+    if (centre == null) return null;
+    final reach = Editor.rotationHandleGrabRadius * _pixelsPerPoint;
+    final screen = _toScreen(centre);
+    return Positioned(
+      left: screen.dx - reach,
+      top: screen.dy - reach,
+      width: 2 * reach,
+      height: 2 * reach,
+      child: const _PointerThrough(
+        child: Tooltip(
+          message: 'Rotate (Wheel Up or Wheel Down)',
+          waitDuration: Duration(milliseconds: 500),
+          preferBelow: false,
+          child: ColoredBox(
+            color: Color(0x00000000),
+            child: SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+  }
 
   /// Below the selection, so it can be copied, cut, grouped, mirrored and
   /// deleted without a keyboard. The rotation handle is above it. Group
@@ -2127,6 +2157,25 @@ class _RepeatingButtonState extends State<_RepeatingButton> {
     customBorder: const CircleBorder(),
     child: SizedBox.fromSize(size: widget.size, child: widget.child),
   );
+}
+
+/// Hit like its child, so tooltips in it see the pointer, but reports
+/// a miss, so the [Stack] goes on to the canvas below and it gets the
+/// pointer too.
+class _PointerThrough extends SingleChildRenderObjectWidget {
+  const _PointerThrough({super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPointerThrough();
+}
+
+class _RenderPointerThrough extends RenderProxyBox {
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    super.hitTest(result, position: position);
+    return false;
+  }
 }
 
 /// An arrow along its box, its tail at the middle of the pad and its head

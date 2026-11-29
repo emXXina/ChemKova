@@ -2907,7 +2907,13 @@ final class Editor {
   /// How far above the selection its rotation handle sits, and how close to
   /// it a press grabs it, in points.
   static const _handleDistance = RotationHandleOp.radius + 4;
-  static const _handleGrabRadius = RotationHandleOp.radius + 2;
+  static const rotationHandleGrabRadius = RotationHandleOp.radius + 2;
+
+  /// Where the selection's rotation handle is while nothing is pressed, in
+  /// page coordinates, so the canvas can name it in a tooltip.
+  Point2? get restingRotationHandle => _gesture == null
+      ? _rotationHandleOf(_document, _selectedParts)?.centre
+      : null;
 
   /// Above the selection, or where that's off the page in view, such as at
   /// its top edge, to its right, its left or below it: centred on it above
@@ -2955,7 +2961,7 @@ final class Editor {
     if (bounds == null) return SelectionPart.none;
     final handle = _rotationHandleOf(_document, parts);
     if (handle != null &&
-        pagePosition.distanceTo(handle.centre) <= _handleGrabRadius) {
+        pagePosition.distanceTo(handle.centre) <= rotationHandleGrabRadius) {
       return SelectionPart.rotationHandle;
     }
     if (item.chargeAtomId != null || item.arrowEnd != null) {

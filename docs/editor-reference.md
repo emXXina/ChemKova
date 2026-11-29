@@ -306,7 +306,7 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 ### Turning
 
 - While dragging, the mouse wheel turns it in 15° steps, around the atom or point grabbed, in the same undo step.
-- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It's centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), and moves aside when its place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
+- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It's centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), a tooltip, "Rotate (Wheel Up or Wheel Down)", that names the wheel as the zoom buttons name their keys (`_rotationHandleTooltip`, on a box that lets the pointer through to the canvas), and moves aside when its place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
 - The mouse wheel over the selection turns it the same way; wheel turns in a row are one undo step.
 - Turning keeps it on the canvas, shifting it as little as needed.
 - Charges that were dragged turn with their atoms.
