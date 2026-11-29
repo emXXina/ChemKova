@@ -135,6 +135,15 @@ A pure Dart package with no Flutter dependency.
 - `test/`: mirrors the `lib/src/` layout.
 - `tool/rdkit/`: development-only checks against RDKit.
 
+### `website/`: the landing page
+
+- `website/public/` is what the server serves: plain HTML and CSS, without a build step or JavaScript, so link previews and crawlers see the whole page. The user hosts it on their own Apache server.
+- English at `index.html`, German at `de/index.html`, sharing `style.css`. The Impressum and privacy notice are German only, as German law asks for them.
+- Links name `index.html` instead of ending at a folder, because a browser opening the pages from disk doesn't look for `index.html` itself.
+- It loads nothing from other servers, not even fonts, and sets no cookies, which keeps the privacy notice short.
+- Pictures come from ChemKova itself, in `assets/`. Until they're recorded, dashed placeholders stand in, each with the tag that replaces it in a comment beside it.
+- Feature texts must match what the app does. Keep both languages in step when one changes.
+
 ### Coordinates
 
 - `Molecule` positions use molfile coordinates (bond length 1.5, y up), which molfiles and the wedge-based stereo analysis rely on.

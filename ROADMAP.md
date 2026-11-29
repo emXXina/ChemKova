@@ -80,6 +80,18 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] Review the licenses of the third-party libraries in Flutter's engine before the first release
 - [ ] Choose a license for ChemKova
 
+### Website
+
+A landing page in `website/public/`, hosted on the user's own Apache server, without a signup. The English and German pages are drafted with placeholders.
+
+- [ ] Record the screenshots and clips on Windows and put them in `website/public/assets/`, replacing the placeholders: SVG exports from ChemKova for structures, and short muted looping MP4 or WebM videos rather than GIFs for interactions
+- [ ] An email address in the Impressum: § 5 DDG asks for a way to reach the site's owner quickly by electronic means, which in practice means an email address. A separate address for the site keeps the personal one private
+- [ ] Server logs in the privacy notice: check what the Apache server actually logs and how long it keeps it (`CustomLog` in the site's configuration, and the logrotate rules, often in `/etc/logrotate.d/apache2`), then write that number of days into the notice. 7 to 14 days is common. Shortening the IP addresses in the log or leaving them out would make the notice simpler still
+- [ ] Have the Impressum and the privacy notice checked before the site goes live
+- [ ] A preview image for link previews (`og:image`), once the domain is known
+- [ ] Decide on a license for the site's texts and pictures, such as CC BY 4.0, and whether the name and logo stay "all rights reserved"
+- [ ] Deploy with `rsync` to the server, over HTTPS
+
 ## Known limitations
 
 - Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics. Charges beside labels are hit where those estimates put them, which can be a little off from where they're drawn.
@@ -129,6 +141,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 ### Sunday, 29 November 2026
 
 - [x] A ⟵|⟶ handle beside the selection's rotation handle reflects it left to right, giving its mirror image
+- [x] The view moves with the arrow keys while nothing is selected, with W, A, S and D, and with small arrows below the zoom percentage
 
 ### Saturday, 28 November 2026
 
@@ -139,7 +152,6 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Typing a link in a chain, such as CO₂, moves what comes after along by the label's width, so its onward bond keeps its length and angle; expanding it turns or mirrors what comes after so the chain zigzags on the way it went, keeping its stereocentres
 - [x] Molfile exports mark groups such as OMe as superatoms, so ChemDraw shows the label while RDKit reads the atoms, and keep other free text as atom aliases; opening a molfile turns them back into labels
 - [x] Ac, Pr and Ts are acetyl, propyl and tosyl rather than the elements
-- [x] The view moves with the arrow keys while nothing is selected, with W, A, S and D, and with small arrows below the zoom percentage
 - [x] A link in a chain, such as CO₂, starts its onward bond at the far end of its label, and expanding it carries the chain on in a zigzag instead of laying its atoms over the bond before it
 - [x] Labels are read as condensed formulas too, such as CH₂OH, CONHMe, C(O)Me, CH(OH)Me, B(OH)₂ or CH₂CO₂Me, typed either way round (HOH₂C, HOCH₂, MeOCH₂), and written the other way round when their bond comes from the right, keeping the spelling they were typed with for that way. Links in a chain, such as CO₂, CO, SO₂, NMe or (CH₂)₃, form two bonds and pass the second on to their last atom in exports, with a warning when a bond is missing or double. New groups: Cy, Mes, PMP, PMB, Tr, Piv, Alloc, Troc, MOM, SEM, THP, Ns, TBDPS, Bpin, N₃ and PO₃H₂
 - [x] Expand Label in the atom's popup draws a group as its atoms, in one undo step; groups are laid out clear of other atoms, here and in molfile exports, and what comes after a link in a chain moves on to make room
