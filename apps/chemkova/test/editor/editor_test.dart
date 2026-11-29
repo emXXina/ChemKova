@@ -71,6 +71,19 @@ void main() {
     expectPoint(positionOf(editor, 3), positionOf(editor, 2) + up);
   });
 
+  test('clicking the same spot three times draws a flat zigzag', () {
+    final editor = Editor();
+
+    click(editor, origin);
+    click(editor, origin);
+    click(editor, origin);
+
+    expectPoint(
+      positionOf(editor, 2),
+      unitAt(5 * math.pi / 6) * modelBondLength,
+    );
+  });
+
   test('clicking a middle atom branches into the widest gap', () {
     final editor = Editor();
     click(editor, origin);

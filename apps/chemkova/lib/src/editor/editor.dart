@@ -2954,6 +2954,12 @@ final class Editor {
       final b = unitAt(back - 2 * math.pi / 3);
       final previous = _incomingDirection(neighbourId, atomId);
       if (previous != null) return a.dot(previous) >= b.dot(previous) ? a : b;
+      // Level with the neighbour, the three atoms make a zigzag lying flat,
+      // as when a lone bond is clicked at its first atom.
+      final neighbourY = unitAt(back).y;
+      final aLevel = (a.y - neighbourY).abs();
+      final bLevel = (b.y - neighbourY).abs();
+      if ((aLevel - bLevel).abs() > 1e-9) return aLevel < bLevel ? a : b;
       if ((a.x - b.x).abs() > 1e-9) return a.x > b.x ? a : b;
       return a.y > b.y ? a : b;
     }

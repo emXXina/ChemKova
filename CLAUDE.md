@@ -171,7 +171,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 ## Drawing atoms and bonds
 
-- Click to place atoms or extend chains.
+- Click to place atoms or extend chains. A click on a chain end continues its zigzag, or, after a lone bond, puts the new atom level with the other end, so three clicks on one spot draw a flat ∨ (`Editor._freeDirection`).
 - Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw.
 - Click a bond to cycle its order.
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
