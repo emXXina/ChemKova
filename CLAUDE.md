@@ -455,6 +455,7 @@ R groups, X and Ar stand for a part of the structure left open (`Placeholder` in
 - Any press outside the selection clears it. A click then does nothing else, while a drag selects or draws as usual.
 - A click on the selection only clears it too.
 - Opening a popup or label field clears it.
+- **Light selections:** a ring or arrow just placed from a number key or the Templates panel is selected, so it can be moved, turned and mirrored right away, but lightly (`Editor._lightSelection`): a press on it clears it, and a click on its atoms, bonds or ring does what it would do anyway, such as drawing on from an atom, cycling a bond or opening a ring's popup, so placing a ring costs no extra click. A click beside it only clears it, as for any selection, so getting rid of it places no atom. A drag from it still moves it, and it stays selected and light once dropped. Keys that act on the selection or what's under the pointer, such as element keys, + and − or Delete, act on what's under the pointer over a light selection, so O over one atom of a new ring changes only that atom (`_pointerWinsOverSelection`), and clear the selection, as drawing on from it does (`_dropLightSelection`). Deleting a ring just placed keeps what it shares with other rings, as its popup's trash can does (`_placedRingSelected`). Any other selecting, such as Shift+click or a rectangle, makes it an ordinary selection.
 - Esc clears it, but first drops whatever is being dragged, such as a bond, a moved or turned selection or a selection rectangle, leaving the drawing as it was.
 - New and Open clear it.
 - Undo and redo keep it, without atoms they take away, so undoing a move leaves the same atoms selected.
@@ -529,7 +530,7 @@ Holding Shift turns all snapping off (`Editor.snaps`):
 - a dragged selection lands where it's dropped;
 - the rotation handle and arrow handles turn freely.
 
-The wheel still turns in 15° steps. Changing Shift updates a bond being drawn, a dragged selection or template and a ring held by its key at once.
+The wheel still turns in 15° steps. Changing Shift updates a bond being drawn and a dragged selection or template at once.
 
 Shift also adds to the selection instead of replacing it (`Editor.extendsSelection`): a drag from empty space adds what it encloses, and a click on an atom, bond or text adds it, or takes it out if it's selected. The canvas reads Shift with each pointer event, and `EditorScreen` when Shift alone changes, so a dragged selection's preview updates at once.
 
@@ -539,22 +540,22 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 
 - `lib/src/ui/template_panel.dart`, docked to the right of the canvas by default.
 - A Templates heading, then sections, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come. The sections are Rings, Conformations and Arrows.
-- The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips.
+- The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips, with the number key that places a ring, as in Cyclohexane (6) or Benzene (6 twice), as the key places the saturated ring and pressing it again the unsaturated one.
 - Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where. Dropping it in the middle leaves it where it was. View → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows.
 
 ### Ring templates
 
 - Rings holds pictures of every ring from three to eight atoms, saturated and unsaturated, side by side, or in two rows when the panel lies along the top or bottom.
-- **Dragging** a ring onto the canvas shows it where it would go and drops it there. The mouse wheel turns it meanwhile, as for a held key (`Editor.turnDraggedRing`), keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startRingDrag`).
+- **Dragging** a ring onto the canvas shows it where it would go and drops it there. The mouse wheel turns it meanwhile (`Editor.turnDraggedRing`), keeping the turn if the drag leaves the canvas and comes back, until the next drag starts (`Editor.startRingDrag`).
 - **Clicking** one places it in the middle of the canvas, or to the right of the drawing if that's taken.
 - The geometry is in `lib/src/editor/ring_template.dart`, without Flutter.
+- Either way, the ring is then a light selection (see "What clears it" under "Selection"), so it's moved, turned and mirrored as any selection is.
 
 ### Number keys
 
-- Pressing 3 to 8 places that ring at the pointer, saturated.
-- While the key is held, the ring follows the pointer, snapping onto atoms and bonds as a dragged one does, in the same undo step, until the key is let go or the pointer is pressed.
-- The mouse wheel turns it in 15° steps: around its centre in space, or around the atom it shares. A ring fused onto a bond can't turn, so there the wheel moves its double bonds round instead (`addRing`'s `rotation` and `doubleBondShift`).
-- The same key again, before anything else changes, steps through its variants, each press an undo step: the unsaturated ring, then the other ways its double bonds fit, such as benzene's other Kekulé structure, at most three of them (`Editor.maxDoubleBondVariants`). So at most four presses come back to the saturated ring.
+- Pressing 3 to 8 places that ring at the pointer, saturated, snapping onto atoms and bonds as a dragged one does. It's then a light selection, atoms it shares included (see "What clears it" under "Selection"), so it's dragged, turned by the wheel or the rotation handle, nudged and mirrored as any selection is, and bonds to atoms outside it stretch.
+- Holding the key does nothing more: the ring used to follow the pointer while the key was held, which felt like a mode, as nothing on screen showed it.
+- The same key again over the ring, while it's still the selection, steps through its variants, each press an undo step, also after the ring was moved: the unsaturated ring, then the other ways its double bonds fit, such as benzene's other Kekulé structure, at most three of them (`Editor.maxDoubleBondVariants`, `_stepRingVariant`). So at most four presses come back to the saturated ring. Elsewhere, the key places another ring, so 6, a move and 6 again draw two rings.
 - Number keys only place regular rings, not conformations.
 
 ### Where a ring goes
@@ -645,6 +646,7 @@ The field works like the label field:
 - Dragged onto the canvas, they're shown where they'd go, centred on the pointer (`Editor.dragArrow`, `dropArrow`).
 - Clicked, one goes to the right of the drawing at its middle height, as the next step of a scheme, or in the middle of the page in view when it's empty (`Editor.placeArrowAt`).
 - Either way it's horizontal, `ArrowLayout.defaultLength` (3 bond lengths) long and kept on the canvas.
+- Either way, it's then a light selection, as a placed ring is (see "What clears it" under "Selection").
 
 ### Drawing
 
@@ -679,7 +681,7 @@ The field works like the label field:
 
 - `CanvasView` in `lib/src/editor/view.dart` (not `View`, which Flutter has), kept as `Editor.view`, outside the undo history but in the session.
 - Ctrl and the wheel zoom around the pointer, and Ctrl and + or − step the zoom.
-- The wheel scrolls the view, sideways with Shift, unless it's turning a held or dragged ring or the selection under the pointer.
+- The wheel scrolls the view, sideways with Shift, unless it's turning a dragged ring or arrow or the selection under the pointer.
 - The middle mouse button drags the view, and two fingers on a trackpad move and pinch it.
 - **Keys:** the arrow keys move the view by `DrawingCanvasState.panStep` (40 pixels) while nothing is selected, and nudge the selection otherwise. W, A, S and D move it too, matched by physical key as in games, so they're Z, Q, S and D on French keyboards.
   - S is also sulfur: on a press, a selection or an atom under the pointer makes it sulfur instead. A held key keeps doing what it did when pressed (`EditorScreen._panKey`), so an atom sliding under the pointer doesn't stop the view, and holding S on an atom doesn't start moving it.

@@ -102,9 +102,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// dock to, or null over the middle of the window.
   bool _movingTemplates = false;
 
-  /// The key that placed a ring and is still held, so the ring follows the
-  /// pointer until it's let go.
-  PhysicalKeyboardKey? _heldRingKey;
   PanelSide? _templatesDropSide;
 
   /// The `.chemkova` file the drawing is saved in, or null until it has one.
@@ -475,13 +472,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// canvas and closed menus or text fields can leave nothing focused, and
   /// shortcut widgets only see keys while something below them has focus.
   bool _handleKey(KeyEvent event) {
-    // Matched by physical key, because a key let go types no character,
-    // and on some layouts the digit needs Shift, which may be let go first.
-    if (event is KeyUpEvent && event.physicalKey == _heldRingKey) {
-      _heldRingKey = null;
-      _editor.releaseRingKey();
-      return true;
-    }
     if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
         event.logicalKey == LogicalKeyboardKey.shiftRight) {
       // Shows a dragged selection with or without snapping at once, without
@@ -562,7 +552,6 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (_ringSize(event) case final size?) {
       if (_editor.placeRingAtPointer(size)) {
-        _heldRingKey = event.physicalKey;
         setState(() {});
         return true;
       }

@@ -121,6 +121,20 @@ void main() {
       expect(editor.dropArrow(), isFalse);
     });
 
+    test('a placed arrow is selected, and a click on it clears that', () {
+      final editor = Editor();
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
+      expect(editor.selectedArrowIds, {id});
+      final placed = editor.document;
+
+      editor
+        ..press(page)
+        ..release(page);
+
+      expect(editor.hasSelection, isFalse);
+      expect(identical(editor.document, placed), isTrue);
+    });
+
     test('the wheel turns one being dragged, until the next drag', () {
       final editor = Editor()..dragArrow(ArrowKind.reaction, page);
       expect(editor.turnDraggedArrow(6), isTrue);

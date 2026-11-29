@@ -793,8 +793,7 @@ void main() {
       // centre; this puts one just short of the atom.
       editor
         ..hover(modelToPage(const Point2(0, -1.3)))
-        ..placeRingAtPointer(6)
-        ..releaseRingKey();
+        ..placeRingAtPointer(6);
       expect(editor.molecule.atoms, hasLength(6));
       expectRegular(editor.molecule);
     });
@@ -803,38 +802,27 @@ void main() {
       final editor = Editor()..hover(modelToPage(origin));
       editor
         ..placeRingAtPointer(6)
-        ..releaseRingKey()
         ..hover(modelToPage(const Point2(10, 0)))
         ..placeRingAtPointer(5);
       expect(editor.molecule.atoms, hasLength(11));
     });
 
-    test('a ring follows the pointer until its key is let go', () {
+    test('a placed ring is selected, and stays where it was placed', () {
       final editor = Editor()..hover(modelToPage(origin));
-      editor
-        ..placeRingAtPointer(6)
-        ..hover(modelToPage(const Point2(10, 0)));
-      expect(
-        editor.molecule.atoms.values.every((a) => a.position.x > 5),
-        isTrue,
-      );
+      editor.placeRingAtPointer(6);
+      final placed = editor.molecule;
+      expect(editor.selectedAtomIds, placed.atoms.keys.toSet());
 
-      editor
-        ..releaseRingKey()
-        ..hover(modelToPage(const Point2(-10, 0)));
-      expect(
-        editor.molecule.atoms.values.every((a) => a.position.x > 5),
-        isTrue,
-      );
-      editor.undo();
-      expect(editor.molecule.atoms, isEmpty);
+      editor.hover(modelToPage(const Point2(10, 0)));
+
+      expect(identical(editor.molecule, placed), isTrue);
     });
 
-    test('the wheel turns a held ring, or shifts its bonds on a bond', () {
+    test('the wheel turns a placed ring as it turns the selection', () {
       final editor = Editor()..hover(modelToPage(origin));
       editor.placeRingAtPointer(5);
       final placed = editor.molecule;
-      expect(editor.turnHeldRing(1), isTrue);
+      expect(editor.turnSelectionAt(modelToPage(origin), 1), isTrue);
       expect(editor.molecule.atoms, hasLength(5));
       expect(
         editor.molecule.atoms.values.first.position.distanceTo(
@@ -842,10 +830,143 @@ void main() {
         ),
         greaterThan(0.1),
       );
-      editor.releaseRingKey();
-      expect(editor.turnHeldRing(1), isFalse);
-      editor.undo();
-      expect(editor.molecule.atoms, isEmpty);
+      expect(editor.selectedAtomIds, hasLength(5));
+    });
+
+    test('a click on a placed ring draws on from it at once', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(6);
+      final corner = editor.pagePositionOf(editor.molecule.atoms.keys.first);
+
+      editor
+        ..press(corner)
+        ..release(corner);
+
+      expect(editor.molecule.atoms, hasLength(7));
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('a click away from a placed ring only clears it', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(6);
+      final away = modelToPage(const Point2(10, 0));
+
+      editor
+        ..press(away)
+        ..release(away);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('dragging a placed ring moves it and keeps it selected', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(6);
+      final before = editor.molecule;
+      final corner = editor.molecule.atoms.keys.first;
+      final from = editor.pagePositionOf(corner);
+      final to = from + modelToPage(const Point2(10, 0)) - modelToPage(origin);
+
+      editor
+        ..press(from)
+        ..move(to)
+        ..release(to);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(
+        editor.molecule.atoms[corner]!.position.x -
+            before.atoms[corner]!.position.x,
+        closeTo(10, 1e-9),
+      );
+      expect(editor.selectedAtomIds, hasLength(6));
+
+      // Still light: a click on it draws on.
+      final moved = editor.pagePositionOf(corner);
+      editor
+        ..press(moved)
+        ..release(moved);
+      expect(editor.molecule.atoms, hasLength(7));
+    });
+
+    test('its key steps through variants after it was moved', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(6);
+      final to = modelToPage(const Point2(10, 0));
+      editor
+        ..press(modelToPage(origin))
+        ..move(to)
+        ..release(to)
+        ..hover(to);
+
+      editor.placeRingAtPointer(6);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(doubleBonds(editor.molecule), 3);
+    });
+
+    test('an element key over one of its atoms changes only that atom', () {
+      final editor = Editor()..hover(modelToPage(origin));
+      editor.placeRingAtPointer(6);
+      final corner = editor.molecule.atoms.keys.first;
+      editor.hover(editor.pagePositionOf(corner));
+
+      expect(editor.setSelectedElement('N'), isFalse);
+      expect(editor.setHoveredElement('N'), isTrue);
+
+      expect(
+        editor.molecule.atoms.values.where((a) => a.element.symbol == 'N'),
+        hasLength(1),
+      );
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('a charge key or Delete over one of its atoms clears it too', () {
+      final charged = Editor()..hover(modelToPage(origin));
+      charged.placeRingAtPointer(6);
+      final corner = charged.molecule.atoms.keys.first;
+      charged.hover(charged.pagePositionOf(corner));
+      expect(charged.changeHoveredCharge(1), isTrue);
+      expect(charged.molecule.atoms[corner]!.charge, 1);
+      expect(charged.hasSelection, isFalse);
+
+      final deleted = Editor()..hover(modelToPage(origin));
+      deleted.placeRingAtPointer(6);
+      deleted.hover(deleted.pagePositionOf(deleted.molecule.atoms.keys.first));
+      expect(deleted.deleteHovered(), isTrue);
+      expect(deleted.molecule.atoms, hasLength(5));
+      expect(deleted.hasSelection, isFalse);
+    });
+
+    test('deleting a ring placed onto a bond keeps the other ring', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..clearSelection();
+      final bond = editor.molecule.bonds.values.first;
+      final middle =
+          (editor.molecule.atoms[bond.begin]!.position +
+              editor.molecule.atoms[bond.end]!.position) *
+          0.5;
+      editor
+        ..hover(modelToPage(middle))
+        ..placeRingAtPointer(6);
+      expect(editor.molecule.atoms, hasLength(10));
+      expect(editor.selectedAtomIds, hasLength(6));
+
+      expect(editor.deleteSelection(), isTrue);
+
+      expect(editor.molecule.atoms, hasLength(6));
+      expect(editor.molecule.bonds, hasLength(6));
+    });
+
+    test('a ring from the Templates panel is selected too', () {
+      final clicked = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      expect(clicked.selectedAtomIds, hasLength(6));
+
+      final dropped = Editor()
+        ..dragRing(RingTemplate.benzene, modelToPage(origin))
+        ..dropRing();
+      expect(dropped.selectedAtomIds, hasLength(6));
     });
 
     test('a click inside a ring places no atom there', () {
@@ -890,7 +1011,8 @@ void main() {
 
     test('dragging from inside a ring moves it in one undo step', () {
       final editor = Editor()
-        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..clearSelection();
       final before = editor.molecule;
       final to = modelToPage(const Point2(20, 3));
 
@@ -937,7 +1059,8 @@ void main() {
     test('a dragged ring snaps and merges as a dragged selection does', () {
       final editor = Editor()
         ..addRingAt(RingTemplate.benzene, modelToPage(origin))
-        ..addRingAt(RingTemplate.benzene, modelToPage(const Point2(20, 0)));
+        ..addRingAt(RingTemplate.benzene, modelToPage(const Point2(20, 0)))
+        ..clearSelection();
       expect(editor.molecule.atoms, hasLength(12));
       // Dropped a little off the first ring, it lands on it.
       final to = modelToPage(const Point2(0.2, 0.1));
@@ -953,7 +1076,8 @@ void main() {
 
     test('Esc drops a dragged ring where it was', () {
       final editor = Editor()
-        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..clearSelection();
       final before = editor.molecule;
 
       editor
@@ -1146,17 +1270,6 @@ void main() {
         ..hover(modelToPage(origin));
       free.placeRingAtPointer(6);
       expect(free.molecule.atoms, hasLength(7));
-    });
-
-    test('turning it off moves a ring held by its key at once', () {
-      final editor = withAtom()..hover(modelToPage(origin));
-      editor.placeRingAtPointer(6);
-
-      editor.snaps = false;
-
-      expect(editor.molecule.atoms, hasLength(7));
-      editor.undo();
-      expect(editor.molecule.atoms, hasLength(1));
     });
   });
 

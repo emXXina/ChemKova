@@ -537,10 +537,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  /// With Ctrl, the wheel zooms around the pointer. While a number key
-  /// holds a ring, or a ring or arrow is dragged from the Templates panel,
-  /// it turns that, and over the selection or an arrow it turns that. Otherwise it
-  /// scrolls the view, sideways with Shift.
+  /// With Ctrl, the wheel zooms around the pointer. While a ring or arrow
+  /// is dragged from the Templates panel, it turns that, and over the
+  /// selection or an arrow it turns that. Otherwise it scrolls the view,
+  /// sideways with Shift.
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
@@ -560,8 +560,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         // Down turns clockwise, like a dial under the finger.
         final steps = delta.dy > 0 ? -1 : 1;
         final at = _toPage(scroll.localPosition);
-        if (_editor.turnHeldRing(steps) ||
-            _editor.turnDraggedRing(steps) ||
+        if (_editor.turnDraggedRing(steps) ||
             _editor.turnDraggedArrow(steps) ||
             _editor.turnSelectionAt(at, steps) ||
             _editor.turnArrowAt(at, steps)) {

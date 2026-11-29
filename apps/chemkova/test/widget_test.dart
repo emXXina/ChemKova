@@ -1973,7 +1973,7 @@ void main() {
       expect(moleculeOf(tester).atoms, hasLength(6));
     });
 
-    testWidgets('the wheel turns a ring while its key is held', (tester) async {
+    testWidgets('the wheel turns a ring its key placed', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       final centre = tester.getCenter(find.byType(DrawingCanvas));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
@@ -1997,7 +1997,7 @@ void main() {
       expect(turned.x != placed.x || turned.y != placed.y, isTrue);
     });
 
-    testWidgets('a held number key moves its ring with the pointer', (
+    testWidgets('a ring its key placed stays, and is dragged as selected', (
       tester,
     ) async {
       double centreX() {
@@ -2018,18 +2018,20 @@ void main() {
       final placedAt = centreX();
       await mouse.moveTo(centre + const Offset(100, 1));
       await tester.pump();
-      final movedTo = centreX();
-      expect(movedTo, greaterThan(placedAt));
-      expect(moleculeOf(tester).atoms, hasLength(6));
-
+      expect(centreX(), placedAt);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.digit6);
-      await mouse.moveTo(centre + const Offset(-100, 1));
-      await tester.pump();
-      expect(centreX(), movedTo);
 
-      await tester.tap(find.byTooltip('Undo (Ctrl+Z)'));
+      await mouse.moveTo(centre + const Offset(1, 1));
+      await mouse.down(centre + const Offset(1, 1));
       await tester.pump();
-      expect(moleculeOf(tester).atoms, isEmpty);
+      await mouse.moveTo(centre + const Offset(50, 1));
+      await tester.pump();
+      await mouse.moveTo(centre + const Offset(100, 1));
+      await tester.pump();
+      await mouse.up();
+      await tester.pump();
+      expect(centreX(), greaterThan(placedAt));
+      expect(moleculeOf(tester).atoms, hasLength(6));
     });
 
     testWidgets('a number key over the canvas places a ring, again switches', (

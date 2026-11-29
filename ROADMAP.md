@@ -155,6 +155,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
 ### Sunday, 29 November 2026
+- [x] Rings placed by a number key or from the Templates panel, and arrows from it, are selected lightly instead of following the pointer while the key is held: they move, turn and mirror as any selection, a click on them draws on at once and a click beside them only clears them, and the same key over a ring still steps through its variants
 
 - [x] Ring templates' tooltips name the number key that places them, as in Benzene (6 twice)
 - [x] Holding a bond or a ring's inside picks up just that, as holding an atom does, so it can be dragged on its own

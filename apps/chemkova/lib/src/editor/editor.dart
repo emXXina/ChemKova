@@ -62,12 +62,17 @@ final class Editor {
   /// Where the pointer is, for keys that place something there.
   Point2? _hoverPosition;
 
-  /// The ring a key placed last, so pressing it again can switch variants.
-  _PlacedRing? _lastRing;
+  /// The ring placed last, in order around it, so its number key pressed
+  /// over it steps through its variants: [step] of them so far, [first]
+  /// being the double bonds of the first, which the steps come back round
+  /// to.
+  ({List<int> ring, int step, Set<int> first})? _placedRing;
 
-  /// While the key that placed [_lastRing] is held, the ring follows the
-  /// pointer, so it can be put where it fits before letting go.
-  bool _ringKeyHeld = false;
+  /// Whether the selection is what a template just placed. Pressing on it
+  /// or outside it clears it and does what it would do anyway, such as
+  /// drawing on from an atom, while dragging it still moves it, so placing
+  /// a ring costs no extra click before drawing on.
+  bool _lightSelection = false;
 
   /// The ring being dragged onto the drawing, shown where it would go.
   ({RingTemplate template, Point2 pagePosition})? _ringDrag;
@@ -93,8 +98,7 @@ final class Editor {
   /// and onto atoms where they end, templates and dragged selections onto
   /// atoms and bonds, and the rotation handle to steps of [ringTurnStep].
   /// The UI turns this off while Shift is held. Changing it updates a bond
-  /// being drawn, a selection being dragged and a ring held by its key at
-  /// once.
+  /// being drawn and a selection being dragged at once.
   bool get snaps => _snaps;
   var _snaps = true;
 
@@ -102,9 +106,6 @@ final class Editor {
     if (snaps == _snaps) return;
     _snaps = snaps;
     if (_gesture?.lastPosition case final position?) move(position);
-    if (_gesture == null && _ringKeyHeld) {
-      if (_hoverPosition case final position?) _moveHeldRing(position);
-    }
   }
 
   /// Whether presses add to the selection instead of replacing it, as while
@@ -203,7 +204,6 @@ final class Editor {
     _gesture = null;
     _ringDrag = null;
     _arrowDrag = null;
-    _ringKeyHeld = false;
     _clearHover();
   }
 
@@ -620,13 +620,17 @@ final class Editor {
   }
 
   /// Adds an arrow of [kind] where [placeArrowAt] would place it, in one
-  /// undo step. Returns its id.
-  int addArrow(ArrowKind kind, {Point2? at}) {
+  /// undo step, selected as a light selection. Returns its id.
+  int addArrow(ArrowKind kind, {Point2? at}) =>
+      _placeArrow(placeArrowAt(kind, at: at));
+
+  int _placeArrow(Arrow arrow) {
     final before = _document;
-    final (document, id) = _document.addArrow(placeArrowAt(kind, at: at));
+    final (document, id) = _document.addArrow(arrow);
     _document = document;
     _clearHoverIds();
     _recordChangeFrom(before);
+    _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
     return id;
   }
 
@@ -726,18 +730,15 @@ final class Editor {
     _clearHover();
   }
 
-  /// Adds the arrow being dragged. Returns whether there was one.
+  /// Adds the arrow being dragged, selected as a light selection. Returns
+  /// whether there was one.
   bool dropArrow() {
     final drag = _arrowDrag;
     if (drag == null) return false;
     _arrowDrag = null;
-    final before = _document;
-    final (document, _) = _document.addArrow(
+    _placeArrow(
       placeArrowAt(drag.kind, at: drag.pagePosition, turn: _arrowDragTurn),
     );
-    _document = document;
-    _clearHoverIds();
-    _recordChangeFrom(before);
     startArrowDrag();
     return true;
   }
@@ -888,9 +889,6 @@ final class Editor {
     ArrowEnd? arrowEnd;
     int? chargeAtomId;
     _hoverPosition = pagePosition;
-    if (_ringKeyHeld && pagePosition != null && _gesture == null) {
-      return _moveHeldRing(pagePosition);
-    }
     List<int>? ring;
     var part = SelectionPart.none;
     if (pagePosition != null && _gesture == null) {
@@ -909,9 +907,10 @@ final class Editor {
         arrowId = null;
         arrowEnd = null;
         chargeAtomId = null;
-      } else if (part == SelectionPart.none && item.isNothing) {
+      } else if ((part == SelectionPart.none || _lightSelection) &&
+          item.isNothing) {
         // Inside a selection, a click only clears it, so the ring's popup
-        // isn't offered there.
+        // isn't offered there, unless it's light.
         ring = ringAt(_molecule, pageToModel(pagePosition));
       }
     }
@@ -994,10 +993,11 @@ final class Editor {
   static const _chargeGrabMargin =
       HighlightLayout.padding + AcsStyle.marginWidth;
 
-  /// Deletes the atom, bond or charge under the pointer. Returns whether
-  /// there was one.
+  /// Deletes the selection, or the atom, bond or charge under the pointer,
+  /// which wins over a light selection. Returns whether there was one.
   bool deleteHovered() {
-    if (deleteSelection()) return true;
+    if (!_pointerWinsOverSelection && deleteSelection()) return true;
+    _dropLightSelection();
     if (_hoveredTextId case final textId?) {
       deleteText(textId);
       return true;
@@ -1031,6 +1031,7 @@ final class Editor {
   bool setHoveredElement(String symbol) {
     final atomId = _hoveredAtomId ?? _hoveredChargeAtomId;
     if (atomId == null) return false;
+    _dropLightSelection();
     _setElement({atomId}, symbol);
     return true;
   }
@@ -1039,7 +1040,7 @@ final class Editor {
   /// each one's label would, in one undo step. Returns whether anything was
   /// selected.
   bool setSelectedElement(String symbol) {
-    final ids = selectedAtomIds;
+    final ids = _pointerWinsOverSelection ? const <int>{} : selectedAtomIds;
     if (ids.isEmpty) return false;
     _setElement(ids, symbol);
     return true;
@@ -1052,7 +1053,10 @@ final class Editor {
   bool combineElement(String label) {
     final step = _elementStep;
     final hovered = _hoveredAtomId ?? _hoveredChargeAtomId;
-    final ids = selectedAtomIds.isNotEmpty ? selectedAtomIds : {?hovered};
+    final selected = _pointerWinsOverSelection
+        ? const <int>{}
+        : selectedAtomIds;
+    final ids = selected.isNotEmpty ? selected : {?hovered};
     if (step == null ||
         !identical(step.after, _document) ||
         ids.length != step.atomIds.length ||
@@ -1088,6 +1092,7 @@ final class Editor {
   bool changeHoveredCharge(int change) {
     final atomId = _hoveredAtomId ?? _hoveredChargeAtomId;
     if (atomId == null) return false;
+    _dropLightSelection();
     setCharge(atomId, _molecule.atoms[atomId]!.charge + change);
     if (_molecule.atoms[atomId]!.charge == 0) _hoveredChargeAtomId = null;
     return true;
@@ -1694,40 +1699,34 @@ final class Editor {
       a.chargeAngle == b.chargeAngle;
 
   /// A press on the selection moves it, and one on its rotation handle
-  /// turns it. Any other press
-  /// clears it, unless [extendsSelection], and a
-  /// click then does nothing else, while a drag draws as usual.
+  /// turns it. Any other press clears it, unless [extendsSelection], and a
+  /// click then does nothing else, while a drag draws as usual. A light
+  /// selection, which a template just placed, is cleared by a press on it
+  /// too, and a click on its atoms, bonds or ring does what it would
+  /// without it, while a drag from it still moves it, except from an
+  /// arrow's end, which stretches it.
   void press(Point2 pagePosition) {
     _clearHover();
-    _ringKeyHeld = false;
     final position = pageToModel(pagePosition);
     final item = _itemAt(pagePosition);
     final _Item(:atomId, :bondId, :textId, :arrowId, :chargeAtomId) = item;
-    switch (_selectionPartAt(pagePosition, item)) {
-      case SelectionPart.rotationHandle:
-        _gesture = _Gesture(
-          position,
-          null,
-          null,
-          kind: _PressKind.rotationHandle,
-          centre: _selectionCentre(),
-        );
-        return;
-      case SelectionPart.body:
-        _gesture = _Gesture(
-          position,
-          atomId,
-          bondId,
-          textId: textId,
-          arrowId: arrowId,
-          kind: _PressKind.selection,
-          extending: extendsSelection,
-        );
-        return;
-      case SelectionPart.none:
-    }
+    final part = _selectionPartAt(pagePosition, item);
+    final light =
+        _lightSelection &&
+        !extendsSelection &&
+        part != SelectionPart.rotationHandle;
+    final lightParts =
+        light && part == SelectionPart.body && item.arrowEnd == null
+        ? _selectedParts
+        : null;
+    if (!light && _pressOnSelection(part, position, item)) return;
     final extending = extendsSelection;
-    final clearedSelection = !extending && clearSelection();
+    final cleared = !extending && clearSelection();
+    final onLight =
+        light &&
+        part == SelectionPart.body &&
+        (!item.isNothing || ringAt(_molecule, position) != null);
+    final clearedSelection = cleared && !onLight;
     if (chargeAtomId != null) {
       _gesture = _Gesture(
         position,
@@ -1748,8 +1747,41 @@ final class Editor {
       arrowEnd: item.arrowEnd,
       clearedSelection: clearedSelection,
       extending: extending,
-      dragMoves: extending ? null : _dragMovesFrom(item, position),
+      dragMoves: extending
+          ? null
+          : lightParts ?? _dragMovesFrom(item, position),
+      keepsSelection: lightParts != null,
     );
+  }
+
+  /// Starts turning or moving the selection for a press on [part] of it.
+  /// Returns whether it did.
+  bool _pressOnSelection(SelectionPart part, Point2 position, _Item item) {
+    final _Item(:atomId, :bondId, :textId, :arrowId) = item;
+    switch (part) {
+      case SelectionPart.rotationHandle:
+        _gesture = _Gesture(
+          position,
+          null,
+          null,
+          kind: _PressKind.rotationHandle,
+          centre: _selectionCentre(),
+        );
+        return true;
+      case SelectionPart.body:
+        _gesture = _Gesture(
+          position,
+          atomId,
+          bondId,
+          textId: textId,
+          arrowId: arrowId,
+          kind: _PressKind.selection,
+          extending: extendsSelection,
+        );
+        return true;
+      case SelectionPart.none:
+        return false;
+    }
   }
 
   /// What a drag from [item] moves as one: the whole structure of a bond
@@ -1794,16 +1826,22 @@ final class Editor {
     arrows: const {},
   ), pagePosition);
 
-  void _startMoving(_Parts parts, Point2 pagePosition) {
+  /// With [keepsSelection], [parts] were a light selection, which stays
+  /// selected, and light, once dropped.
+  void _startMoving(
+    _Parts parts,
+    Point2 pagePosition, {
+    bool keepsSelection = false,
+  }) {
     _clearHover();
-    _ringKeyHeld = false;
     _select(parts);
+    _lightSelection = keepsSelection;
     _gesture = _Gesture(
       pageToModel(pagePosition),
       null,
       null,
       kind: _PressKind.selection,
-      selectedWhileDragged: true,
+      selectedWhileDragged: !keepsSelection,
     )..lastPosition = pagePosition;
   }
 
@@ -1818,7 +1856,11 @@ final class Editor {
     }
     if (gesture.dragMoves case final parts?
         when gesture.kind == _PressKind.item) {
-      _startMoving(parts, modelToPage(gesture.pressedAt));
+      _startMoving(
+        parts,
+        modelToPage(gesture.pressedAt),
+        keepsSelection: gesture.keepsSelection,
+      );
       _gesture!
         ..lastPosition = pagePosition
         ..current = position;
@@ -1965,146 +2007,91 @@ final class Editor {
     _redoStack.addAll(history.skip(index + 1).toList().reversed);
   }
 
-  /// Places [template]'s key ring at the pointer: sharing the atom or bond
-  /// under it, or around it in empty space. Pressing the same key again
-  /// before anything else changes steps through its variants, each a step
-  /// of its own: the unsaturated ring, the other ways its double bonds fit,
-  /// at most [maxDoubleBondVariants] of them, and back to saturated.
-  /// Returns whether the pointer is over the drawing.
+  /// Places a ring of [size] at the pointer, saturated: sharing the atom or
+  /// bond under it, or around it in empty space. It's selected, as a light
+  /// selection, so it's moved, turned and mirrored as any selection is.
+  /// The same key pressed again over it, while it's still the selection,
+  /// steps through its variants instead, each a step of its own: the
+  /// unsaturated ring, the other ways its double bonds fit, at most
+  /// [maxDoubleBondVariants] of them, and back to saturated. Returns
+  /// whether the pointer is over the drawing.
   bool placeRingAtPointer(int size) {
     final pagePosition = _hoverPosition;
     if (pagePosition == null || _gesture != null) return false;
-    final last = _lastRing;
-    if (last != null &&
-        last.template.conformation == null &&
-        last.template.size == size &&
-        identical(last.after, _molecule)) {
-      final (template, shift) = _nextVariant(last);
-      _placeRing(
-        last.before,
-        template,
-        last.target,
-        rotation: last.rotation,
-        doubleBondShift: shift,
-      );
-      _ringKeyHeld = true;
+    if (_placedRingAt(pagePosition, size) case final placed?) {
+      _stepRingVariant(placed);
       return true;
     }
-    _placeRing(
-      _molecule,
-      RingTemplate(size),
-      _ringTargetAt(pagePosition, RingTemplate(size)),
-    );
-    _ringKeyHeld = true;
+    final template = RingTemplate(size);
+    _placeRing(template, _ringTargetAt(pagePosition, template));
     return true;
   }
 
   /// A few presses are enough to come back round to the saturated ring. Odd
-  /// rings such as cyclopentadiene have more ways, which the wheel or the
-  /// ring's popup reach.
+  /// rings such as cyclopentadiene have more ways, which the ring's popup
+  /// reaches.
   static const maxDoubleBondVariants = 3;
 
-  (RingTemplate, int) _nextVariant(_PlacedRing last) {
-    final unsaturated = RingTemplate(last.template.size, unsaturated: true);
-    if (!last.template.unsaturated) return (unsaturated, 0);
-    final count = math.min(
-      maxDoubleBondVariants,
-      doubleBondArrangements(
-        last.before,
-        unsaturated,
-        last.target,
-        rotation: last.rotation,
-      ),
-    );
-    final next = last.doubleBondShift + 1;
-    return next < count
-        ? (unsaturated, next)
-        : (RingTemplate(last.template.size), 0);
-  }
-
-  /// Stops the ring placed by a key from following the pointer, when the
-  /// key is let go.
-  void releaseRingKey() => _ringKeyHeld = false;
-
-  /// Puts the ring placed by the held key where the pointer is now, in the
-  /// same undo step, as if it had been placed there. Returns whether it
-  /// moved.
-  bool _moveHeldRing(Point2 pagePosition) {
-    final last = _lastRing;
-    if (last == null || !identical(last.after, _molecule)) {
-      _ringKeyHeld = false;
-      return false;
+  /// [_placedRing] when it's of [size], still the light selection, and
+  /// under the pointer at [pagePosition].
+  ({List<int> ring, int step, Set<int> first})? _placedRingAt(
+    Point2 pagePosition,
+    int size,
+  ) {
+    final placed = _placedRing;
+    if (placed == null ||
+        placed.ring.length != size ||
+        _placedRingSelected == null ||
+        _selectionPartAt(pagePosition, _itemAt(pagePosition)) ==
+            SelectionPart.none) {
+      return null;
     }
-    // The ring's own atoms are under the pointer; it goes where it would
-    // have gone without them.
-    final current = _document;
-    _molecule = last.before;
-    final target = _ringTargetAt(
-      pagePosition,
-      last.template,
-      rotation: last.rotation,
-    );
-    _document = current;
-    if (_sameTarget(target, last.target)) return false;
-    _replaceHeldRing(last, target: target);
-    return true;
+    return placed;
   }
+
+  void _stepRingVariant(({List<int> ring, int step, Set<int> first}) placed) {
+    final ring = placed.ring;
+    final before = _document;
+    if (isSaturatedRing(_molecule, ring)) {
+      _molecule = unsaturateRing(_molecule, ring);
+      _placedRing = (
+        ring: ring,
+        step: 1,
+        first: _doubleBondsIn(_molecule, ring),
+      );
+    } else {
+      final rotated = placed.step < maxDoubleBondVariants
+          ? rotateDoubleBonds(_molecule, ring)
+          : null;
+      if (rotated == null ||
+          _sameIds(_doubleBondsIn(rotated, ring), placed.first)) {
+        _molecule = saturateRing(_molecule, ring);
+        _placedRing = (ring: ring, step: 0, first: const {});
+      } else {
+        _molecule = rotated;
+        _placedRing = (ring: ring, step: placed.step + 1, first: placed.first);
+      }
+    }
+    _clearHoverIds();
+    _recordChangeFrom(before);
+  }
+
+  static Set<int> _doubleBondsIn(Molecule molecule, List<int> ring) {
+    final atoms = ring.toSet();
+    return {
+      for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+        if (bond.order == BondOrder.double &&
+            atoms.contains(bond.begin) &&
+            atoms.contains(bond.end))
+          id,
+    };
+  }
+
+  static bool _sameIds(Set<int> a, Set<int> b) =>
+      a.length == b.length && a.containsAll(b);
 
   /// Steps of the mouse wheel turn a ring by this much.
   static const ringTurnStep = math.pi / 12;
-
-  /// Turns the ring placed by the held key by [steps] of [ringTurnStep],
-  /// counterclockwise on the page for positive ones. A ring fused onto a
-  /// bond can't turn, so its double bonds move round instead. Returns
-  /// whether anything changed.
-  bool turnHeldRing(int steps) {
-    final last = _lastRing;
-    if (!_ringKeyHeld ||
-        steps == 0 ||
-        last == null ||
-        !identical(last.after, _molecule)) {
-      return false;
-    }
-    if (last.target.bondId != null) {
-      if (!last.template.unsaturated) return false;
-      _replaceHeldRing(last, doubleBondShift: last.doubleBondShift + steps);
-    } else {
-      // Page y points down, so turning counterclockwise there is clockwise
-      // in molfile coordinates.
-      _replaceHeldRing(last, rotation: last.rotation - steps * ringTurnStep);
-    }
-    return true;
-  }
-
-  void _replaceHeldRing(
-    _PlacedRing last, {
-    RingTarget? target,
-    double? rotation,
-    int? doubleBondShift,
-  }) {
-    final placed = _PlacedRing(
-      last.template,
-      target ?? last.target,
-      last.before,
-      last.after,
-      rotation: rotation ?? last.rotation,
-      doubleBondShift: doubleBondShift ?? last.doubleBondShift,
-    );
-    _molecule = addRing(
-      placed.before,
-      placed.template,
-      placed.target,
-      rotation: placed.rotation,
-      doubleBondShift: placed.doubleBondShift,
-    );
-    _lastRing = placed.withAfter(_molecule);
-  }
-
-  static bool _sameTarget(RingTarget a, RingTarget b) =>
-      a.atomId == b.atomId &&
-      a.bondId == b.bondId &&
-      (a.atomId != null ||
-          (a.centre?.x == b.centre?.x && a.centre?.y == b.centre?.y));
 
   /// Places [template] on its own around [pagePosition], such as the middle
   /// of the canvas, for a ring chosen without saying where. If the drawing
@@ -2117,17 +2104,21 @@ final class Editor {
       final right = atoms.map((atom) => atom.position.x).reduce(math.max);
       centre = Point2(right + clearance, centre.y);
     }
-    _placeRing(_molecule, template, RingTarget.space(centre));
+    _placeRing(template, RingTarget.space(centre));
   }
 
+  /// Adds [template] at [target] in one undo step and selects all of it,
+  /// atoms it shares included, as a light selection. A regular ring
+  /// becomes [_placedRing], so its number key can step through its
+  /// variants.
   void _placeRing(
-    Molecule before,
     RingTemplate template,
     RingTarget target, {
     double rotation = 0,
     int doubleBondShift = 0,
   }) {
     final previous = _document;
+    final before = _molecule;
     _molecule = addRing(
       before,
       template,
@@ -2135,16 +2126,48 @@ final class Editor {
       rotation: rotation,
       doubleBondShift: doubleBondShift,
     );
+    final atoms = _placedAtoms(before, _molecule, target);
     _clearHoverIds();
     _recordChangeFrom(previous);
-    _lastRing = _PlacedRing(
-      template,
-      target,
-      before,
-      _molecule,
-      rotation: rotation,
-      doubleBondShift: doubleBondShift,
-    );
+    _selectPlaced((atoms: atoms, texts: const {}, arrows: const {}));
+    final ring = template.conformation != null || atoms.isEmpty
+        ? null
+        : ringAt(_molecule, _centroid(_molecule, atoms));
+    _placedRing = ring == null || ring.length != template.size
+        ? null
+        : (
+            ring: ring,
+            step: template.unsaturated ? 1 : 0,
+            first: template.unsaturated
+                ? _doubleBondsIn(_molecule, ring)
+                : const {},
+          );
+  }
+
+  /// The atoms of a ring [after] gained over [before] at [target]: its new
+  /// atoms and those it bonded to or was placed on.
+  static Set<int> _placedAtoms(
+    Molecule before,
+    Molecule after,
+    RingTarget target,
+  ) => {
+    for (final id in after.atoms.keys)
+      if (!before.atoms.containsKey(id)) id,
+    for (final MapEntry(key: id, value: bond) in after.bonds.entries)
+      if (!before.bonds.containsKey(id)) ...[bond.begin, bond.end],
+    ?target.atomId,
+    if (before.bonds[target.bondId] case final bond?) ...[
+      bond.begin,
+      bond.end,
+    ],
+  };
+
+  static Point2 _centroid(Molecule molecule, Set<int> atomIds) {
+    var sum = const Point2(0, 0);
+    for (final id in atomIds) {
+      sum = sum + molecule.atoms[id]!.position;
+    }
+    return sum * (1 / atomIds.length);
   }
 
   /// Keeps [_hoverPosition], so a key pressed again finds the pointer.
@@ -2169,9 +2192,10 @@ final class Editor {
     _clearHover();
   }
 
-  /// Turns the ring being dragged by [steps] of [ringTurnStep], as
-  /// [turnHeldRing] turns one placed by a key. Returns whether anything
-  /// changed.
+  /// Turns the ring being dragged by [steps] of [ringTurnStep],
+  /// counterclockwise on the page for positive ones. A ring fused onto a
+  /// bond can't turn, so its double bonds move round instead. Returns
+  /// whether anything changed.
   bool turnDraggedRing(int steps) {
     final drag = _ringDrag;
     if (drag == null || steps == 0) return false;
@@ -2184,19 +2208,29 @@ final class Editor {
       if (!drag.template.unsaturated) return false;
       _ringDragShift += steps;
     } else {
+      // Page y points down, so turning counterclockwise there is clockwise
+      // in molfile coordinates.
       _ringDragRotation -= steps * ringTurnStep;
     }
     return true;
   }
 
-  /// Adds the ring being dragged. Returns whether there was one.
+  /// Adds the ring being dragged, selected as a light selection. Returns
+  /// whether there was one.
   bool dropRing() {
     final drag = _ringDrag;
     if (drag == null) return false;
     _ringDrag = null;
-    final before = _document;
-    _molecule = _withDraggedRing(_molecule, drag);
-    _recordChangeFrom(before);
+    _placeRing(
+      drag.template,
+      _ringTargetAt(
+        drag.pagePosition,
+        drag.template,
+        rotation: _ringDragRotation,
+      ),
+      rotation: _ringDragRotation,
+      doubleBondShift: _ringDragShift,
+    );
     startRingDrag();
     return true;
   }
@@ -2340,6 +2374,48 @@ final class Editor {
     _selection = parts.atoms;
     _selectedTexts = parts.texts;
     _selectedArrows = parts.arrows;
+    _lightSelection = false;
+  }
+
+  /// Whether keys that act on the selection or else what's under the
+  /// pointer act on what's under the pointer, as they do over a light
+  /// selection, so a key over one atom of a ring just placed changes only
+  /// that atom.
+  bool get _pointerWinsOverSelection =>
+      _lightSelection &&
+      (_hoveredAtomId != null ||
+          _hoveredBondId != null ||
+          _hoveredChargeAtomId != null ||
+          _hoveredTextId != null ||
+          _hoveredArrowId != null ||
+          _hoveredRing != null);
+
+  /// Clears a light selection, for a key that acts on what's under the
+  /// pointer instead, as drawing on from it would.
+  void _dropLightSelection() {
+    if (_lightSelection) _select(_nothing);
+  }
+
+  /// The ring [_placedRing] while it's still exactly the light selection.
+  List<int>? get _placedRingSelected {
+    final ring = _placedRing?.ring;
+    if (ring == null ||
+        !_lightSelection ||
+        !isRing(_molecule, ring) ||
+        _selectedTexts.isNotEmpty ||
+        _selectedArrows.isNotEmpty) {
+      return null;
+    }
+    final selected = selectedAtomIds;
+    return selected.length == ring.length && selected.containsAll(ring)
+        ? ring
+        : null;
+  }
+
+  /// Selects what a template just placed, as a light selection.
+  void _selectPlaced(_Parts parts) {
+    _select(parts);
+    _lightSelection = true;
   }
 
   static const _Parts _nothing = (atoms: {}, texts: {}, arrows: {});
@@ -2689,10 +2765,17 @@ final class Editor {
 
   /// Deletes the selected atoms with their bonds, and the selected texts and
   /// arrows. Neighbours outside the selection stay, as when deleting a
-  /// single atom. Returns whether anything was selected.
+  /// single atom. A ring just placed is deleted as its popup's trash can
+  /// deletes it, keeping what it shares with other rings. Returns whether
+  /// anything was selected.
   bool deleteSelection() {
     final parts = _selectedParts;
     if (_isEmpty(parts)) return false;
+    if (_placedRingSelected case final ring?) {
+      _select(_nothing);
+      deleteRing(ring);
+      return true;
+    }
     final before = _document;
     for (final id in parts.atoms) {
       _molecule = _molecule.removeAtom(id);
@@ -2881,6 +2964,7 @@ final class Editor {
   /// it out when it's all selected.
   void _toggleSelected(_Item item) {
     final parts = _selectedParts;
+    _lightSelection = false;
     Set<int> toggled(Set<int> selected, Set<int> ids) =>
         selected.containsAll(ids)
         ? selected.difference(ids)
@@ -3726,33 +3810,6 @@ final class Editor {
       : molecule.addBond(Bond(a, b)).$1;
 }
 
-final class _PlacedRing {
-  const _PlacedRing(
-    this.template,
-    this.target,
-    this.before,
-    this.after, {
-    this.rotation = 0,
-    this.doubleBondShift = 0,
-  });
-
-  final RingTemplate template;
-  final RingTarget target;
-  final Molecule before;
-  final Molecule after;
-  final double rotation;
-  final int doubleBondShift;
-
-  _PlacedRing withAfter(Molecule after) => _PlacedRing(
-    template,
-    target,
-    before,
-    after,
-    rotation: rotation,
-    doubleBondShift: doubleBondShift,
-  );
-}
-
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }
 
@@ -3815,6 +3872,7 @@ final class _Gesture {
     this.extending = false,
     this.centre,
     this.dragMoves,
+    this.keepsSelection = false,
     this.selectedWhileDragged = false,
   });
 
@@ -3838,8 +3896,13 @@ final class _Gesture {
   /// What a [_PressKind.rotationHandle] press turns the selection around.
   final Point2? centre;
 
-  /// What a drag from the press moves, as [Editor._dragMovesFrom] finds it.
+  /// What a drag from the press moves, as [Editor._dragMovesFrom] finds it,
+  /// or the light selection the press cleared.
   final _Parts? dragMoves;
+
+  /// Whether [dragMoves] is a light selection, which stays selected once
+  /// it's dropped.
+  final bool keepsSelection;
 
   /// Whether the selection being moved is selected only while it's
   /// dragged, such as a ring dragged from its inside.
