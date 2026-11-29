@@ -140,6 +140,28 @@ void main() {
     expect(read.addText(text).$2, 5);
   });
 
+  test('round-trips groups, leaving them out when there are none', () {
+    final document = Document(
+      texts: {
+        3: TextItem(const [TextRun('Na+')], position: const Point2(0, 0)),
+      },
+      groups: [
+        ItemGroup(atoms: {4, 1}, texts: {3}),
+      ],
+    );
+
+    final read = readChemKovaFile(writeChemKovaFile(document));
+
+    expect(read.groups, hasLength(1));
+    expect(read.groups.single.atoms, {1, 4});
+    expect(read.groups.single.texts, {3});
+    expect(read.groups.single.arrows, isEmpty);
+    expect(
+      (jsonDecode(writeChemKovaFile(Document())) as Map).containsKey('groups'),
+      isFalse,
+    );
+  });
+
   test('round-trips arrows with their kinds and ids', () {
     final document = Document(
       arrows: {

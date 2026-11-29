@@ -12,7 +12,8 @@ import '../molecule.dart';
 ///
 /// Version 2 added bold and perspective bonds, version 3 text objects,
 /// version 4 arrows and version 5 partial bonds, as order 0, and unwedged
-/// hashes, which earlier readers don't know.
+/// hashes, which earlier readers don't know. Groups came without a new
+/// version, as earlier readers ignore them and only lose the grouping.
 const chemKovaFormatVersion = 5;
 
 // The names of Radical, BondStereo, TextScript and ArrowKind values are
@@ -28,8 +29,8 @@ String writeChemKovaFile(Document document) {
 }
 
 /// A document's part of a ChemKova file, for embedding documents in other
-/// JSON documents, such as the app's saved session. Texts and arrows are
-/// left out when there are none.
+/// JSON documents, such as the app's saved session. Texts, arrows and
+/// groups are left out when there are none.
 Map<String, Object?> chemKovaDocumentToJson(Document document) => {
   'molecule': chemKovaMoleculeToJson(document.molecule),
   if (document.texts.isNotEmpty)
@@ -57,6 +58,15 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (arrow.kind != ArrowKind.reaction) 'kind': arrow.kind.name,
           'tail': {'x': arrow.tail.x, 'y': arrow.tail.y},
           'head': {'x': arrow.head.x, 'y': arrow.head.y},
+        },
+    ],
+  if (document.groups.isNotEmpty)
+    'groups': [
+      for (final group in document.groups)
+        {
+          if (group.atoms.isNotEmpty) 'atoms': group.atoms.toList()..sort(),
+          if (group.texts.isNotEmpty) 'texts': group.texts.toList()..sort(),
+          if (group.arrows.isNotEmpty) 'arrows': group.arrows.toList()..sort(),
         },
     ],
 };
@@ -89,6 +99,25 @@ Document chemKovaDocumentFromJson(Object? json) {
     molecule: chemKovaMoleculeFromJson(document['molecule']),
     texts: texts,
     arrows: arrows,
+    groups: [
+      for (final entry
+          in _field<List<Object?>?>(document, 'groups', 'file') ?? const [])
+        _readGroup(_object(entry, 'group')),
+    ],
+  );
+}
+
+ItemGroup _readGroup(Map<String, Object?> group) {
+  Set<int> ids(String key) => {
+    for (final id in _field<List<Object?>?>(group, key, 'group') ?? const [])
+      id is int
+          ? id
+          : throw FormatException('group: "$key" has the wrong type'),
+  };
+  return ItemGroup(
+    atoms: ids('atoms'),
+    texts: ids('texts'),
+    arrows: ids('arrows'),
   );
 }
 

@@ -151,7 +151,6 @@ void main() {
       expectRejected(molfile(atoms: [atomLine('Q')]));
     });
 
-
     test('aromatic and query bond types', () {
       expectRejected(
         molfile(atoms: [atomLine('C'), atomLine('C')], bonds: ['  1  2  4  0']),

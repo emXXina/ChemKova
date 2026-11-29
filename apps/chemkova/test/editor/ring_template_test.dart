@@ -82,10 +82,10 @@ void main() {
         if (bond.order == BondOrder.double) id,
     };
     expect(doubles(rotateDoubleBonds(molecule, ring)!), {1, 3});
-    expect(
-      doubles(rotateDoubleBonds(molecule, ring.reversed.toList())!),
-      {1, 3},
-    );
+    expect(doubles(rotateDoubleBonds(molecule, ring.reversed.toList())!), {
+      1,
+      3,
+    });
   });
 
   test('names the rings', () {
@@ -911,6 +911,27 @@ void main() {
       expect(editor.hasSelection, isFalse);
       editor.undo();
       expect(identical(editor.molecule, before), isTrue);
+    });
+
+    test('dragging from inside a ring moves what is bonded to it too', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin));
+      final corner = editor.molecule.atoms.keys.first;
+      editor
+        ..press(editor.pagePositionOf(corner))
+        ..release(editor.pagePositionOf(corner));
+      final substituent = editor.molecule.atoms.keys.last;
+      final before = editor.molecule.atoms[substituent]!.position;
+      final to = modelToPage(const Point2(20, 3));
+
+      editor
+        ..press(modelToPage(origin))
+        ..move(to)
+        ..release(to);
+
+      final moved = editor.molecule.atoms[substituent]!.position;
+      expect(moved.x - before.x, closeTo(20, 1e-9));
+      expect(moved.y - before.y, closeTo(3, 1e-9));
     });
 
     test('a dragged ring snaps and merges as a dragged selection does', () {

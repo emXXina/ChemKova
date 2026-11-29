@@ -251,9 +251,9 @@ void _writeCtab(
   String symbolOf(int id) =>
       rGroups.containsKey(id) ? 'R#' : _symbol(molecule.atoms[id]!);
   output.writeln(
-      '${_pad(atomIds.length)}${_pad(bondIds.length)}'
-      '  0  0  0  0  0  0  0  0999 V2000',
-    );
+    '${_pad(atomIds.length)}${_pad(bondIds.length)}'
+    '  0  0  0  0  0  0  0  0999 V2000',
+  );
 
   for (final id in atomIds) {
     final atom = molecule.atoms[id]!;

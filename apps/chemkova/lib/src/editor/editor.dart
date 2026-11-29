@@ -221,6 +221,7 @@ final class Editor {
 
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
+    _document = _withLiveGroups(_document);
     _undoStack.add(before);
     _redoStack.clear();
   }
@@ -821,9 +822,7 @@ final class Editor {
     return (
       warnings: warnings,
       anchor: atomId != null ? pagePositionOf(atomId) : pageBelowBond(bondId!),
-      top: atomId != null
-          ? pagePositionOf(atomId).y
-          : pageTopOfBond(bondId!),
+      top: atomId != null ? pagePositionOf(atomId).y : pageTopOfBond(bondId!),
       onAtom: atomId != null,
     );
   }
@@ -1562,17 +1561,12 @@ final class Editor {
       left = [
         for (final definition in definitions)
           textBounds(
-            renderText(
-              definition.textId,
-              _document.texts[definition.textId]!,
-            ),
+            renderText(definition.textId, _document.texts[definition.textId]!),
             spanWidth,
           ).$1.x,
       ].reduce(math.min);
       line =
-          legendBox.bottomRight.y +
-          _betweenDefinitions +
-          AcsStyle.fontSize / 2;
+          legendBox.bottomRight.y + _betweenDefinitions + AcsStyle.fontSize / 2;
     }
     final (withText, _) = _document.addText(
       TextItem([
@@ -1754,25 +1748,56 @@ final class Editor {
       arrowEnd: item.arrowEnd,
       clearedSelection: clearedSelection,
       extending: extending,
-      // With Shift, a drag from a bond does nothing, and one from inside
-      // a ring selects, as from empty space.
-      dragMoves: extending
-          ? null
-          : bondId != null
-          ? {_molecule.bonds[bondId]!.begin, _molecule.bonds[bondId]!.end}
-          : item.isNothing
-          ? ringAt(_molecule, position)?.toSet()
-          : null,
+      dragMoves: extending ? null : _dragMovesFrom(item, position),
     );
+  }
+
+  /// What a drag from [item] moves as one: the whole structure of a bond
+  /// or of the ring whose inside is at [position], with every group it's
+  /// in, or a text or an arrow's body with its group. Null for a text or
+  /// arrow outside groups, which moves alone, and for everything else.
+  /// With Shift, a drag from a bond does nothing, and one from inside a
+  /// ring selects, as from empty space.
+  _Parts? _dragMovesFrom(_Item item, Point2 position) {
+    final atomId = switch (item) {
+      _Item(:final bondId?) => _molecule.bonds[bondId]!.begin,
+      _ when item.isNothing => ringAt(_molecule, position)?.first,
+      _ => null,
+    };
+    if (atomId != null) {
+      return _withGroups(_document, (
+        atoms: {atomId},
+        texts: const {},
+        arrows: const {},
+      ));
+    }
+    final _Parts? alone = switch (item) {
+      _Item(:final textId?) => (atoms: {}, texts: {textId}, arrows: {}),
+      _Item(:final arrowId?, arrowEnd: null) => (
+        atoms: {},
+        texts: {},
+        arrows: {arrowId},
+      ),
+      _ => null,
+    };
+    if (alone == null) return null;
+    final grouped = _withGroups(_document, alone);
+    return _itemCount(_document, grouped) > 1 ? grouped : null;
   }
 
   /// Starts moving [atomIds] from [pagePosition] as a selection that lasts
   /// only while they're dragged, so they snap and merge as it does: for an
-  /// atom picked up by holding it, or dragged by the handle in its popup.
-  void startMoving(Set<int> atomIds, Point2 pagePosition) {
+  /// atom, a bond or a ring picked up by holding it.
+  void startMoving(Set<int> atomIds, Point2 pagePosition) => _startMoving((
+    atoms: atomIds,
+    texts: const {},
+    arrows: const {},
+  ), pagePosition);
+
+  void _startMoving(_Parts parts, Point2 pagePosition) {
     _clearHover();
     _ringKeyHeld = false;
-    _select((atoms: atomIds, texts: const {}, arrows: const {}));
+    _select(parts);
     _gesture = _Gesture(
       pageToModel(pagePosition),
       null,
@@ -1791,9 +1816,9 @@ final class Editor {
         position.distanceTo(gesture.pressedAt) < _dragThreshold) {
       return;
     }
-    if (gesture.dragMoves case final atomIds?
+    if (gesture.dragMoves case final parts?
         when gesture.kind == _PressKind.item) {
-      startMoving(atomIds, modelToPage(gesture.pressedAt));
+      _startMoving(parts, modelToPage(gesture.pressedAt));
       _gesture!
         ..lastPosition = pagePosition
         ..current = position;
@@ -2319,6 +2344,190 @@ final class Editor {
 
   static const _Parts _nothing = (atoms: {}, texts: {}, arrows: {});
 
+  /// The atoms connected to [atomId] by bonds, partial ones included, as a
+  /// transition state or hydrogen-bonded pair is drawn as one structure.
+  static Set<int> _structureOf(Molecule molecule, int atomId) {
+    final found = {atomId};
+    final pending = [atomId];
+    while (pending.isNotEmpty) {
+      final current = pending.removeLast();
+      for (final bondId in molecule.bondIdsOf(current)) {
+        final neighbour = molecule.bonds[bondId]!.otherAtom(current);
+        if (found.add(neighbour)) pending.add(neighbour);
+      }
+    }
+    return found;
+  }
+
+  /// [atoms] with the rest of their structures.
+  static Set<int> _wholeStructures(Molecule molecule, Iterable<int> atoms) {
+    final found = <int>{};
+    for (final id in atoms) {
+      if (molecule.atoms.containsKey(id) && !found.contains(id)) {
+        found.addAll(_structureOf(molecule, id));
+      }
+    }
+    return found;
+  }
+
+  /// How many items [parts] holds: structures, texts and arrows.
+  static int _itemCount(Document document, _Parts parts) {
+    final seen = <int>{};
+    var structures = 0;
+    for (final id in parts.atoms) {
+      if (seen.contains(id)) continue;
+      seen.addAll(_structureOf(document.molecule, id));
+      structures++;
+    }
+    return structures + parts.texts.length + parts.arrows.length;
+  }
+
+  /// What [group] holds in [document]: the whole structures of its atoms
+  /// still drawn, and its texts and arrows still there.
+  static _Parts _membersOf(Document document, ItemGroup group) => (
+    atoms: _wholeStructures(document.molecule, group.atoms),
+    texts: {
+      for (final id in group.texts)
+        if (document.texts.containsKey(id)) id,
+    },
+    arrows: {
+      for (final id in group.arrows)
+        if (document.arrows.containsKey(id)) id,
+    },
+  );
+
+  static bool _overlap(_Parts a, _Parts b) =>
+      a.atoms.any(b.atoms.contains) ||
+      a.texts.any(b.texts.contains) ||
+      a.arrows.any(b.arrows.contains);
+
+  /// The groups of [document] that [parts] has a share in.
+  static List<ItemGroup> _groupsTouching(Document document, _Parts parts) {
+    final whole = (
+      atoms: _wholeStructures(document.molecule, parts.atoms),
+      texts: parts.texts,
+      arrows: parts.arrows,
+    );
+    return [
+      for (final group in document.groups)
+        if (_overlap(_membersOf(document, group), whole)) group,
+    ];
+  }
+
+  /// [parts] with the whole structures of its atoms, and every group they
+  /// share in, whole too, and the groups those share in, and so on.
+  static _Parts _withGroups(Document document, _Parts parts) {
+    var atoms = _wholeStructures(document.molecule, parts.atoms);
+    final texts = {...parts.texts};
+    final arrows = {...parts.arrows};
+    final pending = [...document.groups];
+    var added = true;
+    while (added) {
+      added = false;
+      for (final group in [...pending]) {
+        final members = _membersOf(document, group);
+        if (!_overlap(members, (atoms: atoms, texts: texts, arrows: arrows))) {
+          continue;
+        }
+        pending.remove(group);
+        atoms = {...atoms, ...members.atoms};
+        texts.addAll(members.texts);
+        arrows.addAll(members.arrows);
+        added = true;
+      }
+    }
+    return (atoms: atoms, texts: texts, arrows: arrows);
+  }
+
+  /// [document] without ids of deleted items in its groups, so an atom that
+  /// gets a deleted one's id doesn't join its group, and without groups left
+  /// with fewer than two items. The document itself when that's all of them.
+  static Document _withLiveGroups(Document document) {
+    if (document.groups.isEmpty) return document;
+    var changed = false;
+    final live = <ItemGroup>[];
+    for (final group in document.groups) {
+      final members = _membersOf(document, group);
+      if (_itemCount(document, members) < 2) {
+        changed = true;
+        continue;
+      }
+      final atoms = {
+        for (final id in group.atoms)
+          if (document.molecule.atoms.containsKey(id)) id,
+      };
+      if (atoms.length == group.atoms.length &&
+          members.texts.length == group.texts.length &&
+          members.arrows.length == group.arrows.length) {
+        live.add(group);
+        continue;
+      }
+      changed = true;
+      live.add(
+        ItemGroup(atoms: atoms, texts: members.texts, arrows: members.arrows),
+      );
+    }
+    return changed ? document.withGroups(live) : document;
+  }
+
+  /// Whether Group would join something: the selection holds two items or
+  /// more, counting a structure partly selected as a whole, and a group as
+  /// one item, and isn't just one group already.
+  bool get canGroupSelection {
+    if (_gesture != null || !hasSelection) return false;
+    final grouped = _withGroups(_document, _selectedParts);
+    return _itemCount(_document, grouped) - _groupedItemsSaved(grouped) > 1;
+  }
+
+  /// How many fewer items [parts] counts as with its groups as one each.
+  int _groupedItemsSaved(_Parts parts) => [
+    for (final group in _groupsTouching(_document, parts))
+      _itemCount(_document, _membersOf(_document, group)) - 1,
+  ].fold(0, (sum, saved) => sum + saved);
+
+  /// Joins the selection's items, with the whole structures of its atoms and
+  /// the groups they're in, into one group, which then moves as one item, in
+  /// one undo step. Selects all of it. Returns whether it grouped.
+  bool groupSelection() {
+    if (!canGroupSelection) return false;
+    final selected = _selectedParts;
+    final grouped = _withGroups(_document, selected);
+    final before = _document;
+    final merged = _groupsTouching(_document, grouped).toSet();
+    _document = _document.withGroups([
+      for (final group in _document.groups)
+        if (!merged.contains(group)) group,
+      ItemGroup(
+        atoms: grouped.atoms,
+        texts: grouped.texts,
+        arrows: grouped.arrows,
+      ),
+    ]);
+    _select(grouped);
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// Whether the selection has a share in a group.
+  bool get canUngroupSelection =>
+      _gesture == null &&
+      hasSelection &&
+      _groupsTouching(_document, _selectedParts).isNotEmpty;
+
+  /// Splits every group the selection has a share in into its items again,
+  /// in one undo step. Returns whether it ungrouped.
+  bool ungroupSelection() {
+    if (!canUngroupSelection) return false;
+    final split = _groupsTouching(_document, _selectedParts).toSet();
+    final before = _document;
+    _document = _document.withGroups([
+      for (final group in _document.groups)
+        if (!split.contains(group)) group,
+    ]);
+    _recordChangeFrom(before);
+    return true;
+  }
+
   /// The selected atoms with the bonds between them, and the selected texts
   /// and arrows, for copying, or null when nothing is selected. Bonds keep
   /// their order, so the copy's crossings keep which bond is in front.
@@ -2326,16 +2535,27 @@ final class Editor {
     final parts = _selectedParts;
     if (_isEmpty(parts)) return null;
     final ids = parts.atoms;
-    return Document(
-      molecule: Molecule(
-        atoms: {for (final id in ids) id: _molecule.atoms[id]!},
-        bonds: {
-          for (final MapEntry(key: id, value: bond) in _molecule.bonds.entries)
-            if (ids.contains(bond.begin) && ids.contains(bond.end)) id: bond,
-        },
+    return _withLiveGroups(
+      Document(
+        molecule: Molecule(
+          atoms: {for (final id in ids) id: _molecule.atoms[id]!},
+          bonds: {
+            for (final MapEntry(key: id, value: bond)
+                in _molecule.bonds.entries)
+              if (ids.contains(bond.begin) && ids.contains(bond.end)) id: bond,
+          },
+        ),
+        texts: {for (final id in parts.texts) id: _document.texts[id]!},
+        arrows: {for (final id in parts.arrows) id: _document.arrows[id]!},
+        groups: [
+          for (final group in _document.groups)
+            ItemGroup(
+              atoms: group.atoms.where(ids.contains).toSet(),
+              texts: group.texts.where(parts.texts.contains).toSet(),
+              arrows: group.arrows.where(parts.arrows.contains).toSet(),
+            ),
+        ],
       ),
-      texts: {for (final id in parts.texts) id: _document.texts[id]!},
-      arrows: {for (final id in parts.arrows) id: _document.arrows[id]!},
     );
   }
 
@@ -2416,22 +2636,37 @@ final class Editor {
       );
     }
     var document = _document.withMolecule(molecule);
-    final textIds = <int>{};
-    for (final text in part.texts.values) {
+    final textIds = <int, int>{};
+    for (final MapEntry(key: id, value: text) in part.texts.entries) {
       final int newId;
       (document, newId) = document.addText(text.movedTo(text.position + delta));
-      textIds.add(newId);
+      textIds[id] = newId;
     }
-    final arrowIds = <int>{};
-    for (final arrow in part.arrows.values) {
+    final arrowIds = <int, int>{};
+    for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
       final int newId;
       (document, newId) = document.addArrow(
         arrow.copyWith(tail: arrow.tail + delta, head: arrow.head + delta),
       );
-      arrowIds.add(newId);
+      arrowIds[id] = newId;
     }
-    _document = document;
-    _select((atoms: ids.values.toSet(), texts: textIds, arrows: arrowIds));
+    Set<int> mapped(Set<int> old, Map<int, int> newIds) => {
+      for (final id in old) ?newIds[id],
+    };
+    _document = document.withGroups([
+      ...document.groups,
+      for (final group in part.groups)
+        ItemGroup(
+          atoms: mapped(group.atoms, ids),
+          texts: mapped(group.texts, textIds),
+          arrows: mapped(group.arrows, arrowIds),
+        ),
+    ]);
+    _select((
+      atoms: ids.values.toSet(),
+      texts: textIds.values.toSet(),
+      arrows: arrowIds.values.toSet(),
+    ));
     _clearHoverIds();
     _recordChangeFrom(before);
     return true;
@@ -3603,9 +3838,8 @@ final class _Gesture {
   /// What a [_PressKind.rotationHandle] press turns the selection around.
   final Point2? centre;
 
-  /// The atoms a drag from the press moves: a pressed bond's, or those of
-  /// the ring whose inside was pressed.
-  final Set<int>? dragMoves;
+  /// What a drag from the press moves, as [Editor._dragMovesFrom] finds it.
+  final _Parts? dragMoves;
 
   /// Whether the selection being moved is selected only while it's
   /// dragged, such as a ring dragged from its inside.

@@ -1241,18 +1241,22 @@ void main() {
       return editor;
     }
 
-    test('dragging a bond moves its atoms in one undo step', () {
+    test('dragging a bond moves its whole structure in one undo step', () {
       final editor = chain();
+      click(editor, const Point2(20, 0));
       final before = editor.molecule;
       final middle = pageToModel(editor.pageMidpointOf(0));
       const offset = Point2(0, -5);
 
       drag(editor, middle, middle + offset);
 
-      for (final id in [0, 1]) {
-        expectPoint(positionOf(editor, id), before.atoms[id]!.position + offset);
+      for (final id in [0, 1, 2]) {
+        expectPoint(
+          positionOf(editor, id),
+          before.atoms[id]!.position + offset,
+        );
       }
-      expectPoint(positionOf(editor, 2), before.atoms[2]!.position);
+      expectPoint(positionOf(editor, 3), before.atoms[3]!.position);
       expect(editor.molecule.bonds, hasLength(2));
       expect(editor.hasSelection, isFalse);
       editor.undo();
@@ -1309,6 +1313,123 @@ void main() {
       editor.pageMidpointOf(0),
       modelToPage(const Point2(modelBondLength / 2, 0)),
     );
+  });
+
+  group('groups', () {
+    /// Ethane, atoms 0 and 1 with bond 0, and a lone carbon, atom 2, below.
+    Editor ethaneAndMethane() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, const Point2(0, -6));
+      return editor;
+    }
+
+    Point2 bondMiddle(Editor editor) => pageToModel(editor.pageMidpointOf(0));
+
+    test('Group joins two structures, which then move as one', () {
+      final editor = ethaneAndMethane()..selectAll();
+      expect(editor.canGroupSelection, isTrue);
+      expect(editor.canUngroupSelection, isFalse);
+      final before = editor.molecule;
+
+      expect(editor.groupSelection(), isTrue);
+      expect(editor.document.groups, hasLength(1));
+      expect(editor.canGroupSelection, isFalse);
+      expect(editor.canUngroupSelection, isTrue);
+
+      editor.clearSelection();
+      const offset = Point2(4, 1);
+      drag(editor, bondMiddle(editor), bondMiddle(editor) + offset);
+      for (final id in [0, 1, 2]) {
+        expectPoint(
+          positionOf(editor, id),
+          before.atoms[id]!.position + offset,
+        );
+      }
+      expect(editor.hasSelection, isFalse);
+    });
+
+    test('a structure partly selected is one item, so Group does not show', () {
+      final editor = ethaneAndMethane();
+      drag(editor, const Point2(-1, -1), const Point2(0.5, 0.5));
+      expect(editor.selectedAtomIds, {0});
+      expect(editor.canGroupSelection, isFalse);
+    });
+
+    test('Group takes the whole structures of partly selected atoms', () {
+      final editor = ethaneAndMethane();
+      drag(editor, const Point2(-1, -7), const Point2(0.5, 0.5));
+      expect(editor.selectedAtomIds, {0, 2});
+      editor.groupSelection();
+      expect(editor.selectedAtomIds, {0, 1, 2});
+    });
+
+    test('Ungroup lets them move one by one again, in one undo step', () {
+      final editor = ethaneAndMethane()
+        ..selectAll()
+        ..groupSelection();
+      final grouped = editor.document;
+
+      expect(editor.ungroupSelection(), isTrue);
+      expect(editor.document.groups, isEmpty);
+      editor.clearSelection();
+      final before = positionOf(editor, 2);
+      drag(editor, bondMiddle(editor), bondMiddle(editor) + const Point2(4, 1));
+      expectPoint(positionOf(editor, 2), before);
+
+      editor
+        ..undo()
+        ..undo();
+      expect(editor.document, same(grouped));
+    });
+
+    test('a group left with one item is dropped', () {
+      final editor = ethaneAndMethane()
+        ..selectAll()
+        ..groupSelection()
+        ..clearSelection();
+      drag(editor, const Point2(-1, -7), const Point2(1, -5));
+      editor.deleteSelection();
+
+      expect(editor.document.groups, isEmpty);
+    });
+
+    test('dragging a grouped arrow moves the structure with it', () {
+      final editor = ethaneAndMethane();
+      editor.addArrow(
+        ArrowKind.reaction,
+        at: modelToPage(const Point2(8, 0)),
+      );
+      editor
+        ..selectAll()
+        ..groupSelection()
+        ..clearSelection();
+      final arrow = editor.document.arrows.values.single;
+      final middle = (arrow.tail + arrow.head) * 0.5;
+      final before = positionOf(editor, 0);
+
+      drag(editor, middle, middle + const Point2(0, 3));
+
+      expectPoint(positionOf(editor, 0), before + const Point2(0, 3));
+    });
+
+    test('a copy of a group pastes as a group of its own', () {
+      final editor = ethaneAndMethane()
+        ..visiblePage = (
+          topLeft: const Point2(0, 0),
+          bottomRight: const Point2(400, 300),
+        )
+        ..selectAll()
+        ..groupSelection();
+      final part = editor.selectedPart!;
+      editor.hover(const Point2(300, 200));
+
+      editor.paste(part);
+
+      expect(editor.document.groups, hasLength(2));
+      expect(editor.document.groups.last.atoms, editor.selectedAtomIds);
+    });
   });
 
   group('copy and paste', () {

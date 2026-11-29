@@ -117,14 +117,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _activePointer;
   int? _activeDevice;
 
-  /// Opens a popup when a press is held, or picks up a held atom.
+  /// Opens a popup when a press is held, or picks up a held atom, bond or
+  /// ring.
   Timer? _longPress;
 
-  /// The atom holding picked up, with where the press was, until the
-  /// pointer moves it or lets go: it's shown selected under the move
-  /// pointer, a drag moves it, and letting go without moving opens its
-  /// label, as holding other things opens their popups.
-  ({int atomId, Offset from, PointerDeviceKind kind})? _heldAtom;
+  /// What holding picked up, an atom, a bond with its atoms or a ring, with
+  /// where the press was, until the pointer moves it or lets go: it's shown
+  /// selected under the move pointer, a drag moves it alone, and letting go
+  /// without moving opens its label or popup, as holding texts and arrows
+  /// opens theirs. Bonds to atoms outside it stretch.
+  ({Offset from, PointerDeviceKind kind, VoidCallback onLetGo})? _held;
 
   /// The last click, while a second one would still make it a double click.
   _Click? _lastClick;
@@ -386,18 +388,25 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _startEditingText(textId);
         } else if (arrowId != null) {
           _startEditingArrow(arrowId);
-        } else if (atomId != null) {
-          _heldAtom = (
-            atomId: atomId,
+        } else {
+          final (atomIds, onLetGo) = switch ((atomId, bondId)) {
+            (final atomId?, _) => ({atomId}, () => _startEditing(atomId)),
+            (_, final bondId?) => (
+              {
+                _editor.molecule.bonds[bondId]!.begin,
+                _editor.molecule.bonds[bondId]!.end,
+              },
+              () => _startEditingBond(bondId),
+            ),
+            _ => (ring!.toSet(), () => _startEditingRing(ring)),
+          };
+          _held = (
             from: event.localPosition,
             kind: event.kind,
+            onLetGo: onLetGo,
           );
-          _editor.startMoving({atomId}, _toPage(event.localPosition));
+          _editor.startMoving(atomIds, _toPage(event.localPosition));
           widget.onChanged();
-        } else if (bondId != null) {
-          _startEditingBond(bondId);
-        } else {
-          _startEditingRing(ring!);
         }
       });
     }
@@ -460,12 +469,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (event.pointer != _activePointer) return;
     _readModifiers();
-    if (_heldAtom case (atomId: _, :final from, :final kind)?) {
-      // A held atom stays put until the pointer clearly moves on.
+    if (_held case (:final from, :final kind, onLetGo: _)?) {
+      // What's held stays put until the pointer clearly moves on.
       if ((event.localPosition - from).distance <= computePanSlop(kind, null)) {
         return;
       }
-      _heldAtom = null;
+      _held = null;
     }
     _editor.move(_toPage(event.localPosition));
     widget.onChanged();
@@ -479,10 +488,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _longPress?.cancel();
-    if (_heldAtom case (:final atomId, from: _, kind: _)?) {
-      _heldAtom = null;
+    if (_held case (from: _, kind: _, :final onLetGo)?) {
+      _held = null;
       _editor.cancel();
-      _startEditing(atomId);
+      onLetGo();
       return;
     }
     final before = _editor.document;
@@ -606,7 +615,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (event.pointer != _activePointer) return;
     _activePointer = null;
-    _heldAtom = null;
+    _held = null;
     _longPress?.cancel();
     _editor.cancel();
     widget.onChanged();
@@ -884,6 +893,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _reflectSelection() {
     _editor.reflectSelection();
+    widget.onChanged();
+  }
+
+  void _groupSelection() {
+    _editor.groupSelection();
+    widget.onChanged();
+  }
+
+  void _ungroupSelection() {
+    _editor.ungroupSelection();
     widget.onChanged();
   }
 
@@ -1168,58 +1187,59 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         icon: Icon(icon),
       );
 
-  /// Below the selection, so it can be copied, cut, mirrored and deleted
-  /// without a keyboard. The rotation handle is above it. Mirror shows only
-  /// for selections with atoms or arrows, as texts stay readable.
-  Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) =>
-      _actionBar(
-        _toScreen(
-          Point2(
-            (bounds.topLeft.x + bounds.bottomRight.x) / 2,
-            bounds.bottomRight.y,
+  /// Below the selection, so it can be copied, cut, grouped, mirrored and
+  /// deleted without a keyboard. The rotation handle is above it. Group
+  /// shows for two items or more, Ungroup for a selection in a group, and
+  /// Mirror only for selections with atoms or arrows, as texts stay
+  /// readable.
+  Widget _selectionActions(
+    ({Point2 topLeft, Point2 bottomRight}) bounds,
+  ) => _actionBar(
+    _toScreen(
+      Point2(
+        (bounds.topLeft.x + bounds.bottomRight.x) / 2,
+        bounds.bottomRight.y,
+      ),
+    ),
+    _popupGap(HighlightLayout.bandWidth / 2),
+    [
+      _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
+      _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
+      if (_editor.canGroupSelection) _action('Group', _groupSelection),
+      if (_editor.canUngroupSelection) _action('Ungroup', _ungroupSelection),
+      // ⟵|⟶, a mirror with an arrow out to either side, says it better
+      // than a word, so it's an exception like the trash can.
+      if (_editor.canReflectSelection)
+        _pictureAction(
+          const CustomPaint(
+            size: Size.square(20),
+            painter: _MirrorIconPainter(),
           ),
+          'Mirror',
+          _reflectSelection,
         ),
-        _popupGap(HighlightLayout.bandWidth / 2),
-        [
-          _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
-          _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
-          // ⟵|⟶, a mirror with an arrow out to either side, says it better
-          // than a word, so it's an exception like the trash can.
-          if (_editor.canReflectSelection)
-            _pictureAction(
-              const CustomPaint(
-                size: Size.square(20),
-                painter: _MirrorIconPainter(),
-              ),
-              'Mirror',
-              _reflectSelection,
-            ),
-          _deleteAction(_deleteSelection),
-        ],
-        top: bounds.topLeft.y,
-      );
+      _deleteAction(_deleteSelection),
+    ],
+    top: bounds.topLeft.y,
+  );
 
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
   /// clipboard holds no drawing, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
   /// shortcut.
-  Widget _pasteActions(Point2 position) => _actionBar(
-    _toScreen(position),
-    _popupGap(0),
-    [
-      _action(
-        'Paste',
-        _canPaste ? () => _pasteHere(position) : null,
-        shortcut: 'Ctrl+V',
-      ),
-      _action('Text', () {
-        _stopEditing();
-        _startEditingText(null, position);
-      }, shortcut: 'T'),
-    ],
-    takesFocus: true,
-  );
+  Widget _pasteActions(Point2 position) =>
+      _actionBar(_toScreen(position), _popupGap(0), [
+        _action(
+          'Paste',
+          _canPaste ? () => _pasteHere(position) : null,
+          shortcut: 'Ctrl+V',
+        ),
+        _action('Text', () {
+          _stopEditing();
+          _startEditingText(null, position);
+        }, shortcut: 'T'),
+      ], takesFocus: true);
 
   /// Below the text being typed. Its buttons belong with the field, so
   /// clicking them doesn't count as clicking away, and each shows whether
@@ -1415,11 +1435,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             (-1, 'Charge −', '−'),
           ])
             inField(
-              _action(
-                name,
-                () => _changeCharge(atomId, change),
-                shortcut: key,
-              ),
+              _action(name, () => _changeCharge(atomId, change), shortcut: key),
             ),
         inField(_deleteAction(() => _deleteAtom(atomId))),
       ],

@@ -164,7 +164,7 @@ A pure Dart package with no Flutter dependency.
 - A `Document` (`lib/src/document.dart`) is what's drawn: the molecule, the texts and the arrows. It's immutable like `Molecule`, so the editor's undo history keeps documents. `withMolecule` returns the document itself for its own molecule, so edits that change nothing keep it identical, which unsaved-changes checks rely on.
 - `.chemkova` is ChemKova's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout).
 - Readers must keep accepting every earlier version; the test with a fixed version 1 file guards that.
-- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes. Texts and arrows are written beside the molecule and left out when there are none.
+- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes. Texts, arrows and groups are written beside the molecule and left out when there are none; groups came without a new version.
 - The session file embeds documents in the same JSON (`chemKovaDocumentToJson`), so its version goes up whenever theirs does. Sessions before version 3 hold bare molecules.
 - Molfiles, and CDXML later, are for exchange with other programs.
 
@@ -179,7 +179,7 @@ A pure Dart package with no Flutter dependency.
 
 Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The core has no ring perception yet.
 
-Next comes the rest of alignment, planned step by step in `ROADMAP.md`: moving a structure as one item and Group, then smart guides, Align and Distribute, captions, compound numbers and reaction cycles.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: smart guides, Align and Distribute, captions, compound numbers and reaction cycles.
 
 ---
 
@@ -193,8 +193,8 @@ Each section describes one feature, with the code that implements it in brackets
 - Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw.
 - Click a bond to cycle its order.
 - **Moving atoms and bonds:** a drag starting on an atom draws a bond, so atoms move in other ways, each moving them as a selection that lasts only while they're dragged (`Editor.startMoving`, `_Gesture.dragMoves`, `selectedWhileDragged`), so they snap and merge as a dragged selection does (see "Moving"), without a rotation handle or Mirror, as those would be gone before they could be used:
-  - dragging a bond moves it with both its atoms, with the move cursor over bonds; a click still cycles its order;
-  - holding an atom picks it up (`DrawingCanvasState._heldAtom`): once the hold time passes, it's shown selected, with the move pointer, and dragging on moves it, once the pointer has moved by more than the usual slop. Letting go without moving opens its label, as holding other things opens their popups, and leaves it unselected. It's the long press that picks things up on phones, so it works with touch;
+  - dragging a bond moves its whole structure, every atom connected to it by bonds, partial ones included, with the groups it's in (see "Groups of items"), with the move cursor over bonds; a click still cycles its order;
+  - holding an atom, a bond or a ring's inside picks up just that (`DrawingCanvasState._held`), a bond with its two atoms, so bonds to atoms outside it stretch: once the hold time passes, it's shown selected, with the move pointer, and dragging on moves it, once the pointer has moved by more than the usual slop. Letting go without moving opens the atom's label or the bond's or ring's popup, as holding texts and arrows opens theirs, and leaves it unselected. It's the long press that picks things up on phones, so it works with touch;
   - selecting it first, with a rectangle or Shift+click, and dragging it.
 
   A green four-arrow move handle above an open label, and above bond and ring popups, was tried and dropped: it crowded the popups, and holding is the gesture people expect.
@@ -208,8 +208,8 @@ Each section describes one feature, with the code that implements it in brackets
 
 - The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
 - Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
-- **Atom:** holding it and letting go, or double-clicking it, opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
-- **Bond:** holding or double-clicking it opens its popup, one row of pictures, each the bond it makes drawn by the renderer (`BondPicture` in `lib/src/ui/bond_picture.dart`), with tooltips that name them, say what they're for, mentioning stereochemistry for the stereo bonds and its absence for the depth-only ones, and what choosing the selected one again does, in groups set apart by thin lines:
+- **Atom:** holding it and letting go without moving, or double-clicking it, opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
+- **Bond:** holding it and letting go without moving, or double-clicking it, opens its popup, one row of pictures, each the bond it makes drawn by the renderer (`BondPicture` in `lib/src/ui/bond_picture.dart`), with tooltips that name them, say what they're for, mentioning stereochemistry for the stereo bonds and its absence for the depth-only ones, and what choosing the selected one again does, in groups set apart by thin lines:
   - single, double, triple and the dashed partial bond;
   - wedge, hash and wavy, which carry stereo;
   - the unwedged hash on its own, which carries stereo outside rings and shows depth in them;
@@ -502,9 +502,16 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 - Charges dragged by hand and double bonds' second lines (`Bond.doubleBondSide`, for bonds with both atoms selected) are mirrored with it. Texts stay readable, so only their places move; arrows point the other way.
 - Like the rotation handle, it shows only for selections with atoms or arrows (`Editor.canReflectSelection`), and not while the selection is being dragged or turned.
 
+### Groups of items
+
+- An item is a connected structure, a text or an arrow. **Group** in the selection's popup joins the items the selection has a share in, a partly selected structure as a whole, into one group, such as an ion pair (`Editor.groupSelection`), and selects all of it. It shows for two items or more, a group counting as one, and merges groups it takes in. **Ungroup** shows while the selection has a share in a group and splits it again. Each is one undo step.
+- Dragging a bond, a ring's inside, a text or an arrow's body moves its whole group (`Editor._dragMovesFrom`, `_withGroups`), shown selected while it's dragged. Holding an atom, a bond or a ring still picks up only that, and an arrow's ends still stretch it.
+- `ItemGroup` in the core's `Document` holds atom, text and arrow ids. A structure belongs when any of its atoms is in it, so atoms drawn onto it later belong too. Each change drops ids of deleted items and groups left with fewer than two items (`Editor._withLiveGroups`), so an atom given a deleted one's id joins nothing.
+- `.chemkova` files save them as `groups` without a new version, as older readers ignore them and only lose the grouping. Copy and paste keep groups among what's copied.
+
 ### Copy, cut, paste and delete
 
-- The selection's popup below it holds Copy, Cut, Mirror (see "Reflecting") and the trash can, so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
+- The selection's popup below it holds Copy, Cut, Group and Ungroup (see "Groups of items"), Mirror (see "Reflecting") and the trash can, so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
 - Copying puts the selection on the clipboard through the runner's `copyImage` (`lib/src/ui/clipboard_image.dart`; `windows/runner/clipboard_image.cpp`, `linux/runner/clipboard_channel.cc`):
   - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format which only ChemKova reads, so Word and PowerPoint paste the picture instead: "ChemKova Drawing" on Windows, `application/x-chemkova-drawing` on Linux;
   - the pictures of Copy image: the EMF, PNG and bitmap on Windows, the SVG and PNG on Linux.
@@ -561,8 +568,8 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 
 ### The ring's popup
 
-- Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`). Clicking, double-clicking, holding or right-clicking there opens the ring's popup instead of placing an atom.
-- Dragging from there moves the ring, with the move cursor over it: its atoms are selected while it's dragged and moved as a selection is (see "Moving"), so it snaps, merges and turns with the wheel the same way, and bonds to atoms outside it stretch. Dropping it, or Esc, leaves nothing selected, and it shows no rotation handle or Mirror meanwhile (see "Moving atoms and bonds"). With Shift, a drag from inside a ring selects instead, as from empty space.
+- Hovering inside a ring, away from its atoms and bonds, highlights its inside (`RingHighlightOp`). Clicking, double-clicking, right-clicking or holding there and letting go without moving opens the ring's popup instead of placing an atom. Holding there and dragging moves only the ring (see "Moving atoms and bonds").
+- Dragging from there moves the ring's whole structure, as dragging a bond does, with the move cursor over it: its atoms are selected while it's dragged and moved as a selection is (see "Moving"), so it snaps, merges and turns with the wheel the same way. Dropping it, or Esc, leaves nothing selected, and it shows no rotation handle or Mirror meanwhile (see "Moving atoms and bonds"). With Shift, a drag from inside a ring selects instead, as from empty space.
 - `ringAt` in `ring_template.dart` finds the smallest ring around a point, from the shortest ring through each bond, as the core has no ring perception yet.
 - The popup is laid out like the bond's, one row of pictures of a ring of its size, drawn as the Templates panel draws them (`RingPicture`, up to eight atoms, which stands for larger rings too), with tooltips naming them, in groups set apart by thin lines. It always has the same pictures, so they don't jump, and greys out what doesn't apply, dimming the picture as a text button would be:
   - Saturated and Unsaturated, with what the ring is marked, neither for a partly unsaturated one such as cyclohexene, and Unsaturated greyed out where no double bond fits (`Editor.canUnsaturateRing`);

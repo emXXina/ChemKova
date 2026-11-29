@@ -67,6 +67,23 @@ final class Arrow {
       Arrow(tail ?? this.tail, head ?? this.head, kind: kind ?? this.kind);
 }
 
+/// Items joined to move and align as one, such as an ion pair. A structure
+/// belongs to it when any of its atoms is in [atoms], so atoms added to the
+/// structure later belong too, and ids of items since deleted are ignored.
+final class ItemGroup {
+  ItemGroup({
+    Set<int> atoms = const {},
+    Set<int> texts = const {},
+    Set<int> arrows = const {},
+  }) : atoms = Set.unmodifiable(atoms),
+       texts = Set.unmodifiable(texts),
+       arrows = Set.unmodifiable(arrows);
+
+  final Set<int> atoms;
+  final Set<int> texts;
+  final Set<int> arrows;
+}
+
 /// Everything drawn: the structures, the text around them and the arrows
 /// between them. Immutable like [Molecule], and text and arrow ids are never
 /// reused within an edit history either.
@@ -75,16 +92,19 @@ final class Document {
     Molecule? molecule,
     Map<int, TextItem> texts = const {},
     Map<int, Arrow> arrows = const {},
-  }) : this._(molecule ?? Molecule(), texts, arrows, null, null);
+    List<ItemGroup> groups = const [],
+  }) : this._(molecule ?? Molecule(), texts, arrows, groups, null, null);
 
   Document._(
     this.molecule,
     Map<int, TextItem> texts,
     Map<int, Arrow> arrows,
+    List<ItemGroup> groups,
     int? nextTextId,
     int? nextArrowId,
   ) : texts = Map.unmodifiable(texts),
       arrows = Map.unmodifiable(arrows),
+      groups = List.unmodifiable(groups),
       _nextTextId = nextTextId ?? _nextId(texts.keys),
       _nextArrowId = nextArrowId ?? _nextId(arrows.keys);
 
@@ -94,6 +114,7 @@ final class Document {
   final Molecule molecule;
   final Map<int, TextItem> texts;
   final Map<int, Arrow> arrows;
+  final List<ItemGroup> groups;
   final int _nextTextId;
   final int _nextArrowId;
 
@@ -103,12 +124,14 @@ final class Document {
     Molecule? molecule,
     Map<int, TextItem>? texts,
     Map<int, Arrow>? arrows,
+    List<ItemGroup>? groups,
     int? nextTextId,
     int? nextArrowId,
   }) => Document._(
     molecule ?? this.molecule,
     texts ?? this.texts,
     arrows ?? this.arrows,
+    groups ?? this.groups,
     nextTextId ?? _nextTextId,
     nextArrowId ?? _nextArrowId,
   );
@@ -117,6 +140,8 @@ final class Document {
   /// changes nothing keeps the document identical.
   Document withMolecule(Molecule molecule) =>
       identical(molecule, this.molecule) ? this : _copy(molecule: molecule);
+
+  Document withGroups(List<ItemGroup> groups) => _copy(groups: groups);
 
   (Document, int) addText(TextItem text) {
     final id = _nextTextId;
