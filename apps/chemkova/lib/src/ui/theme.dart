@@ -4,7 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// Dark forest green, ChemKova's accent colour.
-const chemKovaGreen = Color(0xFF1E5631);
+const chemKovaGreen = Color(0xFF2A6B3F);
 
 /// The light grass green behind the atom or bond under the pointer.
 const hoverHighlight = Color(0xFFD5EDB5);
