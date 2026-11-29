@@ -4,7 +4,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Handled by the Windows runner (`windows/runner/flutter_window.cpp`),
+/// Handled by the Windows runner (`windows/runner/flutter_window.cpp`) and the
+/// Linux runner (`linux/runner/window_channel.cc`),
 /// because Flutter can't change the title of a desktop window.
 const windowChannel = MethodChannel('chemkova/window');
 
