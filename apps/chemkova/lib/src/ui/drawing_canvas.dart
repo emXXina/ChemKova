@@ -217,6 +217,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void zoomOut() =>
       _setView(_editor.view.stepped(_canvasMiddle, inwards: false));
 
+  /// Moves the view a step the way [direction] points, such as left for
+  /// (-1, 0), as the arrow keys, WASD and the arrows below the zoom do.
+  void panView(Point2 direction) =>
+      _setView(_editor.view.pannedBy(direction * -panStep));
+
+  /// How far [panView] moves the view, in logical pixels.
+  static const panStep = 40.0;
+
   /// Centres the whole drawing, zoomed out until it fits, for when the view
   /// has been moved away from it and it's lost.
   void focusOnDrawing() =>
@@ -997,35 +1005,95 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// In the upper right corner: Focus on Drawing, which brings the whole drawing
   /// back into view, and the zoom as a percentage of print size, between
-  /// − and +, which everyone knows from zooming elsewhere.
+  /// − and +, which everyone knows from zooming elsewhere. Below them, on a
+  /// card of their own lined up on the right, arrows move the view, for those
+  /// without a middle button or trackpad.
   Widget _viewControls() {
     final view = _editor.view;
-    return Material(
-      color: Colors.white,
-      elevation: 1,
-      borderRadius: BorderRadius.circular(4),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _action('Focus on Drawing', focusOnDrawing),
-          _zoomButton(
-            Icons.remove,
-            'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)',
-            view.zoom > CanvasView.minZoom ? zoomOut : null,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        _card(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _action('Focus on Drawing', focusOnDrawing),
+              _zoomButton(
+                Icons.remove,
+                'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)',
+                view.zoom > CanvasView.minZoom ? zoomOut : null,
+              ),
+              SizedBox(
+                width: _percentWidth,
+                child: Text(
+                  '${view.percent}%',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              _zoomButton(
+                Icons.add,
+                'Zoom In (Ctrl+Plus or Ctrl+Wheel Up)',
+                view.zoom < CanvasView.maxZoom ? zoomIn : null,
+              ),
+            ],
           ),
-          SizedBox(
-            width: 44,
-            child: Text(
-              '${view.percent}%',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _card(
+            Padding(
+              padding: const EdgeInsets.all(_panPadPadding),
+              child: _panPad(),
             ),
           ),
-          _zoomButton(
-            Icons.add,
-            'Zoom In (Ctrl+Plus or Ctrl+Wheel Up)',
-            view.zoom < CanvasView.maxZoom ? zoomIn : null,
-          ),
+        ),
+      ],
+    );
+  }
+
+  static const _percentWidth = 44.0;
+  static const _panButtonDiameter = 20.0;
+
+  /// Round buttons as far out as lets neighbours just touch.
+  static const _panButtonReach = _panButtonDiameter / math.sqrt2;
+  static const _panPadSize = 2 * _panButtonReach + _panButtonDiameter;
+  static const _panPadPadding = 3.0;
+
+  static Widget _card(Widget child) => Material(
+    color: Colors.white,
+    elevation: 1,
+    borderRadius: BorderRadius.circular(4),
+    child: child,
+  );
+
+  /// Four arrows from the middle outwards, each a button that moves the
+  /// view that way and repeats while held.
+  Widget _panPad() {
+    const size = _panPadSize;
+    const diameter = _panButtonDiameter;
+    const reach = _panButtonReach;
+    Widget arrow(String name, String keys, Point2 direction) => Positioned(
+      left: size / 2 + direction.x * reach - diameter / 2,
+      top: size / 2 + direction.y * reach - diameter / 2,
+      child: Tooltip(
+        message: 'Move View $name ($keys)',
+        child: _RepeatingButton(
+          onPressed: () => panView(direction),
+          size: const Size.square(diameter),
+          child: CustomPaint(painter: _PanArrowPainter(direction)),
+        ),
+      ),
+    );
+
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        children: [
+          arrow('Up', 'Up Arrow or W', const Point2(0, -1)),
+          arrow('Left', 'Left Arrow or A', const Point2(-1, 0)),
+          arrow('Right', 'Right Arrow or D', const Point2(1, 0)),
+          arrow('Down', 'Down Arrow or S', const Point2(0, 1)),
         ],
       ),
     );
@@ -1602,6 +1670,102 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 /// canvas around it still takes clicks, because a layout only hits its
 /// child.
 /// A line with arrowheads at both ends and a bar across its middle.
+/// Acts once when pressed, and again and again while held, as scroll
+/// arrows do, with a mouse or a finger.
+class _RepeatingButton extends StatefulWidget {
+  const _RepeatingButton({
+    required this.onPressed,
+    required this.size,
+    required this.child,
+  });
+
+  final VoidCallback onPressed;
+  final Size size;
+  final Widget child;
+
+  @override
+  State<_RepeatingButton> createState() => _RepeatingButtonState();
+}
+
+class _RepeatingButtonState extends State<_RepeatingButton> {
+  Timer? _repeat;
+
+  void _start() {
+    widget.onPressed();
+    _repeat = Timer(const Duration(milliseconds: 400), () {
+      _repeat = Timer.periodic(
+        const Duration(milliseconds: 50),
+        (_) => widget.onPressed(),
+      );
+    });
+  }
+
+  void _stop() {
+    _repeat?.cancel();
+    _repeat = null;
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: () {},
+    onTapDown: (_) => _start(),
+    onTapUp: (_) => _stop(),
+    onTapCancel: _stop,
+    customBorder: const CircleBorder(),
+    child: SizedBox.fromSize(size: widget.size, child: widget.child),
+  );
+}
+
+/// An arrow along its box, its tail at the middle of the pad and its head
+/// at the edge, pointing the way [direction] does.
+class _PanArrowPainter extends CustomPainter {
+  const _PanArrowPainter(this.direction);
+
+  final Point2 direction;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.black87
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final forward = Offset(direction.x, direction.y);
+    final side = Offset(-forward.dy, forward.dx);
+    final centre = size.center(Offset.zero);
+    final half = math.max(size.width, size.height) / 2;
+    final tail = centre - forward * (half - 6);
+    final tip = centre + forward * (half - 2.5);
+    const head = 4.0;
+    canvas
+      ..drawLine(tail, tip, paint)
+      ..drawPath(
+        Path()
+          ..moveTo(
+            (tip - forward * head + side * head).dx,
+            (tip - forward * head + side * head).dy,
+          )
+          ..lineTo(tip.dx, tip.dy)
+          ..lineTo(
+            (tip - forward * head - side * head).dx,
+            (tip - forward * head - side * head).dy,
+          ),
+        paint,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_PanArrowPainter oldDelegate) =>
+      oldDelegate.direction != direction;
+}
+
 class _SwitchSidePainter extends CustomPainter {
   const _SwitchSidePainter(this.color);
 

@@ -76,6 +76,16 @@ class ChemKovaApp extends StatelessWidget {
       title: 'ChemKova',
       debugShowCheckedModeBanner: false,
       theme: chemKovaTheme,
+      // The arrow keys move the drawing's view or selection, so they don't
+      // move focus between buttons. Text fields and open menus handle them
+      // closer to the focus, so they still get them. Left out rather than
+      // overridden, as activators have no equality, so both would be kept
+      // and the default found first.
+      shortcuts: {
+        for (final MapEntry(key: activator, value: intent)
+            in WidgetsApp.defaultShortcuts.entries)
+          if (intent is! DirectionalFocusIntent) activator: intent,
+      },
       home: EditorScreen(
         session: session,
         sessionStore: sessionStore,

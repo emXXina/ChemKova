@@ -21,6 +21,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the undo and redo arrows,
   - the red trash can for deleting,
   - the − and + buttons beside the zoom percentage,
+  - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
   - the ⌄ button that scrolls a list down,
   - the ⟵|⟶ button beside Double in the bond's popup, which switches the side of a double bond's second line,
@@ -176,7 +177,7 @@ Each section describes one feature, with the code that implements it in brackets
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
   - Deleting a bond also removes ends left as lone unlabelled carbons.
   - Deleting an atom leaves its neighbours.
-- **Element keys:** pressing C, H, N, O, S, P, F or I, or B for Br and L for Cl, changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field.
+- **Element keys:** pressing C, H, N, O, S, P, F or I, or B for Br and L for Cl, changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field. S also moves the view down (see "The canvas view"), but only with no selection and no atom under the pointer.
 
 ## Hover and popups
 
@@ -570,9 +571,14 @@ The field works like the label field:
 - Ctrl and the wheel zoom around the pointer, and Ctrl and + or − step the zoom.
 - The wheel scrolls the view, sideways with Shift, unless it's turning a held or dragged ring or the selection under the pointer.
 - The middle mouse button drags the view, and two fingers on a trackpad move and pinch it.
+- **Keys:** the arrow keys move the view by `DrawingCanvasState.panStep` (40 pixels) while nothing is selected, and nudge the selection otherwise. W, A, S and D move it too, matched by physical key as in games, so they're Z, Q, S and D on French keyboards.
+  - S is also sulfur: on a press, a selection or an atom under the pointer makes it sulfur instead. A held key keeps doing what it did when pressed (`EditorScreen._panKey`), so an atom sliding under the pointer doesn't stop the view, and holding S on an atom doesn't start moving it.
+  - Both repeat while held.
+  - The arrow keys don't move focus between buttons, as Flutter's default traversal would: the app leaves Flutter's `DirectionalFocusIntent` shortcuts out of its `shortcuts` (`ChemKovaApp`), while text fields and open menus still get the keys. Overriding them wouldn't do, as shortcut activators have no equality, so the default would stay and be found first. A key that acts on the drawing also takes focus from a button clicked before it (`EditorScreen._onKey`), so no focus ring shows up on it.
 - In the canvas's upper right corner:
   - Focus on Drawing centres the whole drawing, zoomed out until it fits but never beyond the default;
-  - the zoom shows as a percentage between − and + buttons that step through `CanvasView.steps`.
+  - the zoom shows as a percentage between − and + buttons that step through `CanvasView.steps`;
+  - below them, on a small card of its own lined up with their right edge, four arrows with tails pointing out from the middle (`_PanArrowPainter`) move the view a step per click, repeating while held (`_RepeatingButton`), for mice without a middle button and, later, touch screens.
 - 100% is print size, the size in documents at 96 pixels per inch. ChemKova starts at 200%, because bonds at their real 14.4 pt are fiddly to hit.
 - New goes back to the default view, at the page's top left, and Open shows the opened drawing.
 

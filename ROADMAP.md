@@ -106,7 +106,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - Atoms pasted onto atoms don't merge with them, unlike a dragged selection that's dropped; dragging the pasted copy a little merges it.
 - Hit distances and the selection's handle are sized on the page, so they shrink on screen when zoomed out and grow when zoomed in; at small zooms, atoms and bonds are harder to hit.
 - Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
-- On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons and Focus on Drawing so far.
+- On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons, the arrows below them and Focus on Drawing so far.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
 - Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts; Bold, Subscript and Superscript in the text's popup fix them.
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
@@ -139,6 +139,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Typing a link in a chain, such as CO₂, moves what comes after along by the label's width, so its onward bond keeps its length and angle; expanding it turns or mirrors what comes after so the chain zigzags on the way it went, keeping its stereocentres
 - [x] Molfile exports mark groups such as OMe as superatoms, so ChemDraw shows the label while RDKit reads the atoms, and keep other free text as atom aliases; opening a molfile turns them back into labels
 - [x] Ac, Pr and Ts are acetyl, propyl and tosyl rather than the elements
+- [x] The view moves with the arrow keys while nothing is selected, with W, A, S and D, and with small arrows below the zoom percentage
 - [x] A link in a chain, such as CO₂, starts its onward bond at the far end of its label, and expanding it carries the chain on in a zigzag instead of laying its atoms over the bond before it
 - [x] Labels are read as condensed formulas too, such as CH₂OH, CONHMe, C(O)Me, CH(OH)Me, B(OH)₂ or CH₂CO₂Me, typed either way round (HOH₂C, HOCH₂, MeOCH₂), and written the other way round when their bond comes from the right, keeping the spelling they were typed with for that way. Links in a chain, such as CO₂, CO, SO₂, NMe or (CH₂)₃, form two bonds and pass the second on to their last atom in exports, with a warning when a bond is missing or double. New groups: Cy, Mes, PMP, PMB, Tr, Piv, Alloc, Troc, MOM, SEM, THP, Ns, TBDPS, Bpin, N₃ and PO₃H₂
 - [x] Expand Label in the atom's popup draws a group as its atoms, in one undo step; groups are laid out clear of other atoms, here and in molfile exports, and what comes after a link in a chain moves on to make room

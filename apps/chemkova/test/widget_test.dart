@@ -1991,6 +1991,67 @@ void main() {
       await tester.pump();
       expect(find.text('150%'), findsOneWidget);
     });
+
+    testWidgets('the arrow keys, WASD and the arrows below the zoom move it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final step = DrawingCanvasState.panStep / editor.view.pixelsPerPoint;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.pump();
+      expect(editor.view.origin.x, closeTo(2 * step, 1e-9));
+      expect(editor.view.origin.y, closeTo(step, 1e-9));
+
+      await tester.tap(find.byTooltip('Move View Up (Up Arrow or W)'));
+      await tester.tap(find.byTooltip('Move View Left (Left Arrow or A)'));
+      await tester.pump();
+      expect(editor.view.origin.x, closeTo(step, 1e-9));
+      expect(editor.view.origin.y, closeTo(0, 1e-9));
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    testWidgets('the arrow keys leave buttons unfocused', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      await tester.tap(find.byTooltip(zoomOut));
+      await tester.pump();
+      final before = editor.view.origin;
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump();
+
+      expect(editor.view.origin.x, greaterThan(before.x));
+      expect(editor.view.origin.y, greaterThan(before.y));
+      expect(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<InkWell>(),
+        isNull,
+      );
+    });
+
+    testWidgets('S over an atom makes it sulfur instead', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(centre);
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.pump();
+
+      expect(editor.molecule.atoms.values.single.element.symbol, 'S');
+      expect(editor.view.origin.y, closeTo(0, 1e-9));
+    });
   });
 
   group('selection', () {

@@ -434,10 +434,24 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  /// A key that acts on the drawing takes focus from a button clicked
+  /// before it, as a key press would otherwise show that button's focus
+  /// ring, as if the key had gone to it.
+  bool _onKey(KeyEvent event) {
+    final handled = _handleKey(event);
+    if (handled && !_isTyping && !_menuOpen) {
+      final focus = FocusManager.instance.primaryFocus;
+      if (focus?.context?.findAncestorWidgetOfExactType<InkWell>() != null) {
+        focus!.unfocus();
+      }
+    }
+    return handled;
+  }
+
   /// Handles shortcuts wherever keyboard focus is, because clicks on the
   /// canvas and closed menus or text fields can leave nothing focused, and
   /// shortcut widgets only see keys while something below them has focus.
-  bool _onKey(KeyEvent event) {
+  bool _handleKey(KeyEvent event) {
     // Matched by physical key, because a key let go types no character,
     // and on some layouts the digit needs Shift, which may be let go first.
     if (event is KeyUpEvent && event.physicalKey == _heldRingKey) {
@@ -462,6 +476,17 @@ class _EditorScreenState extends State<EditorScreen> {
         setState(() {});
         return true;
       }
+      if (_canvasKey.currentState case final canvas?) {
+        canvas.panView(offset);
+        return true;
+      }
+    }
+    if (event is KeyUpEvent && event.physicalKey == _panKey) {
+      _panKey = null;
+    }
+    if (_panKeys[event.physicalKey] case final direction?
+        when event is! KeyUpEvent && _isDrawingKey) {
+      return _onPanKey(event, direction);
     }
     if (event is! KeyDownEvent) return false;
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
@@ -504,13 +529,7 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
-    final drawingKey =
-        !_isTyping &&
-        !_menuOpen &&
-        !keyboard.isControlPressed &&
-        !keyboard.isAltPressed &&
-        !keyboard.isMetaPressed;
-    if (!drawingKey) return false;
+    if (!_isDrawingKey) return false;
     if (_elementKeys[event.logicalKey] case final symbol?) {
       // A selection wins over the atom under the pointer, which may be
       // outside it.
@@ -541,8 +560,55 @@ class _EditorScreenState extends State<EditorScreen> {
     return false;
   }
 
-  /// The arrow keys move the selection by a point on the page, and repeat
-  /// while held.
+  /// Whether a key without Ctrl, Alt or the Windows key goes to the drawing,
+  /// rather than to a field or menu being typed in.
+  bool get _isDrawingKey {
+    final keyboard = HardwareKeyboard.instance;
+    return !_isTyping &&
+        !_menuOpen &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
+        ModalRoute.of(context)?.isCurrent != false;
+  }
+
+  /// W, A, S and D move the view, repeating while held. S is also sulfur,
+  /// which wins while there's a selection or an atom under the pointer. A
+  /// key keeps doing what it did when pressed until it's let go, so an atom
+  /// moving under the pointer doesn't stop the view, and holding S on an
+  /// atom doesn't start moving it.
+  bool _onPanKey(KeyEvent event, Point2 direction) {
+    if (event is KeyDownEvent) {
+      _panKey = null;
+      if (_elementKeys[event.logicalKey] case final symbol?) {
+        if (_editor.setSelectedElement(symbol) ||
+            _editor.setHoveredElement(symbol)) {
+          setState(() {});
+          return true;
+        }
+      }
+      _panKey = event.physicalKey;
+    } else if (event.physicalKey != _panKey) {
+      return true;
+    }
+    _canvasKey.currentState?.panView(direction);
+    return true;
+  }
+
+  /// The W, A, S or D key held to move the view, if any.
+  PhysicalKeyboardKey? _panKey;
+
+  /// By where they are, as games do, so on French keyboards they're Z, Q, S
+  /// and D.
+  static final _panKeys = {
+    PhysicalKeyboardKey.keyW: const Point2(0, -1),
+    PhysicalKeyboardKey.keyA: const Point2(-1, 0),
+    PhysicalKeyboardKey.keyS: const Point2(0, 1),
+    PhysicalKeyboardKey.keyD: const Point2(1, 0),
+  };
+
+  /// The arrow keys move the selection by a point on the page, or the view
+  /// while nothing is selected, and repeat while held.
   static final _nudges = {
     LogicalKeyboardKey.arrowLeft: const Point2(-1, 0),
     LogicalKeyboardKey.arrowRight: const Point2(1, 0),
@@ -1781,8 +1847,7 @@ class _WarningPanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final warning in warnings)
-                        _wrappedLine(warning),
+                      for (final warning in warnings) _wrappedLine(warning),
                     ],
                   ),
                 ),
