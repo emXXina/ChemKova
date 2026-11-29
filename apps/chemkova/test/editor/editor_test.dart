@@ -582,6 +582,17 @@ void main() {
       expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
     });
 
+    test('reads labels typed in lower case as they are meant', () {
+      final editor = chainEnd()..setAtomLabel(1, 'ome');
+      expect(editor.molecule.atoms[1]!.alias, 'OMe');
+      expect(editor.isGroupLabel('co2me'), isTrue);
+
+      editor.setAtomLabel(1, 'nh2');
+      final atom = editor.molecule.atoms[1]!;
+      expect(atom.element.symbol, 'N');
+      expect(atom.alias, isNull);
+    });
+
     test('tells groups from elements and other free text', () {
       final editor = Editor();
       expect(editor.isGroupLabel('OMe'), isTrue);

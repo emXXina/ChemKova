@@ -73,4 +73,46 @@ void main() {
       expect(parseAtomLabel(text), isNull, reason: text);
     }
   });
+
+  test('reads labels typed in lower case as they are meant', () {
+    for (final (typed, rest, charge) in [
+      ('ch4', 'CH4', 0),
+      ('Ch4', 'CH4', 0),
+      ('h3c', 'H3C', 0),
+      ('oh', 'OH', 0),
+      ('nh', 'NH', 0),
+      ('nh4+', 'NH4', 1),
+      ('co2-', 'CO2', -1),
+      ('ome', 'OMe', 0),
+      ('boc', 'Boc', 0),
+      ('otbs', 'OTBS', 0),
+      ('t-bu', 't-Bu', 0),
+      ('cooh', 'COOH', 0),
+      ('co2me', 'CO2Me', 0),
+      ('sime3', 'SiMe3', 0),
+      ('ccl3', 'CCl3', 0),
+      ('c(o)me', 'C(O)Me', 0),
+    ]) {
+      final label = readLabel(typed);
+      expect(label.rest, rest, reason: typed);
+      expect(label.charge, charge, reason: typed);
+    }
+  });
+
+  test('keeps element symbols and text without a reading as typed', () {
+    for (final (typed, rest, charge) in [
+      ('cl', 'cl', 0),
+      ('co', 'co', 0),
+      ('fe2+', 'fe', 2),
+      ('Ho', 'Ho', 0),
+      ('Nh', 'Nh', 0),
+      ('CO', 'CO', 0),
+      ('Rt', 'Rt', 0),
+      ('rt', 'rt', 0),
+    ]) {
+      final label = readLabel(typed);
+      expect(label.rest, rest, reason: typed);
+      expect(label.charge, charge, reason: typed);
+    }
+  });
 }

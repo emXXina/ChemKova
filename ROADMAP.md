@@ -142,6 +142,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 - [x] A ⟵|⟶ handle beside the selection's rotation handle reflects it left to right, giving its mirror image
 - [x] The view moves with the arrow keys while nothing is selected, with W, A, S and D, and with small arrows below the zoom percentage
+- [x] Labels typed in lower case are read as they're meant, such as ch4 as CH₄, ome as OMe or nh4+ as NH₄⁺
 
 ### Saturday, 28 November 2026
 

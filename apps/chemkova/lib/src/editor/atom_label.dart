@@ -90,6 +90,120 @@ final _symbolPattern = RegExp(r'^[A-Za-z][a-z]?$');
   return (rest: before, charge: sign == '+' ? count : -count);
 }
 
+/// A typed label split as [splitCharge] does, with [rest] in the case it's
+/// meant in when it was typed in lower case but perhaps its first letter,
+/// such as "CH4" for "ch4" or "Ch4", or "OMe" for "ome". There a count before the sign belongs to the label when
+/// that gives it a reading, as in "nh4+" or "co2-", although "nh" and "co"
+/// alone are element symbols.
+({String rest, int charge}) readLabel(String text) {
+  final typed = splitCharge(text);
+  final trimmed = text.trim();
+  if (!_smallAfterFirst(trimmed)) return typed;
+  if (_countBeforeSign.firstMatch(trimmed) case final match?
+      when typed.rest.length == match.start) {
+    final rest = trimmed.substring(0, match.end - 1);
+    final charge = match[1] == '+' ? 1 : -1;
+    final cased = labelCase(rest, charge);
+    if (cased.substring(1) != rest.substring(1)) {
+      return (rest: cased, charge: charge);
+    }
+  }
+  return (rest: labelCase(typed.rest, typed.charge), charge: typed.charge);
+}
+
+final _countBeforeSign = RegExp(r'\d+([+\-−])$');
+
+/// [rest] in the case it's meant in, if it has no capitals after its first
+/// letter. Element symbols win, so "cl" stays chlorine and "co" cobalt, as
+/// with a lower-case first letter, except those chemists rarely mean typed
+/// all in lower case, so "nh" is NH while "Nh" stays nihonium. Then come
+/// groups in ChemKova's table, so "boc" is Boc rather than the formula BOC.
+/// Other labels take the reading as an element with its hydrogens or a
+/// condensed formula with the fewest small letters, counting none for those
+/// of common elements such as Si or Cl, then with the fewest capitals, and
+/// then with its small letters as late as can be. So "co2me" is CO2Me rather
+/// than Co2Me, and "sime3" SiMe3 rather than SIMe3. Text with no reading
+/// stays as typed.
+String labelCase(String rest, int charge) {
+  if (!_smallAfterFirst(rest) || !_isLetter(rest[0])) return rest;
+  final capitalised = rest[0].toUpperCase() + rest.substring(1);
+  if (parseAtomLabel(capitalised) case final label?
+      when rest[0] != rest[0].toLowerCase() ||
+          !_rarelyMeant.contains(label.element.symbol)) {
+    return rest;
+  }
+  if (tableSpellingIgnoringCase(rest, charge: charge) case final known?) {
+    return known;
+  }
+  final choices = [
+    for (var i = 1; i < rest.length; i++)
+      if (_isLetter(rest[i]) && _isLetter(rest[i - 1])) i,
+  ];
+  if (choices.length > _maxSmallLetterChoices) return rest;
+  String? best;
+  (int, int, List<int>)? bestRank;
+  for (var mask = 0; mask < 1 << choices.length; mask++) {
+    final small = {
+      for (var bit = 0; bit < choices.length; bit++)
+        if (mask & (1 << bit) != 0) choices[bit],
+    };
+    final candidate = String.fromCharCodes([
+      for (var i = 0; i < rest.length; i++)
+        (small.contains(i) ? rest[i] : rest[i].toUpperCase()).codeUnitAt(0),
+    ]);
+    final rank = _rank(candidate, small);
+    if (bestRank != null && !_ranksBefore(rank, bestRank)) continue;
+    if (parseAtomLabel(candidate) != null ||
+        findAbbreviation(candidate, charge: charge) != null) {
+      (best, bestRank) = (candidate, rank);
+    }
+  }
+  return best ?? rest;
+}
+
+/// Elements whose symbols typed in lower case more likely mean letters of a
+/// formula: nihonium for NH, copernicium for CN, nobelium for NO and
+/// holmium for HO.
+const _rarelyMeant = {'Nh', 'Cn', 'No', 'Ho'};
+
+/// Two-letter elements common in structures, whose small letters cost
+/// nothing in [labelCase]'s readings.
+const _common = {
+  'Li', 'Na', 'Mg', 'Al', 'Si', 'Cl', 'Br', 'Se', 'Sn', 'Zn', 'Cu', 'Fe', //
+  'Ni', 'Pd', 'Pt', 'Ag', 'Au', 'Hg', 'Ti',
+};
+
+/// Letters after a letter that may stay small, at most, so a long label
+/// typed in lower case doesn't try thousands of readings on every key.
+const _maxSmallLetterChoices = 10;
+
+bool _smallAfterFirst(String text) =>
+    text.isNotEmpty && text.substring(1) == text.substring(1).toLowerCase();
+
+bool _isLetter(String char) => char.toLowerCase() != char.toUpperCase();
+
+/// The small letters outside common elements, the capitals, and the small
+/// letters' places from last to first.
+(int, int, List<int>) _rank(String candidate, Set<int> small) {
+  final costly = small
+      .where((i) => !_common.contains(candidate.substring(i - 1, i + 1)))
+      .length;
+  final capitals = [
+    for (var i = 0; i < candidate.length; i++)
+      if (_isLetter(candidate[i]) && !small.contains(i)) i,
+  ].length;
+  return (costly, capitals, small.toList()..sort((a, b) => b - a));
+}
+
+bool _ranksBefore((int, int, List<int>) a, (int, int, List<int>) b) {
+  if (a.$1 != b.$1) return a.$1 < b.$1;
+  if (a.$2 != b.$2) return a.$2 < b.$2;
+  for (var i = 0; i < a.$3.length && i < b.$3.length; i++) {
+    if (a.$3[i] != b.$3[i]) return a.$3[i] > b.$3[i];
+  }
+  return false;
+}
+
 bool _isSymbol(String text) =>
     _symbolPattern.hasMatch(text) &&
     ChemicalElement.tryParse(text[0].toUpperCase() + text.substring(1)) != null;

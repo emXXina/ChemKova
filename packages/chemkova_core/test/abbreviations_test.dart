@@ -356,4 +356,13 @@ void main() {
       }
     }
   });
+
+  test('finds table spellings whatever their case', () {
+    expect(tableSpellingIgnoringCase('otbs'), 'OTBS');
+    expect(tableSpellingIgnoringCase('meo'), 'MeO');
+    expect(tableSpellingIgnoringCase('BOC'), 'Boc');
+    expect(tableSpellingIgnoringCase('co2', charge: -1), 'CO2');
+    expect(tableSpellingIgnoringCase('co2'), isNull);
+    expect(tableSpellingIgnoringCase('ch4'), isNull);
+  });
 }

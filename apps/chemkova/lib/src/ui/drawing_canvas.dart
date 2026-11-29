@@ -1299,7 +1299,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Widget _atomActions(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     final typed = _typedLabel(atomId);
-    final rest = splitCharge(typed).rest;
+    final rest = readLabel(typed).rest;
     final readings = ambiguousLabels[rest];
     final atom = _editor.molecule.atoms[atomId]!;
     final isElement = atom.alias == null && atom.element.symbol == rest;

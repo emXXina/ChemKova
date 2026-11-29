@@ -239,6 +239,11 @@ Each section describes one feature, with the code that implements it in brackets
 ### Typing a label
 
 - Holding or double-clicking an atom opens its label for typing another element or free text. Free text is kept as an alias with a warning.
+- Labels typed in lower case, perhaps with a capital first letter, are read as they're meant (`readLabel`, `labelCase` in `atom_label.dart`), so ch4 is CH₄, ome OMe, nh4+ NH₄⁺ and co2- CO₂⁻:
+  - element symbols win, so cl is chlorine and co cobalt, except nihonium, copernicium, nobelium and holmium typed all in lower case, so nh is NH and cn CN;
+  - then groups in the table, whatever their case (`tableSpellingIgnoringCase` in the core), so boc is Boc rather than the formula BOC;
+  - then the reading as an element with its hydrogens or a condensed formula with the fewest small letters, not counting those of common elements such as Si or Cl, then the fewest capitals, then small letters as late as can be, so co2me is CO₂Me and sime3 SiMe₃;
+  - text without a reading, such as rt, stays as typed.
 - A red trash can below the field deletes the atom.
 - Clicking anywhere outside the field, on the canvas, a menu or a button, applies it like Enter. A click on the canvas only closes the field, without drawing.
 - Enter or a click away on an emptied field leaves the atom as it was, like Esc, with no error message.

@@ -71,6 +71,17 @@ final _byText = {
 
 final _composed = <String, Abbreviation?>{};
 
+/// The spelling of a group in ChemKova's table that [text] matches when case
+/// is ignored, such as "OTBS" for "otbs" or "MeO" for "meo", with the
+/// [charge] typed with it, or null.
+String? tableSpellingIgnoringCase(String text, {int charge = 0}) =>
+    _byLowerCase[(text.toLowerCase(), charge)];
+
+final _byLowerCase = {
+  for (final (text, charge) in _byText.keys.toList().reversed)
+    (text.toLowerCase(), charge): text,
+};
+
 /// Written for ChemKova, in a SMILES subset that [_Fragment.parse] reads:
 /// the first atom is the one the group is bonded through. Spellings with a
 /// hyphen, such as t-Bu, are separate entries. Groups that condensed

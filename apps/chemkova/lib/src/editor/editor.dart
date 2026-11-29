@@ -366,7 +366,7 @@ final class Editor {
       final label = fullLabel(
         _molecule,
         atomId,
-        writtenCount: writtenHydrogenCount(splitCharge(text).rest),
+        writtenCount: writtenHydrogenCount(readLabel(text).rest),
       );
       return (label: label, molecule: _molecule);
     } finally {
@@ -1110,7 +1110,7 @@ final class Editor {
   /// as OMe or CH2OH, rather than an element or other free text. Typed on
   /// [atomId], Ac, Pr and Ts name the element when the atom is set to it.
   bool isGroupLabel(String text, {int? atomId}) {
-    final typed = splitCharge(text);
+    final typed = readLabel(text);
     final atom = atomId == null ? null : _molecule.atoms[atomId];
     return typed.rest.isNotEmpty &&
         parseAtomLabel(typed.rest) == null &&
@@ -1233,7 +1233,7 @@ final class Editor {
     final atom = _molecule.atoms[atomId];
     if (atom == null || text.trim().isEmpty) return false;
 
-    final typed = splitCharge(text);
+    final typed = readLabel(text);
     final charge = keepCharge ? atom.charge : typed.charge;
     if (typed.rest.isEmpty) {
       _molecule = _withCharge(_molecule, atomId, charge);
