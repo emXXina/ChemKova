@@ -8,20 +8,23 @@ import '../editor/dib_export.dart';
 import '../editor/drawing.dart';
 import '../editor/emf_export.dart';
 import '../editor/renderer.dart';
+import '../editor/svg_export.dart';
 import 'drawing_painter.dart';
 import 'png_export.dart';
 
-/// Handled by the Windows runner (`windows/runner/clipboard_image.cpp`),
-/// because Flutter's clipboard only takes text.
+/// Handled by the Windows runner (`windows/runner/clipboard_image.cpp`) and
+/// the Linux runner (`linux/runner/clipboard_channel.cc`), because Flutter's
+/// clipboard only takes text.
 const clipboardChannel = MethodChannel('chemkova/clipboard');
 
-/// Puts [drawing] on the clipboard as an EMF, which Word and PowerPoint
-/// paste as a vector image, as a PNG for programs that only take
-/// pictures, and as a bitmap (CF_DIB) for programs such as Discord that take
-/// nothing else. The EMF and PNG are transparent unless [whiteBackground];
-/// the bitmap is always on white, as [writeDib] explains. Throws a
-/// [PlatformException] if the clipboard refuses it, and a
-/// [MissingPluginException] on platforms without the channel yet.
+/// Puts [drawing] on the clipboard as a PNG for programs that only take
+/// pictures, and as a vector image: an EMF, which Word and PowerPoint paste,
+/// on Windows, and an SVG on Linux. Windows also gets a bitmap (CF_DIB) for
+/// programs such as Discord that take nothing else. The runners take the
+/// formats their systems use, so every one is sent. The EMF, SVG and PNG are
+/// transparent unless [whiteBackground]; the bitmap is always on white, as
+/// [writeDib] explains. Throws a [PlatformException] if the clipboard refuses
+/// it, and a [MissingPluginException] on platforms without the channel yet.
 Future<void> copyDrawingAsImage(
   List<DrawOp> drawing, {
   bool whiteBackground = false,
@@ -33,6 +36,11 @@ Future<void> copyDrawingAsImage(
   );
   await clipboardChannel.invokeMethod<void>('copyImage', {
     'emf': writeEmf(
+      drawing,
+      DrawingPainter.spanWidth,
+      whiteBackground: whiteBackground,
+    ),
+    'svg': writeSvg(
       drawing,
       DrawingPainter.spanWidth,
       whiteBackground: whiteBackground,

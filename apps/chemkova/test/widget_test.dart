@@ -174,12 +174,12 @@ void main() {
     expect(tops, orderedEquals([...tops]..sort()));
 
     // The details stay hidden until the option's info button is clicked.
-    expect(find.textContaining('(EMF)'), findsNothing);
+    expect(find.textContaining('300 dpi PNG'), findsNothing);
     final width = tester.getSize(find.byType(Dialog)).width;
     final info = tester.getCenter(find.byIcon(Icons.info_outline).first);
     await tester.tap(find.byIcon(Icons.info_outline).first);
     await tester.pumpAndSettle();
-    expect(find.textContaining('(EMF)'), findsOneWidget);
+    expect(find.textContaining('300 dpi PNG'), findsOneWidget);
     // The popup keeps its width, and the button stays under the pointer, so
     // it closes the details again with a second click.
     expect(tester.getSize(find.byType(Dialog)).width, width);
@@ -187,7 +187,7 @@ void main() {
     expect(find.textContaining('V2000'), findsNothing);
     await tester.tap(find.byIcon(Icons.info));
     await tester.pumpAndSettle();
-    expect(find.textContaining('(EMF)'), findsNothing);
+    expect(find.textContaining('300 dpi PNG'), findsNothing);
     expect(find.byType(Dialog), findsOneWidget);
   });
 
@@ -372,9 +372,8 @@ void main() {
 
     const emfRectangle = 43;
 
-    testWidgets('Export As copies the drawing as an EMF, a PNG and a bitmap', (
-      tester,
-    ) async {
+    testWidgets('Export As copies the drawing as an EMF, an SVG, a PNG and a '
+        'bitmap', (tester) async {
       await drawEthane(tester);
 
       final image = await copyImage(tester);
@@ -383,6 +382,7 @@ void main() {
       final png = image['png']! as Uint8List;
       expect(String.fromCharCodes(emf.sublist(40, 44)), ' EMF');
       expect(png.sublist(1, 4), 'PNG'.codeUnits);
+      expect(image['svg']! as String, contains('<svg'));
       final dib = ByteData.sublistView(image['dib']! as Uint8List);
       expect(dib.getUint32(0, Endian.little), 40);
       expect(dib.getUint16(14, Endian.little), 24);

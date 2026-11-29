@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME}
   "main.cc"
+  "clipboard_channel.cc"
   "my_application.cc"
   "window_channel.cc"
   "window_size.cc"

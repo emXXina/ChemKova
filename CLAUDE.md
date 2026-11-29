@@ -112,6 +112,7 @@ Flutter is installed in WSL at `/opt/flutter`, on the `stable` channel, so `flut
 - Run tests: `flutter test`
 - Build: `flutter build linux --debug`
 - Run: `GDK_BACKEND=x11 flutter run -d linux` (the user's `~/.bashrc` sets `GDK_BACKEND=x11`). WSLg draws in software on this PC (`llvmpipe`), and through Wayland even release builds are too slow to test with; X11 is much faster. Don't force Mesa's D3D12 driver (`GALLIUM_DRIVER=d3d12`): it hangs here.
+- Images copied in WSL don't paste into Windows programs, as WSLg doesn't pass PNG or SVG on to Windows. That's WSLg, not ChemKova: copying between ChemKova windows works.
 
 ### Core (`packages/chemkova_core`, WSL)
 
@@ -504,9 +505,9 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 ### Copy, cut, paste and delete
 
 - The selection's popup below it holds Copy, Cut, Mirror (see "Reflecting") and the trash can, so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
-- Copying puts four formats on the clipboard through the Windows runner's `copyImage` (`lib/src/ui/clipboard_image.dart`, `windows/runner/clipboard_image.cpp`):
-  - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format, "ChemKova Drawing", which only ChemKova reads, so Word and PowerPoint paste the EMF instead;
-  - the EMF, PNG and bitmap of Copy image.
+- Copying puts the selection on the clipboard through the runner's `copyImage` (`lib/src/ui/clipboard_image.dart`; `windows/runner/clipboard_image.cpp`, `linux/runner/clipboard_channel.cc`):
+  - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format which only ChemKova reads, so Word and PowerPoint paste the picture instead: "ChemKova Drawing" on Windows, `application/x-chemkova-drawing` on Linux;
+  - the pictures of Copy image: the EMF, PNG and bitmap on Windows, the SVG and PNG on Linux.
   Elsewhere, without the channel, the file goes on as text.
 - Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts"), with Ctrl+V and T in their tooltips.
 - Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes (`Editor.paste`).
@@ -743,7 +744,7 @@ The field works like the label field:
 - `ExportLayout` (`lib/src/editor/export_layout.dart`) picks what exports show and the box around it, for every image format.
 - **SVG:** draws the same drawing list as the screen, without highlights and warnings, in points. `writeSvg` (`lib/src/editor/svg_export.dart`) takes label widths from the UI (`DrawingPainter.spanWidth`), because only Flutter has font metrics; `drawing.dart` holds the label layout both use.
 - **PDF** (`lib/src/editor/pdf_export.dart`): one page cropped to the drawing, with labels in Helvetica, one of the fonts every PDF reader has, so no font is embedded. Helvetica is as wide as Arial, so the screen's measurements hold.
-- **Copy image:** copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…), and as a CF_DIB bitmap of the same pixels (`lib/src/editor/dib_export.dart`), because Discord and other Chromium-based apps paste nothing else. The bitmap is always laid onto white and has no alpha, as most programs reading bitmaps drop it and would show black bonds on black. Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`).
+- **Copy image:** copies the drawing to the clipboard as an EMF (`lib/src/editor/emf_export.dart`), for pasting into Word and PowerPoint as vectors, as a 300 dpi PNG painted by the screen's painter (`lib/src/ui/png_export.dart`, also behind Save PNG image…), and as a CF_DIB bitmap of the same pixels (`lib/src/editor/dib_export.dart`), because Discord and other Chromium-based apps paste nothing else. The bitmap is always laid onto white and has no alpha, as most programs reading bitmaps drop it and would show black bonds on black. Flutter's clipboard only takes text, so the Windows runner puts them there through the `chemkova/clipboard` method channel (`windows/runner/clipboard_image.cpp`). Linux has no EMF, so there the Linux runner puts an SVG (`writeSvg`) and the PNG on the clipboard instead (`linux/runner/clipboard_channel.cc`), and lets a clipboard manager keep them after ChemKova closes. The Dart side sends every format to both, and each runner takes what its system uses.
 
 ### Chemistry formats
 
