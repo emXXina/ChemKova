@@ -6,10 +6,10 @@ Keep this file up to date as decisions are made and the project changes. Planned
 
 ## What ChemKova is
 
-ChemKova is a chemical structure drawing app, planned as an alternative to ChemSketch for a university chemistry faculty. ChemSketch is being integrated into ChemDraw and becoming very expensive.
+ChemKova is a chemical structure drawing app, planned as an alternative to ChemSketch for a university chemistry faculty.
 
-- **Name:** "ChemKova", from Kovalenz, the bond whose atoms share electrons. It was called Covalence until November 2026; its `.covalence` files and sessions were dropped with the old name.
-- **Motivation for the name:** "Ein Programm für die Chemie, das wir miteinander teilen, um besser arbeiten zu können."
+- **Name:** "ChemKova", from Kovalenz, the bond whose atoms share electrons.
+- **Motivation for the name:** "Covalent bonds share their electrons. ChemKova shares its code."
 
 ## Product requirements
 
