@@ -181,5 +181,5 @@ A pure Dart package with no Flutter dependency.
 
 Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The core has no ring perception yet.
 
-Next comes the rest of alignment, planned step by step in `ROADMAP.md`: smart guides, Align and Distribute, captions, compound numbers and reaction cycles.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: captions, text on arrows, arrows between molecules, Align and Distribute, compound numbers and reaction cycles. Smart guides were tried and dropped, as the plan explains.
 

@@ -52,3 +52,6 @@ __pycache__/
 !/.claude/skills/
 /.claude/workflows
 !/.claude/workflows/
+
+# Git worktrees for parallel Claude Code sessions.
+/.claude/worktrees/
