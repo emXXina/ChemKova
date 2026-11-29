@@ -394,34 +394,57 @@ void main() {
         );
         final bold = molecule.bonds.values
             .where((bond) => bond.stereo == BondStereo.bold)
-            .single;
+            .toList();
         final perspective = molecule.bonds.values
             .where((bond) => bond.stereo == BondStereo.perspective)
             .toList();
         final corners = conformation.corners;
-        final front = conformation.frontBond;
-        // A double bond beside the front edge stays double, as in
-        // cyclooctadiene.
-        final sides = [
-          (front + corners.length - 1) % corners.length,
-          (front + 1) % corners.length,
-        ].where((side) => !conformation.doubleBonds.contains(side));
-        expect(perspective, hasLength(sides.length));
+        final front = conformation.frontBonds;
+        expect(bold, hasLength(front.length));
+        // A double bond beside the front stays double, as in cyclooctadiene.
+        expect(perspective, hasLength(frontSides(conformation).length));
+        final frontAtoms = {
+          for (final bond in bold) ...[bond.begin, bond.end],
+        };
         for (final bond in perspective) {
-          expect([bold.begin, bold.end], contains(bond.end));
+          expect(frontAtoms, contains(bond.end));
+          expect(frontAtoms, isNot(contains(bond.begin)));
         }
-        final frontDepth =
-            (corners[front].y + corners[(front + 1) % corners.length].y) / 2;
+        double depth(int i) =>
+            (corners[i].y + corners[(i + 1) % corners.length].y) / 2;
         // The front edge is the lowest of the ring's bonds on the page,
         // or nearly, as it's nearest the viewer looking down on the ring.
-        final lowest = [
-          for (var i = 0; i < corners.length; i++)
-            (corners[i].y + corners[(i + 1) % corners.length].y) / 2,
-        ].reduce(math.min);
-        expect(frontDepth, closeTo(lowest, 0.7));
+        final lowest = [for (var i = 0; i < corners.length; i++) depth(i)]
+            .reduce(math.min);
+        expect(front.map(depth).reduce(math.min), closeTo(lowest, 0.7));
         expect(writeSmiles(molecule), isNot(contains('@')));
       });
     }
+
+    test(
+      'the cyclooctadiene tub widens both bonds leading back from its front',
+      () {
+        final molecule = addRing(
+          Molecule(),
+          const RingTemplate.conformation(
+            RingConformation.cyclooctadiene,
+            boldFront: true,
+          ),
+          const RingTarget.space(origin),
+        );
+
+        expect(
+          molecule.bonds.values.where(
+            (b) => b.stereo == BondStereo.perspective,
+          ),
+          hasLength(2),
+        );
+        expect(
+          molecule.bonds.values.where((b) => b.stereo == BondStereo.bold),
+          hasLength(2),
+        );
+      },
+    );
 
     test('turn around their centre', () {
       const template = RingTemplate.conformation(RingConformation.boat);

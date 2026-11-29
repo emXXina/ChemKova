@@ -102,39 +102,52 @@ final class RingTemplate {
 /// are in molfile coordinates around the ring's middle, with bonds 1.5 long
 /// on average; bonds that point into the page come out shorter.
 ///
-/// [frontBond] is the bond nearest the viewer, by the index of the corner it
-/// starts at, going round: drawn bold for a bold front, with the bonds on
-/// either side widening towards it.
+/// [frontBonds] are the bonds nearest the viewer, each by the index of the
+/// corner it starts at, going round: drawn bold for a bold front, with the
+/// single bonds beside them widening towards them.
 enum RingConformation {
-  chair('Cyclohexane, chair', frontBond: 1, [
-    Point2(-1.77, 0.43),
-    Point2(-0.89, -0.83),
-    Point2(0.89, 0.03),
-    Point2(1.77, -0.43),
-    Point2(0.89, 0.83),
-    Point2(-0.89, -0.03),
-  ]),
-  boat('Cyclohexane, boat', frontBond: 1, symmetric: true, [
-    Point2(-1.76, 0.66),
-    Point2(-0.88, -0.85),
-    Point2(0.88, -0.85),
-    Point2(1.76, 0.66),
-    Point2(0.88, 0.19),
-    Point2(-0.88, 0.19),
-  ]),
-  envelope('Cyclopentane, envelope', frontBond: 1, [
-    Point2(-1.32, 0.95),
-    Point2(-0.87, -0.84),
-    Point2(1.02, -0.46),
-    Point2(1.41, 0.18),
-    Point2(-0.24, 0.18),
-  ]),
+  chair(
+    'Cyclohexane, chair',
+    frontBonds: {1},
+    [
+      Point2(-1.77, 0.43),
+      Point2(-0.89, -0.83),
+      Point2(0.89, 0.03),
+      Point2(1.77, -0.43),
+      Point2(0.89, 0.83),
+      Point2(-0.89, -0.03),
+    ],
+  ),
+  boat(
+    'Cyclohexane, boat',
+    frontBonds: {1},
+    symmetric: true,
+    [
+      Point2(-1.76, 0.66),
+      Point2(-0.88, -0.85),
+      Point2(0.88, -0.85),
+      Point2(1.76, 0.66),
+      Point2(0.88, 0.19),
+      Point2(-0.88, 0.19),
+    ],
+  ),
+  envelope(
+    'Cyclopentane, envelope',
+    frontBonds: {1},
+    [
+      Point2(-1.32, 0.95),
+      Point2(-0.87, -0.84),
+      Point2(1.02, -0.46),
+      Point2(1.41, 0.18),
+      Point2(-0.24, 0.18),
+    ],
+  ),
 
   /// The tub of 1,5-cyclooctadiene as drawn bound to a metal, a bidentate
   /// ligand: both double bonds upright on the right, one behind the other,
-  /// facing the metal to their right. The front edge is the bottom one, and
-  /// with a bold front only the bond on its left widens, as the bond on its
-  /// right is the front double bond.
+  /// facing the metal to their right. Its front is the bottom edge and the
+  /// one above it, on either side of the front double bond, and the two
+  /// short bonds on the left lead back from them.
   cyclooctadiene(
     '1,5-Cyclooctadiene, tub, as a ligand',
     [
@@ -148,20 +161,20 @@ enum RingConformation {
       Point2(-1.19, 0.4),
     ],
     doubleBonds: {1, 5},
-    frontBond: 4,
+    frontBonds: {4, 6},
   );
 
   const RingConformation(
     this.title,
     this.corners, {
-    required this.frontBond,
+    required this.frontBonds,
     this.doubleBonds = const {},
     this.symmetric = false,
   });
 
   final String title;
   final List<Point2> corners;
-  final int frontBond;
+  final Set<int> frontBonds;
 
   /// Whether it looks the same mirrored, so it needs no mirrored template.
   final bool symmetric;
@@ -169,6 +182,19 @@ enum RingConformation {
   /// The bonds that are double, each by the index of the corner it starts
   /// at, going round.
   final Set<int> doubleBonds;
+}
+
+/// The single bonds beside [conformation]'s front, by the index of the
+/// corner each starts at, which widen towards it for a bold front.
+Set<int> frontSides(RingConformation conformation) {
+  final size = conformation.corners.length;
+  final front = conformation.frontBonds;
+  return {
+    for (final index in front) ...[
+      (index + size - 1) % size,
+      (index + 1) % size,
+    ],
+  }.difference(front).difference(conformation.doubleBonds);
 }
 
 /// Where a ring goes: sharing an atom, sharing a bond, or on its own around
@@ -251,20 +277,21 @@ Molecule _addConformation(
     );
   }
   if (template.boldFront) {
-    final size = edges.length;
-    final front = conformation.frontBond;
-    final frontBond = result.bonds[edges[front]]!;
-    result = withBond(
-      result,
-      edges[front],
-      (bond) => Bond(bond.begin, bond.end, stereo: BondStereo.bold),
-    );
-    // Each side widens towards the atom it shares with the front edge.
-    for (final side in [(front + size - 1) % size, (front + 1) % size]) {
+    final front = conformation.frontBonds;
+    final frontAtoms = <int>{};
+    for (final index in front) {
+      final bond = result.bonds[edges[index]]!;
+      frontAtoms.addAll([bond.begin, bond.end]);
+      result = withBond(
+        result,
+        edges[index],
+        (bond) => Bond(bond.begin, bond.end, stereo: BondStereo.bold),
+      );
+    }
+    // Each side widens towards the atom it shares with the front.
+    for (final side in frontSides(conformation)) {
       result = withBond(result, edges[side], (bond) {
-        final shared =
-            bond.begin == frontBond.begin || bond.begin == frontBond.end;
-        return shared
+        return frontAtoms.contains(bond.begin)
             ? Bond(bond.end, bond.begin, stereo: BondStereo.perspective)
             : Bond(bond.begin, bond.end, stereo: BondStereo.perspective);
       });

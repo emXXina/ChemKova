@@ -487,7 +487,7 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 
 - Below Rings: the chair and boat of cyclohexane, the envelope of cyclopentane, and 1,5-cyclooctadiene as a tub with both double bonds upright on the right, one behind the other, facing a metal to their right, as it's drawn as a bidentate ligand (`RingConformation`).
 - They're 3D models projected onto the page, so parallel bonds stay parallel.
-- Each comes plain and with a bold front (`RingTemplate.boldFront`): its `frontBond` bold, with perspective bonds on either side widening towards it, side by side in the panel as saturated and unsaturated rings are.
+- Each comes plain and with a bold front (`RingTemplate.boldFront`): its `frontBonds` bold, with the single bonds beside them perspective, widening towards them (`frontSides`), so cyclooctadiene's tub has its bottom edge and the one above it bold and both short bonds on the left widening, side by side in the panel as saturated and unsaturated rings are.
 - The chair, envelope and cyclooctadiene aren't symmetric, so they come mirrored too (`RingTemplate.mirrored`).
 - They keep their shape, so they never fuse onto a bond. They're placed around the pointer or dropped like a ring in space, turned by the wheel, and moved to share an atom when a corner comes near one or the pointer is over one (`snapConformationTarget`).
 

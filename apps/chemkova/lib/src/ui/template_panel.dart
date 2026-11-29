@@ -3,8 +3,7 @@
 
 import 'dart:math' as math;
 
-import 'package:chemkova_core/chemkova_core.dart'
-    show Arrow, ArrowKind, Point2;
+import 'package:chemkova_core/chemkova_core.dart' show Arrow, ArrowKind, Point2;
 import 'package:material_ui/material_ui.dart';
 
 import '../editor/arrow_layout.dart';
@@ -404,15 +403,18 @@ class _RingPainter extends CustomPainter {
       );
     }
     if (conformation == null || !template.boldFront) return;
-    final front = conformation.frontBond;
+    final front = conformation.frontBonds;
     final fill = Paint()..color = Colors.black;
-    final frontStart = corners[front];
-    final frontEnd = corners[(front + 1) % n];
-    // Each side widens from its far corner towards the front edge.
+    final frontCorners = {
+      for (final i in front) ...[i, (i + 1) % n],
+    };
+    // Each side widens from its far corner towards the front.
     for (final (from, to, wideFrom) in [
-      (corners[(front + n - 1) % n], frontStart, _lineWidth),
-      (frontStart, frontEnd, _boldWidth),
-      (corners[(front + 2) % n], frontEnd, _lineWidth),
+      for (final i in front) (corners[i], corners[(i + 1) % n], _boldWidth),
+      for (final i in frontSides(conformation))
+        frontCorners.contains(i)
+            ? (corners[(i + 1) % n], corners[i], _lineWidth)
+            : (corners[i], corners[(i + 1) % n], _lineWidth),
     ]) {
       final normal = Offset(from.dy - to.dy, to.dx - from.dx);
       final unit = normal / normal.distance / 2;
@@ -427,8 +429,9 @@ class _RingPainter extends CustomPainter {
       );
     }
     // Round joins, so the bold corners meet without notches.
-    canvas.drawCircle(frontStart, _boldWidth / 2, fill);
-    canvas.drawCircle(frontEnd, _boldWidth / 2, fill);
+    for (final i in frontCorners) {
+      canvas.drawCircle(corners[i], _boldWidth / 2, fill);
+    }
   }
 
   /// Turned like the ring it places, in y-down screen coordinates.
