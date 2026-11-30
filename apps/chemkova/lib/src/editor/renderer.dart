@@ -118,12 +118,14 @@ List<DrawOp> renderDocument(
   ),
   for (final arrow in document.arrows.values) ...arrowOps(arrow),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
-    if (id != editedTextId) renderText(id, text),
+    if (id != editedTextId)
+      renderText(id, text, circledCharges: circledCharges),
 ];
 
 /// [text]'s runs split into lines at their line breaks, as [TextOp] spans.
 /// Windows line breaks count as one, as text fields show them.
-TextOp renderText(int? id, TextItem text) {
+/// [circledCharges] draws superscript signs in circles.
+TextOp renderText(int? id, TextItem text, {bool circledCharges = false}) {
   final lines = <List<LabelSpan>>[[]];
   for (final run in text.runs) {
     for (final (i, part) in run.text.split(_lineBreak).indexed) {
@@ -139,7 +141,12 @@ TextOp renderText(int? id, TextItem text) {
       );
     }
   }
-  return TextOp(id, modelToPage(text.position), lines);
+  return TextOp(
+    id,
+    modelToPage(text.position),
+    lines,
+    circledCharges: circledCharges,
+  );
 }
 
 final _lineBreak = RegExp('\r\n|\r|\n');

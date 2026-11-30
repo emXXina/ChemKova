@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
+import 'charge_layout.dart';
 
 /// A drawing instruction in page coordinates. The screen and file exports
 /// both draw from these, so exports match what's on screen.
@@ -55,16 +56,25 @@ final class LabelOp extends DrawOp {
 /// A text object, such as reagents above an arrow or a compound number:
 /// lines of spans, each centred on [anchor]'s x, the first with its capitals
 /// centred on [anchor]'s y, like a label, and each further one
-/// [TextLayout.lineHeight] lower. Exports turn it into a [LabelOp] for each
-/// line with [textLines], because only the UI can measure the spans.
+/// [TextLayout.lineHeight] lower. The screen and exports turn it into
+/// [LabelOp]s with [textOps], because only the UI can measure the spans.
 final class TextOp extends DrawOp {
-  const TextOp(this.textId, this.anchor, this.lines);
+  const TextOp(
+    this.textId,
+    this.anchor,
+    this.lines, {
+    this.circledCharges = false,
+  });
 
   /// Null for a text that isn't in the drawing yet, such as a new one being
   /// typed.
   final int? textId;
   final Point2 anchor;
   final List<List<LabelSpan>> lines;
+
+  /// Draws superscript signs, as in H⁺ or Cu²⁺, in circles like atoms'
+  /// charges.
+  final bool circledCharges;
 }
 
 /// Line spacing of text objects, as a multiple of the font size.
@@ -79,6 +89,78 @@ List<LabelOp> textLines(TextOp text, SpanWidth widthOf) => [
   for (final (i, line) in text.lines.indexed)
     if (line.isNotEmpty) _lineLabel(text, i, line, widthOf),
 ];
+
+/// What [text] draws: [textLines], with superscript signs drawn as lines in
+/// circles where it has [TextOp.circledCharges]. A circled sign takes the
+/// place of its character, as wide as the text field has it, so the caret
+/// stays on the drawn text.
+List<DrawOp> textOps(TextOp text, SpanWidth widthOf) => [
+  for (final line in textLines(text, widthOf))
+    if (text.circledCharges)
+      ..._withCircledSigns(line, widthOf)
+    else
+      line,
+];
+
+final _sign = RegExp(r'[+\-−]');
+final _signOrRest = RegExp(r'[+\-−]|[^+\-−]+');
+
+List<DrawOp> _withCircledSigns(LabelOp line, SpanWidth widthOf) {
+  if (!line.spans.any((span) => span.raised && span.text.contains(_sign))) {
+    return [line];
+  }
+  final ops = <DrawOp>[];
+  var segment = <LabelSpan>[];
+  var segmentLeft = 0.0;
+  void flush() {
+    if (segment.isEmpty) return;
+    ops.add(
+      LabelOp(
+        Point2(segmentLeft + widthOf(segment.first) / 2, line.anchor.y),
+        segment,
+      ),
+    );
+    segment = [];
+  }
+
+  final widths = [for (final span in line.spans) widthOf(span)];
+  final lefts = spanLefts(line, widths);
+  for (final (i, span) in line.spans.indexed) {
+    if (!span.raised) {
+      if (segment.isEmpty) segmentLeft = lefts[i];
+      segment.add(span);
+      continue;
+    }
+    var before = '';
+    for (final match in _signOrRest.allMatches(span.text)) {
+      final part = match[0]!;
+      final left =
+          lefts[i] + (before.isEmpty ? 0 : widthOf(span.withText(before)));
+      before += part;
+      if (!_sign.hasMatch(part)) {
+        if (segment.isEmpty) segmentLeft = left;
+        segment.add(span.withText(part));
+        continue;
+      }
+      flush();
+      final sign = span.withText(part);
+      ops.addAll(
+        signOps(
+          Point2(
+            left + widthOf(sign) / 2,
+            spanBaseline(line, sign) -
+                spanFontSize(sign) * LabelLayout.capHeight / 2,
+          ),
+          positive: part == '+',
+          circled: true,
+          inText: true,
+        ),
+      );
+    }
+  }
+  flush();
+  return ops;
+}
 
 LabelOp _lineLabel(
   TextOp text,

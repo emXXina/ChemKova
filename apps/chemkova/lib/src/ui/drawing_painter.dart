@@ -97,9 +97,7 @@ class DrawingPainter extends CustomPainter {
         case LabelOp():
           _paintLabel(canvas, op, Colors.black);
         case TextOp():
-          for (final line in textLines(op, spanWidth)) {
-            _paintLabel(canvas, line, Colors.black);
-          }
+          _paintOps(canvas, textOps(op, spanWidth));
         case TextHighlightOp(:final text):
           canvas.drawRRect(
             RRect.fromRectAndRadius(

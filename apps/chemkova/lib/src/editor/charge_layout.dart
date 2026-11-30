@@ -20,6 +20,11 @@ abstract final class ChargeLayout {
   static const circledSignHalfSize = 1.6;
   static const circleRadius = 3.0;
 
+  /// A circled superscript sign in a text, as in H⁺, fits the character it
+  /// stands for, so it doesn't crowd the letters.
+  static const textCircleRadius = 2.1;
+  static const textCircledSignHalfSize = 1.1;
+
   /// Between the count and the sign, as in 2+.
   static const countGap = 0.4;
 
@@ -101,15 +106,8 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
         op.direction ??
             _clearDirection(op, box, extent, countReach, centreAt),
       );
-  final signHalf = op.circled
-      ? ChargeLayout.circledSignHalfSize
-      : ChargeLayout.signHalfSize;
-  final across = Point2(signHalf, 0);
   final ops = <DrawOp>[
-    LineOp(centre - across, centre + across),
-    if (op.charge > 0)
-      LineOp(centre - Point2(0, signHalf), centre + Point2(0, signHalf)),
-    if (op.circled) CircleOp(centre, ChargeLayout.circleRadius),
+    ...signOps(centre, positive: op.charge > 0, circled: op.circled),
     if (count != null)
       LabelOp(
         Point2(
@@ -129,6 +127,31 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
     Point2(centre.x - extent - countReach, centre.y - halfHeight),
     Point2(centre.x + extent, centre.y + halfHeight),
   );
+}
+
+/// A + or − centred on [centre], drawn with lines, in a circle if
+/// [circled]. [inText] draws a circled sign smaller, to fit a text's
+/// superscript.
+List<DrawOp> signOps(
+  Point2 centre, {
+  required bool positive,
+  bool circled = false,
+  bool inText = false,
+}) {
+  final half = !circled
+      ? ChargeLayout.signHalfSize
+      : inText
+      ? ChargeLayout.textCircledSignHalfSize
+      : ChargeLayout.circledSignHalfSize;
+  return [
+    LineOp(centre - Point2(half, 0), centre + Point2(half, 0)),
+    if (positive) LineOp(centre - Point2(0, half), centre + Point2(0, half)),
+    if (circled)
+      CircleOp(
+        centre,
+        inText ? ChargeLayout.textCircleRadius : ChargeLayout.circleRadius,
+      ),
+  ];
 }
 
 typedef _Box = ({double left, double top, double right, double bottom});

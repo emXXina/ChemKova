@@ -453,7 +453,11 @@ final class Editor {
     final typed =
         existing?.withRuns(runs).movedTo(pageToModel(anchor)) ??
         TextItem(runs, position: pageToModel(anchor));
-    final preview = renderText(textId, typed);
+    final preview = renderText(
+      textId,
+      typed,
+      circledCharges: circledCharges,
+    );
     var (withTyped, typedId) = existing != null
         ? (_document.replaceText(textId!, typed), textId)
         : _document.addText(typed);
