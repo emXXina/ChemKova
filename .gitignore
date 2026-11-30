@@ -13,7 +13,6 @@ __pycache__/
 # references, with their text extracted.
 /IUPAC_2006_graphical_representation_of_stereochemical_configuration.*
 /IUPAC_2008_graphical_representation_standards_for_chemical_structure_diagrams.*
-/Graphical Representation of Stereochemical Configuration.pdf
 
 # Personal Claude Code settings; shared ones go in .claude/settings.json.
 /.claude/settings.local.json
