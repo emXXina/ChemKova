@@ -274,6 +274,17 @@ const List<HelpSection> helpSections = [
         'Drag an arrow\'s end',
         'Stretches and turns it in 15° steps, or freely with Shift.',
       ),
+      (
+        'Drag the handle in the middle of an arrow',
+        'Bends it into a curve, or straightens it near the line between '
+            'its ends; Shift keeps it from snapping straight. Short arrows '
+            'have no middle handle: stretch one to bend it, then shorten it.',
+      ),
+      (
+        'Fishhook arrow in the Templates panel',
+        'Moves one electron in a mechanism; bend it, as any arrow, by its '
+            'middle handle. Bent arrows join no structures.',
+      ),
       ('Mouse wheel over an arrow', 'Turns it in 15° steps.'),
       (
         'Click, right-click or hold an arrow',

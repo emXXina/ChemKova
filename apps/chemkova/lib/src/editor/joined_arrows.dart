@@ -201,8 +201,8 @@ int? _joinedAt(
 
 /// [document] with arrows [arrowIds] joining the structures where they
 /// are, as [_joinedAt] finds them at either end, or joining none when
-/// [joins] is false, as with Shift. Arrows that still join the same
-/// structures keep their atoms.
+/// [joins] is false, as with Shift, or when they're bent. Arrows that
+/// still join the same structures keep their atoms.
 Document withArrowsJoinedWhereDropped(
   Document document,
   Iterable<int> arrowIds, {
@@ -219,7 +219,9 @@ Document withArrowsJoinedWhereDropped(
     final tail = modelToPage(arrow.tail);
     final head = modelToPage(arrow.head);
     final length = tail.distanceTo(head);
-    if (joins && length > 0) {
+    // A bent arrow, such as one pushing electrons in a mechanism, joins
+    // nothing.
+    if (joins && length > 0 && arrow.bend == 0) {
       final d = (head - tail) * (1 / length);
       from = _joinedAt(molecule, tail, d * -1, excluded);
       to = _joinedAt(molecule, head, d, excluded, not: from);

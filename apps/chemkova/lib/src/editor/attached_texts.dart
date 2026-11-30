@@ -355,15 +355,23 @@ String _listed(List<String> items) =>
   return nearest;
 }
 
-/// An arrow on the page: its middle, its direction [d] and [n], a quarter
-/// turn to the left of it, which is up for an arrow pointing right.
+/// An arrow on the page: the middle of the line between its ends, its
+/// direction [d] and [n], a quarter turn to the left of it, which is up
+/// for an arrow pointing right, and [bulge], how far a bent one's curve
+/// reaches out from that line to its left, or right for less than 0.
 typedef _ArrowFrame = ({
   Point2 tail,
   Point2 middle,
   Point2 d,
   Point2 n,
   double length,
+  double bulge,
 });
+
+/// How far [frame]'s curve reaches out on the side of [sign], 1 for the
+/// left and -1 for the right, so texts there stand clear of it.
+double _bulgeOn(_ArrowFrame frame, double sign) =>
+    math.max(0, frame.bulge * sign);
 
 _ArrowFrame? _frameOf(Arrow arrow) {
   final tail = modelToPage(arrow.tail);
@@ -378,6 +386,7 @@ _ArrowFrame? _frameOf(Arrow arrow) {
     d: d,
     n: Point2(d.y, -d.x),
     length: length,
+    bulge: ArrowPath(arrow).bulge,
   );
 }
 
@@ -406,7 +415,10 @@ double _extent(Point2 half, Point2 direction) =>
     if (along < 0 || along > frame.length) continue;
     final across = (centre - frame.middle).dot(frame.n);
     final side = across >= 0 ? frame.n : frame.n * -1;
-    var outermost = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
+    var outermost =
+        arrowHalfWidth(arrow.kind) +
+        ArrowTextLayout.gap +
+        _bulgeOn(frame, across >= 0 ? 1 : -1);
     for (final MapEntry(key: id, value: other) in document.texts.entries) {
       if (id == textId || other.onArrow != arrowId) continue;
       final (otherCentre, half) = _boxOf(id, other, widthOf);
@@ -509,9 +521,10 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
       Point2(target.x, target.y - blocks[id]!.$2.y + boxes[id]!.$2.y),
     );
 
-    final clearance = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
     for (final MapEntry(key: sign, value: onSide) in sides.entries) {
       final side = frame.n * sign;
+      final bulge = _bulgeOn(frame, sign);
+      final clearance = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
       if (steep) {
         // Top to bottom as they stand. Texts level with each other, as a
         // level arrow turned clockwise leaves them, go right to left, which
@@ -529,7 +542,10 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
           final y = top + half.y;
           final onLine =
               frame.middle + frame.d * ((y - frame.middle.y) / frame.d.y);
-          placeBlock(id, onLine + outwards * (clearance + half.x));
+          placeBlock(
+            id,
+            onLine + outwards * (clearance + bulge * side.x.abs() + half.x),
+          );
           top += 2 * half.y + ArrowTextLayout.spacing;
         }
         continue;
@@ -539,7 +555,7 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
         final byDistance = out(a).compareTo(out(b));
         return byDistance != 0 ? byDistance : a.compareTo(b);
       });
-      var reached = clearance;
+      var reached = clearance + bulge;
       for (final id in onSide) {
         final extent = _extent(blocks[id]!.$2, side);
         placeBlock(id, frame.middle + side * (reached + extent));

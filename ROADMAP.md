@@ -8,7 +8,8 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 ## Next
 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Nearly all alignment in the examples comes from what belongs to what: captions to their molecule, reagents and conditions to their arrow, arrows to the molecules beside them, captions in a row to each other and intermediates to their cycle. So ChemKova lays these out itself once it knows what belongs together, and commands handle what's left. Smart guides while dragging were tried and dropped: lining up each text by hand until it caught the right one of many nearby lines was fiddly, and it redid by hand what the drawing could know. A molecule aligns by its box with labels, without its captions. In order:
-  - [ ] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion)
+  - [x] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion): any arrow bends by a handle in its middle, the Templates panel has a fishhook arrow, and bends are arcs of circles, so cycles can build on them
+  - [ ] Mechanism arrows that start at a bond or lone pair and end at an atom or bond, and follow the structure as it moves
   - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows with their attached text. Intermediates in a cycle can take Roman numerals (I, II, III), and Renumber counts round a cycle from the top
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings. Telling compounds apart for compound numbers (`sameStructure`) only takes six-membered rings of alternating bonds as aromatic, so naphthalene drawn in two Kekulé forms counts as two compounds until rings are perceived
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
@@ -98,6 +99,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 
 ## Known limitations
 
+- Curved arrows are arcs of circles, so S-shaped ones can't be drawn, and an arrow longer than two bonds bends rather than moves when grabbed by its middle.
 - Label sizes for hit testing are estimated from average character widths, because the editor has no font metrics. Charges beside labels are hit where those estimates put them, which can be a little off from where they're drawn.
 - Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.
 - While a label is typed, the cursor and selection come from a text field with transparent text over the drawn preview. The field doesn't lower subscripts, so they sit slightly off for digits, and for text the drawing changes, such as a lower-case "o" or "H0".

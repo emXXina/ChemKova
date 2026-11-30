@@ -37,6 +37,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../editor/acs_style.dart';
+import '../editor/arrow_layout.dart';
 import '../editor/atom_label.dart';
 import '../editor/brackets.dart';
 import '../editor/coordinates.dart';
@@ -2030,12 +2031,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Below the arrow, laid out like the bond's: a picture of each kind,
-  /// drawn as the Templates panel draws them, with the one it is marked and
-  /// tooltips naming them, then the trash can. Delete and Backspace delete
-  /// it too, as for bonds.
+  /// drawn as the Templates panel draws them, curved for a bent arrow, with
+  /// the one it is marked and tooltips naming them, then the trash can.
+  /// Delete and Backspace delete it too, as for bonds.
   Widget _arrowActions(int arrowId) {
     final bounds = _editor.arrowBoundsOf(arrowId);
-    final kind = _editor.document.arrows[arrowId]!.kind;
+    final arrow = _editor.document.arrows[arrowId]!;
+    final kind = arrow.kind;
     return _actionBar(
       _toScreen(
         Point2(
@@ -2047,7 +2049,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         for (final option in ArrowKind.values)
           _pictureAction(
-            ArrowPicture(option, width: BondPicture.size.width),
+            ArrowPicture(
+              option,
+              bend: arrow.bend == 0 ? 0 : curvedArrowBend,
+              width: BondPicture.size.width,
+            ),
             TemplatePanel.arrowName(option),
             () => _setArrowKind(arrowId, option),
             selected: option == kind,

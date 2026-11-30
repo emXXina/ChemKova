@@ -1499,10 +1499,11 @@ void main() {
         ..groupSelection()
         ..clearSelection();
       final arrow = editor.document.arrows.values.single;
-      final middle = (arrow.tail + arrow.head) * 0.5;
+      // Beside the middle, whose handle would bend it.
+      final beside = (arrow.tail + arrow.head) * 0.5 + const Point2(0.7, 0);
       final before = positionOf(editor, 0);
 
-      drag(editor, middle, middle + const Point2(0, 3));
+      drag(editor, beside, beside + const Point2(0, 3));
 
       expectPoint(positionOf(editor, 0), before + const Point2(0, 3));
     });

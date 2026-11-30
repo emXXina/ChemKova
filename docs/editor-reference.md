@@ -525,11 +525,11 @@ Compound numbers under a structure, and reagents, conditions and yields on an ar
 
 ## Arrows
 
-`Arrow` in the core's `Document`, from `tail` to `head` in molfile coordinates, with an `ArrowKind`: reaction, equilibrium, resonance or retrosynthesis. `.chemkova` files went to version 4 for arrows, and the session with them.
+`Arrow` in the core's `Document`, from `tail` to `head` in molfile coordinates, with an `ArrowKind`: reaction, equilibrium, resonance, retrosynthesis or fishhook, and a `bend` (see "Curved arrows"). `.chemkova` files went to version 4 for arrows, and the session with them, and to version 7 for bends and fishhooks.
 
 ### Placing
 
-- From the Arrows section of the Templates panel, below Conformations. Their pictures are templates like the rings, named by tooltips such as "Reaction arrow".
+- From the Arrows section of the Templates panel, below Conformations, one of each kind, all straight: a curved arrow is one bent by its middle handle (see "Curved arrows"). Their pictures are templates like the rings, named by tooltips such as "Reaction arrow". Standing upright, the panel shows them two side by side, the fishhook alone below in the first column.
 - Dragged onto the canvas, they're shown where they'd go, centred on the pointer (`Editor.dragArrow`, `dropArrow`).
 - Clicked, one goes to the right of the drawing at its middle height, as the next step of a scheme, or in the middle of the page in view when it's empty (`Editor.placeArrowAt`).
 - Either way, it's then a light selection, as a placed ring is (see "What clears it" under "Selection").
@@ -542,15 +542,29 @@ Compound numbers under a structure, and reagents, conditions and yields on an ar
   - reaction: a thin line and a filled head swept in at the back;
   - equilibrium: two lines with one barb each on the outside;
   - resonance: heads at both ends;
-  - retrosynthesis: two lines into an open chevron.
+  - retrosynthesis: two lines into an open chevron;
+  - fishhook: a line and a head with one barb, on the left of a straight one, as on the upper line of an equilibrium arrow, and outside the curve of a bent one.
 
 ### Editing
 
 - The pointer over an arrow highlights it, with a round handle on each end (`ArrowHandleOp`).
 - Dragging the arrow moves it, with the move cursor.
-- Dragging a handle, with the precise cursor, stretches and turns it around the other end, in 15° steps unless Shift is held, never shorter than a bond.
+- Dragging an end's handle, with the precise cursor, stretches and turns it around the other end, in 15° steps unless Shift is held, never shorter than a bond along its line. A bent one keeps its bend.
+- An arrow at least `ArrowLayout.bendableLength` (2 bond lengths) along its line also has a handle in its middle, which bends it (see "Curved arrows"). Shorter ones don't, so there's room between their end handles to grab and move them.
 - A click, double-click, hold or right-click opens its popup, laid out like the bond's: one row with a picture of each kind, drawn as the Templates panel draws them (`ArrowPicture`), with tooltips naming them and the current kind marked, then a thin line and the trash can.
 - Delete over an arrow, or with its popup open, deletes it.
+
+### Curved arrows
+
+For electron-pushing arrows in mechanisms, such as Mechanismus3's and Palladiumreduktion's in `Beispielbilder/`, and later the arcs of reaction cycles.
+
+- **Making one:** any arrow is bent by its middle handle, as the Templates panel's arrows are all straight. A bent arrow's popup shows its kinds curved, arched by `curvedArrowBend` (120°).
+- **Shape:** an arc of a circle from tail to head, stored as `Arrow.bend`, how far its direction turns, in radians, anticlockwise in molfile coordinates (so a positive bend bulges right of the way it points). An angle keeps the shape when the arrow is moved, turned, scaled or stretched, and reflecting it only flips the sign. Every kind can bend, its second line a concentric arc. Files write it in degrees, as `bend`, only when it isn't 0.
+- **Geometry:** `ArrowPath` in `lib/src/editor/arrow_layout.dart` gives points, directions and the middle along the line on the page, for drawing, hit-testing, bounds, highlights and handles. Curves are drawn as short straight pieces of at most 5° each, which round caps join smoothly, as for round brackets, and highlighted and selected as a band per piece. A head points along the last head length of its line rather than the tangent at its tip, so it sits on the curve.
+- **Bending:** dragging the middle handle bends the arrow so the middle of its curve follows the pointer's distance from the line between the ends, which stay (`Editor._withArrowBent`): a bulge `h` over half the line `c` turns it by `4·atan(h/c)`. Within `ArrowLayout.straightSnap` (a fifth of a bond length) of that line it's straight again, unless Shift is held. It bends at most `maxArrowBend` (315°), enough to loop round an atom, as round a C=O, without the circle growing huge.
+- **Texts on it** stand clear of its bulge on the side it bulges to.
+- **Joining:** a bent arrow joins no structures, and bending a joined one frees it, as mechanism arrows sit inside structures rather than between them. Arcs between structures come with reaction cycles.
+- **Selecting:** a rectangle selects it by the middle of its curve.
 
 ### Turning
 
@@ -568,7 +582,7 @@ Compound numbers under a structure, and reagents, conditions and yields on an ar
 
 A reaction arrow belongs to the structures on either side, so a scheme's rows line up from what belongs together rather than with an Align command (`lib/src/editor/joined_arrows.dart`). An arrow joins a structure at its tail (`Arrow.fromAtom`) and one at its head (`Arrow.toAtom`), any atom of each, as captions hold theirs, or only one of them, or none.
 
-- **Joining:** an arrow placed, dropped, dragged, stretched or turned by the wheel, or dragged in a selection without atoms, joins the structures where it ends up (`withArrowsJoinedWhereDropped`, `Editor._withArrowsJoined`): at each end the nearest structure beyond it, behind the tail or ahead of the head, whose box, with labels, its line runs through, no further than `JoinedArrowLayout.reach` (two bond lengths) from the end. The legend's fragments join none. A clicked arrow, which goes right of the drawing, so joins its last structure. With Shift it joins nothing, and dragged away it's free again. While it's dragged it already sits where it would go.
+- **Joining:** a straight arrow placed, dropped, dragged, stretched or turned by the wheel, or dragged in a selection without atoms, joins the structures where it ends up (`withArrowsJoinedWhereDropped`, `Editor._withArrowsJoined`): at each end the nearest structure beyond it, behind the tail or ahead of the head, whose box, with labels, its line runs through, no further than `JoinedArrowLayout.reach` (two bond lengths) from the end. The legend's fragments join none. A clicked arrow, which goes right of the drawing, so joins its last structure. With Shift it joins nothing, and dragged away it's free again. While it's dragged it already sits where it would go.
 - **Layout:** after every change and in every drag's preview, before the texts on arrows are laid out (`laidOutJoinedArrows`, in `laidOutAttachedTexts`), an arrow joining two structures goes on the line through the middles of their boxes, with labels but without captions, its ends `JoinedArrowLayout.gap` (a bond length) from each box along it, or `JoinedArrowLayout.captionGap` (half a bond length, as a text's box already has room around its letters) from the far side of any caption its line crosses, whichever is further, so an arrow down from a structure starts below its captions, while one beside it isn't kept off by captions underneath (`_middleAndEnd`); captions are laid out first for that, so it's at their middle height when they stand side by side, at any angle otherwise, such as down to a second row. Structures too close for the gaps get an arrow `ArrowLayout.minLength` long centred between them. One joining a structure at one end only keeps its direction and length, its line through that structure's middle. Texts on it are carried along, so they keep their side.
 - **Lining up:** a structure dragged, as a whole, while the structure at the other end of an arrow joining both stays, snaps so the line between their middles is in a 15° step on the page, such as level, within the selection's snap distance and after the selection's own snaps (`joinedArrowShift` in `Editor._selectionTransform`). So moving a product beside its starting material puts it level, with the arrow straight. Shift turns it off. Atoms dragged on their own don't snap, as they change the structure's shape.
 - **Showing what belongs together:** a highlighted arrow, hovered, dragged or with its popup open, highlights the structures it joins (`Editor._attachmentLinks`).

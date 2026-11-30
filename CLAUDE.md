@@ -172,7 +172,7 @@ A pure Dart package with no Flutter dependency.
 - A `Document` (`lib/src/document.dart`) is what's drawn: the molecule, the texts, the arrows and the brackets. It's immutable like `Molecule`, so the editor's undo history keeps documents. `withMolecule` returns the document itself for its own molecule, so edits that change nothing keep it identical, which unsaved-changes checks rely on.
 - `.chemkova` is ChemKova's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout).
 - Readers must keep accepting every earlier version; the test with a fixed version 1 file guards that.
-- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes, 6 brackets (with a text's `onBracket`). Texts, arrows, groups and brackets are written beside the molecule and left out when there are none; groups, captions, texts on arrows, formula captions, arrows between structures and numbers of texts (a text's `captionOf`, `onArrow`, `formula` and `numberOf`, an arrow's `fromAtom` and `toAtom`) came without a new version.
+- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes, 6 brackets (with a text's `onBracket`), 7 bent arrows (an arrow's `bend`, in degrees) and fishhooks. Texts, arrows, groups and brackets are written beside the molecule and left out when there are none; groups, captions, texts on arrows, formula captions, arrows between structures and numbers of texts (a text's `captionOf`, `onArrow`, `formula` and `numberOf`, an arrow's `fromAtom` and `toAtom`) came without a new version.
 - The session file embeds documents in the same JSON (`chemKovaDocumentToJson`), so its version goes up whenever theirs does. Sessions before version 3 hold bare molecules.
 - Molfiles, and CDXML later, are for exchange with other programs.
 
@@ -187,5 +187,5 @@ A pure Dart package with no Flutter dependency.
 
 Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The core has no ring perception yet.
 
-Next comes the rest of alignment, planned step by step in `ROADMAP.md`: curved arrows and reaction cycles. Smart guides were tried and dropped, as the plan explains.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: reaction cycles, built on the curved arrows' arcs. Smart guides were tried and dropped, as the plan explains.
 

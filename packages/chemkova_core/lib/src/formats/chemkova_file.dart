@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../chemical_element.dart';
 import '../document.dart';
@@ -12,11 +13,12 @@ import '../molecule.dart';
 ///
 /// Version 2 added bold and perspective bonds, version 3 text objects,
 /// version 4 arrows, version 5 partial bonds, as order 0, and unwedged
-/// hashes, which earlier readers don't know, and version 6 brackets.
+/// hashes, which earlier readers don't know, version 6 brackets, and
+/// version 7 bent arrows and fishhooks.
 /// Groups, captions and texts on arrows came without a new version, as
 /// earlier readers ignore them and only lose the grouping, or what a text
 /// belongs to.
-const chemKovaFormatVersion = 6;
+const chemKovaFormatVersion = 7;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
 // values are written into files, so renaming them breaks existing files.
@@ -65,6 +67,8 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (arrow.kind != ArrowKind.reaction) 'kind': arrow.kind.name,
           'tail': {'x': arrow.tail.x, 'y': arrow.tail.y},
           'head': {'x': arrow.head.x, 'y': arrow.head.y},
+          // In degrees, so files read as they're drawn.
+          if (arrow.bend != 0) 'bend': arrow.bend * 180 / math.pi,
           'fromAtom': ?arrow.fromAtom,
           'toAtom': ?arrow.toAtom,
         },
@@ -169,12 +173,17 @@ Bracket _readBracket(Map<String, Object?> bracket, String where) => Bracket(
 
 Arrow _readArrow(Map<String, Object?> arrow, String where) {
   final kind = _field<String?>(arrow, 'kind', where);
+  final bend = _field<num?>(arrow, 'bend', where)?.toDouble() ?? 0;
+  if (!(bend.abs() < 360)) {
+    throw FormatException('Bend $bend of $where is not under a full turn');
+  }
   return Arrow(
     _readPoint(arrow, 'tail', where),
     _readPoint(arrow, 'head', where),
     kind: kind == null
         ? ArrowKind.reaction
         : _byName(ArrowKind.values, kind, where, 'kind'),
+    bend: bend * math.pi / 180,
     fromAtom: _field<int?>(arrow, 'fromAtom', where),
     toAtom: _field<int?>(arrow, 'toAtom', where),
   );

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:test/test.dart';
@@ -308,6 +309,29 @@ void main() {
     expect(
       (jsonDecode(writeChemKovaFile(Document())) as Map).containsKey('arrows'),
       isFalse,
+    );
+  });
+
+  test('round-trips bent arrows and fishhooks, the bend in degrees', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(Point2(0, 0), Point2(1, 0), bend: -math.pi / 2),
+        1: const Arrow(Point2(0, 1), Point2(1, 1), kind: ArrowKind.fishhook),
+      },
+    );
+
+    final text = writeChemKovaFile(document);
+    final read = readChemKovaFile(text);
+    final arrows = (jsonDecode(text) as Map)['arrows'] as List;
+
+    expect(read.arrows[0]!.bend, closeTo(-math.pi / 2, 1e-12));
+    expect((arrows.first as Map)['bend'], closeTo(-90, 1e-9));
+    expect((arrows.last as Map).containsKey('bend'), isFalse);
+    expect(read.arrows[1]!.bend, 0);
+    expect(read.arrows[1]!.kind, ArrowKind.fishhook);
+    expect(
+      () => readChemKovaFile(text.replaceFirst(RegExp(r'-90\.?0*'), '360')),
+      throwsFormatException,
     );
   });
 

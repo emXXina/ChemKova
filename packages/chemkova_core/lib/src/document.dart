@@ -111,7 +111,7 @@ final class TextItem {
       TextItem(runs, position: position, numberOf: textId);
 }
 
-/// The kinds of straight arrows in reaction schemes.
+/// The kinds of arrows in reaction schemes and mechanisms.
 enum ArrowKind {
   /// →, from starting materials to products.
   reaction,
@@ -124,15 +124,20 @@ enum ArrowKind {
 
   /// ⇒, an open arrow from a target back to what it can be made from.
   retrosynthesis,
+
+  /// ⇀, a fishhook with one barb, for one electron moving in a mechanism.
+  fishhook,
 }
 
-/// A straight arrow from [tail] to [head], in molfile coordinates like
-/// atoms, so it moves and turns with them.
+/// An arrow from [tail] to [head], in molfile coordinates like atoms, so it
+/// moves and turns with them: straight, or an arc of a circle when [bend]
+/// isn't 0, such as an electron-pushing arrow in a mechanism.
 final class Arrow {
   const Arrow(
     this.tail,
     this.head, {
     this.kind = ArrowKind.reaction,
+    this.bend = 0,
     this.fromAtom,
     this.toAtom,
   });
@@ -140,6 +145,13 @@ final class Arrow {
   final Point2 tail;
   final Point2 head;
   final ArrowKind kind;
+
+  /// How far its direction turns from tail to head, in radians,
+  /// anticlockwise in molfile coordinates, so a positive bend bulges to the
+  /// right of the way it points. An angle rather than a position keeps the
+  /// shape when the arrow is moved, turned or scaled, and a reflection only
+  /// flips its sign. Less than a full turn either way.
+  final double bend;
 
   /// An atom of the structure before the arrow, at its tail, such as a
   /// starting material, or null when it joins none there. Any atom of it
@@ -151,18 +163,30 @@ final class Arrow {
   final int? toAtom;
 
   /// With what it joins kept.
-  Arrow copyWith({Point2? tail, Point2? head, ArrowKind? kind}) => Arrow(
+  Arrow copyWith({
+    Point2? tail,
+    Point2? head,
+    ArrowKind? kind,
+    double? bend,
+  }) => Arrow(
     tail ?? this.tail,
     head ?? this.head,
     kind: kind ?? this.kind,
+    bend: bend ?? this.bend,
     fromAtom: fromAtom,
     toAtom: toAtom,
   );
 
   /// Joining the structures of [fromAtom] and [toAtom], or none at an end
   /// for null.
-  Arrow joining(int? fromAtom, int? toAtom) =>
-      Arrow(tail, head, kind: kind, fromAtom: fromAtom, toAtom: toAtom);
+  Arrow joining(int? fromAtom, int? toAtom) => Arrow(
+    tail,
+    head,
+    kind: kind,
+    bend: bend,
+    fromAtom: fromAtom,
+    toAtom: toAtom,
+  );
 }
 
 /// The shapes of [Bracket]s.

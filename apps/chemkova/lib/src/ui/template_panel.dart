@@ -209,17 +209,22 @@ class TemplatePanel extends StatelessWidget {
     );
   }
 
-  /// Two side by side when the panel stands upright, all in a row when it
-  /// lies along the top or bottom.
+  /// Two side by side when the panel stands upright, the last alone in the
+  /// first column when they're odd, all in a row when it lies along the top
+  /// or bottom.
   Widget _arrows() {
     final buttons = [for (final kind in ArrowKind.values) _arrowButton(kind)];
     return _vertical
         ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (var i = 0; i < buttons.length; i += 2)
                 Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: buttons.sublist(i, i + 2),
+                  children: buttons.sublist(
+                    i,
+                    math.min(i + 2, buttons.length),
+                  ),
                 ),
             ],
           )
@@ -231,6 +236,7 @@ class TemplatePanel extends StatelessWidget {
     ArrowKind.equilibrium => 'Equilibrium arrow',
     ArrowKind.resonance => 'Resonance arrow',
     ArrowKind.retrosynthesis => 'Retrosynthesis arrow',
+    ArrowKind.fishhook => 'Fishhook arrow',
   };
 
   Widget _arrowButton(ArrowKind kind) => Draggable<ArrowKind>(
@@ -526,25 +532,33 @@ class _RingPainter extends CustomPainter {
 }
 
 /// An arrow drawn as it will be placed, with lines thick enough to see at
-/// this size.
+/// this size, bent by [bend] as [Arrow.bend], as the popup of a bent arrow
+/// shows its kinds.
 class ArrowPicture extends StatelessWidget {
-  const ArrowPicture(this.kind, {super.key, required this.width});
+  const ArrowPicture(
+    this.kind, {
+    super.key,
+    this.bend = 0,
+    required this.width,
+  });
 
   final ArrowKind kind;
+  final double bend;
   final double width;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: width / 2,
-    child: CustomPaint(painter: _ArrowPainter(kind)),
+    child: CustomPaint(painter: _ArrowPainter(kind, bend)),
   );
 }
 
 class _ArrowPainter extends CustomPainter {
-  _ArrowPainter(this.kind);
+  _ArrowPainter(this.kind, this.bend);
 
   final ArrowKind kind;
+  final double bend;
 
   /// In points, short, so the head is large beside it.
   static const _length = 24.0;
@@ -557,7 +571,9 @@ class _ArrowPainter extends CustomPainter {
       pageToModel(const Point2(0, 0)),
       pageToModel(const Point2(_length, 0)),
       kind: kind,
+      bend: bend,
     );
+    final (topLeft, bottomRight) = arrowBounds(arrow);
     final ops = [
       for (final op in arrowOps(arrow))
         if (op is LineOp)
@@ -568,10 +584,15 @@ class _ArrowPainter extends CustomPainter {
     DrawingPainter(
       ops,
       scale,
-      origin: Point2(-1, -size.height / scale / 2),
+      // A curve's box centred, as it reaches out to one side.
+      origin: Point2(
+        -1,
+        (topLeft.y + bottomRight.y) / 2 - size.height / scale / 2,
+      ),
     ).paint(canvas, size);
   }
 
   @override
-  bool shouldRepaint(_ArrowPainter oldDelegate) => kind != oldDelegate.kind;
+  bool shouldRepaint(_ArrowPainter oldDelegate) =>
+      kind != oldDelegate.kind || bend != oldDelegate.bend;
 }

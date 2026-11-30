@@ -351,12 +351,7 @@ final class Editor {
         atomHighlight(_molecule, atomId),
       if (bondId != null) bondHighlight(_molecule, bondId, widthOf: spanWidth),
       if (text != null) TextHighlightOp(renderText(textId, text)),
-      if (arrow != null)
-        BondHighlightOp(
-          modelToPage(arrow.tail),
-          modelToPage(arrow.head),
-          arrowBandWidth(arrow),
-        ),
+      if (arrow != null) ...arrowHighlight(arrow),
       if (bracketId != null && pending.brackets.containsKey(bracketId)) ...[
         ...bracketHighlight(pending, bracketId, spanWidth),
         ..._bracketContent(pending, bracketId),
@@ -369,6 +364,7 @@ final class Editor {
       if (arrow != null) ...[
         ArrowHandleOp(modelToPage(arrow.tail)),
         ArrowHandleOp(modelToPage(arrow.head)),
+        if (_bendable(arrow)) ArrowHandleOp(ArrowPath(arrow).middle),
       ],
     ];
   }
@@ -572,11 +568,7 @@ final class Editor {
         if (document.texts[id]?.onArrow case final arrowId?
             when !highlightedArrows.contains(arrowId))
           if (document.arrows[arrowId] case final arrow?)
-            BondHighlightOp(
-              modelToPage(arrow.tail),
-              modelToPage(arrow.head),
-              arrowBandWidth(arrow),
-            ),
+            ...arrowHighlight(arrow),
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
         if (atoms.contains(bond.begin) &&
             !(highlighted.contains(bond.begin) &&
@@ -602,12 +594,7 @@ final class Editor {
       for (final id in items.texts)
         TextHighlightOp(renderText(id, document.texts[id]!)),
       for (final id in items.arrows)
-        if (document.arrows[id] case final arrow?)
-          BondHighlightOp(
-            modelToPage(arrow.tail),
-            modelToPage(arrow.head),
-            arrowBandWidth(arrow),
-          ),
+        if (document.arrows[id] case final arrow?) ...arrowHighlight(arrow),
     ];
   }
 
@@ -709,18 +696,19 @@ final class Editor {
   /// The arrow at a point on the page, or null.
   int? arrowAt(Point2 pagePosition) => _arrowAt(pagePosition)?.id;
 
-  /// An arrow's end within reach of [pagePosition], the nearest, or else an
-  /// arrow whose band is under it. The arrow drawn last wins where arrows
-  /// overlap.
+  /// An arrow's handle within reach of [pagePosition], the nearest, or else
+  /// an arrow whose band is under it. The arrow drawn last wins where
+  /// arrows overlap.
   ({int id, ArrowEnd? end})? _arrowAt(Point2 pagePosition) {
     ({int id, ArrowEnd? end})? nearest;
     var nearestDistance = _arrowEndGrabRadius;
     for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
       for (final (end, point) in [
-        (ArrowEnd.tail, arrow.tail),
-        (ArrowEnd.head, arrow.head),
+        (ArrowEnd.tail, modelToPage(arrow.tail)),
+        (ArrowEnd.head, modelToPage(arrow.head)),
+        if (_bendable(arrow)) (ArrowEnd.middle, ArrowPath(arrow).middle),
       ]) {
-        final distance = modelToPage(point).distanceTo(pagePosition);
+        final distance = point.distanceTo(pagePosition);
         if (distance <= nearestDistance) {
           nearest = (id: id, end: end);
           nearestDistance = distance;
@@ -730,11 +718,9 @@ final class Editor {
     if (nearest != null) return nearest;
     for (final MapEntry(key: id, value: arrow)
         in _document.arrows.entries.toList().reversed) {
-      final distance = distanceToSegment(
-        pagePosition,
-        modelToPage(arrow.tail),
-        modelToPage(arrow.head),
-      );
+      final distance = arrowPieces(arrow)
+          .map((piece) => distanceToSegment(pagePosition, piece.$1, piece.$2))
+          .reduce(math.min);
       if (distance <= arrowBandWidth(arrow) / 2) return (id: id, end: null);
     }
     return null;
@@ -742,6 +728,11 @@ final class Editor {
 
   /// A little more than the handle, so it's easy to grab.
   static const _arrowEndGrabRadius = ArrowHandleOp.radius + 1.5;
+
+  /// Whether [arrow] is long enough for a handle at its middle, which bends
+  /// it, to leave room to grab the arrow itself and move it.
+  static bool _bendable(Arrow arrow) =>
+      ArrowPath(arrow).length >= ArrowLayout.bendableLength - 1e-9;
 
   /// The arrow under the current press, until the press turns into a drag,
   /// which moves or stretches it.
@@ -2047,12 +2038,17 @@ final class Editor {
         ? _selectedParts
         : null;
     if (!light && _pressOnSelection(part, position, item)) return;
+    // A click on a handle of a placed arrow opens its popup, as one on its
+    // line does, though handles don't count as the selection.
+    final onLightHandle =
+        light && item.arrowEnd != null && _selectedArrows.contains(arrowId);
     final extending = extendsSelection;
     final cleared = !extending && clearSelection();
     final onLight =
-        light &&
-        part == SelectionPart.body &&
-        (!item.isNothing || ringAt(_molecule, position) != null);
+        onLightHandle ||
+        (light &&
+            part == SelectionPart.body &&
+            (!item.isNothing || ringAt(_molecule, position) != null));
     final clearedSelection = cleared && !onLight;
     if (chargeAtomId != null) {
       _gesture = _Gesture(
@@ -3657,11 +3653,11 @@ final class Editor {
         if (_inside(pageToModel((topLeft + bottomRight) * 0.5), a, b)) id,
   };
 
-  /// The arrows whose middle is inside the rectangle with corners [a] and
-  /// [b], in molfile coordinates.
+  /// The arrows whose middle, on a bent one the middle of its curve, is
+  /// inside the rectangle with corners [a] and [b], in molfile coordinates.
   static Set<int> _arrowsIn(Document document, Point2 a, Point2 b) => {
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
-      if (_inside((arrow.tail + arrow.head) * 0.5, a, b)) id,
+      if (_inside(pageToModel(ArrowPath(arrow).middle), a, b)) id,
   };
 
   /// What the rectangle [gesture] drags to [current] selects: what's
@@ -3742,11 +3738,8 @@ final class Editor {
         SelectedTextOp(renderText(id, document.texts[id]!)),
       for (final id in parts.arrows)
         if (document.arrows[id] case final arrow?)
-          SelectedBondOp(
-            modelToPage(arrow.tail),
-            modelToPage(arrow.head),
-            arrowBandWidth(arrow),
-          ),
+          for (final (from, to) in arrowPieces(arrow))
+            SelectedBondOp(from, to, arrowBandWidth(arrow)),
     ];
     if (gesture != null &&
         current != null &&
@@ -3898,10 +3891,11 @@ final class Editor {
         excluded: readLegend(document, spanWidth).fragmentAtomIds,
       );
 
-  /// [document] with arrow [_Gesture.arrowId] moved by the drag, or with
-  /// the end [_Gesture.arrowEnd] dragged, pointing from the other end in a
-  /// 15° step, as bonds being drawn do, unless snapping is off, and never
-  /// shorter than [ArrowLayout.minLength]. It stays on the page in view.
+  /// [document] with arrow [_Gesture.arrowId] moved by the drag, with the
+  /// end [_Gesture.arrowEnd] dragged, pointing from the other end in a 15°
+  /// step, as bonds being drawn do, unless snapping is off, and never
+  /// shorter than [ArrowLayout.minLength] along its line, or bent by its
+  /// middle, [_withArrowBent]. It stays on the page in view.
   Document _withArrowChanged(Document document, _Gesture gesture) {
     final id = gesture.arrowId!;
     final arrow = document.arrows[id];
@@ -3909,7 +3903,9 @@ final class Editor {
     if (arrow == null || current == null) return document;
     final offset = current - gesture.pressedAt;
     final Arrow changed;
-    if (gesture.arrowEnd case final end?) {
+    if (gesture.arrowEnd == ArrowEnd.middle) {
+      changed = _withArrowBent(arrow, gesture.pressedAt, current);
+    } else if (gesture.arrowEnd case final end?) {
       final (fixed, moved) = end == ArrowEnd.head
           ? (arrow.tail, arrow.head + offset)
           : (arrow.head, arrow.tail + offset);
@@ -3917,7 +3913,12 @@ final class Editor {
       final angle = snaps
           ? (pointing.angle / _angleStep).round() * _angleStep
           : pointing.angle;
-      final minimum = pageToModel(const Point2(ArrowLayout.minLength, 0)).x;
+      // A bent arrow's curve is longer than the line between its ends.
+      final half = arrow.bend.abs() / 2;
+      final shortest = half == 0
+          ? ArrowLayout.minLength
+          : ArrowLayout.minLength * math.sin(half) / half;
+      final minimum = pageToModel(Point2(shortest, 0)).x;
       var placed =
           fixed +
           unitAt(angle) * math.max(minimum, pointing.dot(unitAt(angle)));
@@ -3949,6 +3950,32 @@ final class Editor {
       changed = moved;
     }
     return _withArrowsJoined(document.replaceArrow(id, changed), [id]);
+  }
+
+  /// [arrow] bent so the middle of its curve follows a drag of its middle
+  /// handle from [pressedAt] to [current], its ends staying: the further
+  /// out from the line between them, the more, up to [maxArrowBend], and
+  /// straight again within [ArrowLayout.straightSnap] of that line unless
+  /// snapping is off.
+  Arrow _withArrowBent(Arrow arrow, Point2 pressedAt, Point2 current) {
+    final path = ArrowPath(arrow);
+    final chord = path.head - path.tail;
+    final halfChord = chord.length / 2;
+    if (halfChord == 0) return arrow;
+    final d = chord.unit;
+    final left = Point2(d.y, -d.x);
+    final grabbed = modelToPage(pressedAt) - path.middle;
+    final target = modelToPage(current) - grabbed;
+    final bulge = (target - (path.tail + path.head) * 0.5).dot(left);
+    if (snaps && bulge.abs() < ArrowLayout.straightSnap) {
+      return arrow.copyWith(bend: 0);
+    }
+    // An arc of a circle bulging out by [bulge] over a chord turns by four
+    // times the angle whose tangent is bulge over half the chord.
+    final bend = 4 * math.atan(bulge / halfChord);
+    return arrow.copyWith(
+      bend: -math.max(-maxArrowBend, math.min(maxArrowBend, bend)),
+    );
   }
 
   /// [document] with text [_Gesture.textId] moved by the drag, kept on the
@@ -4250,7 +4277,11 @@ final class Editor {
       final arrow = moved.arrows[id]!;
       moved = moved.replaceArrow(
         id,
-        arrow.copyWith(tail: move(arrow.tail), head: move(arrow.head)),
+        arrow.copyWith(
+          tail: move(arrow.tail),
+          head: move(arrow.head),
+          bend: reflects ? -arrow.bend : null,
+        ),
       );
     }
     return moved;
@@ -4281,7 +4312,11 @@ final class Editor {
         ..current ??= gesture.pressedAt;
       return true;
     }
-    final part = _selectionPartAt(pagePosition, _itemAt(pagePosition));
+    // An arrow's handles only matter to drags, so the wheel over one turns
+    // the selection as over the rest of the arrow.
+    var item = _itemAt(pagePosition);
+    if (item.arrowEnd != null) item = _Item(arrowId: item.arrowId);
+    final part = _selectionPartAt(pagePosition, item);
     if (part == SelectionPart.none) return false;
     final last = _selectionStep;
     final centre = last != null && identical(last.after, _document)
@@ -4923,8 +4958,14 @@ final class Editor {
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }
 
-/// Which end of an arrow.
-enum ArrowEnd { tail, head }
+/// Which handle of an arrow: an end, or its middle.
+enum ArrowEnd {
+  tail,
+  head,
+
+  /// The middle of its line, whose handle bends it.
+  middle,
+}
 
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
@@ -131,13 +132,28 @@ void main() {
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     editor.clearSelection();
 
-    drag(editor, const Point2(57.2, 0), const Point2(57.2, 80));
+    // Beside the middle, whose handle would bend it.
+    drag(editor, const Point2(47.2, 0), const Point2(47.2, 80));
     expect(editor.document.arrows[id]!.fromAtom, isNull);
     expect(editor.document.arrows[id]!.toAtom, isNull);
 
     editor.snaps = false;
     final free = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     expect(editor.document.arrows[free]!.fromAtom, isNull);
+  });
+
+  test('bending an arrow frees it', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor.clearSelection();
+    expect(editor.document.arrows[id]!.toAtom, isNotNull);
+    final middle = ArrowPath(editor.document.arrows[id]!).middle;
+
+    drag(editor, middle, middle - const Point2(0, 10));
+
+    expect(editor.document.arrows[id]!.bend, isNot(0));
+    expect(editor.document.arrows[id]!.fromAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
   });
 
   test('an arrow pointing away from a structure joins nothing there', () {
