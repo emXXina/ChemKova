@@ -514,7 +514,7 @@ The field works like the label field:
 
 - Undo and redo arrow buttons at the right of the menu bar (Ctrl+Z, Ctrl+Y, Ctrl+Shift+Z) step through the drawing's history.
 - `Editor` keeps every earlier immutable document with no limit, clears the history on New and Open but not on Save, and adds no step for gestures or label changes that change nothing.
-- The window title shows the file name, such as "*Untitled.chemkova - ChemKova", with * for unsaved changes. The Windows and Linux runners set it through the `chemkova/window` method channel (`lib/src/ui/window_title.dart`; `linux/runner/window_channel.cc` on Linux), because Flutter can't change a desktop window's title.
+- The window title shows the file name, such as "*Ethanol.chemkova - ChemKova", with * for unsaved changes. A drawing that was never saved or opened shows "New drawing" instead, as it has no name or file yet, and the unsaved-changes dialogs say "The new drawing hasn't been saved." rather than naming it. Save As still suggests "Untitled.chemkova", as do the exports with their own extensions. The Windows and Linux runners set it through the `chemkova/window` method channel (`lib/src/ui/window_title.dart`; `linux/runner/window_channel.cc` on Linux), because Flutter can't change a desktop window's title.
 
 ## Sessions and unsaved changes
 

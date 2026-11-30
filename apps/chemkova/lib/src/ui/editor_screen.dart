@@ -351,7 +351,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<_UnsavedChoice?> _askToSaveOnClosing({required bool sessionKept}) {
-    final unsaved = '$_fileName has changes that haven\'t been saved.';
+    final unsaved = _unsavedMessage;
     final String message;
     if (sessionKept) {
       message = unsaved;
@@ -800,11 +800,17 @@ class _EditorScreenState extends State<EditorScreen> {
   /// save shows up as a different object.
   bool get _hasUnsavedChanges => !identical(_editor.document, _savedDocument);
 
+  /// A drawing that was never saved or opened has no name or file, so
+  /// it's not given one that could pass for a file.
   String get _fileName => switch ((_path, _importedFrom)) {
     (final path?, _) => _nameOf(path),
     (null, final imported?) => '$imported (imported, not saved)',
-    (null, null) => '$_baseName.${FileFormat.chemkova.extension}',
+    (null, null) => 'New drawing',
   };
+
+  String get _unsavedMessage => _path == null && _importedFrom == null
+      ? 'The new drawing hasn\'t been saved.'
+      : '$_fileName has changes that haven\'t been saved.';
 
   void _show(
     Document document, {
@@ -1111,7 +1117,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!_hasUnsavedChanges) return true;
     final choice = await _askToSave(
       'Save changes first?',
-      '$_fileName has changes that haven\'t been saved.',
+      _unsavedMessage,
     );
     return switch (choice) {
       _UnsavedChoice.save => await _save(),

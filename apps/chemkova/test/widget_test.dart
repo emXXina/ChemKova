@@ -96,8 +96,8 @@ const pngOption = 'Save PNG image…';
 const smilesOption = 'Copy SMILES';
 const molfileOption = 'Save molfile…';
 
-const savedTitle = 'Untitled.chemkova - ChemKova';
-const unsavedTitle = '*Untitled.chemkova - ChemKova';
+const savedTitle = 'New drawing - ChemKova';
+const unsavedTitle = '*New drawing - ChemKova';
 
 const doubleTooltip =
     'Double bond (click again to put the second line on the other side)';

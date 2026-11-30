@@ -44,12 +44,10 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] A way to add to the selection and take out of it on touch screens, the touch counterpart of Shift+click and Shift+drag with a keyboard
 - [ ] Restructure the Templates panel along the top or bottom of the window, so opening or closing a section moves the others around less
 - [ ] Rework the other popup menus so they keep their shape instead of changing as options come and go, as the ring popup now does, and try symbols for their commands, alongside or in place of text
-- [ ] A new drawing shouldn't be called "Untitled.chemkova" in the window title and elsewhere, which looks like a file that exists; it has no name or file until it's saved
 
 ### Files and export
 
 - [ ] Export As → JPG
-- [ ] More concise details for the export options, and no remark about a transparent background in the PNG option, now that the background toggle chooses it
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
 - [ ] Double-clicking a drawing opens it in ChemKova, on Windows and Linux: ChemKova opens a `.chemkova` file or molfile passed when it starts, in a new window instead of reopening a session, and the packages register `.chemkova` as a file type (the Windows installer in the registry, the Linux packages with a MIME type in their `.desktop` file). ChemKova ignores files passed to it so far
 
@@ -155,6 +153,9 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Shorter details for the export options, and none about a transparent background for PNG, which the background toggle chooses
+- [x] A new drawing is called "New drawing" in the window title instead of "Untitled.chemkova", which looked like a file that exists, and the unsaved-changes dialogs say it hasn't been saved
+- [x] Fit places the drawing a little above centre, which looks centred, as an exactly centred drawing looks low
 - [x] A ring template clicked in the panel, or a paste with the pointer off the canvas, goes to free space: the middle of the view if it's clear of structures, texts and arrows, else the nearest clear spot in view, else right of the drawing with the view following, as a clicked arrow now does too
 - [x] Open RGfiles, reading their definitions back into a legend below the structure, with written labels such as Me back in the text, as RGfiles now mark them as superatoms
 - [x] Rings placed by a number key or from the Templates panel, and arrows from it, are selected lightly instead of following the pointer while the key is held: they move, turn and mirror as any selection, a click on them draws on at once and a click beside them only clears them, and the same key over a ring still steps through its variants
