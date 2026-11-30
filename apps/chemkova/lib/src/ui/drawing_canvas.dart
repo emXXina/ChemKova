@@ -1516,7 +1516,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
-  /// Below them, for Ac, Pr, Ts or Ar, a choice between the group and the
+  /// Charge + and Charge − are pictures, as in the bond popup, before a
+  /// divider and the trash can. Below them, for Ac, Pr, Ts or Ar, a choice between the group and the
   /// element, so it's clear which one the label means, and after a divider
   /// Expand while the typed label is a group ChemKova knows or a placeholder
   /// with a definition, one for each of its options when it has several,
@@ -1539,14 +1540,23 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _popupGap(_labelFieldReach),
       [
         // An attachment point is no atom, so it has no charge.
-        if (!isAttachmentPoint(atom))
-          for (final (change, name, key) in [
-            (1, 'Charge +', '+'),
-            (-1, 'Charge −', '−'),
-          ])
+        if (!isAttachmentPoint(atom)) ...[
+          for (final (change, sign) in [(1, '+'), (-1, '−')])
             inField(
-              _action(name, () => _changeCharge(atomId, change), shortcut: key),
+              _pictureAction(
+                // The atom's element, as in C⁺ for CH3+, as typed labels
+                // can be long or have counts a picture wouldn't lower.
+                TextStylePicture(
+                  atom.element.symbol,
+                  script: sign,
+                  superscript: true,
+                ),
+                'Charge $sign (key $sign)',
+                () => _changeCharge(atomId, change),
+              ),
             ),
+          inField(_actionDivider),
+        ],
         inField(_deleteAction(() => _deleteAtom(atomId))),
       ],
       moreRows: [

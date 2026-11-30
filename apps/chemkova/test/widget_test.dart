@@ -1328,15 +1328,15 @@ void main() {
       await holdOn(tester, atom);
       int charge() => drawnMolecule(tester).atoms.values.single.charge;
 
-      await tester.tap(find.text('Charge +'));
+      await tester.tap(find.byTooltip('Charge + (key +)'));
       await tester.pumpAndSettle();
       expect(charge(), 1);
       // The label stays open with the new charge, ready for another step.
       expect(fieldController(tester).text, 'CH3+');
-      await tester.tap(find.text('Charge +'));
+      await tester.tap(find.byTooltip('Charge + (key +)'));
       await tester.pumpAndSettle();
       expect(charge(), 2);
-      await tester.tap(find.text('Charge −'));
+      await tester.tap(find.byTooltip('Charge − (key −)'));
       await tester.pumpAndSettle();
       expect(charge(), 1);
 

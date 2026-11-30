@@ -24,7 +24,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 - The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
 - Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
-- **Atom:** holding it and letting go without moving, or double-clicking it, opens its label for typing (see "Labels"), with the atom's popup below: Charge +, Charge − and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
+- **Atom:** holding it and letting go without moving, or double-clicking it, opens its label for typing (see "Labels"), with the atom's popup below: Charge + and Charge −, a divider and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
 - **Bond:** holding it and letting go without moving, or double-clicking it, opens its popup, one row of pictures, each the bond it makes drawn by the renderer (`BondPicture` in `lib/src/ui/bond_picture.dart`), with tooltips that name them, say what they're for, mentioning stereochemistry for the stereo bonds and its absence for the depth-only ones, and what choosing the selected one again does, in groups set apart by thin lines:
   - single, double, triple and the dashed partial bond;
   - wedge, hash and wavy, which carry stereo;
@@ -222,7 +222,7 @@ R groups, X and Ar stand for a part of the structure left open (`Placeholder` in
 
 - `Atom.charge`; the core already handled charges in valence, SMILES and molfiles.
 - Typed at the end of a label, such as NH4+, O- or Fe2+. A count before the sign counts as the charge only after a lone element symbol, so NH4+ keeps its hydrogens. Otherwise the label text writes the count after the sign, as in CH2+2.
-- The atom's popup has Charge + and Charge − before the trash can. They apply the typed label with the charge in one undo step and keep the field open, so a second click makes 2+. Their tooltips name the keys, + and −, which do the same over an atom.
+- The atom's popup has Charge + and Charge − before a divider and the trash can, shown as pictures like the bond popup's: the atom's element with the sign raised, as in C⁺ and C⁻ (`TextStylePicture`), not the typed label, which can be long or have counts a picture wouldn't lower. They apply the typed label with the charge in one undo step and keep the field open, so a second click makes 2+. Their tooltips, Charge + (key +) and Charge − (key −), name the keys, which do the same over an atom.
 - \+ and − over an atom do the same. Element keys keep the charge, and Delete over a charge removes it.
 
 ### Drawing a charge
