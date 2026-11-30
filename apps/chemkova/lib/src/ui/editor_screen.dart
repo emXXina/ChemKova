@@ -916,44 +916,37 @@ class _EditorScreenState extends State<EditorScreen> {
             icon: Icons.content_copy_outlined,
             title: 'Copy image',
             details: Platform.isLinux
-                ? 'Copies a vector image (SVG) that stays sharp at any size, '
-                      'and a 300 dpi PNG for programs that only take '
-                      'pictures. Paste it into LibreOffice, Inkscape and '
-                      'similar programs.'
-                : 'Copies a vector image (EMF) that stays sharp at any size, '
-                      'a 300 dpi PNG for programs that only take pictures, '
-                      'and a bitmap on white for programs such as Discord. '
-                      'Paste it into Word, PowerPoint and similar programs.',
+                ? 'Copies a vector image (SVG) and a 300 dpi PNG, for '
+                      'LibreOffice, Inkscape and similar programs.'
+                : 'Copies a vector image (EMF), a 300 dpi PNG and a bitmap '
+                      'on white, for Word, PowerPoint, Discord and similar '
+                      'programs.',
             onPressed: () => Navigator.pop(context, _copyImage),
           ),
           _ExportOption(
             icon: Icons.save_outlined,
             title: 'Save PDF…',
             details:
-                'Saves a .pdf file with one page the size of the drawing, '
-                'in vectors at ACS sizes, with labels in Helvetica, which '
-                'every PDF reader has and which matches Arial. For LaTeX, '
-                'printing and documents that take PDF.',
+                'Saves one page the size of the drawing, in vectors at ACS '
+                'sizes, with labels in Helvetica. For LaTeX, printing and '
+                'documents.',
             onPressed: () => Navigator.pop(context, _exportPdf),
           ),
           _ExportOption(
             icon: Icons.save_outlined,
             title: 'Save SVG image…',
             details:
-                'Saves an .svg file: a vector image sized in points, so '
-                'bond lengths and line widths keep their ACS sizes, with '
-                'labels as text in Arial. For websites, Inkscape and '
-                'documents that take SVG.',
+                'Saves a vector image at ACS sizes, with labels as text in '
+                'Arial. For websites, Inkscape and documents.',
             onPressed: () => Navigator.pop(context, _exportSvg),
           ),
           _ExportOption(
             icon: Icons.save_outlined,
             title: 'Save PNG image…',
             details:
-                'Saves a .png file at ${pngDotsPerInch.round()} dpi with a '
-                'transparent background: a picture rather than vectors, '
-                'for websites, chats and programs that take neither PDF '
-                'nor SVG.',
+                'Saves a ${pngDotsPerInch.round()} dpi picture, for '
+                'websites, chats and programs that take neither PDF nor '
+                'SVG.',
             onPressed: () => Navigator.pop(context, _exportPng),
           ),
           const _ExportSection('For chemistry programs and code'),
@@ -962,22 +955,19 @@ class _EditorScreenState extends State<EditorScreen> {
             title: 'Copy SMILES',
             details:
                 'Copies the structure as one line of text, such as '
-                'CC(=O)O, without its layout, for Python and RDKit. '
-                'Groups such as OMe or CO2Me go in as their atoms; other '
-                'free-text labels go in as their element.',
+                'CC(=O)O, for Python and RDKit. Groups such as OMe go in as '
+                'their atoms, other free-text labels as their element.',
             onPressed: () => Navigator.pop(context, _copySmiles),
           ),
           _ExportOption(
             icon: Icons.save_outlined,
             title: 'Save molfile…',
             details:
-                'Saves a .mol file: an MDL V2000 molfile with the structure '
-                'and its 2D coordinates, which ChemDraw, ChemSketch and '
-                'RDKit open. Groups such as OMe or CO2Me go in as their '
-                'atoms, which ChemDraw shows as the label; other free-text '
-                'labels go in as their element, shown with their text. '
-                'R groups go in as R# atoms, without their definitions. '
-                'Texts and arrows are left out.',
+                'Saves the structure with its 2D coordinates as an MDL '
+                'V2000 molfile, for ChemDraw, ChemSketch and RDKit. Groups '
+                'such as OMe go in as their atoms, other free-text labels '
+                'as their element, R groups as R# atoms. Texts, arrows and '
+                'R group definitions are left out.',
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),
@@ -986,12 +976,10 @@ class _EditorScreenState extends State<EditorScreen> {
               icon: Icons.save_outlined,
               title: 'Save molfile with R groups…',
               details:
-                  'Saves a .mol file as an MDL RGfile: the structure with '
-                  'its R groups as R# atoms, followed by each one\'s '
-                  'definitions with their attachment points, which ChemDraw '
-                  'and ChemAxon Marvin open. RDKit can\'t read RGfiles, so '
-                  'use Save molfile… or Copy SMILES for it. X and Ar with '
-                  'definitions go in as R groups too.',
+                  'Saves an MDL RGfile: the structure with its R groups as '
+                  'R# atoms, then their definitions, for ChemDraw and '
+                  'ChemAxon Marvin. RDKit can\'t read it. X and Ar with '
+                  'definitions count as R groups.',
               onPressed: () => Navigator.pop(context, _exportRGroupMolfile),
             ),
         ],
