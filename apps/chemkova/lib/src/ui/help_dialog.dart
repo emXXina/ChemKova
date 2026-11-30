@@ -1,0 +1,518 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'package:material_ui/material_ui.dart';
+
+import 'copyable_area.dart';
+
+/// What can be done to one kind of thing, each entry being how it's done
+/// and what it does. Kept in step with `docs/editor-reference.md`.
+typedef HelpSection = ({String title, List<(String, String)> entries});
+
+const List<HelpSection> helpSections = [
+  (
+    title: 'Atoms and bonds',
+    entries: [
+      ('Click empty canvas', 'Places a carbon atom.'),
+      ('Click an atom', 'Draws a bond from it, carrying on a chain\'s zigzag.'),
+      (
+        'Drag from an atom',
+        'Draws a bond in 15° steps, joining the atom it ends on.',
+      ),
+      (
+        'Click a bond',
+        'Steps through single, double and triple. A wedge, hash or '
+            'perspective bond turns around instead.',
+      ),
+      ('Drag a bond', 'Moves its whole structure, snapping onto the drawing.'),
+      (
+        'Hold an atom or bond, then drag',
+        'Moves only that atom or bond, stretching the bonds to it.',
+      ),
+      (
+        'Double-click, right-click, or hold and let go',
+        'On an atom, opens its label for typing, with charges and the trash '
+            'can below. On a bond, opens its popup with every kind of bond.',
+      ),
+      (
+        'C, H, N, O, S, P, F, I or B',
+        'Changes the atom under the pointer, or every selected atom, to that '
+            'element.',
+      ),
+      ('L, R or X', 'Makes it Cl, an R group or a halogen X.'),
+      (
+        'O then H, B then R, F then E',
+        'Makes OH, Br or Fe, when pressed quickly one after the other.',
+      ),
+      ('R then 1 to 9, or R then \'', 'Makes R¹ to R⁹, or R′.'),
+      ('+ or − over an atom', 'Adds a positive or negative charge.'),
+      ('Drag a charge', 'Moves it around its atom.'),
+      (
+        'Delete or Backspace',
+        'Deletes the atom, bond, charge, ring, text or arrow under the '
+            'pointer.',
+      ),
+      (
+        'Hold Delete and move the pointer',
+        'Rubs out everything the pointer passes over.',
+      ),
+      (
+        'Shift while drawing a bond',
+        'Lets it point anywhere, joining only an atom right under the '
+            'pointer.',
+      ),
+    ],
+  ),
+  (
+    title: 'Atom labels',
+    entries: [
+      (
+        'Type a label',
+        'Reads it as chemists write it, also in lower case: co2me becomes '
+            'CO₂Me and nh4+ NH₄⁺. Known groups such as OMe or Boc can be '
+            'expanded into their atoms.',
+      ),
+      ('Enter, or click elsewhere', 'Applies the label.'),
+      ('Esc', 'Leaves the atom as it was.'),
+      (
+        'Expand in the atom\'s popup',
+        'Draws a group, such as CO₂Me, as its atoms.',
+      ),
+      (
+        'Add Definition in the popup of R, X or Ar',
+        'Writes "R¹ =" below the drawing, with a bond to draw what R¹ stands '
+            'for.',
+      ),
+    ],
+  ),
+  (
+    title: 'Bond popup',
+    entries: [
+      ('Double again', 'Moves the second line to the other side of the bond.'),
+      ('Wedge or Hash again', 'Turns it around.'),
+      (
+        'Crossing picture',
+        'Brings a bond that crosses others to the front, or sends it to the '
+            'back.',
+      ),
+    ],
+  ),
+  (
+    title: 'Rings and templates',
+    entries: [
+      ('3 to 8', 'Places a ring of that size at the pointer.'),
+      (
+        'The same number again',
+        'Makes the ring unsaturated, then moves its double bonds, and at last '
+            'makes it saturated again.',
+      ),
+      (
+        'Drag a template from the Templates panel',
+        'Places it where it\'s dropped, fused onto a bond or sharing an atom '
+            'when near one.',
+      ),
+      ('Click a template', 'Places it where there\'s room.'),
+      ('Mouse wheel while dragging a template', 'Turns it in 15° steps.'),
+      (
+        'Shift while placing',
+        'Places it around the pointer, without snapping onto the drawing.',
+      ),
+      (
+        'Click inside a ring',
+        'Opens its popup: Saturated, Unsaturated, Rotate Double Bonds and the '
+            'trash can.',
+      ),
+      ('Drag from inside a ring', 'Moves its whole structure.'),
+      (
+        'Hold inside a ring, then drag',
+        'Moves only the ring, stretching the bonds to it.',
+      ),
+      (
+        'Drag the Templates heading to an edge of the window',
+        'Docks the panel there. View → Templates Panel does the same.',
+      ),
+    ],
+  ),
+  (
+    title: 'Selecting',
+    entries: [
+      (
+        'Drag from empty canvas',
+        'Selects atoms, texts and arrows inside the rectangle.',
+      ),
+      ('Shift+drag from inside a ring', 'Selects instead of moving the ring.'),
+      (
+        'Shift+click',
+        'Adds an atom, bond, text or arrow to the selection, or takes it out.',
+      ),
+      ('Shift+drag', 'Adds what\'s inside the rectangle to the selection.'),
+      ('Ctrl+A', 'Selects everything.'),
+      ('Click anywhere, or Esc', 'Clears the selection.'),
+    ],
+  ),
+  (
+    title: 'The selection',
+    entries: [
+      (
+        'Drag it',
+        'Moves it, snapping onto the drawing; atoms dropped onto atoms merge '
+            'with them.',
+      ),
+      ('Shift while dragging', 'Puts it down where it\'s dropped.'),
+      ('Arrow keys', 'Nudge it by a point.'),
+      ('Mouse wheel over it, or while dragging it', 'Turns it in 15° steps.'),
+      (
+        'Drag the curved arrow above it',
+        'Turns it in 15° steps, or freely with Shift.',
+      ),
+      (
+        'Its popup',
+        'Copy, Cut, Group, Ungroup, Add Formula, Mirror and the trash can.',
+      ),
+      ('Ctrl+C, Ctrl+X', 'Copy or cut it.'),
+      ('Delete or Backspace', 'Deletes it.'),
+    ],
+  ),
+  (
+    title: 'Empty canvas',
+    entries: [
+      ('Hold, or right-click', 'Opens a popup with Paste and Text.'),
+      (
+        'Ctrl+V',
+        'Pastes at the pointer, or where there\'s room in view. The copy is '
+            'selected, to be dragged where it goes.',
+      ),
+    ],
+  ),
+  (
+    title: 'Texts',
+    entries: [
+      ('T', 'Starts a text at the pointer, or edits the one under it.'),
+      ('Click, double-click, right-click or hold a text', 'Edits it.'),
+      ('Drag a text', 'Moves it.'),
+      ('Shift+Enter', 'Starts a new line.'),
+      ('Enter, or click elsewhere', 'Applies the text.'),
+      ('Esc', 'Leaves the text as it was.'),
+      ('Ctrl+B', 'Bold.'),
+      ('Ctrl+#', 'Subscript.'),
+      ('Ctrl++', 'Superscript.'),
+      (
+        'Backspace right after a word was formatted',
+        'Puts it back as typed, such as thf instead of THF.',
+      ),
+      (
+        'Drop a text under a structure',
+        'Makes it the structure\'s caption, which moves with it.',
+      ),
+      (
+        'Drop a text beside an arrow',
+        'Puts it on the arrow, as reagents or conditions.',
+      ),
+      ('Shift while dropping a text', 'Keeps it free.'),
+      (
+        'Add Formula in the selection\'s popup',
+        'Adds the formula and molar mass under the structure, updated as it '
+            'changes.',
+      ),
+    ],
+  ),
+  (
+    title: 'Arrows',
+    entries: [
+      (
+        'Drag or click an arrow in the Templates panel',
+        'Places it; a clicked one goes to the right of the drawing.',
+      ),
+      ('Drag an arrow', 'Moves it.'),
+      (
+        'Drag an arrow\'s end',
+        'Stretches and turns it in 15° steps, or freely with Shift.',
+      ),
+      ('Mouse wheel over an arrow', 'Turns it in 15° steps.'),
+      (
+        'Click, right-click or hold an arrow',
+        'Opens its popup, to change its kind or delete it.',
+      ),
+      (
+        'Put an arrow between two structures',
+        'Joins them: it stays between them as they move, and a structure '
+            'moved near level with the other lines up with it.',
+      ),
+      ('Shift while dropping an arrow', 'Joins nothing.'),
+    ],
+  ),
+  (
+    title: 'The view',
+    entries: [
+      ('Mouse wheel', 'Scrolls up and down, or sideways with Shift.'),
+      ('Ctrl+wheel', 'Zooms around the pointer.'),
+      ('Ctrl++ or Ctrl+−', 'Zoom in or out.'),
+      ('Drag with the middle mouse button', 'Moves the view.'),
+      ('Two fingers on a touchpad', 'Move and zoom the view.'),
+      (
+        'Arrow keys, or W, A, S and D',
+        'Move the view while nothing is selected.',
+      ),
+      ('Fit, at the top right of the canvas', 'Shows the whole drawing.'),
+      (
+        '− and +, and the arrows below them',
+        'Zoom, and move the view, without a keyboard.',
+      ),
+    ],
+  ),
+  (
+    title: 'Files and history',
+    entries: [
+      ('Ctrl+N', 'New drawing.'),
+      ('Ctrl+O', 'Opens a drawing or molfile.'),
+      ('Ctrl+S', 'Saves.'),
+      ('Ctrl+Shift+S', 'Saves under another name.'),
+      ('Ctrl+E', 'Export As: images, PDF, SMILES and molfiles.'),
+      ('Ctrl+Z', 'Undo.'),
+      ('Ctrl+Y or Ctrl+Shift+Z', 'Redo.'),
+      (
+        'Esc while dragging',
+        'Drops what\'s being dragged, leaving the drawing as it was.',
+      ),
+    ],
+  ),
+];
+
+/// The sections, keeping only the entries with every word of [query] in
+/// them, or a whole section whose title has them.
+List<HelpSection> matchingHelp(String query) {
+  final words = query.toLowerCase().split(RegExp(r'\s+'))
+    ..removeWhere((word) => word.isEmpty);
+  bool matches(String text) {
+    final lower = text.toLowerCase();
+    return words.every(lower.contains);
+  }
+
+  return [
+    for (final section in helpSections)
+      if (matches(section.title))
+        section
+      else if ([
+        for (final entry in section.entries)
+          if (matches('${entry.$1} ${entry.$2}')) entry,
+      ] case final entries when entries.isNotEmpty)
+        (title: section.title, entries: entries),
+  ];
+}
+
+/// Lists every way to work with ChemKova, with a search field above, as
+/// the list is long. Sections start closed, so the headings give an
+/// overview; a search opens every section it finds something in.
+class HelpDialog extends StatefulWidget {
+  const HelpDialog({super.key});
+
+  static const title = 'How to Do What?';
+
+  @override
+  State<HelpDialog> createState() => _HelpDialogState();
+}
+
+class _HelpDialogState extends State<HelpDialog> {
+  final _scroll = ScrollController();
+  var _query = '';
+  var _open = <String>{};
+
+  static const _maxWidth = 640.0;
+  static const _howWidth = 210.0;
+
+  /// Below this, how goes above what, as two columns would be too narrow.
+  static const _minTwoColumnWidth = 480.0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // The dialog's insets of 40 on each side, and some room to spare.
+    final available = MediaQuery.sizeOf(context).width - 112;
+    final width = available < _maxWidth ? available : _maxWidth;
+    final twoColumns = width >= _minTwoColumnWidth;
+    final sections = matchingHelp(_query);
+    return Dialog(
+      alignment: Alignment.topCenter,
+      insetPadding: const EdgeInsets.fromLTRB(40, 48, 40, 24),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: width,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
+              child: CopyableArea(
+                child: Text(
+                  HelpDialog.title,
+                  style: theme.textTheme.headlineSmall,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: TextField(
+                autofocus: true,
+                onChanged: (query) {
+                  setState(() {
+                    _query = query;
+                    _open = query.trim().isEmpty
+                        ? {}
+                        : {
+                            for (final section in matchingHelp(query))
+                              section.title,
+                          };
+                  });
+                  if (_scroll.hasClients) _scroll.jumpTo(0);
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Search',
+                  hintText: 'Such as wedge, rotate or zoom',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ),
+            Flexible(
+              child: Scrollbar(
+                controller: _scroll,
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
+                    child: CopyableArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (sections.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: Text('Nothing matches “$_query”.'),
+                            ),
+                          for (final section in sections) ...[
+                            _HelpHeading(
+                              section.title,
+                              open: _open.contains(section.title),
+                              onToggled: () => setState(() {
+                                if (!_open.remove(section.title)) {
+                                  _open.add(section.title);
+                                }
+                              }),
+                            ),
+                            if (_open.contains(section.title))
+                              for (final (how, what) in section.entries)
+                                _HelpEntry(how, what, twoColumns: twoColumns),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 16, 12),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A section's title with an arrow that opens and closes it, as in the
+/// Templates panel.
+class _HelpHeading extends StatelessWidget {
+  const _HelpHeading(this.title, {required this.open, required this.onToggled});
+
+  final String title;
+  final bool open;
+  final VoidCallback onToggled;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: InkWell(
+        onTap: onToggled,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Icon(
+                open ? Icons.expand_more : Icons.chevron_right,
+                size: 20,
+                color: color,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HelpEntry extends StatelessWidget {
+  const _HelpEntry(this.how, this.what, {required this.twoColumns});
+
+  final String how;
+  final String what;
+  final bool twoColumns;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    final howText = Text(
+      how,
+      style: style?.copyWith(fontWeight: FontWeight.w600),
+    );
+    final whatText = Text(what, style: style);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 3, 0, 3),
+      child: twoColumns
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: _HelpDialogState._howWidth, child: howText),
+                const SizedBox(width: 16),
+                Expanded(child: whatText),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [howText, whatText],
+            ),
+    );
+  }
+}

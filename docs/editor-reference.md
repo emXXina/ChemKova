@@ -593,6 +593,14 @@ A reaction arrow belongs to the structures on either side, so a scheme's rows li
 - Closing asks only when there are unsaved changes and the session couldn't keep them: its last save failed, even after one more try on closing, or there is no session store. Closing then also marks the session out of date, so the next start doesn't reopen an older state.
 - File → Ask About Unsaved Changes When Closing makes closing ask whenever there are unsaved changes, for people who'd rather decide and for lab PCs that wipe the profile. Don't Save then saves the session as if the changes had been undone: the drawing as last saved, with the undo history up to there and nothing to redo. Only if that can't be saved is the session deleted, so the discarded changes never come back.
 
+## Help
+
+- Help → How to Do What? (`HelpDialog` in `lib/src/ui/help_dialog.dart`) lists every way to work with ChemKova: clicks, drags, holding, double- and right-clicks, the wheel, keys and shortcuts, in sections by what they act on, such as atoms and bonds, atom labels, the selection, texts or the view, each entry being how it's done and what it does. The menu item has no "…", as the dialog only shows text and asks for nothing.
+- Its text is a plain list (`helpSections`) at the top of that file, so it's easy to find, translate and keep in step with this reference. **When a gesture, key or shortcut is added or changes here, add or change its entry there too.**
+- Sections start closed, with an arrow beside each title that opens and closes it, as in the Templates panel, so the titles give an overview of the long list.
+- A search field above the list has the focus when it opens, and keeps the entries holding every word typed, in any case, or a whole section whose title does (`matchingHelp`). A search opens every section it finds something in, and clearing it closes them all again.
+- The entries can be selected and copied (`CopyableArea`). In a narrow window, how goes above what instead of beside it.
+
 ## Settings
 
 - Shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`.

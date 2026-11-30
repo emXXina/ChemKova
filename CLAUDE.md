@@ -59,6 +59,10 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   ```
   Files from Flutter's Windows template (`main.cpp`, `flutter_window.*`, `win32_window.*`, `utils.*`, `resource.h`) and Linux template (`main.cc`, `my_application.*`), and generated files (`windows/flutter/`, `linux/flutter/`), don't get one, as they aren't the user's own work.
 
+### Help menu
+
+Help → How to Do What? lists every way to work with the app (`helpSections` in `lib/src/ui/help_dialog.dart`). A feature that adds or changes a click, drag, key or shortcut also adds or changes its entry there, in the same commit, as for its section in `docs/editor-reference.md`.
+
 ### Internet access
 
 Don't search or fetch the web; ask the user for outside information instead. Ask before any command that downloads (`pub get` with new packages, `pip install`, …) and name the package, so a hallucinated name can't pull in malware.

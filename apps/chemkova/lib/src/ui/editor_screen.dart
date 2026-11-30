@@ -27,6 +27,7 @@ import '../editor/warnings.dart';
 import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
+import 'help_dialog.dart';
 import 'label_font.dart';
 import 'png_export.dart';
 import 'session_store.dart';
@@ -899,6 +900,9 @@ class _EditorScreenState extends State<EditorScreen> {
     return true;
   }
 
+  void _showHelp() =>
+      showDialog<void>(context: context, builder: (_) => const HelpDialog());
+
   /// Copies or writes the drawing in another format. The drawing keeps its
   /// own file and unsaved changes, because exports can lose information.
   /// Each option says what it's for first, and then what exactly it makes,
@@ -1193,6 +1197,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 circledCharges: _settings.circledCharges,
                 onCircledChargesChanged: _setCircledCharges,
                 onStyleMenuOpened: _reloadSettings,
+                onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
               const Divider(height: 1),
@@ -1850,6 +1855,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onTemplatesSideChanged,
     required this.onViewMenuOpened,
     required this.onStyleMenuOpened,
+    required this.onHelp,
     required this.onOpenChanged,
   });
 
@@ -1879,6 +1885,7 @@ class _AppMenuBar extends StatelessWidget {
 
   /// Lets the checkbox show a setting changed in another window.
   final VoidCallback onStyleMenuOpened;
+  final VoidCallback onHelp;
   final ValueChanged<bool> onOpenChanged;
 
   @override
@@ -1986,6 +1993,17 @@ class _AppMenuBar extends StatelessWidget {
                   ),
                 ],
                 child: const Text('Style'),
+              ),
+              SubmenuButton(
+                onOpen: () => onOpenChanged(true),
+                onClose: () => onOpenChanged(false),
+                menuChildren: [
+                  MenuItemButton(
+                    onPressed: onHelp,
+                    child: const Text(HelpDialog.title),
+                  ),
+                ],
+                child: const Text('Help'),
               ),
             ],
           ),

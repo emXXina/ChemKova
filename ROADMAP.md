@@ -16,7 +16,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
   - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows with their attached text
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
-- [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 
 ## Later
 
@@ -145,6 +144,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] Help → How to Do What? lists every way to work with the app, such as clicking a wedge or hash to turn it around, in sections by what it acts on that open and close, with a search field
 - [x] Arrows down to a second row start below the captions they'd cross, and texts beside an upright arrow are stacked down, centred on its middle, instead of side by side
 - [x] Arrows between structures: an arrow placed, dropped or dragged between two structures joins them, sitting on the line through their middles with its ends a bond length from each, so it's at their middle height when they stand side by side, and follows them as they change. Moving one of them snaps it to a 15° step from the other, such as level, so a row of a scheme lines up without an Align command; Shift places it freely. An arrow beside one structure joins it alone, keeping its direction and length. Dragging the arrow away frees it, and a highlighted arrow highlights its structures
 - [x] Add Formula in the selection's popup adds a caption under each structure with its molecular formula in Hill order and its molar mass, as in Reaktionsgleichung1 and Reaktionsgleichung4, worked out by the core from IUPAC's standard atomic weights with groups such as OMe as their atoms. It stays up to date as the structure changes, until it's retyped, and says why when the molar mass is left out, such as for an R group. A formula caption opens its own popup, saying it's worked out from its structure, with Unlink and Edit, instead of the text field, and the text's Formula button is now called Format as Formula, set apart from the trash can with the other styles
