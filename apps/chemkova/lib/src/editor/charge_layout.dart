@@ -95,9 +95,12 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
     return op.anchor + towards * high;
   }
 
-  final centre = centreAt(
-    op.direction ?? _clearDirection(op, box, extent, countReach, centreAt),
-  );
+  final centre =
+      op.at ??
+      centreAt(
+        op.direction ??
+            _clearDirection(op, box, extent, countReach, centreAt),
+      );
   final signHalf = op.circled
       ? ChargeLayout.circledSignHalfSize
       : ChargeLayout.signHalfSize;

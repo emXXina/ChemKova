@@ -138,6 +138,7 @@ final class ChargeOp extends DrawOp {
     required this.direction,
     required this.bonds,
     this.circled = false,
+    this.at,
   });
 
   final int atomId;
@@ -158,6 +159,10 @@ final class ChargeOp extends DrawOp {
   /// In a circle, as many German textbooks draw charges; ACS style doesn't.
   final bool circled;
 
+  /// Where the sign's centre goes instead of beside the atom, as inside the
+  /// curve or circle of a delocalised system the charge spreads over.
+  final Point2? at;
+
   ChargeOp withLabel(LabelOp? label) => ChargeOp(
     atomId: atomId,
     anchor: anchor,
@@ -166,6 +171,7 @@ final class ChargeOp extends DrawOp {
     direction: direction,
     bonds: bonds,
     circled: circled,
+    at: at,
   );
 }
 

@@ -11,8 +11,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
   - [ ] Brackets and braces around a selection, such as resonance structures (Mechanismus3), using the same item boxes
   - [ ] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion)
   - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows with their attached text. Intermediates in a cycle can take Roman numerals (I, II, III), and Renumber counts round a cycle from the top
-- [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings. Telling compounds apart for compound numbers (`sameStructure`) only takes six-membered rings of alternating bonds as aromatic, so naphthalene drawn in two Kekulé forms counts as two compounds until rings are perceived
-- [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
+- [ ] Telling compounds apart for compound numbers (`sameStructure`) only takes six-membered rings of alternating bonds as aromatic, so naphthalene drawn in two Kekulé forms counts as two compounds. It could use the core's `aromaticRings`, which perceives rings and fused aromatic systems
 
 ## Later
 
@@ -120,7 +119,8 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - Hit distances and the selection's handle are sized on the page, so they shrink on screen when zoomed out and grow when zoomed in; at small zooms, atoms and bonds are harder to hit.
 - Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
 - On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons, the arrows below them and Fit so far.
-- SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn, in Kekulé form.
+- SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn: in Kekulé form, or with lower-case aromatic atoms where they have a circle.
+- Aromaticity is read from the Kekulé structure as drawn, by Hückel's rule for each ring and for pairs of fused rings. Larger systems that are only aromatic round three or more rings together, and antiaromaticity, aren't recognised.
 - Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts; Bold, Subscript and Superscript in the text's popup fix them.
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
@@ -143,6 +143,9 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] Conjugation and aromaticity: Aromatise in the ring's popup makes a ring aromatic, by Hückel's rule and including charged ones such as the cyclopentadienyl anion and tropylium, with alternating double bonds if needed, and draws it with a circle; conjugated bonds, such as an allyl cation's, an enolate's or a carboxylate's, can be drawn with a curve, or an arc of the ring's circle as for the cyclohexadienyl cation, each bond only when chosen: from Delocalised in the bond's popup, or Delocalise in the selection's popup for several. The Kekulé structure stays underneath, and SMILES writes circled rings with lower-case aromatic atoms
+- [x] Delocalised bonds' curves are solid, or dashed with Settings → Dashed Delocalisation, and a charge on them sits in the middle of their curve or circle, where a dragged charge snaps back
+- [x] The ring's popup says Saturate and Unsaturate, what its buttons do, instead of Saturated and Unsaturated
 - [x] Add Number in the selection's popup adds a bold compound number under each selected structure without one: the number of the same compound elsewhere in the drawing (compared as SMILES would read it, with stereo, groups written out and benzene rings in either Kekulé form), or the next after the highest. Renumber numbers the selected compounds again in reading order, row by row from the top and left to right, starting from their lowest number, so numbers that count on across a thesis keep their start, and closing gaps; all other numbers, and numbers such as 3a, stay as they are, and a selected compound drawn elsewhere with a number takes that one. A number typed over stays bold
 - [x] Align and Distribute: pictures in the selection's popup, like the bond popup's, lines up items by their boxes (left, centre, right, top, middle, bottom) or spaces them evenly across or down, each one undo step, with groups and definitions with their fragments as one item and captions and joined arrows following
 - [x] Dragging an R-group definition's text moves its fragments with it, as captions move with their structure, without snapping or merging them onto atoms they pass; a fragment dragged by itself still moves alone, and Shift moves the text alone. Fragments dragged near a definition snap into place after its text or its other fragments, and definitions snap into line with one another, left edges and lines, or stacked half a bond length apart as Add Definition stacks them

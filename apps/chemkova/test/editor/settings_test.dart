@@ -12,6 +12,7 @@ void main() {
       Settings(askAboutUnsavedChangesWhenClosing: true),
       Settings(whiteExportBackground: true),
       Settings(circledCharges: true),
+      Settings(dashedDelocalisation: true),
       Settings(templatesSide: PanelSide.left),
       Settings(templatesSide: PanelSide.bottom),
       Settings(closedTemplateSections: {'rings'}),
@@ -25,6 +26,7 @@ void main() {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
     expect(const Settings().whiteExportBackground, isFalse);
     expect(const Settings().circledCharges, isFalse);
+    expect(const Settings().dashedDelocalisation, isFalse);
     expect(const Settings().templatesSide, PanelSide.right);
     expect(const Settings().closedTemplateSections, isEmpty);
     expect(const Settings().closedFontWarning, isNull);
@@ -38,6 +40,7 @@ void main() {
         'askAboutUnsavedChangesWhenClosing': ?value,
         'whiteExportBackground': ?value,
         'circledCharges': ?value,
+        'dashedDelocalisation': ?value,
         'templatesSide': ?value,
         'closedTemplateSections': ?value,
         'closedFontWarning': ?(value == 1 ? value : null),

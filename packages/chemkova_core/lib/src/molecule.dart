@@ -108,6 +108,7 @@ final class Bond {
     this.order = BondOrder.single,
     this.stereo = BondStereo.none,
     this.doubleBondSide,
+    this.delocalised = false,
   });
 
   final int begin;
@@ -118,6 +119,23 @@ final class Bond {
   /// Where a double bond's second line goes, or null for an editor to place
   /// it. Only layout: chemistry and exchange formats ignore it.
   final DoubleBondSide? doubleBondSide;
+
+  /// Drawn delocalised: in an aromatic ring with a circle inside, elsewhere
+  /// as a single line with a curve along it and the delocalised bonds next
+  /// to it, as for the allyl cation. [order] keeps the Kekulé structure,
+  /// which valence and exchange formats use, and which the bond shows again
+  /// once it's no longer delocalised. Only how it's drawn, and how SMILES
+  /// writes circled rings: lower-case aromatic atoms.
+  final bool delocalised;
+
+  Bond withDelocalised(bool delocalised) => Bond(
+    begin,
+    end,
+    order: order,
+    stereo: stereo,
+    doubleBondSide: doubleBondSide,
+    delocalised: delocalised,
+  );
 
   int otherAtom(int atomId) => atomId == begin ? end : begin;
 }

@@ -22,9 +22,18 @@ void main(List<String> arguments) {
           'name': fixture['name'],
           'canonical': fixture['canonical'],
           'smiles': writeSmiles(molecule),
+          'aromaticSmiles': writeSmiles(_circled(molecule)),
           'molfile': writeMolfile(molecule),
         };
       }(),
   ];
   stdout.write(jsonEncode(results));
+}
+
+/// [molecule] with every aromatic ring drawn with a circle, so its SMILES
+/// has lower-case aromatic atoms.
+Molecule _circled(Molecule molecule) {
+  return delocalise(molecule, [
+    for (final ring in aromaticRings(molecule)) ...ringBonds(molecule, ring),
+  ]);
 }

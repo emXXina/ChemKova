@@ -60,6 +60,7 @@ Future<void> copyDrawingAsImage(
 Future<void> copyPart(
   Document part, {
   bool circledCharges = false,
+  bool dashedDelocalisation = false,
   bool whiteBackground = false,
 }) async {
   final file = writeChemKovaFile(part);
@@ -68,6 +69,7 @@ Future<void> copyPart(
       renderDocument(
         part,
         circledCharges: circledCharges,
+        dashedDelocalisation: dashedDelocalisation,
         widthOf: DrawingPainter.spanWidth,
       ),
       whiteBackground: whiteBackground,

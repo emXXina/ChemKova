@@ -234,6 +234,7 @@ final class Editor {
 
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
+    _molecule = withValidDelocalisation(_molecule);
     _document = laidOutAttachedTexts(
       _withLiveGroups(
         withLiveJoinedArrows(
@@ -256,6 +257,10 @@ final class Editor {
   /// Draws charges in circles, on screen and in [exportDrawing].
   bool circledCharges = false;
 
+  /// Draws delocalised bonds' curves dashed, on screen and in
+  /// [exportDrawing].
+  bool dashedDelocalisation = false;
+
   /// The molecule as SMILES holds it, with known groups as their atoms and
   /// without the legend's fragments.
   Molecule get expandedMolecule {
@@ -270,6 +275,7 @@ final class Editor {
   List<DrawOp> get exportDrawing => renderDocument(
     _document,
     circledCharges: circledCharges,
+    dashedDelocalisation: dashedDelocalisation,
     widthOf: spanWidth,
   );
 
@@ -376,6 +382,7 @@ final class Editor {
       quietAtomIds: selected?.atoms ?? const {},
       quietTextIds: selected?.texts ?? const {},
       circledCharges: circledCharges,
+      dashedDelocalisation: dashedDelocalisation,
       widthOf: spanWidth,
     ))
       if (showWarnings || op is! WarningOp) op,
@@ -1051,9 +1058,34 @@ final class Editor {
     return ringAt(_molecule, pageToModel(pagePosition));
   }
 
-  /// Whether [ring]'s double bonds can be moved round to another place.
+  /// Whether [ring]'s double bonds can be moved round to another place. Not
+  /// while it's drawn with a circle, which hides them.
   bool canRotateDoubleBonds(List<int> ring) =>
-      isRing(_molecule, ring) && rotateDoubleBonds(_molecule, ring) != null;
+      isRing(_molecule, ring) &&
+      !isRingCircled(ring) &&
+      rotateDoubleBonds(_molecule, ring) != null;
+
+  /// Whether [aromatiseRing] can make [ring] aromatic, as it is or with its
+  /// double bonds arranged anew, by Hückel's rule.
+  bool canAromatiseRing(List<int> ring) =>
+      isRing(_molecule, ring) && aromatisedRing(_molecule, ring) != null;
+
+  /// Whether [ring] is drawn with a circle instead of its double bonds.
+  bool isRingCircled(List<int> ring) =>
+      isRing(_molecule, ring) &&
+      circledRings(_molecule).any((other) => _sameRing(other, ring));
+
+  /// Makes [ring] aromatic, with alternating double bonds if it needs them,
+  /// and draws it with a circle (see [aromatisedRing]). Rings fused with it
+  /// stay as they are drawn.
+  void aromatiseRing(List<int> ring) {
+    if (!isRing(_molecule, ring)) return;
+    final aromatised = aromatisedRing(_molecule, ring);
+    if (aromatised == null) return;
+    final before = _document;
+    _molecule = aromatised;
+    _recordChangeFrom(before);
+  }
 
   /// Moves [ring]'s double bonds round, such as to benzene's other Kekulé
   /// structure. Returns whether they moved.
@@ -1352,7 +1384,7 @@ final class Editor {
     final bond = _molecule.bonds[bondId];
     if (bond == null) return;
     final unchanged = bond.order == BondOrder.single && bond.stereo == stereo;
-    if (unchanged && !_hasDirection(stereo)) return;
+    if (unchanged && !_hasDirection(stereo) && !bond.delocalised) return;
     final before = _document;
     _molecule = _molecule.replaceBond(
       bondId,
@@ -1362,6 +1394,63 @@ final class Editor {
     );
     _recordChangeFrom(before);
   }
+
+  /// Whether [bondId] is drawn delocalised, in a ring with a circle or
+  /// along a curve.
+  bool isDelocalised(int bondId) =>
+      _molecule.bonds[bondId]?.delocalised == true &&
+      delocalisedBonds(_molecule).contains(bondId);
+
+  /// Whether [bondId] is in a conjugated system, so [setDelocalised] can
+  /// draw it delocalised.
+  bool canDelocalise(int bondId) =>
+      conjugatedBonds(_molecule).contains(bondId);
+
+  /// Draws [bondId], and only it, delocalised, or as its order says again.
+  void setDelocalised(int bondId, bool delocalised) =>
+      _setDelocalised([bondId], delocalised);
+
+  void _setDelocalised(Iterable<int> bondIds, bool delocalised) {
+    final before = _document;
+    _molecule = delocalised
+        ? delocalise(_molecule, bondIds)
+        : localise(_molecule, bondIds);
+    _recordChangeFrom(before);
+  }
+
+  /// The selected bonds, both of whose atoms are selected, that are in a
+  /// conjugated system.
+  Set<int> get _selectedConjugatedBonds {
+    final atoms = selectedAtomIds;
+    if (atoms.length < 2) return const {};
+    final conjugated = conjugatedBonds(_molecule);
+    return {
+      for (final id in conjugated)
+        if (atoms.contains(_molecule.bonds[id]!.begin) &&
+            atoms.contains(_molecule.bonds[id]!.end))
+          id,
+    };
+  }
+
+  /// Whether the selection holds conjugated bonds that aren't drawn
+  /// delocalised yet, for Delocalise in its popup.
+  bool get canDelocaliseSelection {
+    if (_gesture != null) return false;
+    final delocalised = delocalisedBonds(_molecule);
+    return _selectedConjugatedBonds.any((id) => !delocalised.contains(id));
+  }
+
+  /// Whether the selection holds conjugated bonds, all drawn delocalised,
+  /// so its popup offers Localise instead.
+  bool get isSelectionDelocalised {
+    final bonds = _selectedConjugatedBonds;
+    return bonds.isNotEmpty && delocalisedBonds(_molecule).containsAll(bonds);
+  }
+
+  /// Draws the selection's conjugated bonds delocalised, in one undo step,
+  /// or as their orders say again.
+  void setSelectionDelocalised(bool delocalised) =>
+      _setDelocalised(_selectedConjugatedBonds, delocalised);
 
   /// Whether [bondId] is a double bond drawn with its second line to one
   /// side, which [switchDoubleBondSide] can move to the other.
@@ -1384,6 +1473,7 @@ final class Editor {
         doubleBondSide: side == DoubleBondSide.left
             ? DoubleBondSide.right
             : DoubleBondSide.left,
+        delocalised: bond.delocalised,
       ),
     );
     _recordChangeFrom(before);
@@ -2081,6 +2171,10 @@ final class Editor {
       return;
     }
     if (gesture.chargeAtomId case final atomId?) {
+      final spot = delocalisedChargeSpot(_molecule, atomId);
+      gesture.chargeCentred =
+          spot != null &&
+          pageToModel(spot).distanceTo(position) <= _chargeSnapDistance;
       final offset = position - _molecule.atoms[atomId]!.position;
       if (offset.length > 0) {
         // Whole degrees keep files tidy, and finer steps can't be seen.
@@ -2614,9 +2708,18 @@ final class Editor {
 
   /// Makes [ring]'s double bonds single, or gives it as many alternating
   /// double bonds as fit.
+  /// A ring drawn with a circle shows its double bonds again for
+  /// Unsaturate.
   void setRingSaturated(List<int> ring, bool saturated) {
     if (!isRing(_molecule, ring)) return;
     final before = _document;
+    if (isRingCircled(ring)) {
+      _molecule = localise(_molecule, ringBonds(_molecule, ring));
+      if (!saturated) {
+        _recordChangeFrom(before);
+        return;
+      }
+    }
     _molecule = saturated
         ? saturateRing(_molecule, ring)
         : unsaturateRing(_molecule, ring);
@@ -3139,6 +3242,7 @@ final class Editor {
           order: bond.order,
           stereo: bond.stereo,
           doubleBondSide: bond.doubleBondSide,
+          delocalised: bond.delocalised,
         ),
       );
     }
@@ -3578,6 +3682,7 @@ final class Editor {
                 order: bond.order,
                 stereo: bond.stereo,
                 doubleBondSide: bond.doubleBondSide,
+                delocalised: bond.delocalised,
               ),
             )
             .$1;
@@ -3965,6 +4070,7 @@ final class Editor {
             doubleBondSide: side == DoubleBondSide.left
                 ? DoubleBondSide.right
                 : DoubleBondSide.left,
+            delocalised: bond.delocalised,
           ),
         );
       }
@@ -4366,14 +4472,26 @@ final class Editor {
         : _document.withMolecule(_withBond(gesture, end));
   }
 
-  /// [molecule] with the charge turned to where [gesture] dragged it.
+  /// [molecule] with the charge turned to where [gesture] dragged it, or
+  /// placed automatically again where it snapped back inside its curve or
+  /// circle.
   static Molecule _pendingCharge(Molecule molecule, _Gesture gesture) {
     final atomId = gesture.chargeAtomId!;
-    final angle = gesture.chargeAngle;
     final atom = molecule.atoms[atomId]!;
+    if (gesture.chargeCentred) {
+      if (atom.chargeAngle == null) return molecule;
+      return molecule.replaceAtom(atomId, _copyAtom(atom));
+    }
+    final angle = gesture.chargeAngle;
     if (angle == null || angle == atom.chargeAngle) return molecule;
     return molecule.replaceAtom(atomId, _copyAtom(atom, chargeAngle: angle));
   }
+
+  /// How near the pointer brings a dragged charge to its place inside the
+  /// curve or circle of its delocalised bonds for it to snap there, in
+  /// molfile units: about a third of a bond, so it's easy to hit but still
+  /// lets the charge sit close beside it.
+  static const _chargeSnapDistance = 0.35 * modelBondLength;
 
   Point2 _startOf(_Gesture gesture) => switch (gesture.atomId) {
     final id? => _molecule.atoms[id]!.position,
@@ -4402,11 +4520,12 @@ final class Editor {
   /// Clicking a wedge, hash or perspective bond turns it around, the most
   /// common fix, as users often draw it from the wrong atom. Wavy, bold
   /// and unwedged hashed bonds look the same both ways, and a dashed
-  /// partial bond is chosen on purpose, so clicking them changes nothing.
+  /// partial bond is chosen on purpose, so clicking them changes nothing,
+  /// and so does clicking a delocalised bond, whose order isn't shown.
   /// Bond orders are in the popup, which makes such a bond plain.
   void _cycleOrder(int bondId) {
     final bond = _molecule.bonds[bondId]!;
-    if (bond.order == BondOrder.partial) return;
+    if (bond.order == BondOrder.partial || isDelocalised(bondId)) return;
     if (bond.order == BondOrder.single && bond.stereo != BondStereo.none) {
       if (_hasDirection(bond.stereo)) {
         _molecule = _molecule.replaceBond(
@@ -4429,9 +4548,15 @@ final class Editor {
       stereo == BondStereo.hash ||
       stereo == BondStereo.perspective;
 
+  /// A delocalised bond is drawn as its order again, even the order it
+  /// has.
   static Molecule _withOrder(Molecule molecule, int bondId, BondOrder order) {
     final bond = molecule.bonds[bondId]!;
-    if (bond.order == order && bond.stereo == BondStereo.none) return molecule;
+    if (bond.order == order &&
+        bond.stereo == BondStereo.none &&
+        !bond.delocalised) {
+      return molecule;
+    }
     return molecule.replaceBond(
       bondId,
       Bond(bond.begin, bond.end, order: order),
@@ -4744,6 +4869,10 @@ final class _Gesture {
 
   /// Where the charge has been dragged to, as in [Atom.chargeAngle].
   double? chargeAngle;
+
+  /// Whether the charge has been dragged onto its place inside the curve or
+  /// circle of its delocalised bonds, where it's placed automatically.
+  bool chargeCentred = false;
 
   /// Set once the pointer has moved far enough to draw a bond.
   Point2? end;

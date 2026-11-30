@@ -17,6 +17,7 @@ final class Settings {
     this.askAboutUnsavedChangesWhenClosing = false,
     this.whiteExportBackground = false,
     this.circledCharges = false,
+    this.dashedDelocalisation = false,
     this.templatesSide = PanelSide.right,
     this.closedTemplateSections = const {},
     this.closedFontWarning,
@@ -37,6 +38,11 @@ final class Settings {
   /// ACS style writes them plain, so that's the default.
   final bool circledCharges;
 
+  /// Draws delocalised bonds' curves dashed, as many textbooks do for a
+  /// partly delocalised system, such as an allyl cation, rather than solid,
+  /// as chemists often sketch them. Aromatic rings' circles stay solid.
+  final bool dashedDelocalisation;
+
   /// Where the Templates panel sits. Wide screens have room beside the
   /// canvas more than above it, so it starts on the right.
   final PanelSide templatesSide;
@@ -52,6 +58,7 @@ final class Settings {
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
     bool? circledCharges,
+    bool? dashedDelocalisation,
     PanelSide? templatesSide,
     Set<String>? closedTemplateSections,
     String? closedFontWarning,
@@ -61,6 +68,7 @@ final class Settings {
         this.askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
     circledCharges: circledCharges ?? this.circledCharges,
+    dashedDelocalisation: dashedDelocalisation ?? this.dashedDelocalisation,
     templatesSide: templatesSide ?? this.templatesSide,
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
@@ -74,6 +82,7 @@ final class Settings {
           askAboutUnsavedChangesWhenClosing &&
       other.whiteExportBackground == whiteExportBackground &&
       other.circledCharges == circledCharges &&
+      other.dashedDelocalisation == dashedDelocalisation &&
       other.templatesSide == templatesSide &&
       other.closedTemplateSections.length == closedTemplateSections.length &&
       other.closedTemplateSections.containsAll(closedTemplateSections) &&
@@ -84,6 +93,7 @@ final class Settings {
     askAboutUnsavedChangesWhenClosing,
     whiteExportBackground,
     circledCharges,
+    dashedDelocalisation,
     templatesSide,
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
@@ -95,6 +105,7 @@ final class Settings {
     'askAboutUnsavedChangesWhenClosing': askAboutUnsavedChangesWhenClosing,
     'whiteExportBackground': whiteExportBackground,
     'circledCharges': circledCharges,
+    'dashedDelocalisation': dashedDelocalisation,
     'templatesSide': templatesSide.name,
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
@@ -139,6 +150,10 @@ final class Settings {
       circledCharges: switch (document['circledCharges']) {
         final bool value => value,
         _ => defaults.circledCharges,
+      },
+      dashedDelocalisation: switch (document['dashedDelocalisation']) {
+        final bool value => value,
+        _ => defaults.dashedDelocalisation,
       },
       templatesSide:
           PanelSide.values.asNameMap()[document['templatesSide']] ??

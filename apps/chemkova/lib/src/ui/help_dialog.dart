@@ -23,7 +23,8 @@ const List<HelpSection> helpSections = [
       (
         'Click a bond',
         'Steps through single, double and triple. A wedge, hash or '
-            'perspective bond turns around instead.',
+            'perspective bond turns around instead, and a delocalised bond '
+            'stays as it is.',
       ),
       ('Drag a bond', 'Moves its whole structure, snapping onto the drawing.'),
       (
@@ -48,6 +49,10 @@ const List<HelpSection> helpSections = [
       ('R then 1 to 9, or R then \'', 'Makes R¹ to R⁹, or R′.'),
       ('+ or − over an atom', 'Adds a positive or negative charge.'),
       ('Drag a charge', 'Moves it around its atom.'),
+      (
+        'Drag a charge back inside its curve or circle',
+        'Snaps it to the middle again, where a delocalised charge goes.',
+      ),
       (
         'Delete or Backspace',
         'Deletes the atom, bond, charge, ring, text or arrow under the '
@@ -102,6 +107,11 @@ const List<HelpSection> helpSections = [
       ('Double again', 'Moves the second line to the other side of the bond.'),
       ('Wedge or Hash again', 'Turns it around.'),
       (
+        'Delocalised picture',
+        'Draws the bond, if it\'s conjugated, with a curve along it. '
+            'Again, or choosing an order, draws it as its order says again.',
+      ),
+      (
         'Crossing picture',
         'Brings a bond that crosses others to the front, or sends it to the '
             'back.',
@@ -130,8 +140,14 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Click inside a ring',
-        'Opens its popup: Saturated, Unsaturated, Rotate Double Bonds and the '
-            'trash can.',
+        'Opens its popup: Saturate, Unsaturate, Aromatise, Rotate Double '
+            'Bonds and the trash can.',
+      ),
+      (
+        'Aromatise in the ring\'s popup',
+        'Makes the ring aromatic, with alternating double bonds if needed, '
+            'and draws it with a circle; SMILES then writes it in lower case. '
+            'Unsaturate shows the double bonds again.',
       ),
       ('Drag from inside a ring', 'Moves its whole structure.'),
       (
@@ -178,9 +194,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Add Number, Renumber, Add Formula, Group, Ungroup, '
-            'Mirror, aligning, '
-            'distributing and the trash can.',
+        'Copy, Cut, Add Number, Renumber, Add Formula, Delocalise, Group, '
+            'Ungroup, Mirror, aligning, distributing and the trash can.',
       ),
       (
         'Align pictures in its popup',
@@ -192,6 +207,13 @@ const List<HelpSection> helpSections = [
         'Distribute pictures in its popup',
         'Space three or more evenly across or down, the outermost staying '
             'where they are.',
+      ),
+      (
+        'Delocalise in its popup',
+        'Draws the selected conjugated bonds with a curve, as in an '
+            'allyl cation, an enolate or a carboxylate, or a whole aromatic '
+            'ring with a circle. Localise draws them as their orders say '
+            'again.',
       ),
       ('Ctrl+C, Ctrl+X', 'Copy or cut it.'),
       ('Delete or Backspace', 'Deletes it.'),

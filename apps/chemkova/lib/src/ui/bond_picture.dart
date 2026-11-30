@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/acs_style.dart';
 import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/renderer.dart';
@@ -73,6 +76,66 @@ class _BondPainter extends CustomPainter {
   @override
   bool shouldRepaint(_BondPainter oldDelegate) =>
       order != oldDelegate.order || stereo != oldDelegate.stereo;
+}
+
+/// An allyl cation's two bonds drawn delocalised by the renderer, as the
+/// canvas draws them: single lines with a curve inside their bend.
+class DelocalisedPicture extends StatelessWidget {
+  const DelocalisedPicture({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox.fromSize(
+    size: BondPicture.size,
+    child: CustomPaint(painter: _DelocalisedPainter()),
+  );
+}
+
+class _DelocalisedPainter extends CustomPainter {
+  /// In pixels, as for the other bond pictures.
+  static const _lineWidth = 1.3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const length = AcsStyle.bondLength;
+    final halfWidth = length * math.cos(math.pi / 6);
+    const rise = length / 2;
+    final scale = (size.width - 2) / (2 * halfWidth);
+    final carbon = ChemicalElement.parse('C');
+    Atom at(double x, double y, {int charge = 0}) =>
+        Atom(carbon, position: pageToModel(Point2(x, y)), charge: charge);
+    final molecule = Molecule(
+      atoms: {
+        0: at(0, 0),
+        1: at(halfWidth, rise),
+        2: at(2 * halfWidth, 0, charge: 1),
+      },
+      bonds: {
+        0: const Bond(0, 1, order: BondOrder.double, delocalised: true),
+        1: const Bond(1, 2, delocalised: true),
+      },
+    );
+    final ops = [
+      for (final op in renderMolecule(molecule))
+        if (op is LineOp)
+          LineOp(op.from, op.to, width: _lineWidth / scale)
+        else if (op is! WarningOp && op is! ChargeOp)
+          op,
+    ];
+    // The curve lies below the bend, a bond spacing above the lowest atom.
+    const top = -AcsStyle.bondSpacing;
+    const height = rise + AcsStyle.bondSpacing - top;
+    DrawingPainter(
+      ops,
+      scale,
+      origin: Point2(
+        -1 / scale,
+        top + height / 2 - size.height / scale / 2,
+      ),
+    ).paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(_DelocalisedPainter oldDelegate) => false;
 }
 
 /// Two bonds crossing: the bond being edited across, in black, and another

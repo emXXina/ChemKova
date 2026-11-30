@@ -155,6 +155,7 @@ void main() {
       'Templates Panel',
       'Style',
       'Circled Charges',
+      'Dashed Delocalisation',
       'Files',
       'Ask About Unsaved Changes When Closing',
     ];
@@ -1929,20 +1930,20 @@ void main() {
           .onPressed;
 
       // The same buttons whatever the ring is, so they don't jump.
-      expect(onPressed('Unsaturated'), isNotNull);
-      await tester.tap(find.byTooltip('Saturated'));
+      expect(onPressed('Unsaturate'), isNotNull);
+      await tester.tap(find.byTooltip('Saturate'));
       await tester.pump();
       expect(doubleBonds(moleculeOf(tester)), 0);
-      expect(find.byTooltip('Saturated'), findsOneWidget);
+      expect(find.byTooltip('Saturate'), findsOneWidget);
       expect(onPressed(rotateDoubleBonds), isNull);
-      await tester.tap(find.byTooltip('Unsaturated'));
+      await tester.tap(find.byTooltip('Unsaturate'));
       await tester.pump();
       expect(doubleBonds(moleculeOf(tester)), 3);
 
       await tester.tap(find.byTooltip('Delete'));
       await tester.pump();
       expect(moleculeOf(tester).atoms, isEmpty);
-      expect(find.byTooltip('Saturated'), findsNothing);
+      expect(find.byTooltip('Saturate'), findsNothing);
     });
 
     testWidgets('Delete deletes the ring whose popup is open', (tester) async {

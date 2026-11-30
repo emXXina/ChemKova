@@ -899,6 +899,20 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
   }
 
+  /// The popup stays open, so the bonds can be drawn localised again at
+  /// once.
+  void _setDelocalised(int bondId, bool delocalised) {
+    _editor.setDelocalised(bondId, delocalised);
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _aromatiseRing(List<int> ring) {
+    _editor.aromatiseRing(ring);
+    setState(() {});
+    widget.onChanged();
+  }
+
   /// The popup stays open, so the line can be switched back at once.
   void _switchDoubleBondSide(int bondId) {
     _editor.switchDoubleBondSide(bondId);
@@ -926,6 +940,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _groupSelection() {
     _editor.groupSelection();
+    widget.onChanged();
+  }
+
+  void _setSelectionDelocalised(bool delocalised) {
+    _editor.setSelectionDelocalised(delocalised);
+    setState(() {});
     widget.onChanged();
   }
 
@@ -1283,8 +1303,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// items, Ungroup for a selection without a group, Add Number for
   /// structures that all have a number, Renumber for a selection whose
   /// numbers are in order, Add Formula for structures that all have a
-  /// formula caption, and Mirror for selections
-  /// without atoms or arrows, as texts stay readable. Pictures after Mirror
+  /// formula caption, Delocalise for selections without conjugated bonds
+  /// that aren't delocalised yet, becoming Localise where they all are, and
+  /// Mirror for selections without atoms or arrows, as texts stay readable. Pictures after Mirror
   /// align and distribute.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) {
     // Clear of the rotation handle too, which sits above the selection, or
@@ -1322,6 +1343,23 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _editor.canAddFormula ? _addFormula : null,
           tooltip: 'Formula and molar mass for the entire molecule',
         ),
+        // One place for both, so the popup keeps its shape.
+        if (_editor.isSelectionDelocalised)
+          _action(
+            'Localise',
+            () => _setSelectionDelocalised(false),
+            tooltip: 'Shows the selected bonds\' double bonds again',
+          )
+        else
+          _action(
+            'Delocalise',
+            _editor.canDelocaliseSelection
+                ? () => _setSelectionDelocalised(true)
+                : null,
+            tooltip:
+                'Draws the selected conjugated bonds with a curve, or a '
+                'whole aromatic ring with a circle',
+          ),
         _actionDivider,
         _action('Group', _editor.canGroupSelection ? _groupSelection : null),
         _action(
@@ -1834,11 +1872,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// selected Double switches the side of its second line, and the selected
   /// Wedge, Hash or Perspective turns it around. For a bond crossing others, a picture of the
   /// crossing as it would become brings it to the front or moves it back.
+  /// Delocalised, after the orders, draws its conjugated system or aromatic
+  /// rings delocalised, greyed out where there's none, and choosing it
+  /// again, or an order, draws them as their orders say again.
   Widget _bondActions(int bondId) {
     final bond = _editor.molecule.bonds[bondId]!;
+    final delocalised = _editor.isDelocalised(bondId);
     // Molfiles can give double bonds crossed lines, which are drawn plain.
     final plain =
-        bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed;
+        !delocalised &&
+        (bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed);
     Widget orderAction(BondOrder option, String tooltip) {
       final selected = plain && option == bond.order;
       final switchesSide =
@@ -1880,6 +1923,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           BondOrder.partial,
           'Dashed bond, without stereochemistry: partial bond, as in a '
           'transition state, or hydrogen bond',
+        ),
+        _pictureAction(
+          const DelocalisedPicture(),
+          'Delocalised: this bond with a curve along it, as in an '
+          'allyl cation or a carboxylate; for several bonds, select them '
+          'and choose Delocalise (click again for its order)',
+          delocalised || _editor.canDelocalise(bondId)
+              ? () => _setDelocalised(bondId, !delocalised)
+              : null,
+          selected: delocalised,
         ),
         _actionDivider,
         stereoAction(
@@ -1968,10 +2021,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Below the ring, so it doesn't hide it, laid out like the bond's, with
   /// the same pictures whatever the ring is, so they don't jump: the ring
-  /// saturated and unsaturated, drawn as the Templates panel draws rings of
-  /// its size, with what it is marked, neither for a partly unsaturated one
-  /// such as cyclohexene, and Unsaturated greyed out where no double bond
-  /// fits; Rotate Double Bonds, the ring with its double bonds moved round,
+  /// saturated and unsaturated, Saturate and Unsaturate, drawn as the
+  /// Templates panel draws rings of its size, with what it is marked,
+  /// neither for a partly unsaturated one such as cyclohexene, and
+  /// Unsaturate greyed out where no double bond fits; the ring with a
+  /// circle, Aromatise, greyed out where no arrangement of double bonds
+  /// makes it aromatic, with Unsaturate showing the double bonds again;
+  /// Rotate Double Bonds, the ring with its double bonds moved round,
   /// greyed out where they can't move; then the trash can. It stays open,
   /// except after Delete, so the double bonds can be moved round again and
   /// again.
@@ -1983,6 +2039,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final centre = modelToPage(ringCentre(molecule, ring));
     final saturated = _editor.isRingSaturated(ring);
     final canUnsaturate = _editor.canUnsaturateRing(ring);
+    final circled = _editor.isRingCircled(ring);
     // Templates go up to eight atoms, which stands for larger rings too.
     final size = math.min(ring.length, 8);
     Widget picture({bool unsaturated = false, bool rotated = false}) =>
@@ -1997,17 +2054,30 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _pictureAction(
           picture(),
-          'Saturated',
+          'Saturate',
           () => _setRingSaturated(ring, true),
           selected: saturated,
         ),
         _pictureAction(
           picture(unsaturated: true),
-          'Unsaturated',
+          'Unsaturate',
           saturated && !canUnsaturate
               ? null
               : () => _setRingSaturated(ring, false),
-          selected: !saturated && !canUnsaturate,
+          selected: !saturated && !canUnsaturate && !circled,
+        ),
+        _pictureAction(
+          RingPicture(
+            RingTemplate(size),
+            size: _ringPictureSize,
+            circled: true,
+          ),
+          'Aromatise: alternating double bonds if needed, drawn as a '
+          'circle (Hückel: 4n + 2 π electrons)',
+          !circled && _editor.canAromatiseRing(ring)
+              ? () => _aromatiseRing(ring)
+              : null,
+          selected: circled,
         ),
         _actionDivider,
         _pictureAction(

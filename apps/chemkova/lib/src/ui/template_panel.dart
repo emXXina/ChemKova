@@ -365,24 +365,32 @@ class RingPicture extends StatelessWidget {
     super.key,
     required this.size,
     this.rotated = false,
+    this.circled = false,
   });
 
   final RingTemplate template;
   final double size;
   final bool rotated;
 
+  /// Drawn with a circle inside instead of double bonds, as an aromatic
+  /// ring can be.
+  final bool circled;
+
   @override
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
-    child: CustomPaint(painter: _RingPainter(template, rotated: rotated)),
+    child: CustomPaint(
+      painter: _RingPainter(template, rotated: rotated, circled: circled),
+    ),
   );
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.template, {this.rotated = false});
+  _RingPainter(this.template, {this.rotated = false, this.circled = false});
 
   final RingTemplate template;
   final bool rotated;
+  final bool circled;
 
   /// Thicker than ACS proportions would make them, which at this size
   /// would hardly differ from plain bonds.
@@ -411,6 +419,12 @@ class _RingPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     canvas.drawPath(Path()..addPolygon(corners, true), paint);
     final middle = corners.reduce((a, b) => a + b) / n.toDouble();
+    if (circled) {
+      // As the canvas draws it: 0.65 of the way to the bonds.
+      final inside = (middle - (corners[0] + corners[1]) / 2).distance;
+      canvas.drawCircle(middle, inside * 0.65, paint);
+      return;
+    }
     if (rotated) _paintTurnArrow(canvas, middle, size.shortestSide * 0.17);
     for (final i in doubleBonds) {
       final a = corners[i];
@@ -522,7 +536,9 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter oldDelegate) =>
-      template != oldDelegate.template || rotated != oldDelegate.rotated;
+      template != oldDelegate.template ||
+      rotated != oldDelegate.rotated ||
+      circled != oldDelegate.circled;
 }
 
 /// An arrow drawn as it will be placed, with lines thick enough to see at

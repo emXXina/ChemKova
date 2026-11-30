@@ -627,6 +627,7 @@ Molecule? expandFragment(
                     null => null,
                   }
                 : bond.doubleBondSide,
+            delocalised: bond.delocalised,
           ),
         )
         .$1;
@@ -654,6 +655,7 @@ Molecule? expandFragment(
           order: bond.order,
           stereo: bond.stereo,
           doubleBondSide: bond.doubleBondSide,
+          delocalised: bond.delocalised,
         ),
       ).$1;
     }
@@ -996,6 +998,7 @@ Molecule _added(Molecule molecule, Molecule part) {
             order: bond.order,
             stereo: bond.stereo,
             doubleBondSide: bond.doubleBondSide,
+            delocalised: bond.delocalised,
           ),
         )
         .$1;
