@@ -162,6 +162,26 @@ void main() {
     );
   });
 
+  test('round-trips which structure a text is a caption of', () {
+    final document = Document(
+      texts: {
+        0: TextItem(
+          const [TextRun('1', bold: true)],
+          position: const Point2(0, -2),
+          captionOf: 7,
+        ),
+        1: TextItem(const [TextRun('free')], position: const Point2(3, 0)),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.texts[0]!.captionOf, 7);
+    expect(read.texts[1]!.captionOf, isNull);
+    expect(written.split('captionOf'), hasLength(2));
+  });
+
   test('round-trips arrows with their kinds and ids', () {
     final document = Document(
       arrows: {

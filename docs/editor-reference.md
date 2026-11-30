@@ -458,6 +458,19 @@ The field works like the label field:
 - Atoms win over texts under the pointer, and texts win over bonds.
 - Exports turn each line into a `LabelOp` (`textLines` in `drawing.dart`), so SVG, PDF (Helvetica-Bold for bold), EMF and PNG draw them as the screen does. Molfiles and SMILES leave them out.
 
+### Captions
+
+Compound numbers and other text under a structure belong to it (`lib/src/editor/captions.dart`), the first step of laying out schemes from what belongs together rather than with guides.
+
+- **Attaching:** a text typed, dropped or dragged in a selection without atoms under a structure becomes its caption (`TextItem.captionOf`, any atom of the structure, as groups hold them). Under means its anchor lies within the structure's width, at least `CaptionLayout.minHalfWidth` either side of its middle, below its box and no further than `CaptionLayout.reach` below its last other caption; the nearest structure above wins (`captionTarget`). While a text is dragged it already sits where it would go.
+- **Staying free:** with Shift, or dragged away from under its structure, a text is free again. Definitions such as R¹ = Me stay free, as their fragments sit after them on their line, and the legend's fragments get no captions. Texts in older files stay free until moved.
+- **Layout:** after every change, and in the preview of every drag (`Editor._pendingDocument`), each caption is centred under its structure's box with labels, the first `CaptionLayout.gap` below it, the others stacked `CaptionLayout.spacing` apart in their order from top to bottom, so one dropped between two goes there (`laidOutCaptions`). So a caption moves and turns with its structure and stays centred as the structure grows or a label changes, while the text itself stays upright.
+- **Rows:** structures with captions whose heights overlap by half the smaller one's stand in one row, joined in a chain, and their first captions share a line below the lowest of them, so numbers line up under structures of different heights.
+- **Deleting:** a caption whose atom is deleted moves to another atom of its structure; once none is left, the caption is deleted with it (`withLiveCaptions`, given the drawing before the change).
+- **Showing what belongs together:** as for definitions (see "Placeholders"), whenever a caption is highlighted, by hovering, dragging or editing it, alone or in a dragged selection, its structure's atoms and bonds get the highlight too (`Editor._captionLinks`, read from the drawing as it would be, so a text dragged or typed under a structure shows it once it would attach). A structure doesn't highlight its captions, which was tried and dropped.
+- **Copying:** copies only what's selected, as it's easy to select the captions with their structure and a structure is often wanted without them. Captions copied with part of their structure stay its captions, moved to a copied atom, and those copied without it are free; paste gives them the copied atoms.
+- **Files:** `.chemkova` files save it as the text's `captionOf` without a new version, as older readers only lose which structure a caption belongs to.
+
 ## Arrows
 
 `Arrow` in the core's `Document`, from `tail` to `head` in molfile coordinates, with an `ArrowKind`: reaction, equilibrium, resonance or retrosynthesis. `.chemkova` files went to version 4 for arrows, and the session with them.

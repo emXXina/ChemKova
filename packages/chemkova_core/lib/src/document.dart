@@ -21,10 +21,10 @@ final class TextRun {
       bold == other.bold && script == other.script;
 }
 
-/// Free text on the page, such as reagents, conditions or a compound number,
-/// not bound to any atom. Its lines are centred on [position].
+/// Text on the page, such as reagents, conditions or a compound number.
+/// Its lines are centred on [position].
 final class TextItem {
-  TextItem(List<TextRun> runs, {required this.position})
+  TextItem(List<TextRun> runs, {required this.position, this.captionOf})
     : runs = List.unmodifiable(runs);
 
   final List<TextRun> runs;
@@ -34,9 +34,21 @@ final class TextItem {
   /// atoms, so it moves and turns with them.
   final Point2 position;
 
+  /// An atom of the structure this text is a caption of, such as its
+  /// compound number, or null for free text. Any atom of it will do, as
+  /// for groups, so atoms drawn onto the structure later count too.
+  final int? captionOf;
+
   String get text => runs.map((run) => run.text).join();
 
-  TextItem movedTo(Point2 position) => TextItem(runs, position: position);
+  TextItem movedTo(Point2 position) =>
+      TextItem(runs, position: position, captionOf: captionOf);
+
+  TextItem withRuns(List<TextRun> runs) =>
+      TextItem(runs, position: position, captionOf: captionOf);
+
+  TextItem captioning(int? atomId) =>
+      TextItem(runs, position: position, captionOf: atomId);
 }
 
 /// The kinds of straight arrows in reaction schemes.
