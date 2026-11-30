@@ -129,6 +129,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Molfile and SMILES exports leave texts and arrows out.
+- Texts beside an upright arrow keep their lines centred, where ChemDraw lines them up against the arrow.
 - An arrow joining two structures too close for its texts reaches into them, as the layout doesn't push structures apart.
 - Formula captions have no molar mass for structures with isotopes, as the table holds only standard atomic weights, and write labels that aren't elements or known groups, such as R, as they are, after the elements.
 - Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
@@ -146,6 +147,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] Arrows down to a second row start below the captions they'd cross, and texts beside an upright arrow are stacked down, centred on its middle, instead of side by side
 - [x] Arrows between structures: an arrow placed, dropped or dragged between two structures joins them, sitting on the line through their middles with its ends a bond length from each, so it's at their middle height when they stand side by side, and follows them as they change. Moving one of them snaps it to a 15° step from the other, such as level, so a row of a scheme lines up without an Align command; Shift places it freely. An arrow beside one structure joins it alone, keeping its direction and length. Dragging the arrow away frees it, and a highlighted arrow highlights its structures
 - [x] Add Formula in the selection's popup adds a caption under each structure with its molecular formula in Hill order and its molar mass, as in Reaktionsgleichung1 and Reaktionsgleichung4, worked out by the core from IUPAC's standard atomic weights with groups such as OMe as their atoms. It stays up to date as the structure changes, until it's retyped, and says why when the molar mass is left out, such as for an R group. A formula caption opens its own popup, saying it's worked out from its structure, with Unlink and Edit, instead of the text field, and the text's Formula button is now called Format as Formula, set apart from the trash can with the other styles
 - [x] Text on arrows: text typed or dropped above or below an arrow attaches centred and stacked, such as reagents, conditions and yield (Reaktionsgleichung1, Glykolyse), the arrow grows to fit it, and a highlighted text highlights its arrow. Shift keeps text free

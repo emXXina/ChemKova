@@ -135,9 +135,14 @@ bool _inOneRow(Box a, Box b) {
 /// and texts on arrows in their places, and arrows long enough for their
 /// texts. The document itself when everything is in place already.
 Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
-  // Texts go along with arrows the layout moves, so they keep their side.
-  final joined = withArrowTextsCarried(document, laidOutJoinedArrows(document));
-  return _laidOutArrowTexts(_laidOutCaptions(joined, widthOf), widthOf);
+  // Captions first, as arrows clear those their line crosses, and texts
+  // go along with arrows the layout moves, so they keep their side.
+  final captioned = _laidOutCaptions(document, widthOf);
+  final joined = withArrowTextsCarried(
+    captioned,
+    laidOutJoinedArrows(captioned, widthOf),
+  );
+  return _laidOutArrowTexts(joined, widthOf);
 }
 
 /// [document] with every caption centred under its structure, stacked in
@@ -402,8 +407,10 @@ double _extent(Point2 half, Point2 direction) =>
 /// [document] with every arrow at least as long as its widest text, with
 /// [ArrowTextLayout.overhang] at either end, growing around its middle, and
 /// its texts centred on its middle, stacked outwards from it on the side
-/// they're on, in the order they're in from the arrow out. Arrows don't
-/// shrink again, keeping the length they were drawn with.
+/// they're on, in the order they're in from the arrow out. Beside an arrow
+/// nearer upright than level, they're stacked down instead, top to bottom,
+/// as one block centred on its middle, each [ArrowTextLayout.gap] from it.
+/// Arrows don't shrink again, keeping the length they were drawn with.
 Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
   final byArrow = <int, List<int>>{};
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -419,11 +426,27 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
     final boxes = {
       for (final id in textIds) id: _boxOf(id, document.texts[id]!, widthOf),
     };
-    final needed =
-        boxes.values
-            .map((box) => 2 * _extent(box.$2, frame.d))
-            .reduce(math.max) +
-        2 * ArrowTextLayout.overhang;
+    final sides = {
+      for (final sign in const [1.0, -1.0])
+        sign: [
+          for (final id in textIds)
+            if ((boxes[id]!.$1 - frame.middle).dot(frame.n) >= 0 == sign > 0)
+              id,
+        ],
+    };
+    // An arrow nearer upright than level, such as one down to a second row,
+    // has its texts stacked down beside it, as they read, rather than
+    // outwards, which would put them side by side.
+    final steep = frame.d.y.abs() > frame.d.x.abs();
+    double blockHeight(List<int> ids) =>
+        ids.fold(0.0, (sum, id) => sum + 2 * boxes[id]!.$2.y) +
+        ArrowTextLayout.spacing * math.max(0, ids.length - 1);
+    final longest = steep
+        ? sides.values.map(blockHeight).reduce(math.max) / frame.d.y.abs()
+        : boxes.values
+              .map((box) => 2 * _extent(box.$2, frame.d))
+              .reduce(math.max);
+    final needed = longest + 2 * ArrowTextLayout.overhang;
     if (frame.length < needed - 1e-9) {
       result = result.replaceArrow(
         arrowId,
@@ -433,29 +456,50 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
         ),
       );
     }
-    for (final sign in const [1.0, -1.0]) {
+    void place(int id, Point2 target) {
+      final text = document.texts[id]!;
+      final anchor = modelToPage(text.position);
+      final placed = anchor + (target - boxes[id]!.$1);
+      if (placed.distanceTo(anchor) > 1e-6) {
+        result = result.replaceText(id, text.movedTo(pageToModel(placed)));
+      }
+    }
+
+    final clearance = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
+    for (final MapEntry(key: sign, value: onSide) in sides.entries) {
       final side = frame.n * sign;
-      final onSide = [
-        for (final id in textIds)
-          if ((boxes[id]!.$1 - frame.middle).dot(frame.n) >= 0 == sign > 0) id,
-      ];
+      if (steep) {
+        // Top to bottom as they stand. Texts level with each other, as a
+        // level arrow turned clockwise leaves them, go right to left, which
+        // keeps the order they read in above and below it.
+        onSide.sort((a, b) {
+          final (ca, cb) = (boxes[a]!.$1, boxes[b]!.$1);
+          if ((ca.y - cb.y).abs() > 1e-6) return ca.y.compareTo(cb.y);
+          final byX = cb.x.compareTo(ca.x);
+          return byX != 0 ? byX : a.compareTo(b);
+        });
+        final outwards = Point2(side.x.sign, 0);
+        var top = frame.middle.y - blockHeight(onSide) / 2;
+        for (final id in onSide) {
+          final half = boxes[id]!.$2;
+          final y = top + half.y;
+          final onLine =
+              frame.middle + frame.d * ((y - frame.middle.y) / frame.d.y);
+          place(id, onLine + outwards * (clearance + half.x));
+          top += 2 * half.y + ArrowTextLayout.spacing;
+        }
+        continue;
+      }
       double out(int id) => (boxes[id]!.$1 - frame.middle).dot(side);
       onSide.sort((a, b) {
         final byDistance = out(a).compareTo(out(b));
         return byDistance != 0 ? byDistance : a.compareTo(b);
       });
-      var reached = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
+      var reached = clearance;
       for (final id in onSide) {
-        final text = document.texts[id]!;
-        final (centre, half) = boxes[id]!;
-        final extent = _extent(half, side);
-        final target = frame.middle + side * (reached + extent);
+        final extent = _extent(boxes[id]!.$2, side);
+        place(id, frame.middle + side * (reached + extent));
         reached += 2 * extent + ArrowTextLayout.spacing;
-        final anchor = modelToPage(text.position);
-        final placed = anchor + (target - centre);
-        if (placed.distanceTo(anchor) > 1e-6) {
-          result = result.replaceText(id, text.movedTo(pageToModel(placed)));
-        }
       }
     }
   }

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/joined_arrows.dart';
+import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -174,6 +176,92 @@ void main() {
     final pasted = editor.selectedArrowIds.single;
     final arrow = editor.document.arrows[pasted]!;
     expect(editor.selectedAtomIds, containsAll([arrow.fromAtom, arrow.toAtom]));
+  });
+
+  group('down to a second row', () {
+    /// Ethane, with one below it, joined by an arrow down between them.
+    Editor column() {
+      final molecule = chain(
+        const [Point2(0, 150), Point2(14.4, 150)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      );
+      return Editor()..load(
+        Document(
+          molecule: molecule,
+          arrows: {
+            0: Arrow(
+              pageToModel(const Point2(7.2, 40)),
+              pageToModel(const Point2(7.2, 110)),
+              fromAtom: 0,
+              toAtom: 2,
+            ),
+          },
+        ),
+      );
+    }
+
+    test('an arrow down starts below the captions it would cross', () {
+      final editor = column();
+      final caption = editor.setText(null, const Point2(7, 20), const [
+        TextRun('M = 116.12 g/mol'),
+      ])!;
+
+      final (_, bottomRight) = textBounds(
+        renderText(caption, editor.document.texts[caption]!),
+        editor.spanWidth,
+      );
+      expect(editor.document.texts[caption]!.captionOf, 0);
+      expect(tailOf(editor, 0).x, closeTo(7.2, 1e-9));
+      expect(
+        tailOf(editor, 0).y,
+        closeTo(bottomRight.y + JoinedArrowLayout.captionGap, 1e-9),
+      );
+    });
+
+    test('captions under a structure don\'t keep an arrow beside it off', () {
+      final editor = editorWith(twoEthanes);
+      editor.setText(null, const Point2(7, 20), const [
+        TextRun('M = 116.12 g/mol'),
+      ]);
+
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+
+      expectPage(tailOf(editor, id), joinedTail);
+    });
+
+    test('texts beside it are stacked down, centred on its middle', () {
+      final editor = column();
+      final first = editor.setText(null, const Point2(20, 70), const [
+        TextRun('THF'),
+      ])!;
+      final second = editor.setText(null, const Point2(20, 85), const [
+        TextRun('RT, 3 h'),
+      ])!;
+      final left = editor.setText(null, const Point2(-5, 75), const [
+        TextRun('2'),
+      ])!;
+
+      (Point2, Point2) bounds(int id) => textBounds(
+        renderText(id, editor.document.texts[id]!),
+        editor.spanWidth,
+      );
+      for (final id in [first, second, left]) {
+        expect(editor.document.texts[id]!.onArrow, 0);
+      }
+      final (firstTop, firstBottom) = bounds(first);
+      final (secondTop, secondBottom) = bounds(second);
+      expect(firstTop.x, closeTo(secondTop.x, 1e-9));
+      expect(firstTop.x, greaterThan(7.2));
+      expect(
+        secondTop.y - firstBottom.y,
+        closeTo(ArrowTextLayout.spacing, 1e-9),
+      );
+      final middle = (tailOf(editor, 0).y + headOf(editor, 0).y) / 2;
+      expect((firstTop.y + secondBottom.y) / 2, closeTo(middle, 1e-9));
+      final (leftTop, leftBottom) = bounds(left);
+      expect(leftBottom.x, lessThan(7.2));
+      expect((leftTop.y + leftBottom.y) / 2, closeTo(middle, 1e-9));
+    });
   });
 
   test('a highlighted arrow highlights the structures it joins', () {
