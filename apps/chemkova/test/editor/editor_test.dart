@@ -1982,6 +1982,43 @@ void main() {
       );
     });
 
+    test('a wheel turn merges atoms it lands on, and parts them again', () {
+      final carbon = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, position: const Point2(-1.5, 0)),
+                1: Atom(carbon, position: const Point2(1.5, 0)),
+                2: Atom(carbon, position: const Point2(0, 1.5)),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ),
+        );
+      drag(editor, const Point2(-2.5, -0.5), const Point2(2.5, 0.5));
+      expect(editor.selectedAtomIds, {0, 1});
+      final middle = pageCentreOfSelection(editor);
+
+      editor.turnSelectionAt(middle, 6);
+      expect(editor.molecule.atoms, hasLength(2));
+      final bond = editor.molecule.bonds.values.single;
+      expect([bond.begin, bond.end], contains(2));
+      expectPoint(positionOf(editor, 2), const Point2(0, 1.5));
+
+      editor.turnSelectionAt(middle, 2);
+      expect(editor.molecule.atoms, hasLength(3));
+      editor.turnSelectionAt(middle, -8);
+      expectPoint(positionOf(editor, 0), const Point2(-1.5, 0));
+      expectPoint(positionOf(editor, 1), const Point2(1.5, 0));
+      expect(editor.selectedAtomIds, {0, 1});
+
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(3));
+      expect(editor.canUndo, isFalse);
+    });
+
     test('turns charges dragged by hand with their atoms', () {
       final editor = Editor();
       click(editor, origin);

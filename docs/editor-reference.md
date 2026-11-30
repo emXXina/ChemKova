@@ -308,7 +308,7 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 
 - While dragging, the mouse wheel turns it in 15° steps, around the atom or point grabbed, in the same undo step.
 - The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It's centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), a tooltip, "Rotate (Wheel Up or Wheel Down)", that names the wheel as the zoom buttons name their keys (`_rotationHandleTooltip`, on a box that lets the pointer through to the canvas), and moves aside when its place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
-- The mouse wheel over the selection turns it the same way; wheel turns in a row are one undo step.
+- The mouse wheel over the selection turns it the same way; wheel turns in a row are one undo step. Selected atoms it turns onto others merge with them, as when a selection is dropped, and so do arrow-key nudges. Turning or nudging on parts them again, as each step goes on from the drawing before the merge (`Editor._stepSelection`).
 - Turning keeps it on the canvas, shifting it as little as needed.
 - Charges that were dragged turn with their atoms.
 - Texts keep upright while their places turn, so a selection of texts alone has no rotation handle. Arrows turn with it, so a selection with arrows has the handle.
@@ -336,7 +336,7 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
   Elsewhere, without the channel, the file goes on as text.
 - Holding or right-clicking empty canvas opens a popup with Paste, greyed out while the clipboard holds no drawing, which pastes there, and Text (see "Texts"), with Ctrl+V and T in their tooltips.
 - Ctrl+V pastes at the pointer, or, away from the canvas, where a clicked ring template goes, with the view following (`Editor.paste`).
-- The pasted copy becomes the selection, merges with nothing, stays on the canvas, and is one undo step.
+- The pasted copy becomes the selection, stays on the canvas, and is one undo step. Where it would overlap the drawing, it goes to the nearest free space in view instead, as a clicked ring template does, so it merges with nothing and covers nothing until it's dragged onto the drawing, where it merges as any dropped selection does.
 
 ### Shift
 

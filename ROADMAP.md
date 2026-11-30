@@ -122,12 +122,9 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - Molfiles have no bold or perspective bonds, so molfile exports write them as plain bonds.
 - Ring templates are carbon only; heterocycles such as pyridine or furan need their atoms relabelled after placing.
 - Rings of more than 12 atoms have no popup inside them, because the search for rings stops there. Clicking inside a ring opens its popup and dragging from there moves the ring, so an atom can't be placed there with a click.
-- Turning a selection with the mouse wheel doesn't merge atoms it turns onto, as dropping it does, so two atoms can end up on top of each other.
-- Dragging the charge of a selected atom clears the selection, because charges don't count as part of it.
 - The selection's box, and with it where its handle and popup go, is estimated from label sizes like hit testing, and leaves charges out.
 - The gap where bonds cross is as wide as the front bond at its widest, so a wedge in front leaves the gap its wide end needs all along.
 - Copying a selection carries the structure and a picture only on Windows so far. Every platform's clipboard takes PNG, which ChemKova already makes in shared Dart code, but Flutter's clipboard only takes text, so each platform's runner needs a few lines of native code to put the PNG and ChemKova's own format there, as `windows/runner/clipboard_image.cpp` does. Until then, a copy goes on as plain text, which only ChemKova can paste.
-- Atoms pasted onto atoms don't merge with them, unlike a dragged selection that's dropped; dragging the pasted copy a little merges it.
 - Hit distances and the selection's handle are sized on the page, so they shrink on screen when zoomed out and grow when zoomed in; at small zooms, atoms and bonds are harder to hit.
 - Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
 - On touch screens, moving and zooming the view with two fingers comes with touch support; touch screens have only the − and + buttons, the arrows below them and Fit so far.
@@ -151,6 +148,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Turning a selection with the mouse wheel, or nudging it, merges atoms it lands on, as dropping it does
+- [x] A paste that would overlap the drawing goes to the nearest free space in view, to be dragged on and merged from there
 - [x] Ac, Pr and Ts typed in lower case are acetyl, propyl and tosyl with a charge too, as in ac+, which was still actinium
 - [x] Holding Delete or Backspace deletes every atom, bond, charge, text and arrow the pointer passes over, like rubbing them out, in one undo step
 - [x] Shorter details for the export options, and none about a transparent background for PNG, which the background toggle chooses

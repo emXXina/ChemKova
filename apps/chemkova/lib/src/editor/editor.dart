@@ -89,8 +89,17 @@ final class Editor {
 
   /// What the last wheel turn or arrow key nudge of the selection made, and
   /// the point a turn turned around, so further ones join its undo step and
-  /// turns keep that point.
-  ({Document after, Point2? centre})? _selectionStep;
+  /// turns keep that point. [unmerged] is what it made before atoms that
+  /// landed on others merged with them, with the selection then, which
+  /// further ones go on from, so turning on past an atom or back again
+  /// parts them.
+  ({
+    Document after,
+    Point2? centre,
+    Document unmerged,
+    Set<int> unmergedSelection,
+  })?
+  _selectionStep;
 
   SelectionPart _hoveredSelectionPart = SelectionPart.none;
 
@@ -3671,7 +3680,8 @@ final class Editor {
   }
 
   /// Applies a wheel turn or nudge of the selection, kept on the page in
-  /// view, joining the undo step of the one before it.
+  /// view, joining the undo step of the one before it. Selected atoms that
+  /// land on others merge with them, as when the selection is dropped.
   void _stepSelection(
     Point2 Function(Point2) move,
     double turn,
@@ -3679,16 +3689,36 @@ final class Editor {
   ) {
     final last = _selectionStep;
     final continues = last != null && identical(last.after, _document);
-    final placement = _keptInView((move: move, turn: turn));
     final before = _document;
-    _document = _transformed(
+    if (continues) {
+      _document = last.unmerged;
+      _selection = last.unmergedSelection;
+    }
+    final placement = _keptInView((move: move, turn: turn));
+    final moved = _transformed(
       _document,
       _selectedParts,
       placement.move,
       placement.turn,
     );
-    if (!continues) _recordChangeFrom(before);
-    _selectionStep = (after: _document, centre: centre);
+    final selected = _selectedIn(moved.molecule);
+    final landings = _landings(moved.molecule, selected);
+    _document = moved.withMolecule(_merged(moved.molecule, landings));
+    _selection = {
+      ...selected.difference(landings.keys.toSet()),
+      ...landings.values,
+    };
+    if (continues) {
+      _document = _withLiveGroups(_document);
+    } else {
+      _recordChangeFrom(before);
+    }
+    _selectionStep = (
+      after: _document,
+      centre: centre,
+      unmerged: moved,
+      unmergedSelection: selected,
+    );
   }
 
   /// The drawing with what's being dragged where it would go.
