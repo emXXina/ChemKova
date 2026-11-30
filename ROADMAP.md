@@ -21,7 +21,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
 - [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
-- [ ] Holding Delete or Backspace deletes every atom and bond the pointer passes over, like rubbing them out, in one undo step
 
 ## Later
 
@@ -153,6 +152,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Holding Delete or Backspace deletes every atom, bond, charge, text and arrow the pointer passes over, like rubbing them out, in one undo step
 - [x] Shorter details for the export options, and none about a transparent background for PNG, which the background toggle chooses
 - [x] A new drawing is called "New drawing" in the window title instead of "Untitled.chemkova", which looked like a file that exists, and the unsaved-changes dialogs say it hasn't been saved
 - [x] Fit places the drawing a little above centre, which looks centred, as an exactly centred drawing looks low

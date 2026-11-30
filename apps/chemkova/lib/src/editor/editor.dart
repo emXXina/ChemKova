@@ -201,6 +201,7 @@ final class Editor {
   /// where they were; atoms that undo removes drop out of it.
   void _restore(Document document) {
     _document = document;
+    stopRubbing();
     _gesture = null;
     _ringDrag = null;
     _arrowDrag = null;
@@ -885,6 +886,7 @@ final class Editor {
   /// Tracks the atom or bond under a pointer that isn't pressed, or none for
   /// null. Returns whether that changed.
   bool hover(Point2? pagePosition) {
+    final rubbed = _rubTo(pagePosition);
     int? atomId;
     int? bondId;
     int? textId;
@@ -925,7 +927,7 @@ final class Editor {
         chargeAtomId == _hoveredChargeAtomId &&
         part == _hoveredSelectionPart &&
         _sameRing(ring, _hoveredRing)) {
-      return false;
+      return rubbed;
     }
     _hoveredSelectionPart = part;
     _hoveredAtomId = atomId;
@@ -995,6 +997,71 @@ final class Editor {
 
   static const _chargeGrabMargin =
       HighlightLayout.padding + AcsStyle.marginWidth;
+
+  /// The length of the undo history when Delete or Backspace went down,
+  /// while it's held, and where the pointer was last seen since.
+  int? _rubbingBase;
+  Point2? _rubbedFrom;
+
+  /// While Delete or Backspace is held, [hover] deletes every atom, bond,
+  /// charge, text and arrow the pointer passes over, like rubbing them out,
+  /// in the undo step the key began, which [deleteHovered] may have started.
+  /// Rings aren't rubbed out from inside, as passing through one would
+  /// delete it all.
+  void startRubbing() {
+    _rubbingBase = _undoStack.length;
+    _rubbedFrom = _hoverPosition;
+  }
+
+  void stopRubbing() {
+    _rubbingBase = null;
+    _rubbedFrom = null;
+  }
+
+  /// Rubs out what lies between where the pointer was and [pagePosition],
+  /// checked every [_rubStep] points, as the pointer may skip over a bond
+  /// between two events. Returns whether anything went.
+  bool _rubTo(Point2? pagePosition) {
+    final base = _rubbingBase;
+    if (base == null || _gesture != null) return false;
+    final from = _rubbedFrom ?? pagePosition;
+    _rubbedFrom = pagePosition;
+    if (from == null || pagePosition == null) return false;
+    final distance = (pagePosition - from).length;
+    final steps = math.max(1, (distance / _rubStep).ceil());
+    var rubbed = false;
+    for (var i = 1; i <= steps; i++) {
+      final point = from + (pagePosition - from) * (i / steps);
+      while (_rubAt(point)) {
+        rubbed = true;
+      }
+    }
+    if (_undoStack.length > base + 1) {
+      _undoStack.removeRange(base + 1, _undoStack.length);
+    }
+    return rubbed;
+  }
+
+  static const _rubStep = 2.0;
+
+  bool _rubAt(Point2 pagePosition) {
+    final item = _itemAt(pagePosition);
+    if (item.chargeAtomId case final atomId?) {
+      setCharge(atomId, 0);
+    } else if (item.atomId case final atomId?) {
+      deleteAtom(atomId);
+    } else if (item.textId case final textId?) {
+      deleteText(textId);
+    } else if (item.arrowId case final arrowId?) {
+      deleteArrow(arrowId);
+    } else if (item.bondId case final bondId?) {
+      deleteBond(bondId);
+    } else {
+      return false;
+    }
+    _dropLightSelection();
+    return true;
+  }
 
   /// Deletes the selection, or the atom, bond or charge under the pointer,
   /// which wins over a light selection. Returns whether there was one.
@@ -1709,6 +1776,7 @@ final class Editor {
   /// without it, while a drag from it still moves it, except from an
   /// arrow's end, which stretches it.
   void press(Point2 pagePosition) {
+    stopRubbing();
     _clearHover();
     final position = pageToModel(pagePosition);
     final item = _itemAt(pagePosition);

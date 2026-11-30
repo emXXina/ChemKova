@@ -501,6 +501,11 @@ class _EditorScreenState extends State<EditorScreen> {
         when event is! KeyUpEvent && _isDrawingKey) {
       return _onPanKey(event, direction);
     }
+    if (event is KeyUpEvent &&
+        (event.logicalKey == LogicalKeyboardKey.delete ||
+            event.logicalKey == LogicalKeyboardKey.backspace)) {
+      _editor.stopRubbing();
+    }
     if (event is! KeyDownEvent) return false;
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
@@ -785,6 +790,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _deleteHovered() {
+    _editor.startRubbing();
     if (_canvasKey.currentState?.deleteEdited() ?? false) return;
     if (_editor.deleteHovered()) setState(() {});
   }

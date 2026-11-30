@@ -997,6 +997,58 @@ void main() {
 
       expect(editor.molecule, same(before));
     });
+
+    group('held Delete', () {
+      test('rubs out what the pointer passes over, in one undo step', () {
+        final editor = propane();
+        final before = editor.molecule;
+        editor.hover(modelToPage(origin));
+
+        editor.startRubbing();
+        expect(editor.deleteHovered(), isTrue);
+        editor
+          ..hover(modelToPage(positionOf(editor, 1)))
+          ..hover(modelToPage(positionOf(editor, 2)));
+
+        expect(editor.molecule.atoms, isEmpty);
+        editor.undo();
+        expect(editor.molecule, same(before));
+        editor.undo();
+        expect(editor.molecule.atoms, hasLength(2));
+      });
+
+      test('catches a bond crossed between two pointer events', () {
+        final editor = propane();
+        final middle = modelToPage(middleOf(editor, 1));
+        final across =
+            (modelToPage(positionOf(editor, 2)) -
+                    modelToPage(positionOf(editor, 1)))
+                .perpendicular
+                .unit *
+            15;
+
+        editor
+          ..hover(middle - across)
+          ..startRubbing()
+          ..hover(middle + across);
+
+        expect(editor.molecule.bonds.keys, [0]);
+      });
+
+      test('stops when the key is let go', () {
+        final editor = propane();
+        final before = editor.molecule;
+
+        editor
+          ..hover(const Point2(-50, -50))
+          ..startRubbing()
+          ..stopRubbing()
+          ..hover(modelToPage(origin))
+          ..hover(modelToPage(positionOf(editor, 2)));
+
+        expect(editor.molecule, same(before));
+      });
+    });
   });
 
   group('changing the hovered element', () {

@@ -14,6 +14,7 @@ Each section describes one feature, with the code that implements it in brackets
 
   A green four-arrow move handle above an open label, and above bond and ring popups, was tried and dropped: it crowded the popups, and holding is the gesture people expect.
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
+  - Held, it also deletes every atom, bond, charge, text and arrow the pointer passes over, like rubbing them out, in the undo step the key began (`Editor.startRubbing`). It checks every 2 pt between pointer events, so a quick stroke doesn't skip a bond. A ring's inside isn't rubbed out, as passing through it would delete the whole ring. Letting go of the key, a click or an undo ends it.
   - Deleting a bond also removes ends left as lone unlabelled carbons.
   - Deleting an atom leaves its neighbours.
 - **Element keys:** pressing C, H, N, O, S, P, F, I or B, or L for Cl, or R or X for those placeholders (see "Placeholders"), changes the atom under the pointer to that element, as typing it as its label would. While there's a selection, it changes every selected atom instead, in one undo step, even with the pointer elsewhere (`Editor.setSelectedElement`). While a label field is open, the keys go to the field. S also moves the view down (see "The canvas view"), but only with no selection and no atom under the pointer.
