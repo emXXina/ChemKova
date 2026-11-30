@@ -2276,9 +2276,12 @@ void main() {
       final atom = editor.view.toScreen(
         modelToPage(editor.molecule.atoms.values.single.position),
       );
-      // The label, CH₄, is centred, and the atom sits on its C.
+      // The label, CH₄, is centred across, and the atom sits on its C.
       expect(atom.x, closeTo(canvas.width / 2, 30));
-      expect(atom.y, closeTo(canvas.height / 2, 30));
+      expect(
+        atom.y,
+        inInclusiveRange(canvas.height * 0.35, canvas.height * 0.45),
+      );
       expect(find.text('200%'), findsOneWidget);
     });
 

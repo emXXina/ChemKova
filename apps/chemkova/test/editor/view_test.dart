@@ -70,14 +70,32 @@ void main() {
   group('showing the drawing', () {
     const screen = Point2(800, 600);
 
-    test('centres a small drawing at the default zoom', () {
+    test('shows a small drawing at the default zoom, a little above centre',
+        () {
       final view = CanvasView.showing((
         topLeft: const Point2(1000, 1000),
         bottomRight: const Point2(1050, 1020),
       ), screen);
 
       expect(view.zoom, CanvasView.defaultZoom);
-      expectPoint(view.toPage(screen * 0.5), const Point2(1025, 1010));
+      final top = view.toScreen(const Point2(1000, 1000));
+      final bottom = view.toScreen(const Point2(1050, 1020));
+      expect((top.x + bottom.x) / 2, closeTo(screen.x / 2, 1e-9));
+      final above = top.y;
+      final below = screen.y - bottom.y;
+      expect(above, lessThan(below));
+      expect(above, greaterThan(below / 2));
+    });
+
+    test('centres a drawing that fills the height', () {
+      final view = CanvasView.showing((
+        topLeft: const Point2(0, 0),
+        bottomRight: const Point2(10, 1000),
+      ), screen);
+
+      final top = view.toScreen(const Point2(0, 0));
+      final bottom = view.toScreen(const Point2(10, 1000));
+      expect(top.y, closeTo(screen.y - bottom.y, 1e-9));
     });
 
     test('zooms out until a large drawing fits', () {

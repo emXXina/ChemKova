@@ -47,6 +47,9 @@ final class CanvasView {
   /// The room left around the drawing by [showing].
   static const _margin = 24.0;
 
+  /// How much of the room left over around a shown drawing goes above it.
+  static const _shareAbove = 0.4;
+
   double get pixelsPerPoint => zoom * pixelsPerPointAtPrintSize;
 
   /// The zoom as the scale in the corner shows it, such as 200 for 200%.
@@ -88,9 +91,10 @@ final class CanvasView {
     return zoomedTo(next, screen);
   }
 
-  /// Centred on [drawing], zoomed so all of it fits a canvas of
-  /// [screenSize] logical pixels, but no further than [defaultZoom], so a
-  /// lone ring isn't blown up. The default view for an empty drawing.
+  /// [drawing] in the middle of a canvas of [screenSize] logical pixels,
+  /// a little above centre where there's room, zoomed so all of it fits but
+  /// no further than [defaultZoom], so a lone ring isn't blown up. The
+  /// default view for an empty drawing.
   static CanvasView showing(PageBox? drawing, Point2 screenSize) {
     if (drawing == null) return const CanvasView();
     final width = drawing.bottomRight.x - drawing.topLeft.x;
@@ -107,10 +111,18 @@ final class CanvasView {
       zoom = math.min(zoom, room.y / (height * pixelsPerPointAtPrintSize));
     }
     zoom = zoom.clamp(minZoom, maxZoom).toDouble();
-    final middle = (drawing.topLeft + drawing.bottomRight) * 0.5;
     final pixelsPerPoint = zoom * pixelsPerPointAtPrintSize;
+    final spare = screenSize.y - height * pixelsPerPoint;
+    // Exactly centred looks low, as the eye takes the middle to be higher.
+    final above = spare > 2 * _margin
+        ? _margin + (spare - 2 * _margin) * _shareAbove
+        : spare / 2;
     return CanvasView(
-      origin: middle - screenSize * (0.5 / pixelsPerPoint),
+      origin: Point2(
+        (drawing.topLeft.x + drawing.bottomRight.x) / 2 -
+            screenSize.x / 2 / pixelsPerPoint,
+        drawing.topLeft.y - above / pixelsPerPoint,
+      ),
       zoom: zoom,
     );
   }

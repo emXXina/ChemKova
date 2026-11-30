@@ -243,7 +243,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// How far [panView] moves the view, in logical pixels.
   static const panStep = 40.0;
 
-  /// Centres the whole drawing, zoomed out until it fits, for when the view
+  /// Shows the whole drawing, zoomed out until it fits, for when the view
   /// has been moved away from it and it's lost.
   void fitDrawing() =>
       _setView(CanvasView.showing(_editor.drawingBounds, _canvasSize));
