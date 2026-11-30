@@ -91,6 +91,8 @@ class _EditorScreenState extends State<EditorScreen> {
   static const _pdfExtension = 'pdf';
   static const _pngLabel = 'PNG image';
   static const _pngExtension = 'png';
+  static const _jpgLabel = 'JPG image';
+  static const _jpgExtension = 'jpg';
   static const _svgLabel = 'SVG image';
   static const _svgExtension = 'svg';
 
@@ -955,6 +957,15 @@ class _EditorScreenState extends State<EditorScreen> {
                 'SVG.',
             onPressed: () => Navigator.pop(context, _exportPng),
           ),
+          _ExportOption(
+            icon: Icons.save_outlined,
+            title: 'Save JPG image…',
+            details:
+                'Saves a ${pngDotsPerInch.round()} dpi picture, always on '
+                'white, for forms and programs that take only JPG. PNG keeps '
+                'lines sharper.',
+            onPressed: () => Navigator.pop(context, _exportJpg),
+          ),
           const _ExportSection('For chemistry programs and code'),
           _ExportOption(
             icon: Icons.content_copy_outlined,
@@ -1059,6 +1070,17 @@ class _EditorScreenState extends State<EditorScreen> {
     await _writeBytes(path, png);
   }
 
+  Future<void> _exportJpg() async {
+    final path = await _askForPath(
+      _jpgLabel,
+      _jpgExtension,
+      'Export',
+      otherExtensions: const ['jpeg'],
+    );
+    if (path == null) return;
+    await _writeBytes(path, await writeJpg(_editor.exportDrawing));
+  }
+
   Future<void> _exportSvg() async {
     final path = await _askForPath(_svgLabel, _svgExtension, 'Export');
     if (path == null) return;
@@ -1071,21 +1093,24 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   /// Adds [extension] to the name typed, unless it's there already.
+  /// Adds [extension] to a name typed without it, or without one of
+  /// [otherExtensions], such as jpeg for jpg.
   Future<String?> _askForPath(
     String label,
     String extension,
-    String confirmText,
-  ) async {
+    String confirmText, {
+    List<String> otherExtensions = const [],
+  }) async {
+    final extensions = [extension, ...otherExtensions];
     final location = await getSaveLocation(
-      acceptedTypeGroups: [
-        XTypeGroup(label: label, extensions: [extension]),
-      ],
+      acceptedTypeGroups: [XTypeGroup(label: label, extensions: extensions)],
       suggestedName: '$_baseName.$extension',
       confirmButtonText: confirmText,
     );
     if (location == null) return null;
     final path = location.path;
-    return path.toLowerCase().endsWith('.$extension')
+    final lower = path.toLowerCase();
+    return extensions.any((each) => lower.endsWith('.$each'))
         ? path
         : '$path.$extension';
   }

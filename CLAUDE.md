@@ -87,6 +87,8 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 - **`material_ui`**: Flutter's Material widgets, which replaced `package:flutter/material.dart` after Flutter 3.47: BSD-3-Clause, checked by the user on pub.dev.
 - **`cupertino_ui`, `intl`** (pulled in by `material_ui`, as is `flutter_localizations` from the Flutter SDK): BSD-3-Clause, checked by the user on pub.dev.
 - **`url_launcher`**, with `url_launcher_platform_interface`, `url_launcher_windows`, `url_launcher_android`, `url_launcher_ios`, `url_launcher_linux`, `url_launcher_macos` and `url_launcher_web`: BSD-3-Clause, checked by the user on pub.dev.
+- **`image`**, for JPG export, with `archive` and `posix`, which it pulls in: MIT, checked by the user on pub.dev.
+- **`ffi`** (pulled in by `image`): BSD-3-Clause, checked by the user on pub.dev.
 - **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.
 
 ## Commands

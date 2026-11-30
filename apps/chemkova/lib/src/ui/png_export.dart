@@ -4,13 +4,17 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:image/image.dart' as img;
+
 import '../editor/dib_export.dart';
 import '../editor/drawing.dart';
 import '../editor/export_layout.dart';
+import '../editor/jpeg_resolution.dart';
 import '../editor/png_resolution.dart';
 import 'drawing_painter.dart';
 
-/// Sharp enough for print, and still small enough to share.
+/// Sharp enough for print, and still small enough to share. JPEGs have it
+/// too.
 const pngDotsPerInch = 300.0;
 
 /// A PNG of [drawing] at [pngDotsPerInch], cropped like the other exports,
@@ -24,6 +28,33 @@ Future<Uint8List> writePng(
   final image = await _paint(drawing, whiteBackground);
   try {
     return await _png(image);
+  } finally {
+    image.dispose();
+  }
+}
+
+/// High, as the drawing is sharp black lines on white, around which lower
+/// qualities leave visible smudges.
+const _jpegQuality = 95;
+
+/// The image [writePng] makes, as a JPEG, always on white, as JPEG has no
+/// transparency. Flutter can't encode JPEG, so the `image` package does.
+Future<Uint8List> writeJpg(List<DrawOp> drawing) async {
+  final image = await _paint(drawing, true);
+  try {
+    final rgba = await image.toByteData(
+      format: ui.ImageByteFormat.rawStraightRgba,
+    );
+    final jpeg = img.encodeJpg(
+      img.Image.fromBytes(
+        width: image.width,
+        height: image.height,
+        bytes: rgba!.buffer,
+        numChannels: 4,
+      ),
+      quality: _jpegQuality,
+    );
+    return withJpegResolution(jpeg, pngDotsPerInch);
   } finally {
     image.dispose();
   }

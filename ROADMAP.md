@@ -41,7 +41,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ### Files and export
 
-- [ ] Export As → JPG
 - [ ] Open CDXML and Export As → CDXML, for exchange with ChemDraw
 - [ ] Double-clicking a drawing opens it in ChemKova, on Windows and Linux: ChemKova opens a `.chemkova` file or molfile passed when it starts, in a new window instead of reopening a session, and the packages register `.chemkova` as a file type (the Windows installer in the registry, the Linux packages with a MIME type in their `.desktop` file). ChemKova ignores files passed to it so far
 
@@ -153,6 +152,9 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] The atom's popup shows Charge + and Charge − as pictures too, the atom's element with the sign raised, as in C⁺, set apart from the trash can
 - [x] The selection's popup keeps its shape: Group, Ungroup, Add Formula and Mirror are greyed out when they don't apply instead of disappearing, with dividers between Copy and Cut, the grouping, and the rest
 - [x] Popups keep their shape as options come and go, and show pictures where they say more than words: bonds, rings, arrows, text styles and charges. The atom popup's second row, with the readings of Ac, Pr, Ts and Ar, Expand and Add Definition, still follows the typed label, as those buttons only make sense for some labels
+- [x] Wedges a line width wide at the stereocentre, and hashes as square-ended bars cut from that outline, so the first is a dash, not a dot, with at least three hashes and half-waves and gaps of two to four bond widths, as IUPAC's 2008 recommendations ask
+- [x] A centred double bond's lines run on to meet the bonds beside an unlabelled atom, so a carbonyl's C=O leaves no notch where it meets the chain
+- [x] Export As → Save JPG image…, a 300 dpi picture always on white, for forms and programs that take only JPG
 - [x] Text on arrows: text typed or dropped above or below an arrow attaches centred and stacked, such as reagents, conditions and yield (Reaktionsgleichung1, Glykolyse), the arrow grows to fit it, and a highlighted text highlights its arrow. Shift keeps text free
 - [x] Captions: text typed or dropped under a structure attaches to it, stays centred under it as it changes, moves with it and stacks with its other captions in their order. Captions of structures side by side share a line, so numbers line up under structures of different heights (Reaktionsgleichung4). Shift keeps text free, and so does dragging it away. A highlighted caption highlights its structure, as R-group definitions do
 
@@ -246,7 +248,6 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Positive and negative charges on atoms: typed in the label (NH4+, O-, Fe2+), Charge + and Charge − in the atom's popup, or + and − over an atom; a bare charge beside unlabelled carbons, placed upper right clear of bonds, and draggable around its atom
 - [x] Style → Circled Charges, as many German textbooks draw them; ACS style leaves them plain
 - [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
-- [x] Wedges a line width wide at the stereocentre, and hashes as square-ended bars cut from that outline, so the first is a dash, not a dot, with at least three hashes and half-waves and gaps of two to four bond widths, as IUPAC's 2008 recommendations ask
 - [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and an orange highlight on the marks
 - [x] Show all for a single warning too long for its line; the full list wraps long warnings
 - [x] Popups stay inside the window: moved sideways at its edges, and above what they act on when there's no room below
