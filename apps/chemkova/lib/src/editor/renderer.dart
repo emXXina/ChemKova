@@ -980,7 +980,26 @@ List<DrawOp> _bondLines(
       final side = beginLabelled || endLabelled
           ? 0
           : _doubleBondSide(molecule, bond, positions);
-      if (side == 0) return [shifted(-spacing / 2), shifted(spacing / 2)];
+      if (side == 0) {
+        LineOp centred(double distance) {
+          double reach(int atomId, bool labelled) => labelled
+              ? 0
+              : _centredLineReach(
+                  molecule,
+                  bond,
+                  atomId,
+                  positions,
+                  normal * distance,
+                );
+          return shifted(
+            distance,
+            inset: -reach(bond.begin, beginLabelled),
+            endInset: -reach(bond.end, endLabelled),
+          );
+        }
+
+        return [centred(-spacing / 2), centred(spacing / 2)];
+      }
       double inset(int atomId) => _innerLineInset(
         molecule,
         bond,
@@ -997,6 +1016,37 @@ List<DrawOp> _bondLines(
         ),
       ];
   }
+}
+
+/// How far a line of a centred double bond, [offset] to one side, goes on
+/// past unlabelled [atomId] to meet the nearest other bond there on that
+/// side, so no notch is left between them, as where a carbonyl's C=O meets
+/// the chain. Negative where that bond leans back over the double bond, and
+/// 0 without one on that side.
+double _centredLineReach(
+  Molecule molecule,
+  Bond bond,
+  int atomId,
+  Map<int, Point2> positions,
+  Point2 offset,
+) {
+  final here = positions[atomId]!;
+  final outward = (here - positions[bond.otherAtom(atomId)]!).unit;
+  double? reach;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final neighbour = molecule.bonds[bondId]!.otherAtom(atomId);
+    if (neighbour == bond.begin || neighbour == bond.end) continue;
+    final away = positions[neighbour]! - here;
+    if (away.length == 0 || away.dot(offset) <= 0) continue;
+    final along = away.unit;
+    final turn = outward.cross(along);
+    // Nearly in line, as in O=C=O, the lines would meet it far away.
+    if (turn.abs() < 0.05) continue;
+    final t = -offset.cross(along) / turn;
+    if (reach == null || t < reach) reach = t;
+  }
+  const limit = AcsStyle.bondSpacing;
+  return (reach ?? 0).clamp(-limit, limit);
 }
 
 /// How far the inner line of a double bond stops short of [atomId], so its

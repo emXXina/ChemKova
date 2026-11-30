@@ -44,7 +44,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 ### Double bonds
 
-- The second line goes inside the smallest ring the bond is in (`smallestRingThrough` in `ring_template.dart`), so substituents on both atoms, as in hexafluorobenzene, can't push it out; outside rings it goes to the side with more neighbouring atoms. It's centred between labels and on a bond without neighbours.
+- The second line goes inside the smallest ring the bond is in (`smallestRingThrough` in `ring_template.dart`), so substituents on both atoms, as in hexafluorobenzene, can't push it out; outside rings it goes to the side with more neighbouring atoms. It's centred between labels and on a bond without neighbours. At an unlabelled atom, a centred double bond's lines run on to meet the next bond on their side (`_centredLineReach` in `renderer.dart`), so a carbonyl's C=O leaves no notch where it meets the chain.
 - Choosing the selected double bond again in the bond's popup moves it to the other side, keeping the popup open, as its tooltip says (`Editor.canSwitchDoubleBondSide`; elsewhere it does nothing), and stores the side as `Bond.doubleBondSide` (left or right of `begin` towards `end`, in molfile coordinates), so it stays when the bonds around it change. Another bond order makes it automatic again. Mirroring a group's tail on Expand swaps it, as it swaps wedges and hashes.
 - `.chemkova` files save it as `side` without a new version, as older readers ignore it, like `chargeAngle`. Molfiles and SMILES leave it out.
 

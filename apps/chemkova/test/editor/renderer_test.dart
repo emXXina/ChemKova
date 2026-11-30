@@ -67,6 +67,43 @@ void main() {
     ]);
   });
 
+  test('runs a centred double bond on to meet the bonds beside it', () {
+    // A carbonyl: O above C, with bonds leaving C down to either side.
+    final across = modelBondLength * math.sqrt(3) / 2;
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(carbon),
+        1: Atom(
+          ChemicalElement.parse('O'),
+          position: const Point2(0, modelBondLength),
+        ),
+        2: Atom(carbon, position: Point2(-across, -modelBondLength / 2)),
+        3: Atom(carbon, position: Point2(across, -modelBondLength / 2)),
+      },
+      bonds: {
+        0: const Bond(1, 0, order: BondOrder.double),
+        1: const Bond(0, 2),
+        2: const Bond(0, 3),
+      },
+    );
+    final carbonAt = modelToPage(const Point2(0, 0));
+
+    final lines = renderMolecule(molecule).whereType<LineOp>().toList();
+    final [first, second, ...bonds] = lines;
+
+    expect(bonds, hasLength(2));
+    for (final line in [first, second]) {
+      // The line's end lies on the centre line of the bond on its side.
+      final side = (line.to.x - carbonAt.x).sign;
+      final bond = bonds.firstWhere(
+        (bond) => (bond.to.x - carbonAt.x).sign == side,
+      );
+      final along = (bond.to - bond.from).unit;
+      expect((line.to - carbonAt).cross(along), closeTo(0, 1e-9));
+      expect(line.to.y, greaterThan(carbonAt.y));
+    }
+  });
+
   test(
     'puts the second line of a double bond on the side of its neighbour',
     () {
