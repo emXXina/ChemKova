@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:chemkova_core/chemkova_core.dart'
     show
@@ -938,6 +939,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _alignSelection(ItemAlignment alignment) {
+    _editor.alignSelection(alignment);
+    widget.onChanged();
+  }
+
+  void _distributeSelection({required bool horizontally}) {
+    _editor.distributeSelection(horizontally: horizontally);
+    widget.onChanged();
+  }
+
   void _deleteSelection() {
     _editor.deleteSelection();
     widget.onChanged();
@@ -1253,53 +1264,126 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// Below the selection, so it can be copied, cut, grouped, mirrored and
-  /// deleted without a keyboard. The rotation handle is above it. It keeps
-  /// its shape, as the ring popup does, so buttons don't jump as the
-  /// selection changes: Group is greyed out for fewer than two items,
-  /// Ungroup for a selection without a group, Add Formula for structures
-  /// that all have a formula caption, and Mirror for selections without
-  /// atoms or arrows, as texts stay readable.
-  Widget _selectionActions(
-    ({Point2 topLeft, Point2 bottomRight}) bounds,
-  ) => _actionBar(
-    _toScreen(
-      Point2(
-        (bounds.topLeft.x + bounds.bottomRight.x) / 2,
-        bounds.bottomRight.y,
+  /// Below the selection, so it can be copied, cut, grouped, mirrored,
+  /// aligned and deleted without a keyboard. Its buttons go from the
+  /// clipboard to what's drawn, what belongs together and where things
+  /// sit, with the trash can last. The rotation handle is above
+  /// it. It keeps its shape, as the ring popup does, so buttons don't jump
+  /// as the selection changes: Group is greyed out for fewer than two
+  /// items, Ungroup for a selection without a group, Add Formula for
+  /// structures that all have a formula caption, and Mirror for selections
+  /// without atoms or arrows, as texts stay readable. Pictures after Mirror
+  /// align and distribute.
+  Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) {
+    // Clear of the rotation handle too, which sits above the selection, or
+    // below it when there's no room above.
+    var top = bounds.topLeft.y;
+    var bottom = bounds.bottomRight.y;
+    if (_editor.restingRotationHandle case final handle?) {
+      const reach = Editor.rotationHandleGrabRadius;
+      top = math.min(top, handle.y - reach);
+      bottom = math.max(bottom, handle.y + reach);
+    }
+    return _actionBar(
+      _toScreen(
+        Point2((bounds.topLeft.x + bounds.bottomRight.x) / 2, bottom),
       ),
-    ),
-    _popupGap(HighlightLayout.bandWidth / 2),
-    [
-      _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
-      _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
-      _actionDivider,
-      _action('Group', _editor.canGroupSelection ? _groupSelection : null),
-      _action(
-        'Ungroup',
-        _editor.canUngroupSelection ? _ungroupSelection : null,
-      ),
-      _actionDivider,
-      _action(
-        'Add Formula',
-        _editor.canAddFormula ? _addFormula : null,
-        tooltip: 'Formula and molar mass for the entire molecule',
-      ),
-      // ⟵|⟶, a mirror with an arrow out to either side, says it better
-      // than a word, so it's an exception like the trash can.
-      _pictureAction(
-        const CustomPaint(
-          size: Size.square(20),
-          painter: _MirrorIconPainter(),
+      _popupGap(HighlightLayout.bandWidth / 2),
+      [
+        _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
+        _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
+        _actionDivider,
+        _action(
+          'Add Formula',
+          _editor.canAddFormula ? _addFormula : null,
+          tooltip: 'Formula and molar mass for the entire molecule',
         ),
-        'Mirror',
-        _editor.canReflectSelection ? _reflectSelection : null,
+        _actionDivider,
+        _action('Group', _editor.canGroupSelection ? _groupSelection : null),
+        _action(
+          'Ungroup',
+          _editor.canUngroupSelection ? _ungroupSelection : null,
+        ),
+        _actionDivider,
+        // ⟵|⟶, a mirror with an arrow out to either side, says it better
+        // than a word, so it's an exception like the trash can.
+        _pictureAction(
+          const CustomPaint(
+            size: Size.square(20),
+            painter: _MirrorIconPainter(),
+          ),
+          'Mirror',
+          _editor.canReflectSelection ? _reflectSelection : null,
+        ),
+        _actionDivider,
+        ..._arrangeActions(),
+        _actionDivider,
+        _deleteAction(_deleteSelection),
+      ],
+      top: top,
+    );
+  }
+
+  /// The selection popup's buttons that line items up and space them
+  /// evenly: pictures, like the bond and ring popups', of what each does,
+  /// with tooltips naming them, in groups set apart by thin lines. They're
+  /// always there, so the popup keeps its shape: greyed out for fewer than
+  /// two items, and Distribute for fewer than three, as the outermost two
+  /// stay where they are. In the popup rather than a menu, which would
+  /// cover the items as they move.
+  List<Widget> _arrangeActions() {
+    final canAlign = _editor.canAlignSelection;
+    final canDistribute = _editor.canDistributeSelection;
+    Widget picture(
+      _ArrangePicture shown,
+      String tooltip,
+      VoidCallback? apply,
+    ) => _pictureAction(
+      CustomPaint(
+        size: const Size.square(20),
+        painter: _ArrangeIconPainter(shown),
+      ),
+      tooltip,
+      apply,
+    );
+    Widget align(_ArrangePicture shown, String tooltip, ItemAlignment to) =>
+        picture(shown, tooltip, canAlign ? () => _alignSelection(to) : null);
+    Widget distribute(
+      _ArrangePicture shown,
+      String tooltip, {
+      required bool horizontally,
+    }) => picture(
+      shown,
+      tooltip,
+      canDistribute
+          ? () => _distributeSelection(horizontally: horizontally)
+          : null,
+    );
+    return [
+      align(_ArrangePicture.left, 'Align left edges', ItemAlignment.left),
+      align(_ArrangePicture.centre, 'Align centres', ItemAlignment.centre),
+      align(_ArrangePicture.right, 'Align right edges', ItemAlignment.right),
+      _actionDivider,
+      align(_ArrangePicture.top, 'Align top edges', ItemAlignment.top),
+      align(_ArrangePicture.middle, 'Align middles', ItemAlignment.middle),
+      align(
+        _ArrangePicture.bottom,
+        'Align bottom edges',
+        ItemAlignment.bottom,
       ),
       _actionDivider,
-      _deleteAction(_deleteSelection),
-    ],
-    top: bounds.topLeft.y,
-  );
+      distribute(
+        _ArrangePicture.across,
+        'Distribute horizontally: equal gaps, the outermost stay',
+        horizontally: true,
+      ),
+      distribute(
+        _ArrangePicture.down,
+        'Distribute vertically: equal gaps, the outermost stay',
+        horizontally: false,
+      ),
+    ];
+  }
 
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
@@ -2413,6 +2497,108 @@ class _MirrorIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MirrorIconPainter oldDelegate) => false;
+}
+
+/// What a picture in the selection popup's second row shows.
+enum _ArrangePicture { left, centre, right, top, middle, bottom, across, down }
+
+/// Grey bars of different lengths lined up against a black line, on the
+/// left, through the middle or on the right, for aligning, or for
+/// distributing, a grey block between two black lines, the outermost items
+/// that stay, with small double arrows showing the gaps made equal. The
+/// top, middle, bottom and down pictures are the others mirrored across
+/// the diagonal, so their bars stand up.
+class _ArrangeIconPainter extends CustomPainter {
+  const _ArrangeIconPainter(this.picture);
+
+  final _ArrangePicture picture;
+
+  static final _line = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+  static final _bar = Paint()..color = const Color(0xFF8A8A8A);
+  static final _arrowLine = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 0.9;
+  static final _head = Paint()..color = Colors.black;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final unit = size.width / 20;
+    final standing = switch (picture) {
+      _ArrangePicture.top ||
+      _ArrangePicture.middle ||
+      _ArrangePicture.bottom ||
+      _ArrangePicture.down => true,
+      _ => false,
+    };
+    canvas.save();
+    if (standing) {
+      canvas.transform(
+        Float64List.fromList([0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+      );
+    }
+    canvas.scale(unit);
+    Rect bar(double from, double to, double middle, double thickness) =>
+        Rect.fromLTRB(from, middle - thickness / 2, to, middle + thickness / 2);
+    switch (picture) {
+      case _ArrangePicture.across || _ArrangePicture.down:
+        canvas
+          ..drawLine(const Offset(1.75, 1), const Offset(1.75, 19), _line)
+          ..drawLine(const Offset(18.25, 1), const Offset(18.25, 19), _line)
+          ..drawRect(const Rect.fromLTRB(8, 3, 12, 17), _bar);
+        for (final (from, to) in const [(2.7, 7.3), (12.7, 17.3)]) {
+          _gapArrow(canvas, from, to);
+        }
+      default:
+        final lineAt = switch (picture) {
+          _ArrangePicture.left || _ArrangePicture.top => 1.75,
+          _ArrangePicture.right || _ArrangePicture.bottom => 18.25,
+          _ => 10.0,
+        };
+        for (final (middle, length) in const [
+          (4.5, 13.0),
+          (10.0, 7.0),
+          (15.5, 10.0),
+        ]) {
+          final (from, to) = switch (lineAt) {
+            < 5 => (lineAt + 1, lineAt + 1 + length),
+            > 15 => (lineAt - 1 - length, lineAt - 1),
+            _ => (10 - length / 2, 10 + length / 2),
+          };
+          canvas.drawRect(bar(from, to, middle, 3.5), _bar);
+        }
+        canvas.drawLine(Offset(lineAt, 1), Offset(lineAt, 19), _line);
+    }
+    canvas.restore();
+  }
+
+  /// A small double arrow across a gap at the picture's middle height,
+  /// from [from] to [to].
+  static void _gapArrow(Canvas canvas, double from, double to) {
+    const head = 0.9;
+    const y = 10.0;
+    canvas.drawLine(Offset(from + head, y), Offset(to - head, y), _arrowLine);
+    for (final (tip, back) in [
+      (from, from + 1.6 * head),
+      (to, to - 1.6 * head),
+    ]) {
+      canvas.drawPath(
+        Path()..addPolygon([
+          Offset(tip, y),
+          Offset(back, y - 1.4 * head),
+          Offset(back, y + 1.4 * head),
+        ], true),
+        _head,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArrangeIconPainter oldDelegate) =>
+      picture != oldDelegate.picture;
 }
 
 class _ActionBarLayout extends SingleChildLayoutDelegate {

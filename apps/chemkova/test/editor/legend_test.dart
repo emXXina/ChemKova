@@ -588,6 +588,38 @@ void main() {
       expectAt(editor, 10, const Point2(1.5, -0.1));
       expect(editor.document.molecule.atoms, hasLength(5));
     });
+
+    test('Align moves it with its fragments as one item', () {
+      final document = drawing();
+      final editor = editorWith(
+        Document(
+          molecule: document.molecule,
+          texts: {
+            0: document.texts[0]!,
+            1: TextItem([
+              const TextRun('R'),
+              const TextRun('2', script: TextScript.superscript),
+              const TextRun(' = H'),
+            ], position: const Point2(-2, -6)),
+          },
+        ),
+      );
+      final from = modelToPage(const Point2(-6, -2));
+      final to = modelToPage(const Point2(8, -7));
+      editor
+        ..press(from)
+        ..move(to)
+        ..release(to);
+      final textBefore = editor.document.texts[0]!.position;
+      final pointBefore = at(editor, 10);
+
+      expect(editor.alignSelection(ItemAlignment.left), isTrue);
+      final shift = editor.document.texts[0]!.position - textBefore;
+      expect(shift.x, lessThan(0));
+      expectAt(editor, 10, pointBefore + shift);
+      expect(at(editor, 1), const Point2(1.5, 0));
+      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+    });
   });
 
   group('snapping the legend into place', () {

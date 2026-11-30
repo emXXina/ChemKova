@@ -2501,15 +2501,84 @@ void main() {
               .onPressed !=
           null;
 
-      // One structure: nothing to group, no group to split.
+      // One structure: nothing to group, no group to split, nothing to
+      // line up with.
       expect(enabled('Group'), isFalse);
       expect(enabled('Ungroup'), isFalse);
+      bool pictureEnabled(String tooltip) =>
+          tester
+              .widget<IconButton>(
+                find.ancestor(
+                  of: find.byTooltip(tooltip),
+                  matching: find.byType(IconButton),
+                ),
+              )
+              .onPressed !=
+          null;
+      expect(pictureEnabled('Align left edges'), isFalse);
+      expect(
+        pictureEnabled(
+          'Distribute horizontally: equal gaps, the outermost stay',
+        ),
+        isFalse,
+      );
       expect(enabled('Add Formula'), isTrue);
 
       await tester.tap(find.text('Add Formula'));
       await tester.pump();
       expect(enabled('Add Formula'), isFalse);
       expect(find.byTooltip('Mirror'), findsOneWidget);
+    });
+
+    testWidgets('the popup\'s second row aligns, one choice after another', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      Atom at(double x, double y) =>
+          Atom(ChemicalElement.parse('C'), position: pageToModel(Point2(x, y)));
+      editor.load(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: at(60, 60),
+              1: at(72, 60),
+              2: at(90, 100),
+              3: at(102, 100),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      Point2 page(int id) => modelToPage(editor.molecule.atoms[id]!.position);
+
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byTooltip(
+                  'Distribute vertically: equal gaps, the outermost stay',
+                ),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.tap(find.byTooltip('Align left edges'));
+      await tester.pumpAndSettle();
+      expect(page(2).x, closeTo(page(0).x, 1e-9));
+
+      await tester.tap(find.byTooltip('Align top edges'));
+      await tester.pumpAndSettle();
+      expect(page(2).y, closeTo(page(0).y, 1e-9));
+      expect(page(3).x, closeTo(page(1).x, 1e-9));
+      expect(page(3).y, closeTo(page(1).y, 1e-9));
     });
 
     testWidgets('Copy, then Paste on empty canvas, adds a selected copy', (

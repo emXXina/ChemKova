@@ -3984,6 +3984,221 @@ final class Editor {
     return true;
   }
 
+  /// The items the selection has a share in, each with what moves with it
+  /// as one: a structure, partly selected or not, a free text or an arrow,
+  /// a group with all it holds, and a definition with its fragments.
+  /// Captions, texts on arrows and arrows joining two structures are left
+  /// out, as they're laid out from what they belong to and follow it.
+  List<_Parts> _selectionItems() {
+    if (!hasSelection) return const [];
+    final document = _document;
+    final molecule = document.molecule;
+    final definitions = readLegend(document, spanWidth).definitions;
+    final selected = _selectedParts;
+    var parts = (
+      atoms: _wholeStructures(molecule, selected.atoms),
+      texts: selected.texts,
+      arrows: selected.arrows,
+    );
+    while (true) {
+      final grouped = _withGroups(document, parts);
+      final atoms = {...grouped.atoms};
+      final texts = {...grouped.texts};
+      for (final definition in definitions) {
+        final fragments = {
+          for (final option in definition.options)
+            if (option is FragmentOption) ...option.atomIds,
+        };
+        if (texts.contains(definition.textId) ||
+            fragments.any(atoms.contains)) {
+          texts.add(definition.textId);
+          atoms.addAll(fragments);
+        }
+      }
+      final grown =
+          atoms.length > parts.atoms.length ||
+          texts.length > parts.texts.length ||
+          grouped.arrows.length > parts.arrows.length;
+      parts = (atoms: atoms, texts: texts, arrows: grouped.arrows);
+      if (!grown) break;
+    }
+
+    // Each unit, a structure by its lowest atom id, a text or an arrow,
+    // points to another of its item until one points to itself.
+    final owner = <Object, Object>{};
+    Object find(Object unit) {
+      var at = unit;
+      while (owner[at] != at) {
+        at = owner[at]!;
+      }
+      return at;
+    }
+
+    void join(Object a, Object b) => owner[find(a)] = find(b);
+    final structureOf = <int, int>{};
+    for (final id in parts.atoms) {
+      if (structureOf.containsKey(id)) continue;
+      final structure = _structureOf(molecule, id);
+      final key = structure.reduce(math.min);
+      for (final atom in structure) {
+        structureOf[atom] = key;
+      }
+      owner[('structure', key)] = ('structure', key);
+    }
+    final texts = {
+      for (final id in parts.texts)
+        if (document.texts[id] case final text?
+            when text.captionOf == null && text.onArrow == null)
+          id,
+    };
+    final arrows = {
+      for (final id in parts.arrows)
+        if (document.arrows[id] case final arrow?
+            when arrow.fromAtom == null || arrow.toAtom == null)
+          id,
+    };
+    for (final id in texts) {
+      owner[('text', id)] = ('text', id);
+    }
+    for (final id in arrows) {
+      owner[('arrow', id)] = ('arrow', id);
+    }
+    void joinAll(Iterable<Object> units) {
+      final present = units.where(owner.containsKey).toList();
+      for (final unit in present.skip(1)) {
+        join(unit, present.first);
+      }
+    }
+
+    for (final group in document.groups) {
+      final members = _membersOf(document, group);
+      joinAll([
+        for (final id in members.atoms)
+          if (structureOf[id] case final key?) ('structure', key),
+        for (final id in members.texts) ('text', id),
+        for (final id in members.arrows) ('arrow', id),
+      ]);
+    }
+    for (final definition in definitions) {
+      joinAll([
+        ('text', definition.textId),
+        for (final option in definition.options)
+          if (option is FragmentOption)
+            for (final id in option.atomIds)
+              if (structureOf[id] case final key?) ('structure', key),
+      ]);
+    }
+
+    final items = <Object, _Parts>{};
+    _Parts itemOf(Object unit) =>
+        items[find(unit)] ??= (atoms: {}, texts: {}, arrows: {});
+    for (final id in parts.atoms) {
+      itemOf(('structure', structureOf[id]!)).atoms.add(id);
+    }
+    for (final id in texts) {
+      itemOf(('text', id)).texts.add(id);
+    }
+    for (final id in arrows) {
+      itemOf(('arrow', id)).arrows.add(id);
+    }
+    return items.values.toList();
+  }
+
+  /// Whether Align in the selection's popup applies: the selection has a
+  /// share in two items or more, as [_selectionItems] counts them.
+  bool get canAlignSelection =>
+      _gesture == null && _selectionItems().length >= 2;
+
+  /// Whether Distribute applies, which needs three items or more, as the
+  /// outermost two stay where they are.
+  bool get canDistributeSelection =>
+      _gesture == null && _selectionItems().length >= 3;
+
+  /// Lines up the items the selection has a share in, by their boxes, a
+  /// structure's with its labels but without its captions, along an edge
+  /// or the middle of the box around them all, in one undo step. What
+  /// belongs to an item follows it. Returns whether anything moved.
+  bool alignSelection(ItemAlignment alignment) {
+    if (!canAlignSelection) return false;
+    final items = [
+      for (final parts in _selectionItems())
+        (parts, _boundsOf(_document, parts)!),
+    ];
+    final left = items.map((item) => item.$2.topLeft.x).reduce(math.min);
+    final top = items.map((item) => item.$2.topLeft.y).reduce(math.min);
+    final right = items
+        .map((item) => item.$2.bottomRight.x)
+        .reduce(math.max);
+    final bottom = items
+        .map((item) => item.$2.bottomRight.y)
+        .reduce(math.max);
+    return _moveItems([
+      for (final (parts, (:topLeft, :bottomRight)) in items)
+        (
+          parts,
+          switch (alignment) {
+            ItemAlignment.left => Point2(left - topLeft.x, 0),
+            ItemAlignment.centre => Point2(
+              (left + right - topLeft.x - bottomRight.x) / 2,
+              0,
+            ),
+            ItemAlignment.right => Point2(right - bottomRight.x, 0),
+            ItemAlignment.top => Point2(0, top - topLeft.y),
+            ItemAlignment.middle => Point2(
+              0,
+              (top + bottom - topLeft.y - bottomRight.y) / 2,
+            ),
+            ItemAlignment.bottom => Point2(0, bottom - bottomRight.y),
+          },
+        ),
+    ]);
+  }
+
+  /// Spaces the items the selection has a share in evenly across or down
+  /// the page, in their order there by their middles: the first and last
+  /// stay, and the others move so the gaps between their boxes are equal,
+  /// in one undo step. Returns whether anything moved.
+  bool distributeSelection({required bool horizontally}) {
+    if (!canDistributeSelection) return false;
+    double start(PageBox box) =>
+        horizontally ? box.topLeft.x : box.topLeft.y;
+    double end(PageBox box) =>
+        horizontally ? box.bottomRight.x : box.bottomRight.y;
+    double middle(PageBox box) => start(box) + end(box);
+    final items = [
+      for (final parts in _selectionItems())
+        (parts, _boundsOf(_document, parts)!),
+    ]..sort((a, b) => middle(a.$2).compareTo(middle(b.$2)));
+    final sizes = items.fold(
+      0.0,
+      (sum, item) => sum + end(item.$2) - start(item.$2),
+    );
+    final gap =
+        (end(items.last.$2) - start(items.first.$2) - sizes) /
+        (items.length - 1);
+    var cursor = end(items.first.$2) + gap;
+    final moves = <(_Parts, Point2)>[];
+    for (final (parts, box) in items.sublist(1, items.length - 1)) {
+      final shift = cursor - start(box);
+      moves.add((parts, horizontally ? Point2(shift, 0) : Point2(0, shift)));
+      cursor += end(box) - start(box) + gap;
+    }
+    return _moveItems(moves);
+  }
+
+  /// Moves each item by its shift on the page, in one undo step. Returns
+  /// whether anything moved.
+  bool _moveItems(List<(_Parts, Point2)> moves) {
+    final before = _document;
+    for (final (parts, pageShift) in moves) {
+      if (pageShift.length < 1e-9) continue;
+      final shift = pageToModel(pageShift) - pageToModel(const Point2(0, 0));
+      _document = _transformed(_document, parts, (point) => point + shift, 0);
+    }
+    _recordChangeFrom(before);
+    return !identical(before, _document);
+  }
+
   /// Moves the selection by [pageOffset], such as a point for each press of
   /// an arrow key, keeping it on the page in view. Presses in a row are one
   /// undo step. Returns whether anything is selected.
@@ -4309,6 +4524,10 @@ enum ArrowEnd { tail, head }
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.
 typedef _Parts = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
+
+/// Where Align in the selection's popup lines items up: on an edge or the
+/// middle of the box around them all.
+enum ItemAlignment { left, centre, right, top, middle, bottom }
 
 /// What's at a point: at most one of these isn't null, except [arrowEnd],
 /// the end of [arrowId] when it's that.

@@ -2505,4 +2505,133 @@ void main() {
       expect(editor.selectionBounds!.topLeft.x, greaterThanOrEqualTo(-1e-9));
     });
   });
+
+  group('aligning and distributing', () {
+    final carbon = ChemicalElement.parse('C');
+
+    /// An ethane, level, for each of [lefts], its left atom there, with
+    /// atom ids 2i and 2i + 1.
+    Editor ethanes(List<Point2> lefts, {List<ItemGroup> groups = const []}) {
+      final atoms = <int, Atom>{};
+      final bonds = <int, Bond>{};
+      for (final (i, left) in lefts.indexed) {
+        atoms[2 * i] = Atom(carbon, position: left);
+        atoms[2 * i + 1] = Atom(
+          carbon,
+          position: left + const Point2(modelBondLength, 0),
+        );
+        bonds[i] = Bond(2 * i, 2 * i + 1);
+      }
+      return Editor()
+        ..load(
+          Document(
+            molecule: Molecule(atoms: atoms, bonds: bonds),
+            groups: groups,
+          ),
+        )
+        ..selectAll();
+    }
+
+    test('Left lines up left edges with the leftmost, in one undo step', () {
+      final editor = ethanes([
+        origin,
+        const Point2(3, -3),
+        const Point2(1, -6),
+      ]);
+      final before = editor.document;
+      expect(editor.canAlignSelection, isTrue);
+
+      expect(editor.alignSelection(ItemAlignment.left), isTrue);
+      for (final id in [0, 2, 4]) {
+        expect(positionOf(editor, id).x, closeTo(0, 1e-9));
+      }
+      expectPoint(positionOf(editor, 2), const Point2(0, -3));
+      editor.undo();
+      expect(editor.document, same(before));
+    });
+
+    test('Right and Top line up the other edges', () {
+      final editor = ethanes([origin, const Point2(3, -3)])
+        ..alignSelection(ItemAlignment.right)
+        ..alignSelection(ItemAlignment.top);
+      expectPoint(positionOf(editor, 0), const Point2(3, 0));
+      expectPoint(positionOf(editor, 2), const Point2(3, 0));
+    });
+
+    test('Centre and Middle line up middles', () {
+      final editor = ethanes([origin, const Point2(3, -3)])
+        ..alignSelection(ItemAlignment.centre)
+        ..alignSelection(ItemAlignment.middle);
+      expectPoint(positionOf(editor, 0), const Point2(1.5, -1.5));
+      expectPoint(positionOf(editor, 2), const Point2(1.5, -1.5));
+    });
+
+    test('Distribute spaces items evenly in their order, keeping the ends', () {
+      final editor = ethanes([
+        origin,
+        const Point2(10, -1),
+        const Point2(3, -2),
+      ]);
+      expect(editor.canDistributeSelection, isTrue);
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+      expectPoint(positionOf(editor, 0), origin);
+      expectPoint(positionOf(editor, 2), const Point2(10, -1));
+      expectPoint(positionOf(editor, 4), const Point2(5, -2));
+    });
+
+    test('a group is one item and moves as one', () {
+      final editor = ethanes(
+        [origin, const Point2(3, -3), const Point2(6, -6)],
+        groups: [
+          ItemGroup(atoms: {0, 2}),
+        ],
+      );
+      expect(editor.canAlignSelection, isTrue);
+      expect(editor.canDistributeSelection, isFalse);
+
+      editor.alignSelection(ItemAlignment.right);
+      expectPoint(positionOf(editor, 0), const Point2(3, 0));
+      expectPoint(positionOf(editor, 2), const Point2(6, -3));
+      expectPoint(positionOf(editor, 4), const Point2(6, -6));
+    });
+
+    test('a partly selected structure counts whole, and one alone does not '
+        'align', () {
+      final editor = ethanes([origin, const Point2(3, -3)])..clearSelection();
+      drag(editor, const Point2(-1, 1), const Point2(0.5, -0.5));
+      expect(editor.selectedAtomIds, {0});
+      expect(editor.canAlignSelection, isFalse);
+      expect(editor.alignSelection(ItemAlignment.left), isFalse);
+    });
+
+    test('a structure aligns by its box without its captions, which '
+        'follow it', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, position: origin),
+                1: Atom(carbon, position: const Point2(1.5, 0)),
+                2: Atom(carbon, position: const Point2(3, -4)),
+                3: Atom(carbon, position: const Point2(4.5, -4)),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+            ),
+            texts: {
+              0: TextItem(
+                const [TextRun('a long caption under it')],
+                position: const Point2(0.75, -1.5),
+                captionOf: 0,
+              ),
+            },
+          ),
+        )
+        ..selectAll();
+      editor.alignSelection(ItemAlignment.left);
+      expectPoint(positionOf(editor, 0), origin);
+      expectPoint(positionOf(editor, 2), const Point2(0, -4));
+      expect(editor.document.texts[0]!.position.x, closeTo(0.75, 1e-9));
+    });
+  });
 }

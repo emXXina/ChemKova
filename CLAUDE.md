@@ -27,7 +27,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the ⓘ button that shows an option's details,
   - the selection's rotation handle, and the Mirror button in its popup, ⟵|⟶, a mirror with an arrow out to either side, with Mirror as its tooltip,
   - the ⌄ button that scrolls a list down,
-  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow and ring popups' pictures, the text popup's styles shown as what they make (a bold B, X₂, X², CO₂ for Format as Formula), and the atom popup's charges (the atom's element with a raised + or −), with tooltips naming them and their shortcuts,
+  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow and ring popups' pictures, the text popup's styles shown as what they make (a bold B, X₂, X², CO₂ for Format as Formula), the atom popup's charges (the atom's element with a raised + or −), and the selection popup's align and distribute pictures (bars lined up against an edge or the middle, and a block between two lines with arrows showing equal gaps), with tooltips naming them and their shortcuts,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
@@ -187,5 +187,5 @@ A pure Dart package with no Flutter dependency.
 
 Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The core has no ring perception yet.
 
-Next comes the rest of alignment, planned step by step in `ROADMAP.md`: Align and Distribute, compound numbers and reaction cycles. Smart guides were tried and dropped, as the plan explains.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: compound numbers, brackets, curved arrows and reaction cycles. Smart guides were tried and dropped, as the plan explains.
 

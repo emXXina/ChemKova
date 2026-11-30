@@ -178,7 +178,19 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Group, Ungroup, Add Formula, Mirror and the trash can.',
+        'Copy, Cut, Add Formula, Group, Ungroup, Mirror, aligning, '
+            'distributing and the trash can.',
+      ),
+      (
+        'Align pictures in its popup',
+        'Line up what it touches by left edges, centres, right edges, tops, '
+            'middles or bottoms. A group, or a definition with its fragments, '
+            'counts as one.',
+      ),
+      (
+        'Distribute pictures in its popup',
+        'Space three or more evenly across or down, the outermost staying '
+            'where they are.',
       ),
       ('Ctrl+C, Ctrl+X', 'Copy or cut it.'),
       ('Delete or Backspace', 'Deletes it.'),
