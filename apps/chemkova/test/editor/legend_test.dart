@@ -544,6 +544,180 @@ void main() {
     });
   });
 
+  group('moving a definition', () {
+    final text = modelToPage(const Point2(0, -3));
+
+    Point2 at(Editor editor, int atomId) =>
+        editor.document.molecule.atoms[atomId]!.position;
+
+    void expectAt(Editor editor, int atomId, Point2 position) =>
+        expect(at(editor, atomId).distanceTo(position), lessThan(1e-9));
+
+    test('its fragment moves with its text', () {
+      final editor = editorWith(drawing());
+      final to = text + modelToPage(const Point2(0, -6));
+      editor
+        ..press(text)
+        ..move(to)
+        ..release(to);
+      expectAt(editor, 10, const Point2(1.5, -9));
+      expectAt(editor, 12, const Point2(4.3, -9.75));
+      expect(at(editor, 1), const Point2(1.5, 0));
+      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+    });
+
+    test('with Shift, its text moves alone', () {
+      final editor = editorWith(drawing())..extendsSelection = true;
+      final to = text + modelToPage(const Point2(0, -6));
+      editor
+        ..press(text)
+        ..move(to)
+        ..release(to);
+      expect(at(editor, 10), const Point2(1.5, -3));
+      expect(editor.legend.optionsFor('R1'), isEmpty);
+    });
+
+    test('its fragment neither snaps nor merges onto atoms it passes', () {
+      final editor = editorWith(drawing());
+      final near = text + modelToPage(const Point2(0, 2.9));
+      editor
+        ..press(text)
+        ..move(near);
+      expect(editor.turnSelectionAt(near, 1), isFalse);
+      editor.release(near);
+      expectAt(editor, 10, const Point2(1.5, -0.1));
+      expect(editor.document.molecule.atoms, hasLength(5));
+    });
+  });
+
+  group('snapping the legend into place', () {
+    (Point2, Point2) boundsOf(Editor editor, int textId) => textBounds(
+      renderText(textId, editor.document.texts[textId]!),
+      estimateSpanWidth,
+    );
+
+    double lineOf(Editor editor, int textId) =>
+        modelToPage(editor.document.texts[textId]!.position).y;
+
+    void expectOnPage(Editor editor, int atomId, Point2 page) => expect(
+      modelToPage(
+        editor.document.molecule.atoms[atomId]!.position,
+      ).distanceTo(page),
+      lessThan(1e-9),
+    );
+
+    void drag(Editor editor, Point2 from, Point2 by) {
+      final to = from + by;
+      editor
+        ..press(from)
+        ..move(to)
+        ..release(to);
+    }
+
+    test('a fragment near its text goes half a bond length after it', () {
+      final editor = editorWith(drawing());
+      drag(editor, modelToPage(const Point2(2.25, -3)), const Point2(3, 4));
+      expectOnPage(
+        editor,
+        10,
+        Point2(
+          boundsOf(editor, 0).$2.x + AcsStyle.bondLength / 2,
+          lineOf(editor, 0),
+        ),
+      );
+    });
+
+    test('a fragment near another goes a bond length after it', () {
+      final document = drawing();
+      final (withPoint, point) = document.molecule.addAtom(
+        Atom(
+          carbon,
+          alias: attachmentPointAlias,
+          position: const Point2(6.5, -3.4),
+        ),
+      );
+      final (withCarbon, end) = withPoint.addAtom(
+        Atom(carbon, position: const Point2(8, -3.4)),
+      );
+      final editor = editorWith(
+        Document(
+          molecule: withCarbon.addBond(Bond(point, end)).$1,
+          texts: document.texts,
+        ),
+      );
+      drag(editor, modelToPage(const Point2(7.25, -3.4)), const Point2(0, -4));
+      const half = HighlightLayout.unlabelledHalfSize;
+      final previousRight = modelToPage(const Point2(4.3, -3.75)).x + half;
+      expectOnPage(
+        editor,
+        point,
+        Point2(previousRight + AcsStyle.bondLength + half, lineOf(editor, 0)),
+      );
+      expect(editor.legend.optionsFor('R1'), hasLength(2));
+    });
+
+    test('a fragment far along the line snaps onto it alone', () {
+      final document = drawing();
+      final editor = editorWith(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              for (final MapEntry(key: id, value: atom)
+                  in document.molecule.atoms.entries)
+                id: id < 10
+                    ? atom
+                    : Atom(
+                        atom.element,
+                        alias: atom.alias,
+                        position: atom.position + const Point2(4.5, -0.5),
+                      ),
+            },
+            bonds: document.molecule.bonds,
+          ),
+          texts: document.texts,
+        ),
+      );
+      drag(editor, modelToPage(const Point2(6.75, -3.5)), const Point2(4, 0));
+      expectOnPage(
+        editor,
+        10,
+        Point2(modelToPage(const Point2(6, 0)).x + 4, lineOf(editor, 0)),
+      );
+    });
+
+    test('a definition lines up below another', () {
+      final first = drawing(written: 'Me', fragment: false).texts[0]!;
+      final editor = editorWith(
+        Document(
+          molecule: drawing(fragment: false).molecule,
+          texts: {
+            0: first,
+            1: TextItem([
+              const TextRun('R'),
+              const TextRun('2', script: TextScript.superscript),
+              const TextRun(' = Me'),
+            ], position: const Point2(0.3, -4.5)),
+          },
+        ),
+      );
+      drag(editor, modelToPage(const Point2(0.3, -4.5)), const Point2(-4, 0));
+      final (above, aboveBottom) = boundsOf(editor, 0);
+      final (below, _) = boundsOf(editor, 1);
+      expect(below.x, closeTo(above.x, 1e-9));
+      expect(below.y, closeTo(aboveBottom.y + AcsStyle.bondLength / 2, 1e-9));
+    });
+
+    test('without snapping, a fragment stays where it\'s dropped', () {
+      final editor = editorWith(drawing())..snaps = false;
+      drag(editor, modelToPage(const Point2(2.25, -3)), const Point2(3, 4));
+      expectOnPage(
+        editor,
+        10,
+        modelToPage(const Point2(1.5, -3)) + const Point2(3, 4),
+      );
+    });
+  });
+
   group('warnings', () {
     test('a fragment for an R with two bonds needs two attachment points', () {
       final document = drawing(rGroups: 1);

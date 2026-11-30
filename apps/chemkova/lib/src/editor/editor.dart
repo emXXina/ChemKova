@@ -1921,6 +1921,11 @@ final class Editor {
           ? null
           : lightParts ?? _dragMovesFrom(item, position),
       keepsSelection: lightParts != null,
+      carriesDefinition:
+          !extending &&
+          lightParts == null &&
+          textId != null &&
+          _fragmentsOfDefinition(textId) != null,
     );
   }
 
@@ -1956,10 +1961,11 @@ final class Editor {
 
   /// What a drag from [item] moves as one: the whole structure of a bond
   /// or of the ring whose inside is at [position], with every group it's
-  /// in, or a text or an arrow's body with its group. Null for a text or
-  /// arrow outside groups, which moves alone, and for everything else.
-  /// With Shift, a drag from a bond does nothing, and one from inside a
-  /// ring selects, as from empty space.
+  /// in, or a text or an arrow's body with its group, and a definition's
+  /// text with its fragments, even without any, so it lines up with the
+  /// other definitions. Null for a text or arrow moving alone, and for
+  /// everything else. With Shift, a drag from a bond does nothing, and
+  /// one from inside a ring selects, as from empty space.
   _Parts? _dragMovesFrom(_Item item, Point2 position) {
     final atomId = switch (item) {
       _Item(:final bondId?) => _molecule.bonds[bondId]!.begin,
@@ -1973,8 +1979,16 @@ final class Editor {
         arrows: const {},
       ));
     }
+    final fragments = switch (item.textId) {
+      final textId? => _fragmentsOfDefinition(textId),
+      null => null,
+    };
     final _Parts? alone = switch (item) {
-      _Item(:final textId?) => (atoms: {}, texts: {textId}, arrows: {}),
+      _Item(:final textId?) => (
+        atoms: fragments ?? {},
+        texts: {textId},
+        arrows: {},
+      ),
       _Item(:final arrowId?, arrowEnd: null) => (
         atoms: {},
         texts: {},
@@ -1984,7 +1998,24 @@ final class Editor {
     };
     if (alone == null) return null;
     final grouped = _withGroups(_document, alone);
-    return _itemCount(_document, grouped) > 1 ? grouped : null;
+    return fragments != null || _itemCount(_document, grouped) > 1
+        ? grouped
+        : null;
+  }
+
+  /// The atoms of the fragments that belong to text [textId], which move
+  /// with it, as they belong to it only while they sit after it on its
+  /// line, or null when it isn't a definition.
+  Set<int>? _fragmentsOfDefinition(int textId) {
+    for (final definition in readLegend(_document, spanWidth).definitions) {
+      if (definition.textId == textId) {
+        return {
+          for (final option in definition.options)
+            if (option is FragmentOption) ...option.atomIds,
+        };
+      }
+    }
+    return null;
   }
 
   /// Starts moving [atomIds] from [pagePosition] as a selection that lasts
@@ -2002,6 +2033,7 @@ final class Editor {
     _Parts parts,
     Point2 pagePosition, {
     bool keepsSelection = false,
+    bool carriesDefinition = false,
   }) {
     _clearHover();
     _select(parts);
@@ -2012,6 +2044,7 @@ final class Editor {
       null,
       kind: _PressKind.selection,
       selectedWhileDragged: !keepsSelection,
+      carriesDefinition: carriesDefinition,
     )..lastPosition = pagePosition;
   }
 
@@ -2030,6 +2063,7 @@ final class Editor {
         parts,
         modelToPage(gesture.pressedAt),
         keepsSelection: gesture.keepsSelection,
+        carriesDefinition: gesture.carriesDefinition,
       );
       _gesture!
         ..lastPosition = pagePosition
@@ -2102,7 +2136,9 @@ final class Editor {
       if (current != null) {
         final moved = _withSelectionTransformed(_document, gesture);
         final selected = _selectedIn(moved.molecule);
-        final landings = _landings(moved.molecule, selected);
+        final landings = gesture.carriesDefinition
+            ? const <int, int>{}
+            : _landings(moved.molecule, selected);
         _document = moved.withMolecule(_merged(moved.molecule, landings));
         _selection = {
           ...selected.difference(landings.keys.toSet()),
@@ -3363,7 +3399,10 @@ final class Editor {
             arrowBandWidth(arrow),
           ),
     ];
-    if (gesture != null && current != null && box == null) {
+    if (gesture != null &&
+        current != null &&
+        box == null &&
+        !gesture.carriesDefinition) {
       for (final target in _landings(molecule, selected).values) {
         ops.add(atomHighlight(molecule, target));
       }
@@ -3628,6 +3667,9 @@ final class Editor {
     final offset = current - gesture.pressedAt;
     Point2 placed(Point2 point) => _turned(point, pivot, turn) + offset;
     if (!snaps) return _keptInView((move: placed, turn: turn));
+    if (_legendShift(gesture, placed) case final shift?) {
+      return _keptInView((move: (point) => placed(point) + shift, turn: turn));
+    }
     if (_bondSnap(placed) case (:final move, turn: final extra)?) {
       return _keptInView((move: move, turn: turn + extra));
     }
@@ -3640,6 +3682,50 @@ final class Editor {
         joinedArrowShift(_document, placed, selected, snapDistance) ??
         const Point2(0, 0);
     return _keptInView((move: (point) => placed(point) + snap, turn: turn));
+  }
+
+  /// How far to shift the selection, once [placed], in molfile
+  /// coordinates, for the legend: a definition carried with its fragments
+  /// lines up with the other definitions, even when that's no shift, as it
+  /// snaps onto nothing else, and a fragment dragged alone snaps into place
+  /// after a definition's text or another of its fragments. Null for
+  /// anything else, and for a fragment with no such place nearby.
+  Point2? _legendShift(_Gesture gesture, Point2 Function(Point2) placed) {
+    final reach = snapDistance * AcsStyle.bondLength / modelBondLength;
+    Point2 toModel(Point2 shift) =>
+        pageToModel(shift) - pageToModel(const Point2(0, 0));
+    if (gesture.carriesDefinition) {
+      final legend = readLegend(_document, spanWidth);
+      final textId = _selectedTexts
+          .where(
+            (id) => legend.definitions.any((it) => it.textId == id),
+          )
+          .firstOrNull;
+      if (textId == null) return const Point2(0, 0);
+      final from = gesture.pressedAt;
+      return toModel(
+        definitionSnapShift(
+          _document,
+          textId,
+          modelToPage(placed(from)) - modelToPage(from),
+          spanWidth,
+          reach: reach,
+        ),
+      );
+    }
+    if (_selectedTexts.isNotEmpty || _selectedArrows.isNotEmpty) return null;
+    final selected = selectedAtomIds;
+    final shift = fragmentSnapShift(
+      _document,
+      selected,
+      {
+        for (final id in selected)
+          id: modelToPage(placed(_molecule.atoms[id]!.position)),
+      },
+      spanWidth,
+      reach: reach,
+    );
+    return shift == null ? null : toModel(shift);
   }
 
   /// How far to shift the selection, once [placed], so a bond joining it to
@@ -3837,7 +3923,10 @@ final class Editor {
   bool turnSelectionAt(Point2 pagePosition, int steps) {
     if (steps == 0) return false;
     if (_gesture case final gesture?) {
-      if (gesture.kind != _PressKind.selection) return false;
+      if (gesture.kind != _PressKind.selection ||
+          gesture.carriesDefinition) {
+        return false;
+      }
       gesture
         ..wheelTurn -= steps * ringTurnStep
         ..current ??= gesture.pressedAt;
@@ -4275,6 +4364,7 @@ final class _Gesture {
     this.dragMoves,
     this.keepsSelection = false,
     this.selectedWhileDragged = false,
+    this.carriesDefinition = false,
   });
 
   final Point2 pressedAt;
@@ -4308,6 +4398,12 @@ final class _Gesture {
   /// Whether the selection being moved is selected only while it's
   /// dragged, such as a ring dragged from its inside.
   final bool selectedWhileDragged;
+
+  /// Whether a drag moves a definition's text with its fragments, which
+  /// neither snap nor merge with atoms they come near, so a legend dropped
+  /// beside the structure stays apart from it, and don't turn by the wheel,
+  /// which would take them off the text's line.
+  final bool carriesDefinition;
 
   /// Where the pointer is, once a drag selects, moves or turns.
   Point2? current;

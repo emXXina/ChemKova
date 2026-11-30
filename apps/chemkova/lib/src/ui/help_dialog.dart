@@ -84,6 +84,16 @@ const List<HelpSection> helpSections = [
         'Writes "R¹ =" below the drawing, with a bond to draw what R¹ stands '
             'for.',
       ),
+      (
+        'Drag a definition\'s text, such as "R¹ = Me"',
+        'Moves it with the fragments it defines, lining it up with the other '
+            'definitions. Shift moves the text alone.',
+      ),
+      (
+        'Drag a fragment near a definition',
+        'Snaps it onto the definition\'s line, after its text or its other '
+            'fragments.',
+      ),
     ],
   ),
   (

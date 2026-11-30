@@ -190,6 +190,168 @@ List<FragmentOption> _fragments(Molecule molecule) {
   return found;
 }
 
+/// How far to move the fragment [atomIds], once its atoms are at [placed]
+/// on the page, to snap it into place in a definition, as Add Definition
+/// and opening an RGfile lay them out: its first attachment point on the
+/// line of a definition's text, half a bond length after the text, or its
+/// box a bond length after another of the definition's fragments, the
+/// nearest such place within [reach]. Failing that, onto the line alone,
+/// where it's within [reach] of it and after the text. Null when
+/// [atomIds] isn't a fragment or nothing is within reach.
+Point2? fragmentSnapShift(
+  Document document,
+  Set<int> atomIds,
+  Map<int, Point2> placed,
+  SpanWidth widthOf, {
+  required double reach,
+}) {
+  final molecule = document.molecule;
+  bool isDragged(FragmentOption option) =>
+      option.atomIds.length == atomIds.length &&
+      option.atomIds.containsAll(atomIds);
+  final fragment = _fragments(molecule).where(isDragged).firstOrNull;
+  if (fragment == null) return null;
+  final moved = Molecule(
+    atoms: {
+      ...molecule.atoms,
+      for (final id in atomIds)
+        id: _movedAtom(
+          molecule.atoms[id]!,
+          pageToModel(placed[id]!),
+          chargeAngle: molecule.atoms[id]!.chargeAngle,
+        ),
+    },
+    bonds: molecule.bonds,
+  );
+  final attachment = placed[fragment.attachmentPoints.first]!;
+  final left = math.min(
+    attachment.x,
+    atomIds.map((id) => _atomBox(moved, id).$1.x).reduce(math.min),
+  );
+
+  Point2? slot;
+  var nearest = reach;
+  Point2? line;
+  var nearestLine = reach;
+  for (final definition in readLegend(document, widthOf).definitions) {
+    final text = document.texts[definition.textId]!;
+    final textEnd = textBounds(
+      renderText(definition.textId, text),
+      widthOf,
+    ).$2.x;
+    final dy = modelToPage(text.position).y - attachment.y;
+    final shifts = [
+      Point2(textEnd + AcsStyle.bondLength / 2 - attachment.x, dy),
+      for (final option in definition.options)
+        if (option is FragmentOption && !isDragged(option))
+          Point2(
+            option.atomIds
+                    .map((id) => _atomBox(molecule, id).$2.x)
+                    .reduce(math.max) +
+                AcsStyle.bondLength -
+                left,
+            dy,
+          ),
+    ];
+    for (final shift in shifts) {
+      final distance = shift.length;
+      if (distance < nearest &&
+          attachment.x + shift.x - textEnd <= _textReach) {
+        nearest = distance;
+        slot = shift;
+      }
+    }
+    final gap = attachment.x - textEnd;
+    if (dy.abs() < nearestLine && gap >= 0 && gap <= _textReach) {
+      nearestLine = dy.abs();
+      line = Point2(0, dy);
+    }
+  }
+  return slot ?? line;
+}
+
+/// How far to move definition [textId] with its fragments, once moved by
+/// [offset] on the page, to line it up with the other definitions: its
+/// text's left edge with one of theirs, and its line with one of theirs,
+/// or its row, the text with its fragments, half a bond length below or
+/// above one it overlaps sideways, as Add Definition stacks them, the
+/// nearest within [reach] in each direction. Zero when none is.
+Point2 definitionSnapShift(
+  Document document,
+  int textId,
+  Point2 offset,
+  SpanWidth widthOf, {
+  required double reach,
+}) {
+  final definitions = readLegend(document, widthOf).definitions;
+  final dragged = definitions
+      .where((definition) => definition.textId == textId)
+      .firstOrNull;
+  if (dragged == null) return const Point2(0, 0);
+
+  ({double textLeft, double line, Point2 topLeft, Point2 bottomRight}) rowOf(
+    Definition definition,
+    Point2 shift,
+  ) {
+    final text = document.texts[definition.textId]!;
+    final (textTopLeft, textBottomRight) = textBounds(
+      renderText(definition.textId, text),
+      widthOf,
+    );
+    final boxes = [
+      (textTopLeft, textBottomRight),
+      for (final option in definition.options)
+        if (option is FragmentOption)
+          for (final id in option.atomIds) _atomBox(document.molecule, id),
+    ];
+    return (
+      textLeft: textTopLeft.x + shift.x,
+      line: modelToPage(text.position).y + shift.y,
+      topLeft:
+          Point2(
+            boxes.map((box) => box.$1.x).reduce(math.min),
+            boxes.map((box) => box.$1.y).reduce(math.min),
+          ) +
+          shift,
+      bottomRight:
+          Point2(
+            boxes.map((box) => box.$2.x).reduce(math.max),
+            boxes.map((box) => box.$2.y).reduce(math.max),
+          ) +
+          shift,
+    );
+  }
+
+  final row = rowOf(dragged, offset);
+  final sideways = <double>[];
+  final upright = <double>[];
+  for (final definition in definitions) {
+    if (definition.textId == textId) continue;
+    final other = rowOf(definition, const Point2(0, 0));
+    sideways.add(other.textLeft - row.textLeft);
+    upright.add(other.line - row.line);
+    if (row.topLeft.x < other.bottomRight.x &&
+        other.topLeft.x < row.bottomRight.x) {
+      upright
+        ..add(other.bottomRight.y + _betweenRows - row.topLeft.y)
+        ..add(other.topLeft.y - _betweenRows - row.bottomRight.y);
+    }
+  }
+  double nearest(List<double> shifts) {
+    var best = 0.0;
+    var bestDistance = reach;
+    for (final shift in shifts) {
+      if (shift.abs() < bestDistance) {
+        best = shift;
+        bestDistance = shift.abs();
+      }
+    }
+    return best;
+  }
+
+  return Point2(nearest(sideways), nearest(upright));
+}
+
 /// Warnings on definitions nothing in the drawing uses, such as R² = Me
 /// without an R², on their texts, and on fragments whose attachment points
 /// don't match the bonds of the placeholder they define, such as one
