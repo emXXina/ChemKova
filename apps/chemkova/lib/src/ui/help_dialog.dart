@@ -140,8 +140,13 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Click inside a ring',
-        'Opens its popup: Saturate, Unsaturate, Aromatise, Rotate Double '
-            'Bonds and the trash can.',
+        'Opens its popup: Saturate, Unsaturate, Aromatise and the trash '
+            'can.',
+      ),
+      (
+        'Unsaturate again in the ring\'s popup',
+        'Moves the ring\'s double bonds round, such as to benzene\'s other '
+            'Kekulé structure.',
       ),
       (
         'Aromatise in the ring\'s popup',

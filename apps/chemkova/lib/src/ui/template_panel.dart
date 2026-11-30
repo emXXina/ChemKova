@@ -356,21 +356,17 @@ String _ringTooltip(RingTemplate template) {
   return '${template.name} (${template.size}$presses)';
 }
 
-/// A ring drawn as it will be placed, with its double bonds inside. For
-/// Rotate Double Bonds, [rotated] moves them round by one bond and draws a
-/// circular arrow in the middle.
+/// A ring drawn as it will be placed, with its double bonds inside.
 class RingPicture extends StatelessWidget {
   const RingPicture(
     this.template, {
     super.key,
     required this.size,
-    this.rotated = false,
     this.circled = false,
   });
 
   final RingTemplate template;
   final double size;
-  final bool rotated;
 
   /// Drawn with a circle inside instead of double bonds, as an aromatic
   /// ring can be.
@@ -380,16 +376,15 @@ class RingPicture extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
     child: CustomPaint(
-      painter: _RingPainter(template, rotated: rotated, circled: circled),
+      painter: _RingPainter(template, circled: circled),
     ),
   );
 }
 
 class _RingPainter extends CustomPainter {
-  _RingPainter(this.template, {this.rotated = false, this.circled = false});
+  _RingPainter(this.template, {this.circled = false});
 
   final RingTemplate template;
-  final bool rotated;
   final bool circled;
 
   /// Thicker than ACS proportions would make them, which at this size
@@ -408,8 +403,7 @@ class _RingPainter extends CustomPainter {
         conformation?.doubleBonds ??
         (template.unsaturated
             ? {
-                for (var i = 0; i < 2 * (template.size ~/ 2); i += 2)
-                  rotated ? i + 1 : i,
+                for (var i = 0; i < 2 * (template.size ~/ 2); i += 2) i,
               }
             : const <int>{});
     final n = corners.length;
@@ -425,7 +419,6 @@ class _RingPainter extends CustomPainter {
       canvas.drawCircle(middle, inside * 0.65, paint);
       return;
     }
-    if (rotated) _paintTurnArrow(canvas, middle, size.shortestSide * 0.17);
     for (final i in doubleBonds) {
       final a = corners[i];
       final b = corners[(i + 1) % n];
@@ -470,35 +463,6 @@ class _RingPainter extends CustomPainter {
     }
   }
 
-  /// Three quarters of a circle, clockwise, with a head at its end.
-  static void _paintTurnArrow(Canvas canvas, Offset middle, double radius) {
-    const start = -math.pi / 2;
-    const sweep = 1.5 * math.pi;
-    canvas.drawArc(
-      Rect.fromCircle(center: middle, radius: radius),
-      start,
-      sweep,
-      false,
-      Paint()
-        ..color = Colors.black
-        ..strokeWidth = 1
-        ..style = PaintingStyle.stroke,
-    );
-    final end = middle + Offset.fromDirection(start + sweep, radius);
-    // Clockwise on screen, so at the end the arc heads this way.
-    final along = Offset.fromDirection(start + sweep + math.pi / 2);
-    final across = Offset(-along.dy, along.dx);
-    final head = radius * 0.8;
-    canvas.drawPath(
-      Path()..addPolygon([
-        end + along * head,
-        end - across * head * 0.6,
-        end + across * head * 0.6,
-      ], true),
-      Paint()..color = Colors.black,
-    );
-  }
-
   /// Turned like the ring it places, in y-down screen coordinates.
   static List<Offset> _regularCorners(int n, Size size, Offset centre) {
     final step = 2 * math.pi / n;
@@ -537,7 +501,6 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter oldDelegate) =>
       template != oldDelegate.template ||
-      rotated != oldDelegate.rotated ||
       circled != oldDelegate.circled;
 }
 

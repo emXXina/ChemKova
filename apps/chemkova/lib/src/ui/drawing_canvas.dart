@@ -2027,9 +2027,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Unsaturate greyed out where no double bond fits; the ring with a
   /// circle, Aromatise, greyed out where no arrangement of double bonds
   /// makes it aromatic, with Unsaturate showing the double bonds again;
-  /// Rotate Double Bonds, the ring with its double bonds moved round,
-  /// greyed out where they can't move; then the trash can. It stays open,
-  /// except after Delete, so the double bonds can be moved round again and
+  /// then the trash can. The marked Unsaturate moves the double bonds round
+  /// instead, as the marked Double switches a bond's side, and the popup
+  /// stays open, except after Delete, so they can be moved round again and
   /// again.
   Widget _ringActions(List<int> ring) {
     final molecule = _editor.molecule;
@@ -2040,14 +2040,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final saturated = _editor.isRingSaturated(ring);
     final canUnsaturate = _editor.canUnsaturateRing(ring);
     final circled = _editor.isRingCircled(ring);
+    final fullyUnsaturated = !saturated && !canUnsaturate && !circled;
     // Templates go up to eight atoms, which stands for larger rings too.
     final size = math.min(ring.length, 8);
-    Widget picture({bool unsaturated = false, bool rotated = false}) =>
-        RingPicture(
-          RingTemplate(size, unsaturated: unsaturated),
-          size: _ringPictureSize,
-          rotated: rotated,
-        );
+    Widget picture({bool unsaturated = false}) => RingPicture(
+      RingTemplate(size, unsaturated: unsaturated),
+      size: _ringPictureSize,
+    );
     return _actionBar(
       _toScreen(Point2(centre.x, bottom.y)),
       _popupGap(HighlightLayout.bandWidth / 2),
@@ -2060,11 +2059,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         _pictureAction(
           picture(unsaturated: true),
-          'Unsaturate',
+          'Unsaturate (click again to rotate the double bonds)',
           saturated && !canUnsaturate
               ? null
+              : fullyUnsaturated && _editor.canRotateDoubleBonds(ring)
+              ? () => _rotateDoubleBonds(ring)
               : () => _setRingSaturated(ring, false),
-          selected: !saturated && !canUnsaturate && !circled,
+          selected: fullyUnsaturated,
         ),
         _pictureAction(
           RingPicture(
@@ -2078,14 +2079,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               ? () => _aromatiseRing(ring)
               : null,
           selected: circled,
-        ),
-        _actionDivider,
-        _pictureAction(
-          picture(unsaturated: true, rotated: true),
-          'Rotate double bonds',
-          _editor.canRotateDoubleBonds(ring)
-              ? () => _rotateDoubleBonds(ring)
-              : null,
         ),
         _actionDivider,
         _deleteAction(() => _deleteRing(ring)),
