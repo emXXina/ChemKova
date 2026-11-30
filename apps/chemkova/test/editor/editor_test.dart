@@ -1560,6 +1560,28 @@ void main() {
       );
     });
 
+    test('over the drawing, pastes into the nearest free space', () {
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(0, 0),
+          bottomRight: const Point2(400, 300),
+        );
+      click(editor, pageToModel(const Point2(200, 150)));
+      editor.selectAll();
+      final part = editor.selectedPart!;
+      editor.hover(const Point2(200, 150));
+
+      editor.paste(part);
+
+      expect(editor.molecule.atoms, hasLength(2));
+      final pasted = editor.molecule.atoms[editor.selectedAtomIds.single]!;
+      final page = modelToPage(pasted.position);
+      expect(
+        page.distanceTo(const Point2(200, 150)),
+        inInclusiveRange(AcsStyle.bondLength, 4 * AcsStyle.bondLength),
+      );
+    });
+
     test('keeps charges, labels and stereo bonds', () {
       final editor = drawn()
         ..setAtomLabel(0, 'O-')

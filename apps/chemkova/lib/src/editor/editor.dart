@@ -2802,31 +2802,30 @@ final class Editor {
   /// Adds [part], such as one copied, and selects it instead of what was
   /// selected, so it can be moved, turned or deleted at once. Its middle
   /// goes to [at], such as where a popup was opened, or else to the
-  /// pointer, and stays on the page in view. Without either, it goes where
-  /// a ring chosen without a place does, as [_freeSpot] finds it. It merges
-  /// with nothing.
+  /// pointer, kept on the page in view, or else to the middle of the view.
+  /// Where that's not clear of the drawing, it goes to the free space
+  /// nearest to it, as [_freeSpot] finds it, so it merges with nothing and
+  /// covers nothing until it's dragged onto the drawing.
   /// Returns whether anything was added.
   bool paste(Document part, {Point2? at}) {
     if (part.isEmpty || _gesture != null) return false;
     final bounds = _boundsOf(part, _allOf(part))!;
     final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
+    final halfSize = (bounds.bottomRight - bounds.topLeft) * 0.5;
     final placed = at ?? _hoverPosition;
     final area = visiblePage;
-    var shift =
-        (placed ??
-            (area == null ? middle : (area.topLeft + area.bottomRight) * 0.5)) -
-        middle;
-    if (placed == null) {
-      final halfSize = (bounds.bottomRight - bounds.topLeft) * 0.5;
-      shift = _freeSpot(middle + shift, halfSize) - middle;
-    } else if (area != null) {
-      shift =
-          shift +
+    var preferred =
+        placed ??
+        (area == null ? middle : (area.topLeft + area.bottomRight) * 0.5);
+    if (placed != null && area != null) {
+      preferred =
+          preferred +
           shiftIntoView((
-            topLeft: bounds.topLeft + shift,
-            bottomRight: bounds.bottomRight + shift,
+            topLeft: preferred - halfSize,
+            bottomRight: preferred + halfSize,
           ), area);
     }
+    final shift = _freeSpot(preferred, halfSize) - middle;
     final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
     final before = _document;
     var molecule = _molecule;
