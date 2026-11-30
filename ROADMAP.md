@@ -56,6 +56,8 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 ### Platforms and release
 
 - [ ] Touch support
+- [ ] A way to turn snapping off on touch screens, the touch counterpart of holding Shift: bonds drawn at any angle, templates and selections placed freely, the rotation and arrow handles turned freely, texts and arrows kept free of structures
+- [ ] A touch counterpart for tooltips that explain something, since touch screens have no hover: the names of the bond, arrow, ring, text and charge popups' pictures, and what handles such as the four-arrow one do. Tooltips that only name keyboard shortcuts don't need one. Flutter's `Tooltip` shows on a long press on touch devices by default, which may be enough, as long as a long press doesn't already do something else there
 - [ ] Two-finger rotation on touch screens to turn a template while placing it, as the mouse wheel does with a number key held or while dragging, and a selection the same way, as the wheel turns it
 - [ ] Platforms beyond Windows
 - [ ] Linux, developed and tested in WSL (WSLg) from a separate clone in WSL's own filesystem, such as `~/chemkova`, because `pub get` writes absolute paths into `.dart_tool/package_config.json` that Windows can't read, both sides would overwrite each other's `build/` and generated plugin files, and builds under `/mnt/c` are slow. Check once on a real distribution, such as Ubuntu with GNOME on Wayland, before a release:
