@@ -11,14 +11,15 @@ import '../molecule.dart';
 /// every earlier version, so new versions must keep old files readable.
 ///
 /// Version 2 added bold and perspective bonds, version 3 text objects,
-/// version 4 arrows and version 5 partial bonds, as order 0, and unwedged
-/// hashes, which earlier readers don't know. Groups, captions and texts on
-/// arrows came without a new version, as earlier readers ignore them and
-/// only lose the grouping, or what a text belongs to.
-const chemKovaFormatVersion = 5;
+/// version 4 arrows, version 5 partial bonds, as order 0, and unwedged
+/// hashes, which earlier readers don't know, and version 6 brackets.
+/// Groups, captions and texts on arrows came without a new version, as
+/// earlier readers ignore them and only lose the grouping, or what a text
+/// belongs to.
+const chemKovaFormatVersion = 6;
 
-// The names of Radical, BondStereo, TextScript and ArrowKind values are
-// written into files, so renaming them breaks existing files.
+// The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
+// values are written into files, so renaming them breaks existing files.
 
 String writeChemKovaFile(Document document) {
   final json = {
@@ -30,8 +31,8 @@ String writeChemKovaFile(Document document) {
 }
 
 /// A document's part of a ChemKova file, for embedding documents in other
-/// JSON documents, such as the app's saved session. Texts, arrows and
-/// groups are left out when there are none.
+/// JSON documents, such as the app's saved session. Texts, arrows, groups
+/// and brackets are left out when there are none.
 Map<String, Object?> chemKovaDocumentToJson(Document document) => {
   'molecule': chemKovaMoleculeToJson(document.molecule),
   if (document.texts.isNotEmpty)
@@ -43,6 +44,7 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'y': text.position.y,
           'captionOf': ?text.captionOf,
           'onArrow': ?text.onArrow,
+          'onBracket': ?text.onBracket,
           if (text.showsFormula) 'formula': true,
           'runs': [
             for (final run in text.runs)
@@ -75,6 +77,20 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (group.arrows.isNotEmpty) 'arrows': group.arrows.toList()..sort(),
         },
     ],
+  if (document.brackets.isNotEmpty)
+    'brackets': [
+      for (final MapEntry(key: id, value: bracket)
+          in document.brackets.entries)
+        {
+          'id': id,
+          'kind': bracket.kind.name,
+          if (bracket.atoms.isNotEmpty) 'atoms': bracket.atoms.toList()..sort(),
+          if (bracket.texts.isNotEmpty) 'texts': bracket.texts.toList()..sort(),
+          if (bracket.arrows.isNotEmpty)
+            'arrows': bracket.arrows.toList()..sort(),
+          if (!bracket.wholeStructures) 'wholeStructures': false,
+        },
+    ],
 };
 
 /// Reads what [chemKovaDocumentToJson] writes. Throws a [FormatException]
@@ -101,6 +117,16 @@ Document chemKovaDocumentFromJson(Object? json) {
     }
     arrows[id] = _readArrow(arrow, 'arrow $id');
   }
+  final brackets = <int, Bracket>{};
+  for (final entry
+      in _field<List<Object?>?>(document, 'brackets', 'file') ?? const []) {
+    final bracket = _object(entry, 'bracket');
+    final id = _field<int>(bracket, 'id', 'bracket');
+    if (brackets.containsKey(id)) {
+      throw FormatException('Duplicate bracket id $id');
+    }
+    brackets[id] = _readBracket(bracket, 'bracket $id');
+  }
   return Document(
     molecule: chemKovaMoleculeFromJson(document['molecule']),
     texts: texts,
@@ -110,22 +136,35 @@ Document chemKovaDocumentFromJson(Object? json) {
           in _field<List<Object?>?>(document, 'groups', 'file') ?? const [])
         _readGroup(_object(entry, 'group')),
     ],
+    brackets: brackets,
   );
 }
 
-ItemGroup _readGroup(Map<String, Object?> group) {
-  Set<int> ids(String key) => {
-    for (final id in _field<List<Object?>?>(group, key, 'group') ?? const [])
-      id is int
-          ? id
-          : throw FormatException('group: "$key" has the wrong type'),
-  };
-  return ItemGroup(
-    atoms: ids('atoms'),
-    texts: ids('texts'),
-    arrows: ids('arrows'),
-  );
-}
+Set<int> _ids(Map<String, Object?> object, String key, String where) => {
+  for (final id in _field<List<Object?>?>(object, key, where) ?? const [])
+    id is int
+        ? id
+        : throw FormatException('$where: "$key" has the wrong type'),
+};
+
+ItemGroup _readGroup(Map<String, Object?> group) => ItemGroup(
+  atoms: _ids(group, 'atoms', 'group'),
+  texts: _ids(group, 'texts', 'group'),
+  arrows: _ids(group, 'arrows', 'group'),
+);
+
+Bracket _readBracket(Map<String, Object?> bracket, String where) => Bracket(
+  kind: _byName(
+    BracketKind.values,
+    _field<String>(bracket, 'kind', where),
+    where,
+    'kind',
+  ),
+  atoms: _ids(bracket, 'atoms', where),
+  texts: _ids(bracket, 'texts', where),
+  arrows: _ids(bracket, 'arrows', where),
+  wholeStructures: _field<bool?>(bracket, 'wholeStructures', where) ?? true,
+);
 
 Arrow _readArrow(Map<String, Object?> arrow, String where) {
   final kind = _field<String?>(arrow, 'kind', where);
@@ -159,6 +198,7 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
   ),
   captionOf: _field<int?>(text, 'captionOf', where),
   onArrow: _field<int?>(text, 'onArrow', where),
+  onBracket: _field<int?>(text, 'onBracket', where),
   showsFormula: _field<bool?>(text, 'formula', where) ?? false,
 );
 

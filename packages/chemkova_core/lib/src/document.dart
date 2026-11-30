@@ -29,6 +29,7 @@ final class TextItem {
     required this.position,
     this.captionOf,
     this.onArrow,
+    this.onBracket,
     bool showsFormula = false,
   }) : runs = List.unmodifiable(runs),
        showsFormula = showsFormula && captionOf != null;
@@ -46,8 +47,13 @@ final class TextItem {
   final int? captionOf;
 
   /// The arrow this text is written on, such as its reagents, conditions
-  /// or yield, or null. A text is a caption or on an arrow, never both.
+  /// or yield, or null. A text belongs to one structure, arrow or bracket
+  /// at most.
   final int? onArrow;
+
+  /// The bracket this text stands at, after its top or bottom corner, such
+  /// as a charge or the n of a repeating unit, or null.
+  final int? onBracket;
 
   /// Whether this caption shows its structure's molecular formula and
   /// molar mass, which an editor keeps in [runs] as the structure changes.
@@ -61,6 +67,7 @@ final class TextItem {
     position: position,
     captionOf: captionOf,
     onArrow: onArrow,
+    onBracket: onBracket,
     showsFormula: showsFormula,
   );
 
@@ -71,11 +78,12 @@ final class TextItem {
     position: position,
     captionOf: captionOf,
     onArrow: onArrow,
+    onBracket: onBracket,
     showsFormula: showsFormula ?? this.showsFormula,
   );
 
-  /// A caption of the structure of [atomId], off any arrow, or free for
-  /// null. A formula stays one while it's a caption.
+  /// A caption of the structure of [atomId], off any arrow or bracket, or
+  /// free for null. A formula stays one while it's a caption.
   TextItem captioning(int? atomId) => TextItem(
     runs,
     position: position,
@@ -86,6 +94,10 @@ final class TextItem {
   /// Written on arrow [arrowId], no caption, or free for null.
   TextItem writtenOn(int? arrowId) =>
       TextItem(runs, position: position, onArrow: arrowId);
+
+  /// At a corner of bracket [bracketId], no caption, or free for null.
+  TextItem atBracket(int? bracketId) =>
+      TextItem(runs, position: position, onBracket: bracketId);
 }
 
 /// The kinds of straight arrows in reaction schemes.
@@ -142,6 +154,57 @@ final class Arrow {
       Arrow(tail, head, kind: kind, fromAtom: fromAtom, toAtom: toAtom);
 }
 
+/// The shapes of [Bracket]s.
+enum BracketKind {
+  /// ( ), such as around a group repeated in a formula.
+  round,
+
+  /// [ ], around resonance structures, a complex ion or a transition
+  /// state, and a polymer's repeating unit.
+  square,
+
+  /// { }, such as around a set of items to say what they have in common.
+  curly,
+}
+
+/// A pair of brackets around items, drawn around the box of what they
+/// enclose, so they follow it as it moves and changes. A structure belongs
+/// when any of its atoms is in [atoms], as for groups, unless the bracket
+/// encloses only some atoms, such as a polymer's repeating unit.
+final class Bracket {
+  Bracket({
+    this.kind = BracketKind.square,
+    Set<int> atoms = const {},
+    Set<int> texts = const {},
+    Set<int> arrows = const {},
+    this.wholeStructures = true,
+  }) : atoms = Set.unmodifiable(atoms),
+       texts = Set.unmodifiable(texts),
+       arrows = Set.unmodifiable(arrows);
+
+  final BracketKind kind;
+  final Set<int> atoms;
+  final Set<int> texts;
+  final Set<int> arrows;
+
+  /// Whether each atom stands for its whole structure, so atoms drawn onto
+  /// it later are enclosed too, or only [atoms] themselves are.
+  final bool wholeStructures;
+
+  Bracket copyWith({
+    BracketKind? kind,
+    Set<int>? atoms,
+    Set<int>? texts,
+    Set<int>? arrows,
+  }) => Bracket(
+    kind: kind ?? this.kind,
+    atoms: atoms ?? this.atoms,
+    texts: texts ?? this.texts,
+    arrows: arrows ?? this.arrows,
+    wholeStructures: wholeStructures,
+  );
+}
+
 /// Items joined to move and align as one, such as an ion pair. A structure
 /// belongs to it when any of its atoms is in [atoms], so atoms added to the
 /// structure later belong too, and ids of items since deleted are ignored.
@@ -160,28 +223,43 @@ final class ItemGroup {
 }
 
 /// Everything drawn: the structures, the text around them and the arrows
-/// between them. Immutable like [Molecule], and text and arrow ids are never
-/// reused within an edit history either.
+/// between them, and brackets around them. Immutable like [Molecule], and
+/// text, arrow and bracket ids are never reused within an edit history
+/// either.
 final class Document {
   Document({
     Molecule? molecule,
     Map<int, TextItem> texts = const {},
     Map<int, Arrow> arrows = const {},
     List<ItemGroup> groups = const [],
-  }) : this._(molecule ?? Molecule(), texts, arrows, groups, null, null);
+    Map<int, Bracket> brackets = const {},
+  }) : this._(
+         molecule ?? Molecule(),
+         texts,
+         arrows,
+         groups,
+         brackets,
+         null,
+         null,
+         null,
+       );
 
   Document._(
     this.molecule,
     Map<int, TextItem> texts,
     Map<int, Arrow> arrows,
     List<ItemGroup> groups,
+    Map<int, Bracket> brackets,
     int? nextTextId,
     int? nextArrowId,
+    int? nextBracketId,
   ) : texts = Map.unmodifiable(texts),
       arrows = Map.unmodifiable(arrows),
       groups = List.unmodifiable(groups),
+      brackets = Map.unmodifiable(brackets),
       _nextTextId = nextTextId ?? _nextId(texts.keys),
-      _nextArrowId = nextArrowId ?? _nextId(arrows.keys);
+      _nextArrowId = nextArrowId ?? _nextId(arrows.keys),
+      _nextBracketId = nextBracketId ?? _nextId(brackets.keys);
 
   static int _nextId(Iterable<int> ids) =>
       ids.fold(-1, (highest, id) => id > highest ? id : highest) + 1;
@@ -190,25 +268,35 @@ final class Document {
   final Map<int, TextItem> texts;
   final Map<int, Arrow> arrows;
   final List<ItemGroup> groups;
+  final Map<int, Bracket> brackets;
   final int _nextTextId;
   final int _nextArrowId;
+  final int _nextBracketId;
 
-  bool get isEmpty => molecule.atoms.isEmpty && texts.isEmpty && arrows.isEmpty;
+  bool get isEmpty =>
+      molecule.atoms.isEmpty &&
+      texts.isEmpty &&
+      arrows.isEmpty &&
+      brackets.isEmpty;
 
   Document _copy({
     Molecule? molecule,
     Map<int, TextItem>? texts,
     Map<int, Arrow>? arrows,
     List<ItemGroup>? groups,
+    Map<int, Bracket>? brackets,
     int? nextTextId,
     int? nextArrowId,
+    int? nextBracketId,
   }) => Document._(
     molecule ?? this.molecule,
     texts ?? this.texts,
     arrows ?? this.arrows,
     groups ?? this.groups,
+    brackets ?? this.brackets,
     nextTextId ?? _nextTextId,
     nextArrowId ?? _nextArrowId,
+    nextBracketId ?? _nextBracketId,
   );
 
   /// This document itself when [molecule] is its own, so an edit that
@@ -246,6 +334,24 @@ final class Document {
   Document removeArrow(int id) {
     _require(arrows, id, 'arrow');
     return _copy(arrows: {...arrows}..remove(id));
+  }
+
+  (Document, int) addBracket(Bracket bracket) {
+    final id = _nextBracketId;
+    return (
+      _copy(brackets: {...brackets, id: bracket}, nextBracketId: id + 1),
+      id,
+    );
+  }
+
+  Document replaceBracket(int id, Bracket bracket) {
+    _require(brackets, id, 'bracket');
+    return _copy(brackets: {...brackets, id: bracket});
+  }
+
+  Document removeBracket(int id) {
+    _require(brackets, id, 'bracket');
+    return _copy(brackets: {...brackets}..remove(id));
   }
 
   static void _require(Map<int, Object> items, int id, String what) {

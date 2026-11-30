@@ -10,6 +10,7 @@ import 'package:chemkova_core/chemkova_core.dart'
         ArrowKind,
         BondOrder,
         BondStereo,
+        BracketKind,
         Document,
         Point2,
         TextItem,
@@ -37,6 +38,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../editor/acs_style.dart';
 import '../editor/atom_label.dart';
+import '../editor/brackets.dart';
 import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
@@ -47,6 +49,7 @@ import '../editor/ring_template.dart';
 import '../editor/text_format.dart';
 import '../editor/view.dart';
 import 'bond_picture.dart';
+import 'bracket_picture.dart';
 import 'drawing_painter.dart';
 import 'template_panel.dart';
 import 'text_editing.dart';
@@ -150,6 +153,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// The arrow whose popup is open, offering its kinds and Delete.
   int? _editedArrowId;
+
+  /// The bracket whose popup is open, offering its shapes and Delete.
+  int? _editedBracketId;
 
   /// The text being typed, centred on [_textAnchor] on the page; null for a
   /// new one, which is added once it's applied.
@@ -267,6 +273,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedBondId != null ||
       _editedRing != null ||
       _editedArrowId != null ||
+      _editedBracketId != null ||
       _formulaTextId != null ||
       _textAnchor != null ||
       _pastePoint != null;
@@ -324,6 +331,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editedBondId != null ||
         _editedRing != null ||
         _editedArrowId != null ||
+        _editedBracketId != null ||
         _formulaTextId != null ||
         _pastePoint != null) {
       _stopEditing();
@@ -346,6 +354,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final arrowId = _editor.pressActsOnSelection
         ? null
         : _editor.pressedArrowId;
+    final bracketId = _editor.pressActsOnSelection
+        ? null
+        : _editor.pressedBracketId;
     final lastClick = _lastClick;
     _lastClick = null;
     _doubleClickWindow?.cancel();
@@ -383,6 +394,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         bondId != null ||
         textId != null ||
         arrowId != null ||
+        bracketId != null ||
         ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
         // Dragging away ends the chance of a long press.
@@ -390,6 +402,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             _editor.pressedBondId != bondId ||
             _editor.pressedTextId != textId ||
             _editor.pressedArrowId != arrowId ||
+            _editor.pressedBracketId != bracketId ||
             (ring != null && _editor.isDragging)) {
           return;
         }
@@ -398,6 +411,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _startEditingText(textId);
         } else if (arrowId != null) {
           _startEditingArrow(arrowId);
+        } else if (bracketId != null) {
+          _startEditingBracket(bracketId);
         } else {
           final (atomIds, onLetGo) = switch ((atomId, bondId)) {
             (final atomId?, _) => ({atomId}, () => _startEditing(atomId)),
@@ -442,11 +457,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final (:atomId, :bondId) = _editor.itemAt(position);
     final textId = _editor.textAt(position);
     final arrowId = _editor.arrowAt(position);
+    final bracketId = _editor.bracketAt(position);
     final ring = _editor.ringInsideAt(position);
     if (textId != null && atomId == null) {
       _startEditingText(textId);
     } else if (arrowId != null && atomId == null) {
       _startEditingArrow(arrowId);
+    } else if (bracketId != null && atomId == null) {
+      _startEditingBracket(bracketId);
     } else if (atomId != null) {
       _startEditing(atomId);
     } else if (bondId != null) {
@@ -514,6 +532,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final clickedArrowId = wasClick && !_editor.pressActsOnSelection
         ? _editor.pressedArrowId
         : null;
+    final clickedBracketId = wasClick && !_editor.pressActsOnSelection
+        ? _editor.pressedBracketId
+        : null;
     final position = _toPage(event.localPosition);
     final clickedRing =
         wasClick &&
@@ -529,6 +550,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (clickedArrowId != null) {
       _startEditingArrow(clickedArrowId);
+      return;
+    }
+    if (clickedBracketId != null) {
+      _startEditingBracket(clickedBracketId);
       return;
     }
     if (clickedRing != null) {
@@ -698,6 +723,27 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _startEditingBracket(int bracketId) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    setState(() => _editedBracketId = bracketId);
+    widget.onChanged();
+  }
+
+  void _setBracketKind(int bracketId, BracketKind kind) {
+    _editor.setBracketKind(bracketId, kind);
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  void _deleteBracket(int bracketId) {
+    _editor.deleteBracket(bracketId);
+    _stopEditing();
+    widget.onChanged();
+  }
+
   void _startEditing(int atomId) {
     if (!mounted) return;
     _editor
@@ -846,6 +892,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteArrow(arrowId);
       return true;
     }
+    if (_editedBracketId case final bracketId?) {
+      _deleteBracket(bracketId);
+      return true;
+    }
     if (_formulaTextId != null) {
       _deleteText();
       return true;
@@ -860,6 +910,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _formulaTextId = null;
     _textAnchor = null;
     _editedArrowId = null;
+    _editedBracketId = null;
     _editedRing = null;
     _pastePoint = null;
     _ringOpeningClick = null;
@@ -949,6 +1000,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _addBrackets() {
+    _editor.addBrackets();
+    widget.onChanged();
+  }
+
   void _alignSelection(ItemAlignment alignment) {
     _editor.alignSelection(alignment);
     widget.onChanged();
@@ -1005,6 +1061,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (!_editor.document.arrows.containsKey(_editedArrowId)) {
       _editedArrowId = null;
+    }
+    if (!_editor.document.brackets.containsKey(_editedBracketId)) {
+      _editedBracketId = null;
     }
     if (_formulaTextId case final textId? when !_editor.showsFormula(textId)) {
       _formulaTextId = null;
@@ -1101,6 +1160,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                             )
                           : _editedArrowId != null
                           ? _editor.highlighting(arrowId: _editedArrowId)
+                          : _editedBracketId != null
+                          ? _editor.highlighting(bracketId: _editedBracketId)
                           : _formulaTextId != null
                           ? _editor.highlighting(textId: _formulaTextId)
                           : editedBondId != null
@@ -1128,6 +1189,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ],
         if (editedBondId != null) _bondActions(editedBondId),
         if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
+        if (_editedBracketId case final bracketId?)
+          _bracketActions(bracketId),
         if (_formulaTextId case final textId?) _formulaActions(textId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
@@ -1283,7 +1346,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// items, Ungroup for a selection without a group, Add Number for
   /// structures that all have a number, Renumber for a selection whose
   /// numbers are in order, Add Formula for structures that all have a
-  /// formula caption, and Mirror for selections
+  /// formula caption, Add Brackets for a selection of texts at brackets
+  /// alone, and Mirror for selections
   /// without atoms or arrows, as texts stay readable. Pictures after Mirror
   /// align and distribute.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) {
@@ -1321,6 +1385,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           'Add Formula',
           _editor.canAddFormula ? _addFormula : null,
           tooltip: 'Formula and molar mass for the entire molecule',
+        ),
+        _action(
+          'Add Brackets',
+          _editor.canAddBrackets ? _addBrackets : null,
+          tooltip:
+              'Square brackets, which follow what they enclose; again for '
+              'round, then curly',
         ),
         _actionDivider,
         _action('Group', _editor.canGroupSelection ? _groupSelection : null),
@@ -1965,6 +2036,42 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: bounds.topLeft.y,
     );
   }
+
+  /// Below the bracket, laid out like the arrow's: a picture of each shape,
+  /// with the one it is marked and tooltips naming them, then the trash
+  /// can, which deletes the bracket and leaves what it encloses.
+  Widget _bracketActions(int bracketId) {
+    final bounds = _editor.bracketBoundsOf(bracketId);
+    final kind = _editor.document.brackets[bracketId]!.kind;
+    return _actionBar(
+      _toScreen(
+        Point2(
+          (bounds.topLeft.x + bounds.bottomRight.x) / 2,
+          bounds.bottomRight.y,
+        ),
+      ),
+      _popupGap(BracketLayout.bandWidth / 2),
+      [
+        for (final option in BracketKind.values)
+          _pictureAction(
+            BracketPicture(option),
+            bracketName(option),
+            () => _setBracketKind(bracketId, option),
+            selected: option == kind,
+          ),
+        _actionDivider,
+        _deleteAction(() => _deleteBracket(bracketId)),
+      ],
+      takesFocus: true,
+      top: bounds.topLeft.y,
+    );
+  }
+
+  static String bracketName(BracketKind kind) => switch (kind) {
+    BracketKind.round => 'Round brackets',
+    BracketKind.square => 'Square brackets',
+    BracketKind.curly => 'Curly brackets',
+  };
 
   /// Below the ring, so it doesn't hide it, laid out like the bond's, with
   /// the same pictures whatever the ring is, so they don't jump: the ring

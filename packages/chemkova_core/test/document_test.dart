@@ -46,4 +46,28 @@ void main() {
     expect(withArrow.isEmpty, isFalse);
     expect(() => Document().removeArrow(0), throwsArgumentError);
   });
+
+  test('keeps bracket ids apart from the others, and never reuses them', () {
+    final (withText, _) = Document().addText(text);
+    final (withBracket, id) = withText.addBracket(Bracket(texts: {0}));
+    expect(id, 0);
+    final (_, next) = withBracket.removeBracket(id).addBracket(Bracket());
+    expect(next, 1);
+    expect(
+      withBracket.replaceBracket(id, Bracket(kind: BracketKind.curly))
+          .brackets[id]!
+          .kind,
+      BracketKind.curly,
+    );
+    expect(() => Document().removeBracket(0), throwsArgumentError);
+  });
+
+  test('keeps a text at its bracket only until it moves elsewhere', () {
+    final atBracket = text.atBracket(3);
+    expect(atBracket.onBracket, 3);
+    expect(atBracket.movedTo(const Point2(1, 1)).onBracket, 3);
+    expect(atBracket.captioning(2).onBracket, isNull);
+    expect(atBracket.writtenOn(2).onBracket, isNull);
+    expect(text.writtenOn(2).atBracket(3).onArrow, isNull);
+  });
 }

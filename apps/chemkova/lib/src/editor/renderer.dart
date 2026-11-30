@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'atom_label.dart';
+import 'brackets.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -103,6 +104,7 @@ List<DrawOp> renderDocument(
     widthOf: widthOf,
   ),
   for (final arrow in document.arrows.values) ...arrowOps(arrow),
+  ...renderBrackets(document, widthOf),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
     if (id != editedTextId) renderText(id, text),
 ];

@@ -1,0 +1,330 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:math' as math;
+
+import 'package:chemkova_core/chemkova_core.dart';
+
+import 'acs_style.dart';
+import 'arrow_layout.dart';
+import 'attached_texts.dart';
+import 'coordinates.dart';
+import 'drawing.dart';
+import 'geometry.dart';
+import 'renderer.dart';
+
+/// ACS settings don't size brackets, so these follow ChemDraw's look.
+abstract final class BracketLayout {
+  /// From the box of what a bracket encloses, with labels, to the inner
+  /// end of its brackets.
+  static const gap = 0.25 * AcsStyle.bondLength;
+
+  /// How far brackets reach above and below what they enclose.
+  static const overhang = 0.25 * AcsStyle.bondLength;
+
+  /// How far each bracket reaches across: a square one's ends, a round
+  /// one's bulge and a curly one's ends and point.
+  static const depth = 0.25 * AcsStyle.bondLength;
+
+  /// From the right bracket to the texts at its corners.
+  static const textGap = 0.1 * AcsStyle.bondLength;
+
+  /// How far from a corner of the right bracket a text still attaches.
+  static const reach = AcsStyle.bondLength;
+
+  /// The band behind a bracket's lines for highlighting and grabbing it.
+  static const bandWidth = AcsStyle.lineWidth + 2 * HighlightLayout.padding;
+}
+
+typedef BracketItems = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
+
+/// What bracket [bracketId] encloses in [document]: the whole structures of
+/// its atoms, or only those atoms, and its texts and arrows still there,
+/// leaving out texts at its own corners.
+BracketItems bracketItems(Document document, int bracketId) {
+  final bracket = document.brackets[bracketId]!;
+  final molecule = document.molecule;
+  final atoms = <int>{};
+  for (final id in bracket.atoms) {
+    if (!molecule.atoms.containsKey(id) || atoms.contains(id)) continue;
+    if (bracket.wholeStructures) {
+      atoms.addAll(structureOf(molecule, id));
+    } else {
+      atoms.add(id);
+    }
+  }
+  return (
+    atoms: atoms,
+    texts: {
+      for (final id in bracket.texts)
+        if (document.texts[id] case final text?
+            when text.onBracket != bracketId)
+          id,
+    },
+    arrows: {
+      for (final id in bracket.arrows)
+        if (document.arrows.containsKey(id)) id,
+    },
+  );
+}
+
+/// The box on the page around what bracket [bracketId] encloses, with
+/// labels, or null when nothing of it is left.
+Box? bracketedBox(Document document, int bracketId, SpanWidth widthOf) {
+  final items = bracketItems(document, bracketId);
+  final boxes = [
+    if (items.atoms.isNotEmpty) structureBox(document.molecule, items.atoms),
+    for (final id in items.texts)
+      _boxOf(textBounds(renderText(id, document.texts[id]!), widthOf)),
+    for (final id in items.arrows) _boxOf(arrowBounds(document.arrows[id]!)),
+  ];
+  if (boxes.isEmpty) return null;
+  return boxes.reduce(
+    (a, b) => (
+      topLeft: Point2(
+        math.min(a.topLeft.x, b.topLeft.x),
+        math.min(a.topLeft.y, b.topLeft.y),
+      ),
+      bottomRight: Point2(
+        math.max(a.bottomRight.x, b.bottomRight.x),
+        math.max(a.bottomRight.y, b.bottomRight.y),
+      ),
+    ),
+  );
+}
+
+Box _boxOf((Point2, Point2) bounds) =>
+    (topLeft: bounds.$1, bottomRight: bounds.$2);
+
+/// The box on the page from the outside of bracket [bracketId]'s left
+/// bracket to the outside of its right one, or null when it encloses
+/// nothing.
+Box? bracketFrame(Document document, int bracketId, SpanWidth widthOf) {
+  final box = bracketedBox(document, bracketId, widthOf);
+  if (box == null) return null;
+  const across = BracketLayout.gap + BracketLayout.depth;
+  return (
+    topLeft: box.topLeft - const Point2(across, BracketLayout.overhang),
+    bottomRight: box.bottomRight + const Point2(across, BracketLayout.overhang),
+  );
+}
+
+/// The lines of a pair of brackets of [kind] whose outsides are [frame]'s
+/// left and right edges. Curves are drawn as short straight pieces, which
+/// round caps join smoothly, as for wavy bonds.
+List<LineOp> bracketOps(BracketKind kind, Box frame) {
+  final left = _leftBracket(kind, frame);
+  final mirror = frame.topLeft.x + frame.bottomRight.x;
+  return [
+    for (final points in [
+      left,
+      [for (final point in left) Point2(mirror - point.x, point.y)],
+    ])
+      for (var i = 0; i + 1 < points.length; i++)
+        if (points[i].distanceTo(points[i + 1]) > 1e-9)
+          LineOp(points[i], points[i + 1]),
+  ];
+}
+
+/// The left bracket as a line through points, from its top end down.
+List<Point2> _leftBracket(BracketKind kind, Box frame) {
+  final x = frame.topLeft.x;
+  final top = frame.topLeft.y;
+  final bottom = frame.bottomRight.y;
+  final height = bottom - top;
+  const depth = BracketLayout.depth;
+  switch (kind) {
+    case BracketKind.square:
+      return [
+        Point2(x + depth, top),
+        Point2(x, top),
+        Point2(x, bottom),
+        Point2(x + depth, bottom),
+      ];
+    case BracketKind.round:
+      // The arc of a circle through both ends and the middle of the bulge.
+      final half = height / 2;
+      final radius = (half * half + depth * depth) / (2 * depth);
+      final centre = Point2(x + radius, top + half);
+      final sweep = math.asin(half / radius);
+      const pieces = 24;
+      return [
+        for (var i = 0; i <= pieces; i++)
+          centre + unitAt(math.pi + sweep - 2 * sweep * i / pieces) * radius,
+      ];
+    case BracketKind.curly:
+      // Quarter circles curl the ends inwards and point the middle out,
+      // smaller for a short brace, so they fit its height.
+      final r = math.min(depth / 2, height / 4);
+      final spine = x + depth / 2;
+      final middle = top + height / 2;
+      const pieces = 8;
+      List<Point2> quarter(Point2 centre, double from, double to) => [
+        for (var i = 0; i <= pieces; i++)
+          centre + unitAt(from + (to - from) * i / pieces) * r,
+      ];
+      return [
+        ...quarter(Point2(spine + r, top + r), -math.pi / 2, -math.pi),
+        ...quarter(Point2(spine - r, middle - r), 0, math.pi / 2),
+        ...quarter(Point2(spine - r, middle + r), -math.pi / 2, 0),
+        ...quarter(Point2(spine + r, bottom - r), math.pi, math.pi / 2),
+      ];
+  }
+}
+
+/// The lines of every bracket in [document].
+List<LineOp> renderBrackets(Document document, SpanWidth widthOf) => [
+  for (final MapEntry(key: id, value: bracket) in document.brackets.entries)
+    if (bracketFrame(document, id, widthOf) case final frame?)
+      ...bracketOps(bracket.kind, frame),
+];
+
+/// Bands behind bracket [bracketId]'s lines, for highlighting it.
+List<BondHighlightOp> bracketHighlight(
+  Document document,
+  int bracketId,
+  SpanWidth widthOf,
+) => [
+  if (bracketFrame(document, bracketId, widthOf) case final frame?)
+    for (final line in bracketOps(document.brackets[bracketId]!.kind, frame))
+      BondHighlightOp(line.from, line.to, BracketLayout.bandWidth),
+];
+
+/// The bracket whose lines are under [pagePosition], or null. The one
+/// drawn last wins where brackets overlap.
+int? bracketUnder(Document document, Point2 pagePosition, SpanWidth widthOf) {
+  for (final MapEntry(key: id, value: bracket)
+      in document.brackets.entries.toList().reversed) {
+    final frame = bracketFrame(document, id, widthOf);
+    if (frame == null) continue;
+    for (final line in bracketOps(bracket.kind, frame)) {
+      if (distanceToSegment(pagePosition, line.from, line.to) <=
+          BracketLayout.bandWidth / 2) {
+        return id;
+      }
+    }
+  }
+  return null;
+}
+
+/// The bracket a text whose box has its middle at [centre] would stand at,
+/// or null: the one with a corner of its right bracket within
+/// [BracketLayout.reach] of the text's box, to the right of the bracket's
+/// middle. The nearest corner wins.
+int? bracketTarget(
+  Document document,
+  Point2 centre,
+  Point2 half,
+  SpanWidth widthOf,
+) {
+  int? nearest;
+  var nearestDistance = double.infinity;
+  for (final id in document.brackets.keys) {
+    final frame = bracketFrame(document, id, widthOf);
+    if (frame == null) continue;
+    final right = frame.bottomRight.x;
+    final middle = (frame.topLeft.x + right) / 2;
+    if (centre.x <= middle) continue;
+    final dx = math.max(0.0, (centre.x - right).abs() - half.x);
+    for (final y in [frame.topLeft.y, frame.bottomRight.y]) {
+      final dy = math.max(0.0, (centre.y - y).abs() - half.y);
+      final distance = math.sqrt(dx * dx + dy * dy);
+      if (distance <= BracketLayout.reach && distance < nearestDistance) {
+        nearest = id;
+        nearestDistance = distance;
+      }
+    }
+  }
+  return nearest;
+}
+
+/// [document] with every text at a bracket beside the top or bottom end of
+/// its right bracket, whichever it's nearer, [BracketLayout.textGap] from
+/// it and centred on that end's height, as a charge or the n of a
+/// repeating unit is written. Texts at one corner are stacked outwards,
+/// away from the bracket's middle.
+Document laidOutBracketTexts(Document document, SpanWidth widthOf) {
+  final byCorner = <(int, bool), List<int>>{};
+  final frames = <int, Box>{};
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    final bracketId = text.onBracket;
+    if (bracketId == null || !document.brackets.containsKey(bracketId)) {
+      continue;
+    }
+    final frame = frames[bracketId] ??= bracketFrame(
+      document,
+      bracketId,
+      widthOf,
+    )!;
+    final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+    final centreY = (topLeft.y + bottomRight.y) / 2;
+    final atTop = centreY < (frame.topLeft.y + frame.bottomRight.y) / 2;
+    (byCorner[(bracketId, atTop)] ??= []).add(id);
+  }
+  var result = document;
+  for (final MapEntry(key: (bracketId, atTop), value: ids)
+      in byCorner.entries) {
+    final frame = frames[bracketId]!;
+    double centreYOf(int id) {
+      final (topLeft, bottomRight) = textBounds(
+        renderText(id, document.texts[id]!),
+        widthOf,
+      );
+      return (topLeft.y + bottomRight.y) / 2;
+    }
+
+    // From the corner outwards: down from the top end, up from the bottom.
+    ids.sort((a, b) {
+      final order = centreYOf(a).compareTo(centreYOf(b));
+      return order != 0 ? (atTop ? -order : order) : a.compareTo(b);
+    });
+    var y = atTop ? frame.topLeft.y : frame.bottomRight.y;
+    for (final (i, id) in ids.indexed) {
+      final text = document.texts[id]!;
+      final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+      final height = bottomRight.y - topLeft.y;
+      final centreY = i == 0 ? y : y + (atTop ? -1 : 1) * height / 2;
+      final shift = Point2(
+        frame.bottomRight.x + BracketLayout.textGap - topLeft.x,
+        centreY - (topLeft.y + bottomRight.y) / 2,
+      );
+      y = centreY + (atTop ? -1 : 1) * height / 2;
+      if (shift.length < 1e-6) continue;
+      final position = modelToPage(text.position) + shift;
+      result = result.replaceText(id, text.movedTo(pageToModel(position)));
+    }
+  }
+  return result;
+}
+
+/// [document] without ids of deleted items in its brackets, so an atom
+/// that gets a deleted one's id isn't enclosed, and without brackets left
+/// enclosing nothing. The document itself when that's all of them.
+Document withLiveBrackets(Document document) {
+  var result = document;
+  for (final MapEntry(key: id, value: bracket) in document.brackets.entries) {
+    final items = bracketItems(document, id);
+    if (items.atoms.isEmpty && items.texts.isEmpty && items.arrows.isEmpty) {
+      result = result.removeBracket(id);
+      continue;
+    }
+    final atoms = {
+      for (final atomId in bracket.atoms)
+        if (document.molecule.atoms.containsKey(atomId)) atomId,
+    };
+    if (atoms.length == bracket.atoms.length &&
+        items.texts.length == bracket.texts.length &&
+        items.arrows.length == bracket.arrows.length) {
+      continue;
+    }
+    result = result.replaceBracket(
+      id,
+      bracket.copyWith(
+        atoms: atoms,
+        texts: items.texts,
+        arrows: items.arrows,
+      ),
+    );
+  }
+  return result;
+}

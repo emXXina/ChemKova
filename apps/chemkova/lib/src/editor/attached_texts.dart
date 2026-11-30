@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'arrow_layout.dart';
+import 'brackets.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -131,18 +132,20 @@ bool inOneRow(Box a, Box b) {
   return overlap >= smaller / 2;
 }
 
-/// [document] with arrows between the structures they join, its captions
-/// and texts on arrows in their places, and arrows long enough for their
-/// texts. The document itself when everything is in place already.
+/// [document] with arrows between the structures they join, its captions,
+/// texts on arrows and texts at brackets in their places, and arrows long
+/// enough for their texts. The document itself when everything is in place
+/// already.
 Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
   // Captions first, as arrows clear those their line crosses, and texts
   // go along with arrows the layout moves, so they keep their side.
+  // Brackets go around all of it, so their texts come last.
   final captioned = _laidOutCaptions(document, widthOf);
   final joined = withArrowTextsCarried(
     captioned,
     laidOutJoinedArrows(captioned, widthOf),
   );
-  return _laidOutArrowTexts(joined, widthOf);
+  return laidOutBracketTexts(_laidOutArrowTexts(joined, widthOf), widthOf);
 }
 
 /// [document] with every caption centred under its structure, stacked in
@@ -534,11 +537,12 @@ Document withArrowTextsCarried(Document from, Document to) {
   return result;
 }
 
-/// [document] with texts [textIds] attached where they are: written on the
-/// arrow they're beside or made captions of the structure they're under,
-/// whichever is nearer, or free where they're near neither or [attaches] is
-/// false. Definitions such as R¹ = Me stay free, as their fragments are
-/// placed after them, and the fragments get no captions.
+/// [document] with texts [textIds] attached where they are: at a corner of
+/// the bracket they're beside, or else written on the arrow they're beside
+/// or made captions of the structure they're under, whichever is nearer,
+/// or free where they're near none or [attaches] is false. Definitions
+/// such as R¹ = Me stay free, as their fragments are placed after them,
+/// and the fragments get no captions.
 Document withTextsAttachedWhereDropped(
   Document document,
   Iterable<int> textIds,
@@ -555,6 +559,17 @@ Document withTextsAttachedWhereDropped(
     if (text == null) continue;
     (int, double)? caption;
     (int, double)? arrow;
+    int? bracket;
+    if (attaches && !definitions.contains(id)) {
+      final (centre, half) = _boxOf(id, text, widthOf);
+      bracket = bracketTarget(result, centre, half, widthOf);
+    }
+    if (bracket != null) {
+      if (text.onBracket != bracket) {
+        result = result.replaceText(id, text.atBracket(bracket));
+      }
+      continue;
+    }
     if (attaches && !definitions.contains(id)) {
       caption = _captionTarget(
         result,
@@ -584,7 +599,11 @@ Document withTextsAttachedWhereDropped(
       if (text.onArrow == arrow.$1) continue;
       attached = text.writtenOn(arrow.$1);
     } else {
-      if (text.captionOf == null && text.onArrow == null) continue;
+      if (text.captionOf == null &&
+          text.onArrow == null &&
+          text.onBracket == null) {
+        continue;
+      }
       attached = text.captioning(null);
     }
     result = result.replaceText(id, attached);
@@ -595,12 +614,19 @@ Document withTextsAttachedWhereDropped(
 /// [document] after a change from [before], with captions whose atom is
 /// gone given another atom of their structure in [before], and deleted
 /// along with their structure when none of it is left, and texts on
-/// arrows deleted with their arrow. Texts naming an atom or arrow [before]
-/// didn't have either, as a damaged file might, are freed.
+/// arrows or at brackets deleted with them. Texts naming an atom, arrow or
+/// bracket [before] didn't have either, as a damaged file might, are freed.
 Document withLiveAttachedTexts(Document before, Document document) {
   var result = document;
   final molecule = document.molecule;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (text.onBracket case final bracketId?
+        when !document.brackets.containsKey(bracketId)) {
+      result = before.brackets.containsKey(bracketId)
+          ? result.removeText(id)
+          : result.replaceText(id, text.atBracket(null));
+      continue;
+    }
     if (text.onArrow case final arrowId?
         when !document.arrows.containsKey(arrowId)) {
       result = before.arrows.containsKey(arrowId)

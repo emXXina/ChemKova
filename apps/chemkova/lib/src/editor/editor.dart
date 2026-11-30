@@ -9,6 +9,7 @@ import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'atom_label.dart';
 import 'attached_texts.dart';
+import 'brackets.dart';
 import 'charge_layout.dart';
 import 'compound_numbers.dart';
 import 'coordinates.dart';
@@ -51,6 +52,7 @@ final class Editor {
   int? _hoveredBondId;
   int? _hoveredTextId;
   int? _hoveredArrowId;
+  int? _hoveredBracketId;
 
   /// The end of [_hoveredArrowId] under the pointer, which a drag stretches.
   ArrowEnd? _hoveredArrowEnd;
@@ -164,6 +166,7 @@ final class Editor {
         _hoveredChargeAtomId != null ||
         _hoveredBondId != null ||
         _hoveredRing != null ||
+        _hoveredBracketId != null ||
         (_hoveredArrowId != null && _hoveredArrowEnd == null);
   }
 
@@ -226,6 +229,7 @@ final class Editor {
     _hoveredBondId = null;
     _hoveredTextId = null;
     _hoveredArrowId = null;
+    _hoveredBracketId = null;
     _hoveredArrowEnd = null;
     _hoveredChargeAtomId = null;
     _hoveredRing = null;
@@ -240,7 +244,7 @@ final class Editor {
           before,
           withLiveAttachedTexts(
             before,
-            withArrowTextsCarried(before, _document),
+            withLiveBrackets(withArrowTextsCarried(before, _document)),
           ),
         ),
       ),
@@ -282,6 +286,7 @@ final class Editor {
     bondId: _hoveredBondId,
     textId: _hoveredTextId ?? _gesture?.draggedTextId,
     arrowId: _hoveredArrowId ?? _gesture?.draggedArrowId,
+    bracketId: _hoveredBracketId,
     chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
     ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
   );
@@ -294,6 +299,7 @@ final class Editor {
     int? bondId,
     int? textId,
     int? arrowId,
+    int? bracketId,
     int? chargeAtomId,
     List<int>? ring,
   }) {
@@ -351,6 +357,10 @@ final class Editor {
           modelToPage(arrow.head),
           arrowBandWidth(arrow),
         ),
+      if (bracketId != null && pending.brackets.containsKey(bracketId)) ...[
+        ...bracketHighlight(pending, bracketId, spanWidth),
+        ..._bracketContent(pending, bracketId),
+      ],
       for (final op in ops)
         if (op is ChargeOp && op.atomId == chargeAtomId) ChargeHighlightOp(op),
       ...ops,
@@ -569,6 +579,30 @@ final class Editor {
           bondHighlight(molecule, id, widthOf: spanWidth),
       for (final id in atoms)
         if (!highlighted.contains(id)) atomHighlight(molecule, id),
+    ];
+  }
+
+  /// Highlights on what bracket [bracketId] encloses whenever it's
+  /// highlighted itself, hovered or with its popup open, as for
+  /// definitions, so it's clear what it belongs to and what its popup acts
+  /// on.
+  List<DrawOp> _bracketContent(Document document, int bracketId) {
+    final items = bracketItems(document, bracketId);
+    final molecule = document.molecule;
+    return [
+      for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+        if (items.atoms.contains(bond.begin) && items.atoms.contains(bond.end))
+          bondHighlight(molecule, id, widthOf: spanWidth),
+      for (final id in items.atoms) atomHighlight(molecule, id),
+      for (final id in items.texts)
+        TextHighlightOp(renderText(id, document.texts[id]!)),
+      for (final id in items.arrows)
+        if (document.arrows[id] case final arrow?)
+          BondHighlightOp(
+            modelToPage(arrow.tail),
+            modelToPage(arrow.head),
+            arrowBandWidth(arrow),
+          ),
     ];
   }
 
@@ -864,6 +898,109 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// The bracket whose lines are at a point on the page, or null.
+  int? bracketAt(Point2 pagePosition) =>
+      bracketUnder(_document, pagePosition, spanWidth);
+
+  /// The bracket under the current press, until the press turns into a
+  /// drag, which moves what it encloses.
+  int? get pressedBracketId {
+    final gesture = _gesture;
+    return gesture == null || gesture.isDragging ? null : gesture.bracketId;
+  }
+
+  /// The box around bracket [bracketId] on the page, for placing its popup.
+  PageBox bracketBoundsOf(int bracketId) =>
+      bracketFrame(_document, bracketId, spanWidth)!;
+
+  /// Whether Add Brackets would add brackets: there's a selection with
+  /// something to enclose besides texts at brackets.
+  bool get canAddBrackets {
+    if (_gesture != null) return false;
+    final parts = _bracketableParts;
+    return parts.atoms.isNotEmpty ||
+        parts.texts.isNotEmpty ||
+        parts.arrows.isNotEmpty;
+  }
+
+  /// The selection without texts at brackets, which stand outside them.
+  _Parts get _bracketableParts {
+    final selected = _selectedParts;
+    return (
+      atoms: selected.atoms,
+      texts: {
+        for (final id in selected.texts)
+          if (_document.texts[id]!.onBracket == null) id,
+      },
+      arrows: selected.arrows,
+    );
+  }
+
+  /// Puts square brackets around the selection, in one undo step: around
+  /// the whole structures of its atoms when each is selected whole, so
+  /// atoms drawn onto them later are enclosed too, or else around just the
+  /// selected atoms, such as a polymer's repeating unit. When brackets
+  /// around just that are there already, it turns them into the next
+  /// shape instead, square to round to curly and back, so clicking again
+  /// adds no second pair. The selection stays. Returns whether it changed
+  /// anything.
+  bool addBrackets() {
+    if (!canAddBrackets) return false;
+    final parts = _bracketableParts;
+    final before = _document;
+    final (document, id) = _document.addBracket(
+      Bracket(
+        atoms: parts.atoms,
+        texts: parts.texts,
+        arrows: parts.arrows,
+        wholeStructures:
+            _wholeStructures(_molecule, parts.atoms).length ==
+            parts.atoms.length,
+      ),
+    );
+    final enclosed = bracketItems(document, id);
+    for (final MapEntry(key: existingId, value: bracket)
+        in _document.brackets.entries) {
+      final items = bracketItems(_document, existingId);
+      if (_sameSet(items.atoms, enclosed.atoms) &&
+          _sameSet(items.texts, enclosed.texts) &&
+          _sameSet(items.arrows, enclosed.arrows)) {
+        setBracketKind(existingId, _nextBracketKind[bracket.kind]!);
+        return true;
+      }
+    }
+    _document = document;
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  static const _nextBracketKind = {
+    BracketKind.square: BracketKind.round,
+    BracketKind.round: BracketKind.curly,
+    BracketKind.curly: BracketKind.square,
+  };
+
+  void setBracketKind(int bracketId, BracketKind kind) {
+    final bracket = _document.brackets[bracketId];
+    if (bracket == null || bracket.kind == kind) return;
+    final before = _document;
+    _document = _document.replaceBracket(
+      bracketId,
+      bracket.copyWith(kind: kind),
+    );
+    _recordChangeFrom(before);
+  }
+
+  /// Deletes bracket [bracketId] with the texts at its corners, leaving
+  /// what it enclosed.
+  void deleteBracket(int bracketId) {
+    if (!_document.brackets.containsKey(bracketId)) return;
+    final before = _document;
+    _document = _document.removeBracket(bracketId);
+    _clearHover();
+    _recordChangeFrom(before);
+  }
+
   /// Includes problems caused by the bond being drawn, matching [drawing].
   List<AtomWarning> get warnings => _warningsOf(_pendingDocument());
 
@@ -991,6 +1128,7 @@ final class Editor {
     int? bondId;
     int? textId;
     int? arrowId;
+    int? bracketId;
     ArrowEnd? arrowEnd;
     int? chargeAtomId;
     _hoverPosition = pagePosition;
@@ -1002,6 +1140,7 @@ final class Editor {
       bondId = item.bondId;
       textId = item.textId;
       arrowId = item.arrowId;
+      bracketId = item.bracketId;
       arrowEnd = item.arrowEnd;
       chargeAtomId = item.chargeAtomId;
       part = _selectionPartAt(pagePosition, item);
@@ -1010,6 +1149,7 @@ final class Editor {
         bondId = null;
         textId = null;
         arrowId = null;
+        bracketId = null;
         arrowEnd = null;
         chargeAtomId = null;
       } else if ((part == SelectionPart.none || _lightSelection) &&
@@ -1023,6 +1163,7 @@ final class Editor {
         bondId == _hoveredBondId &&
         textId == _hoveredTextId &&
         arrowId == _hoveredArrowId &&
+        bracketId == _hoveredBracketId &&
         arrowEnd == _hoveredArrowEnd &&
         chargeAtomId == _hoveredChargeAtomId &&
         part == _hoveredSelectionPart &&
@@ -1034,6 +1175,7 @@ final class Editor {
     _hoveredBondId = bondId;
     _hoveredTextId = textId;
     _hoveredArrowId = arrowId;
+    _hoveredBracketId = bracketId;
     _hoveredArrowEnd = arrowEnd;
     _hoveredChargeAtomId = chargeAtomId;
     _hoveredRing = ring;
@@ -1078,7 +1220,7 @@ final class Editor {
   /// under the pointer wins over its atom, but the room around it, which
   /// makes the small sign easy to grab, only counts where there's no atom.
   /// Texts win over bonds, which they may be written across, and so do
-  /// arrows.
+  /// arrows and brackets.
   _Item _itemAt(Point2 pagePosition) {
     if (_chargeAt(pagePosition, HighlightLayout.padding) case final id?) {
       return _Item(chargeAtomId: id);
@@ -1088,6 +1230,9 @@ final class Editor {
     if (textAt(pagePosition) case final id?) return _Item(textId: id);
     if (_arrowAt(pagePosition) case (:final id, :final end)?) {
       return _Item(arrowId: id, arrowEnd: end);
+    }
+    if (bracketUnder(_document, pagePosition, spanWidth) case final id?) {
+      return _Item(bracketId: id);
     }
     if (_chargeAt(pagePosition, _chargeGrabMargin) case final id?) {
       return _Item(chargeAtomId: id);
@@ -1154,6 +1299,8 @@ final class Editor {
       deleteText(textId);
     } else if (item.arrowId case final arrowId?) {
       deleteArrow(arrowId);
+    } else if (item.bracketId case final bracketId?) {
+      deleteBracket(bracketId);
     } else if (item.bondId case final bondId?) {
       deleteBond(bondId);
     } else {
@@ -1174,6 +1321,10 @@ final class Editor {
     }
     if (_hoveredArrowId case final arrowId?) {
       deleteArrow(arrowId);
+      return true;
+    }
+    if (_hoveredBracketId case final bracketId?) {
+      deleteBracket(bracketId);
       return true;
     }
     if (_hoveredChargeAtomId case final atomId?) {
@@ -1916,6 +2067,7 @@ final class Editor {
       textId: textId,
       arrowId: arrowId,
       arrowEnd: item.arrowEnd,
+      bracketId: item.bracketId,
       clearedSelection: clearedSelection,
       extending: extending,
       dragMoves: extending
@@ -1961,12 +2113,13 @@ final class Editor {
   }
 
   /// What a drag from [item] moves as one: the whole structure of a bond
-  /// or of the ring whose inside is at [position], with every group it's
-  /// in, or a text or an arrow's body with its group, and a definition's
-  /// text with its fragments, even without any, so it lines up with the
-  /// other definitions. Null for a text or arrow moving alone, and for
-  /// everything else. With Shift, a drag from a bond does nothing, and
-  /// one from inside a ring selects, as from empty space.
+  /// or of the ring whose inside is at [position], or what a bracket
+  /// encloses, with every group it's in, or a text or an arrow's body
+  /// with its group, and a definition's text with its fragments, even
+  /// without any, so it lines up with the other definitions. Null for a
+  /// text or arrow moving alone, and for everything else. With Shift, a
+  /// drag from a bond does nothing, and one from inside a ring selects, as
+  /// from empty space.
   _Parts? _dragMovesFrom(_Item item, Point2 position) {
     final atomId = switch (item) {
       _Item(:final bondId?) => _molecule.bonds[bondId]!.begin,
@@ -1979,6 +2132,9 @@ final class Editor {
         texts: const {},
         arrows: const {},
       ));
+    }
+    if (item.bracketId case final bracketId?) {
+      return _withGroups(_document, bracketItems(_document, bracketId));
     }
     final fragments = switch (item.textId) {
       final textId? => _fragmentsOfDefinition(textId),
@@ -2076,7 +2232,8 @@ final class Editor {
     if (gesture.kind != _PressKind.item ||
         gesture.pressesNothing ||
         gesture.textId != null ||
-        gesture.arrowId != null) {
+        gesture.arrowId != null ||
+        gesture.bracketId != null) {
       gesture.current = position;
       return;
     }
@@ -2156,6 +2313,9 @@ final class Editor {
       }
       return;
     }
+    // A bracket's popup opens on a click, and a drag from it moves what it
+    // encloses, as the selection.
+    if (gesture.bracketId != null) return;
     if (gesture.textId != null || gesture.arrowId != null) {
       if (current != null) {
         _document = gesture.textId != null
@@ -2688,6 +2848,7 @@ final class Editor {
           _hoveredChargeAtomId != null ||
           _hoveredTextId != null ||
           _hoveredArrowId != null ||
+          _hoveredBracketId != null ||
           _hoveredRing != null);
 
   /// Clears a light selection, for a key that acts on what's under the
@@ -3033,7 +3194,8 @@ final class Editor {
   /// their order, so the copy's crossings keep which bond is in front.
   /// Captions copied with part of their structure stay its captions, texts
   /// on arrows copied with their arrow stay on it, and the others are free.
-  /// Arrows join the structures copied with them.
+  /// Arrows join the structures copied with them, and brackets come along
+  /// when all they enclose does, with the texts at their corners.
   Document? get selectedPart {
     final parts = _selectedParts;
     if (_isEmpty(parts)) return null;
@@ -3045,9 +3207,23 @@ final class Editor {
       return left.isEmpty ? null : left.reduce(math.min);
     }
 
+    final brackets = {
+      for (final MapEntry(key: id, value: bracket)
+          in _document.brackets.entries)
+        if (_encloses(parts, bracketItems(_document, id)))
+          id: bracket.copyWith(
+            atoms: bracket.atoms.where(ids.contains).toSet(),
+            texts: bracket.texts.where(parts.texts.contains).toSet(),
+            arrows: bracket.arrows.where(parts.arrows.contains).toSet(),
+          ),
+    };
+
     TextItem copied(TextItem text) {
       if (text.onArrow case final arrowId?) {
         return parts.arrows.contains(arrowId) ? text : text.writtenOn(null);
+      }
+      if (text.onBracket case final bracketId?) {
+        return brackets.containsKey(bracketId) ? text : text.atBracket(null);
       }
       final atomId = text.captionOf;
       if (atomId == null || ids.contains(atomId)) return text;
@@ -3079,9 +3255,19 @@ final class Editor {
               arrows: group.arrows.where(parts.arrows.contains).toSet(),
             ),
         ],
+        brackets: brackets,
       ),
     );
   }
+
+  /// Whether [parts] holds all of [items], which hold something.
+  static bool _encloses(_Parts parts, _Parts items) =>
+      (items.atoms.isNotEmpty ||
+          items.texts.isNotEmpty ||
+          items.arrows.isNotEmpty) &&
+      parts.atoms.containsAll(items.atoms) &&
+      parts.texts.containsAll(items.texts) &&
+      parts.arrows.containsAll(items.arrows);
 
   static _Parts _allOf(Document document) => (
     atoms: document.molecule.atoms.keys.toSet(),
@@ -3160,6 +3346,7 @@ final class Editor {
       (document, newId) = document.addText(switch (text) {
         TextItem(onArrow: final arrowId?) => moved.writtenOn(arrowIds[arrowId]),
         TextItem(captionOf: final atomId?) => moved.captioning(ids[atomId]),
+        TextItem(onBracket: _?) => moved.atBracket(null),
         _ => moved,
       });
       textIds[id] = newId;
@@ -3167,6 +3354,27 @@ final class Editor {
     Set<int> mapped(Set<int> old, Map<int, int> newIds) => {
       for (final id in old) ?newIds[id],
     };
+    final bracketIds = <int, int>{};
+    for (final MapEntry(key: id, value: bracket) in part.brackets.entries) {
+      final int newId;
+      (document, newId) = document.addBracket(
+        bracket.copyWith(
+          atoms: mapped(bracket.atoms, ids),
+          texts: mapped(bracket.texts, textIds),
+          arrows: mapped(bracket.arrows, arrowIds),
+        ),
+      );
+      bracketIds[id] = newId;
+    }
+    for (final MapEntry(key: id, value: text) in part.texts.entries) {
+      if (bracketIds[text.onBracket] case final bracketId?) {
+        final newId = textIds[id]!;
+        document = document.replaceText(
+          newId,
+          document.texts[newId]!.atBracket(bracketId),
+        );
+      }
+    }
     _document = document.withGroups([
       ...document.groups,
       for (final group in part.groups)
@@ -3230,8 +3438,8 @@ final class Editor {
     return true;
   }
 
-  /// The box around the selection on the page, with the atoms' labels, or
-  /// null when nothing is selected.
+  /// The box around the selection on the page, with the atoms' labels and
+  /// the brackets around what it holds, or null when nothing is selected.
   ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
       _boundsOf(_document, _selectedParts);
 
@@ -3269,6 +3477,11 @@ final class Editor {
     }
     for (final id in parts.arrows) {
       include(arrowBounds(document.arrows[id]!));
+    }
+    for (final id in document.brackets.keys) {
+      if (!_encloses(parts, bracketItems(document, id))) continue;
+      final frame = bracketFrame(document, id, spanWidth)!;
+      include((frame.topLeft, frame.bottomRight));
     }
     const padding = HighlightLayout.padding;
     return (
@@ -4063,15 +4276,31 @@ final class Editor {
 
   /// The items the selection has a share in, each with what moves with it
   /// as one: a structure, partly selected or not, a free text or an arrow,
-  /// a group with all it holds, and a definition with its fragments.
-  /// Captions, texts on arrows and arrows joining two structures are left
-  /// out, as they're laid out from what they belong to and follow it.
+  /// a group with all it holds, a definition with its fragments, and
+  /// brackets with all they enclose when the selection reaches beyond
+  /// them; a selection within one pair of brackets lines up what's inside.
+  /// Captions, texts on arrows, texts at brackets and arrows joining two
+  /// structures are left out, as they're laid out from what they belong to
+  /// and follow it.
   List<_Parts> _selectionItems() {
     if (!hasSelection) return const [];
     final document = _document;
     final molecule = document.molecule;
     final definitions = readLegend(document, spanWidth).definitions;
     final selected = _selectedParts;
+    final bracketed = [
+      for (final id in document.brackets.keys)
+        if (bracketItems(document, id) case final items)
+          (
+            id,
+            (
+              atoms: _wholeStructures(molecule, items.atoms),
+              texts: items.texts,
+              arrows: items.arrows,
+            ),
+          ),
+    ];
+    final asOne = <int>{};
     var parts = (
       atoms: _wholeStructures(molecule, selected.atoms),
       texts: selected.texts,
@@ -4081,6 +4310,18 @@ final class Editor {
       final grouped = _withGroups(document, parts);
       final atoms = {...grouped.atoms};
       final texts = {...grouped.texts};
+      final arrows = {...grouped.arrows};
+      for (final (id, enclosed) in bracketed) {
+        if (asOne.contains(id) ||
+            !_overlap(enclosed, grouped) ||
+            _within(grouped, enclosed)) {
+          continue;
+        }
+        asOne.add(id);
+        atoms.addAll(enclosed.atoms);
+        texts.addAll(enclosed.texts);
+        arrows.addAll(enclosed.arrows);
+      }
       for (final definition in definitions) {
         final fragments = {
           for (final option in definition.options)
@@ -4095,8 +4336,8 @@ final class Editor {
       final grown =
           atoms.length > parts.atoms.length ||
           texts.length > parts.texts.length ||
-          grouped.arrows.length > parts.arrows.length;
-      parts = (atoms: atoms, texts: texts, arrows: grouped.arrows);
+          arrows.length > parts.arrows.length;
+      parts = (atoms: atoms, texts: texts, arrows: arrows);
       if (!grown) break;
     }
 
@@ -4125,7 +4366,9 @@ final class Editor {
     final texts = {
       for (final id in parts.texts)
         if (document.texts[id] case final text?
-            when text.captionOf == null && text.onArrow == null)
+            when text.captionOf == null &&
+                text.onArrow == null &&
+                text.onBracket == null)
           id,
     };
     final arrows = {
@@ -4166,6 +4409,19 @@ final class Editor {
       ]);
     }
 
+    final unitsOf = <int, List<Object>>{};
+    for (final (id, enclosed) in bracketed) {
+      if (!asOne.contains(id)) continue;
+      joinAll(
+        unitsOf[id] = [
+          for (final atom in enclosed.atoms)
+            if (structureOf[atom] case final key?) ('structure', key),
+          for (final text in enclosed.texts) ('text', text),
+          for (final arrow in enclosed.arrows) ('arrow', arrow),
+        ],
+      );
+    }
+
     final items = <Object, _Parts>{};
     _Parts itemOf(Object unit) =>
         items[find(unit)] ??= (atoms: {}, texts: {}, arrows: {});
@@ -4178,8 +4434,20 @@ final class Editor {
     for (final id in arrows) {
       itemOf(('arrow', id)).arrows.add(id);
     }
+    // Texts at brackets aren't items, but count in their box.
+    for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      final units = unitsOf[text.onBracket]?.where(owner.containsKey);
+      if (units == null || units.isEmpty) continue;
+      itemOf(units.first).texts.add(id);
+    }
     return items.values.toList();
   }
+
+  /// Whether all of [parts] lies within [enclosed].
+  static bool _within(_Parts parts, _Parts enclosed) =>
+      enclosed.atoms.containsAll(parts.atoms) &&
+      enclosed.texts.containsAll(parts.texts) &&
+      enclosed.arrows.containsAll(parts.arrows);
 
   /// Whether Align in the selection's popup applies: the selection has a
   /// share in two items or more, as [_selectionItems] counts them.
@@ -4615,6 +4883,7 @@ final class _Item {
     this.textId,
     this.arrowId,
     this.arrowEnd,
+    this.bracketId,
     this.chargeAtomId,
   });
 
@@ -4623,6 +4892,7 @@ final class _Item {
   final int? textId;
   final int? arrowId;
   final ArrowEnd? arrowEnd;
+  final int? bracketId;
   final int? chargeAtomId;
 
   bool get isNothing =>
@@ -4630,6 +4900,7 @@ final class _Item {
       bondId == null &&
       textId == null &&
       arrowId == null &&
+      bracketId == null &&
       chargeAtomId == null;
 }
 
@@ -4652,6 +4923,7 @@ final class _Gesture {
     this.textId,
     this.arrowId,
     this.arrowEnd,
+    this.bracketId,
     this.chargeAtomId,
     this.kind = _PressKind.item,
     this.clearedSelection = false,
@@ -4672,6 +4944,9 @@ final class _Gesture {
   /// The end of [arrowId] pressed, which a drag stretches, or null for its
   /// body, which a drag moves.
   final ArrowEnd? arrowEnd;
+
+  /// The bracket pressed, whose popup a click opens.
+  final int? bracketId;
   final _PressKind kind;
 
   /// Whether the press cleared a selection, so a click does nothing else.
@@ -4717,6 +4992,7 @@ final class _Gesture {
       bondId == null &&
       textId == null &&
       arrowId == null &&
+      bracketId == null &&
       chargeAtomId == null;
 
   /// What was pressed, as the selection toggles it.
@@ -4725,6 +5001,7 @@ final class _Gesture {
     bondId: bondId,
     textId: textId,
     arrowId: arrowId,
+    bracketId: bracketId,
     chargeAtomId: chargeAtomId,
   );
 

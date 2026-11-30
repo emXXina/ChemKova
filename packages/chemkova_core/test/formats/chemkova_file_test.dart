@@ -162,6 +162,45 @@ void main() {
     );
   });
 
+  test('round-trips brackets, leaving them out when there are none', () {
+    final document = Document(
+      texts: {
+        3: TextItem(
+          const [TextRun('n')],
+          position: const Point2(1, -1),
+          onBracket: 5,
+        ),
+      },
+      brackets: {
+        5: Bracket(atoms: {4, 1}, arrows: {2}),
+        6: Bracket(
+          kind: BracketKind.round,
+          atoms: {7},
+          wholeStructures: false,
+        ),
+      },
+    );
+
+    final read = readChemKovaFile(writeChemKovaFile(document));
+
+    expect(read.brackets.keys, [5, 6]);
+    expect(read.brackets[5]!.kind, BracketKind.square);
+    expect(read.brackets[5]!.atoms, {1, 4});
+    expect(read.brackets[5]!.texts, isEmpty);
+    expect(read.brackets[5]!.arrows, {2});
+    expect(read.brackets[5]!.wholeStructures, isTrue);
+    expect(read.brackets[6]!.kind, BracketKind.round);
+    expect(read.brackets[6]!.wholeStructures, isFalse);
+    expect(read.texts[3]!.onBracket, 5);
+    expect(read.addBracket(Bracket()).$2, 7);
+    expect(
+      (jsonDecode(writeChemKovaFile(Document())) as Map).containsKey(
+        'brackets',
+      ),
+      isFalse,
+    );
+  });
+
   test('round-trips what a text belongs to', () {
     final document = Document(
       texts: {

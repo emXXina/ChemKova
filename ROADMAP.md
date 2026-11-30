@@ -8,7 +8,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 ## Next
 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Nearly all alignment in the examples comes from what belongs to what: captions to their molecule, reagents and conditions to their arrow, arrows to the molecules beside them, captions in a row to each other and intermediates to their cycle. So ChemKova lays these out itself once it knows what belongs together, and commands handle what's left. Smart guides while dragging were tried and dropped: lining up each text by hand until it caught the right one of many nearby lines was fiddly, and it redid by hand what the drawing could know. A molecule aligns by its box with labels, without its captions. In order:
-  - [ ] Brackets and braces around a selection, such as resonance structures (Mechanismus3), using the same item boxes
   - [ ] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion)
   - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows with their attached text. Intermediates in a cycle can take Roman numerals (I, II, III), and Renumber counts round a cycle from the top
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings. Telling compounds apart for compound numbers (`sameStructure`) only takes six-membered rings of alternating bonds as aromatic, so naphthalene drawn in two Kekulé forms counts as two compounds until rings are perceived
@@ -32,6 +31,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ### Interface
 
+- [ ] Rework the selection's popup, which has grown long with Add Number, Renumber, Add Formula, Add Brackets, Group, Ungroup, Mirror and the align and distribute pictures, and wraps onto more rows in small windows
 - [ ] A way to add to the selection and take out of it on touch screens, the touch counterpart of Shift+click and Shift+drag with a keyboard
 - [ ] Restructure the Templates panel along the top or bottom of the window, so opening or closing a section moves the others around less
 
@@ -124,7 +124,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts; Bold, Subscript and Superscript in the text's popup fix them.
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
-- Molfile and SMILES exports leave texts and arrows out.
+- Molfile and SMILES exports leave texts, arrows and brackets out. Molfiles could hold a polymer's repeating unit as an SRU Sgroup with its bracket and n, which isn't written yet.
 - Texts beside an upright arrow keep their lines centred, where ChemDraw lines them up against the arrow.
 - An arrow joining two structures too close for its texts reaches into them, as the layout doesn't push structures apart.
 - Formula captions have no molar mass for structures with isotopes, as the table holds only standard atomic weights, and write labels that aren't elements or known groups, such as R, as they are, after the elements.
@@ -143,6 +143,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] Brackets: Add Brackets in the selection's popup puts square brackets around it, such as resonance structures (Mechanismus3), a complex ion or a polymer's repeating unit, which follow what they enclose as it moves and changes, worked out from its boxes like Align's. Its popup makes them round, square or curly, shown as pictures, or deletes them, and dragging them moves what they enclose. Clicking Add Brackets again turns them round, then curly, then square, instead of adding another pair. Hovering them or opening their popup highlights what they enclose, as for definitions. Align and Distribute line up what they enclose as one item, by the brackets' box, when the selection reaches beyond them, and the items inside when it lies within them. Text typed or dropped at the top or bottom right corner, such as a charge or n, stands there. `.chemkova` files went to version 6
 - [x] Add Number in the selection's popup adds a bold compound number under each selected structure without one: the number of the same compound elsewhere in the drawing (compared as SMILES would read it, with stereo, groups written out and benzene rings in either Kekulé form), or the next after the highest. Renumber numbers the selected compounds again in reading order, row by row from the top and left to right, starting from their lowest number, so numbers that count on across a thesis keep their start, and closing gaps; all other numbers, and numbers such as 3a, stay as they are, and a selected compound drawn elsewhere with a number takes that one. A number typed over stays bold
 - [x] Align and Distribute: pictures in the selection's popup, like the bond popup's, lines up items by their boxes (left, centre, right, top, middle, bottom) or spaces them evenly across or down, each one undo step, with groups and definitions with their fragments as one item and captions and joined arrows following
 - [x] Dragging an R-group definition's text moves its fragments with it, as captions move with their structure, without snapping or merging them onto atoms they pass; a fragment dragged by itself still moves alone, and Shift moves the text alone. Fragments dragged near a definition snap into place after its text or its other fragments, and definitions snap into line with one another, left edges and lines, or stacked half a bond length apart as Add Definition stacks them

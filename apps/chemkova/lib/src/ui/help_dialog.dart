@@ -178,14 +178,14 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Add Number, Renumber, Add Formula, Group, Ungroup, '
-            'Mirror, aligning, '
-            'distributing and the trash can.',
+        'Copy, Cut, Add Number, Renumber, Add Formula, Add Brackets, Group, '
+            'Ungroup, Mirror, aligning, distributing and the trash can.',
       ),
       (
         'Align pictures in its popup',
         'Line up what it touches by left edges, centres, right edges, tops, '
-            'middles or bottoms. A group, or a definition with its fragments, '
+            'middles or bottoms. A group, a definition with its fragments, or '
+            'brackets with what they enclose when it reaches beyond them, '
             'counts as one.',
       ),
       (
@@ -274,6 +274,28 @@ const List<HelpSection> helpSections = [
             'moved near level with the other lines up with it.',
       ),
       ('Shift while dropping an arrow', 'Joins nothing.'),
+    ],
+  ),
+  (
+    title: 'Brackets',
+    entries: [
+      (
+        'Add Brackets in the selection\'s popup',
+        'Puts square brackets around it, which follow what they enclose as '
+            'it moves and changes; clicking again makes them round, then '
+            'curly, then square again.',
+      ),
+      (
+        'Click, right-click or hold a bracket',
+        'Opens its popup, to make the brackets round, square or curly, or '
+            'delete them, leaving what they enclose.',
+      ),
+      ('Drag a bracket', 'Moves what it encloses.'),
+      (
+        'Type or drop text beside a bracket\'s top or bottom right corner',
+        'Puts it there, such as a charge or the n of a repeating unit; '
+            'with Shift it stays free.',
+      ),
     ],
   ),
   (

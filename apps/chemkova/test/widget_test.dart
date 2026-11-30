@@ -29,6 +29,7 @@ import 'package:chemkova_core/chemkova_core.dart'
         Bond,
         BondOrder,
         BondStereo,
+        BracketKind,
         ChemicalElement,
         Document,
         Molecule,
@@ -2894,6 +2895,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(editor.document.texts, isEmpty);
       expect(editor.molecule.atoms, isEmpty);
+    });
+  });
+
+  group('brackets', () {
+    Editor editorOf(WidgetTester tester) =>
+        tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+    testWidgets('Add Brackets puts them around the selection, and a click '
+        'on them offers their shapes', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      await tester.tap(find.text('Add Brackets'));
+      await tester.pumpAndSettle();
+      final editor = editorOf(tester);
+      final id = editor.document.brackets.keys.single;
+
+      // A click on the selection only clears it, so Esc clears it first.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(editor.hasSelection, isFalse);
+      final frame = editor.bracketBoundsOf(id);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final left = editor.view.toScreen(
+        Point2(frame.topLeft.x, (frame.topLeft.y + frame.bottomRight.y) / 2),
+      );
+      await click(tester, origin + Offset(left.x, left.y));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Curly brackets'));
+      await tester.pumpAndSettle();
+
+      expect(editor.document.brackets[id]!.kind, BracketKind.curly);
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(find.byTooltip('Curly brackets'), findsNothing);
     });
   });
 

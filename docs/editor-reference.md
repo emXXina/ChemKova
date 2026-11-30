@@ -343,7 +343,8 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 For what belongs nowhere, such as a legend or a column of starting materials; what belongs together is laid out by itself (see "Captions and texts on arrows" and "Arrows between structures").
 
 - **In the selection's popup**, between Mirror and the trash can (`DrawingCanvasState._arrangeActions`), laid out like the bond and ring popups: pictures of what each does (`_ArrangeIconPainter`), with tooltips naming them, in groups set apart by thin lines: grey bars of different lengths lined up against a black line on the left, through the middle or on the right, then the same standing up against the top, the middle or the bottom, then for Distribute, across and down, a grey block between two black lines, the outermost items that stay, with small double arrows showing the gaps made equal; three blocks alone were tried and dropped, as they didn't say what happens. It's always there, dimmed where it doesn't apply as the ring popup dims its pictures, so the popup keeps its shape, and the popup stays after a choice, so a horizontal and a vertical one can follow each other. Each choice is one undo step, and the selection stays. Tried and dropped: a menu from an Align button, which covered the items it moved, and a second row of text buttons after "Align" and "Distribute" headings, which looked like buttons, greyed out or not.
-- **Items** (`Editor._selectionItems`): each structure the selection has a share in, whole even when partly selected, each free text and each arrow, with a group as one item and a definition with its fragments as one item (see "Placeholders"). Captions, texts on arrows and arrows joining two structures aren't items, as they're laid out from what they belong to and follow it.
+- **Items** (`Editor._selectionItems`): each structure the selection has a share in, whole even when partly selected, each free text and each arrow, with a group as one item and a definition with its fragments as one item (see "Placeholders"). Captions, texts on arrows, texts at brackets and arrows joining two structures aren't items, as they're laid out from what they belong to and follow it.
+- **Brackets:** when the selection reaches beyond a pair of brackets, all they enclose is one item, even when only part of it is selected, lined up by the brackets' box with the texts at their corners, so a bracketed set of resonance structures lines up with what's beside it and isn't pulled apart. A selection within one pair of brackets lines up the items inside, and the brackets follow, as tidying what's inside is what's wanted there. Unlike groups, which exist to move as one, brackets only enclose, so they're one item only from outside.
 - **Boxes:** an item lines up by its box, a structure's with its labels but without its captions, as `_boundsOf` gives it.
 - **Align** (`Editor.alignSelection`, `ItemAlignment`) moves each item onto an edge or the middle of the box around them all, so Left takes them to the leftmost. It's greyed out for fewer than two items (`Editor.canAlignSelection`).
 - **Distribute** (`Editor.distributeSelection`) puts the items in order by their middles, keeps the first and last where they are and moves the others so the gaps between their boxes are equal. Both are greyed out for fewer than three items (`Editor.canDistributeSelection`).
@@ -351,7 +352,7 @@ For what belongs nowhere, such as a legend or a column of starting materials; wh
 
 ### Copy, cut, paste and delete
 
-- The selection's popup below it holds Copy and Cut, a divider, Add Number and Renumber (see "Compound numbers") and Add Formula (see "Formula captions"), a divider, Group and Ungroup (see "Groups of items"), a divider, Mirror (see "Reflecting"), a divider, the align and distribute pictures in three groups set apart by dividers (see "Aligning and distributing"), a divider and the trash can. They go from the clipboard to what's drawn, what belongs together and where things sit, so the text buttons come first and the pictures together after them. It keeps clear of the rotation handle as well as the selection, so going above the selection when there's no room below doesn't hide the handle. It keeps its shape, as the ring popup does, so buttons don't jump as the selection changes: those that don't apply are greyed out rather than left out. It's there so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
+- The selection's popup below it holds Copy and Cut, a divider, Add Number and Renumber (see "Compound numbers"), Add Formula (see "Formula captions") and Add Brackets (see "Brackets"), a divider, Group and Ungroup (see "Groups of items"), a divider, Mirror (see "Reflecting"), a divider, the align and distribute pictures in three groups set apart by dividers (see "Aligning and distributing"), a divider and the trash can. They go from the clipboard to what's drawn, what belongs together and where things sit, so the text buttons come first and the pictures together after them. It keeps clear of the rotation handle as well as the selection, so going above the selection when there's no room below doesn't hide the handle. It keeps its shape, as the ring popup does, so buttons don't jump as the selection changes: those that don't apply are greyed out rather than left out. It's there so it can be copied and deleted without a keyboard, their shortcuts in their tooltips, such as Ctrl+C, which don't repeat the buttons' names, so they're found while the popup stays short. The keys do the same, and Delete or Backspace deletes it.
 - Copying puts the selection on the clipboard through the runner's `copyImage` (`lib/src/ui/clipboard_image.dart`; `windows/runner/clipboard_image.cpp`, `linux/runner/clipboard_channel.cc`):
   - the selected part (`Editor.selectedPart`) as a `.chemkova` file, under a private clipboard format which only ChemKova reads, so Word and PowerPoint paste the picture instead: "ChemKova Drawing" on Windows, `application/x-chemkova-drawing` on Linux;
   - the pictures of Copy image: the EMF, PNG and bitmap on Windows, the SVG and PNG on Linux.
@@ -477,7 +478,7 @@ The field works like the label field:
 
 ### Captions and texts on arrows
 
-Compound numbers under a structure, and reagents, conditions and yields on an arrow, belong to it (`lib/src/editor/attached_texts.dart`), so schemes are laid out from what belongs together rather than with guides. A text is a caption (`TextItem.captionOf`, any atom of the structure, as groups hold them) or on an arrow (`TextItem.onArrow`), never both.
+Compound numbers under a structure, and reagents, conditions and yields on an arrow, belong to it (`lib/src/editor/attached_texts.dart`), so schemes are laid out from what belongs together rather than with guides. A text is a caption (`TextItem.captionOf`, any atom of the structure, as groups hold them), on an arrow (`TextItem.onArrow`) or at a bracket's corner (`TextItem.onBracket`, see "Brackets"), at most one of them.
 
 - **Attaching:** a text typed, dropped, or dragged in a selection without atoms or arrows attaches where it is (`withTextsAttachedWhereDropped`), to whichever is nearer when both would take it. While a text is dragged or typed it already sits where it would go.
   - Under a structure: its anchor lies within the structure's width, at least `CaptionLayout.minHalfWidth` either side of its middle, below its box and no further than `CaptionLayout.reach` below its last other caption; the nearest structure above wins.
@@ -568,6 +569,40 @@ A reaction arrow belongs to the structures on either side, so a scheme's rows li
 - **Deleting:** an arrow whose atom is deleted joins another atom of that structure; once none is left it stays where it is, joining nothing there (`withLiveJoinedArrows`). A structure bonded to the one at its other end joins it at the tail only.
 - **Copying:** an arrow copied with its structures, or part of them, joins the copies; otherwise it's free at that end.
 - **Files:** `.chemkova` files save them as the arrow's `fromAtom` and `toAtom` without a new version, as older readers only lose what the arrow joins.
+
+## Brackets
+
+A pair of brackets around items, such as resonance structures, a complex ion, a transition state or a polymer's repeating unit (`Bracket` in the core's `Document`, `lib/src/editor/brackets.dart`). Like captions, they belong to what they enclose rather than sitting where they were put, so they follow it.
+
+### Adding
+
+- **Add Brackets** in the selection's popup, after Add Formula, with the tooltip "Square brackets, which follow what they enclose; again for round, then curly", puts square brackets around the selection in one undo step, and the selection stays (`Editor.addBrackets`). Square comes first, as resonance structures, complex ions and repeating units all take it. Clicked again while brackets enclose exactly what it would enclose, it adds no second pair but turns them into the next shape, square to round to curly and back, each one undo step, so the shape can be chosen without opening the bracket's popup. It's greyed out without anything to enclose besides texts at brackets (`Editor.canAddBrackets`).
+- **What they enclose:** the selected atoms, texts and arrows, as ids like a group's. When each selected structure is selected whole, an atom stands for its whole structure (`Bracket.wholeStructures`), so atoms drawn onto it later are enclosed too. With part of a structure selected, only those atoms are, so a polymer's repeating unit is bracketed with the bonds out of it crossing the brackets. Texts at brackets aren't enclosed, as they stand outside them.
+
+### Layout
+
+- Nothing is stored about where they are: their box is worked out from what they enclose whenever they're drawn, hit or laid out (`bracketFrame`), so they move, turn and grow with it, and stay upright.
+- The box is the enclosed items' boxes together, a structure's with its labels as `structureBox` gives it, without its captions unless they're enclosed too, then `BracketLayout.gap` (a quarter bond length) out to each bracket's inside and `BracketLayout.depth` (a quarter bond length) across it, and `BracketLayout.overhang` (a quarter bond length) above and below. ACS settings don't size brackets, so these follow ChemDraw's look.
+- **Shapes** (`BracketKind`, drawn by `bracketOps` as `LineOp`s, so every export draws them as the screen does): square, an upright line with ends turned in; round, an arc of a circle through both ends and the middle of the bulge; curly, quarter circles that curl the ends in and point the middle out, smaller in a short brace. Curves are short straight pieces, which round caps join smoothly, as for wavy bonds. Each bracket spans `BracketLayout.depth` across, and the right one mirrors the left.
+- The selection's box, and so its popup and rotation handle, takes in the brackets around what it holds (`Editor._boundsOf`), and so do the drawing's bounds.
+
+### Editing
+
+- Its lines win over bonds under the pointer, after atoms, texts and arrows, within `BracketLayout.bandWidth`. The pointer over one highlights it with bands behind its lines and shows the move cursor.
+- **Showing what belongs together:** whenever brackets are highlighted, hovered or with their popup open, what they enclose is highlighted too (`Editor._bracketContent`), as a definition's fragments are with it (see "Placeholders"), so it's clear what they belong to and what the popup acts on.
+- A click, hold or right-click opens its popup, laid out like the arrow's: a picture of each shape (`BracketPicture` in `lib/src/ui/bracket_picture.dart`), with tooltips naming them and the current one marked, then a thin line and the trash can, which deletes the brackets and the texts at their corners, leaving what they enclosed. Delete over one, or with its popup open, does the same, and so does rubbing it out.
+- Dragging one moves what it encloses, with every group it's in, as a selection that lasts while it's dragged, so it snaps and merges as one does (`Editor._dragMovesFrom`).
+
+### Texts at its corners
+
+- A text typed, dropped or dragged so its box comes within `BracketLayout.reach` (a bond length) of the top or bottom end of the right bracket, right of the brackets' middle, stands at that corner (`bracketTarget`, in `withTextsAttachedWhereDropped`), which wins over captions and arrows, as it's a small, particular spot. Shift keeps it free, and dragging it away frees it.
+- It's placed `BracketLayout.textGap` right of the bracket, centred on the height of the end it's nearer (`laidOutBracketTexts`, last in `laidOutAttachedTexts`, as brackets go around captions and arrows laid out before them), such as a charge at the top or the n of a repeating unit at the bottom. Texts at one corner stack outwards from it.
+
+### In the drawing
+
+- **Deleting:** ids of deleted items are dropped from brackets after each change, and brackets enclosing nothing are deleted, with the texts at their corners (`withLiveBrackets`, then `withLiveAttachedTexts`).
+- **Copying:** brackets come along when all they enclose is copied, with the texts at their corners; otherwise they're left out and their texts are free.
+- **Files:** `.chemkova` files went to version 6 for brackets, and the session with them, as an older reader would lose them without a word: `brackets`, each with its `kind`, its `atoms`, `texts` and `arrows`, and `wholeStructures` when false, and the text's `onBracket`. Molfiles and SMILES leave them out.
 
 ## The canvas view
 
