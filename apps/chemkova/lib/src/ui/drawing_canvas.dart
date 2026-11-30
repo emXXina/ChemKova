@@ -1254,10 +1254,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Below the selection, so it can be copied, cut, grouped, mirrored and
-  /// deleted without a keyboard. The rotation handle is above it. Group
-  /// shows for two items or more, Ungroup for a selection in a group, Add
-  /// Formula for structures without a formula caption, and Mirror only for
-  /// selections with atoms or arrows, as texts stay readable.
+  /// deleted without a keyboard. The rotation handle is above it. It keeps
+  /// its shape, as the ring popup does, so buttons don't jump as the
+  /// selection changes: Group is greyed out for fewer than two items,
+  /// Ungroup for a selection without a group, Add Formula for structures
+  /// that all have a formula caption, and Mirror for selections without
+  /// atoms or arrows, as texts stay readable.
   Widget _selectionActions(
     ({Point2 topLeft, Point2 bottomRight}) bounds,
   ) => _actionBar(
@@ -1271,25 +1273,29 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     [
       _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
       _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
-      if (_editor.canGroupSelection) _action('Group', _groupSelection),
-      if (_editor.canUngroupSelection) _action('Ungroup', _ungroupSelection),
-      if (_editor.canAddFormula)
-        _action(
-          'Add Formula',
-          _addFormula,
-          tooltip: 'Formula and molar mass for the entire molecule',
-        ),
+      _actionDivider,
+      _action('Group', _editor.canGroupSelection ? _groupSelection : null),
+      _action(
+        'Ungroup',
+        _editor.canUngroupSelection ? _ungroupSelection : null,
+      ),
+      _actionDivider,
+      _action(
+        'Add Formula',
+        _editor.canAddFormula ? _addFormula : null,
+        tooltip: 'Formula and molar mass for the entire molecule',
+      ),
       // ⟵|⟶, a mirror with an arrow out to either side, says it better
       // than a word, so it's an exception like the trash can.
-      if (_editor.canReflectSelection)
-        _pictureAction(
-          const CustomPaint(
-            size: Size.square(20),
-            painter: _MirrorIconPainter(),
-          ),
-          'Mirror',
-          _reflectSelection,
+      _pictureAction(
+        const CustomPaint(
+          size: Size.square(20),
+          painter: _MirrorIconPainter(),
         ),
+        'Mirror',
+        _editor.canReflectSelection ? _reflectSelection : null,
+      ),
+      _actionDivider,
       _deleteAction(_deleteSelection),
     ],
     top: bounds.topLeft.y,
@@ -1517,8 +1523,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
   /// Charge + and Charge − are pictures, as in the bond popup, before a
-  /// divider and the trash can. Below them, for Ac, Pr, Ts or Ar, a choice between the group and the
-  /// element, so it's clear which one the label means, and after a divider
+  /// divider and the trash can. Below them, for Ac, Pr, Ts or Ar, a choice
+  /// between the group and the element, so it's clear which one the label
+  /// means, and after a divider
   /// Expand while the typed label is a group ChemKova knows or a placeholder
   /// with a definition, one for each of its options when it has several,
   /// and Add Definition for any placeholder, greyed out for the element.

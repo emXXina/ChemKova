@@ -38,7 +38,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 - [ ] A way to add to the selection and take out of it on touch screens, the touch counterpart of Shift+click and Shift+drag with a keyboard
 - [ ] Restructure the Templates panel along the top or bottom of the window, so opening or closing a section moves the others around less
-- [ ] Rework the other popup menus so they keep their shape instead of changing as options come and go, as the ring popup now does, and try symbols for their commands, alongside or in place of text
 
 ### Files and export
 
@@ -152,6 +151,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Add Formula in the selection's popup adds a caption under each structure with its molecular formula in Hill order and its molar mass, as in Reaktionsgleichung1 and Reaktionsgleichung4, worked out by the core from IUPAC's standard atomic weights with groups such as OMe as their atoms. It stays up to date as the structure changes, until it's retyped, and says why when the molar mass is left out, such as for an R group. A formula caption opens its own popup, saying it's worked out from its structure, with Unlink and Edit, instead of the text field, and the text's Formula button is now called Format as Formula, set apart from the trash can with the other styles
 - [x] The text's popup is laid out like the bond's, with pictures of what each style makes (a bold B, X₂, X², CO₂ for Format as Formula) and tooltips naming them and their shortcuts
 - [x] The atom's popup shows Charge + and Charge − as pictures too, the atom's element with the sign raised, as in C⁺, set apart from the trash can
+- [x] The selection's popup keeps its shape: Group, Ungroup, Add Formula and Mirror are greyed out when they don't apply instead of disappearing, with dividers between Copy and Cut, the grouping, and the rest
+- [x] Popups keep their shape as options come and go, and show pictures where they say more than words: bonds, rings, arrows, text styles and charges. The atom popup's second row, with the readings of Ac, Pr, Ts and Ar, Expand and Add Definition, still follows the typed label, as those buttons only make sense for some labels
 - [x] Text on arrows: text typed or dropped above or below an arrow attaches centred and stacked, such as reagents, conditions and yield (Reaktionsgleichung1, Glykolyse), the arrow grows to fit it, and a highlighted text highlights its arrow. Shift keeps text free
 - [x] Captions: text typed or dropped under a structure attaches to it, stays centred under it as it changes, moves with it and stacks with its other captions in their order. Captions of structures side by side share a line, so numbers line up under structures of different heights (Reaktionsgleichung4). Shift keeps text free, and so does dragging it away. A highlighted caption highlights its structure, as R-group definitions do
 

@@ -2460,6 +2460,30 @@ void main() {
       expect(editor.selectedAtomIds, before.atoms.keys.toSet());
     });
 
+    testWidgets('the selection\'s popup greys out what doesn\'t apply '
+        'instead of leaving it out', (tester) async {
+      await drawEthane(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      bool enabled(String name) =>
+          tester
+              .widget<TextButton>(find.widgetWithText(TextButton, name))
+              .onPressed !=
+          null;
+
+      // One structure: nothing to group, no group to split.
+      expect(enabled('Group'), isFalse);
+      expect(enabled('Ungroup'), isFalse);
+      expect(enabled('Add Formula'), isTrue);
+
+      await tester.tap(find.text('Add Formula'));
+      await tester.pump();
+      expect(enabled('Add Formula'), isFalse);
+      expect(find.byTooltip('Mirror'), findsOneWidget);
+    });
+
     testWidgets('Copy, then Paste on empty canvas, adds a selected copy', (
       tester,
     ) async {
