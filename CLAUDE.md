@@ -27,7 +27,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the ⓘ button that shows an option's details,
   - the selection's rotation handle, and the Mirror button in its popup, ⟵|⟶, a mirror with an arrow out to either side, with Mirror as its tooltip,
   - the ⌄ button that scrolls a list down,
-  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow and ring popups' pictures, with tooltips naming them,
+  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow and ring popups' pictures, and the text popup's styles shown as what they make (a bold B, X₂, X², CO₂ for Format as Formula), with tooltips naming them and their shortcuts,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.

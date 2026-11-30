@@ -49,6 +49,7 @@ import 'bond_picture.dart';
 import 'drawing_painter.dart';
 import 'template_panel.dart';
 import 'text_editing.dart';
+import 'text_style_picture.dart';
 import 'theme.dart';
 
 /// Stays white in dark mode too, because structures are drawn for print.
@@ -1321,20 +1322,20 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       DrawingPainter.spanWidth,
     );
     Widget styleAction(
-      String name,
-      String shortcut,
+      Widget picture,
+      String tooltip,
       bool selected,
-      VoidCallback toggle,
+      VoidCallback apply,
     ) => TapRegion(
       groupId: _labelTapGroup,
-      child: _action(
-        name,
+      child: _pictureAction(
+        picture,
+        tooltip,
         () {
-          toggle();
+          apply();
           _textFocus.requestFocus();
         },
         selected: selected,
-        shortcut: shortcut,
       ),
     );
     final controller = _textController;
@@ -1342,30 +1343,34 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _toScreen(Point2(anchor.x, bottomRight.y)),
       _popupGap(HighlightLayout.padding),
       [
-        styleAction('Bold', 'Ctrl+B', controller.isBold, controller.toggleBold),
         styleAction(
-          'Subscript',
-          'Ctrl+#',
+          const TextStylePicture('B', bold: true),
+          'Bold (Ctrl+B)',
+          controller.isBold,
+          controller.toggleBold,
+        ),
+        styleAction(
+          const TextStylePicture('X', script: '2'),
+          'Subscript (Ctrl+#)',
           controller.hasScript(TextScript.subscript),
           () => controller.toggleScript(TextScript.subscript),
         ),
         styleAction(
-          'Superscript',
-          'Ctrl++',
+          const TextStylePicture('X', script: '2', superscript: true),
+          'Superscript (Ctrl++)',
           controller.hasScript(TextScript.superscript),
           () => controller.toggleScript(TextScript.superscript),
         ),
-        TapRegion(
-          groupId: _labelTapGroup,
-          child: _action('Format as Formula', () {
-            controller.formatAsFormula();
-            _textFocus.requestFocus();
-          }),
+        TapRegion(groupId: _labelTapGroup, child: _actionDivider),
+        styleAction(
+          const TextStylePicture('CO', script: '2'),
+          'Format as formula: co2 → CO₂',
+          false,
+          controller.formatAsFormula,
         ),
-        // Sets the styles apart from the trash can, so Format as Formula
-        // reads as one of them rather than as a way back to a formula
-        // caption. Inside the field's group, so a click on it isn't a click
-        // away.
+        // Sets Format as Formula apart from the trash can too, so it reads
+        // as a style rather than as a way back to a formula caption. Inside
+        // the field's group, so a click on it isn't a click away.
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
       ],
@@ -2067,7 +2072,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// A picture instead of text, for bonds, whose names students often
-  /// don't know.
+  /// don't know, and likewise for rings, arrows and text styles.
   /// Greyed out without [onPressed], as a text button is, since a picture
   /// keeps its own colours.
   Widget _pictureAction(

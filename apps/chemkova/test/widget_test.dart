@@ -20,6 +20,7 @@ import 'package:chemkova/src/ui/drawing_canvas.dart';
 import 'package:chemkova/src/ui/label_font.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
+import 'package:chemkova/src/ui/text_style_picture.dart';
 import 'package:chemkova/src/ui/window_title.dart';
 import 'package:chemkova_core/chemkova_core.dart'
     show
@@ -2613,14 +2614,14 @@ void main() {
       await tester.enterText(find.byType(TextField), '1');
       // With nothing selected, it's for what's typed next, until the caret
       // moves.
-      await tester.tap(find.widgetWithText(TextButton, 'Bold'));
+      await tester.tap(find.byTooltip('Bold (Ctrl+B)'));
       await tester.pump();
       expect(fieldController(tester).isBold, isTrue);
       fieldController(tester).selection = const TextSelection(
         baseOffset: 0,
         extentOffset: 1,
       );
-      await tester.tap(find.widgetWithText(TextButton, 'Bold'));
+      await tester.tap(find.byTooltip('Bold (Ctrl+B)'));
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
@@ -2628,6 +2629,32 @@ void main() {
       final text = editorOf(tester).document.texts.values.single;
       expect(text.runs.single.bold, isTrue);
       expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('the text popup shows its styles as pictures named by '
+        'tooltips', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await hoverOver(tester, centre);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'co2');
+      await tester.pump();
+
+      for (final tooltip in [
+        'Bold (Ctrl+B)',
+        'Subscript (Ctrl+#)',
+        'Superscript (Ctrl++)',
+        'Delete',
+      ]) {
+        expect(find.byTooltip(tooltip), findsOneWidget);
+      }
+      expect(find.byType(TextStylePicture), findsNWidgets(4));
+      await tester.tap(find.byTooltip('Format as formula: co2 → CO₂'));
+      await tester.pump();
+
+      expect(fieldController(tester).text, 'CO2');
+      expect(find.byType(TextField), findsOneWidget);
     });
 
     testWidgets('Shift+Enter starts a new line, and Esc undoes the typing', (
