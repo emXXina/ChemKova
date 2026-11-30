@@ -43,6 +43,7 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'y': text.position.y,
           'captionOf': ?text.captionOf,
           'onArrow': ?text.onArrow,
+          if (text.showsFormula) 'formula': true,
           'runs': [
             for (final run in text.runs)
               {
@@ -154,6 +155,7 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
   ),
   captionOf: _field<int?>(text, 'captionOf', where),
   onArrow: _field<int?>(text, 'onArrow', where),
+  showsFormula: _field<bool?>(text, 'formula', where) ?? false,
 );
 
 TextRun _readRun(Map<String, Object?> run, String where) {

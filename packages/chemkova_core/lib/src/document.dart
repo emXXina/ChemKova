@@ -29,7 +29,9 @@ final class TextItem {
     required this.position,
     this.captionOf,
     this.onArrow,
-  }) : runs = List.unmodifiable(runs);
+    bool showsFormula = false,
+  }) : runs = List.unmodifiable(runs),
+       showsFormula = showsFormula && captionOf != null;
 
   final List<TextRun> runs;
 
@@ -47,6 +49,11 @@ final class TextItem {
   /// or yield, or null. A text is a caption or on an arrow, never both.
   final int? onArrow;
 
+  /// Whether this caption shows its structure's molecular formula and
+  /// molar mass, which an editor keeps in [runs] as the structure changes.
+  /// Only captions can.
+  final bool showsFormula;
+
   String get text => runs.map((run) => run.text).join();
 
   TextItem movedTo(Point2 position) => TextItem(
@@ -54,19 +61,27 @@ final class TextItem {
     position: position,
     captionOf: captionOf,
     onArrow: onArrow,
+    showsFormula: showsFormula,
   );
 
-  TextItem withRuns(List<TextRun> runs) => TextItem(
+  /// With [runs], showing the formula still unless [showsFormula] is
+  /// false, as for runs typed in its place.
+  TextItem withRuns(List<TextRun> runs, {bool? showsFormula}) => TextItem(
     runs,
     position: position,
     captionOf: captionOf,
     onArrow: onArrow,
+    showsFormula: showsFormula ?? this.showsFormula,
   );
 
   /// A caption of the structure of [atomId], off any arrow, or free for
-  /// null.
-  TextItem captioning(int? atomId) =>
-      TextItem(runs, position: position, captionOf: atomId);
+  /// null. A formula stays one while it's a caption.
+  TextItem captioning(int? atomId) => TextItem(
+    runs,
+    position: position,
+    captionOf: atomId,
+    showsFormula: showsFormula,
+  );
 
   /// Written on arrow [arrowId], no caption, or free for null.
   TextItem writtenOn(int? arrowId) =>

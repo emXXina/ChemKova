@@ -152,6 +152,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The text being typed, centred on [_textAnchor] on the page; null for a
   /// new one, which is added once it's applied.
   int? _editedTextId;
+
+  /// The formula caption whose popup is open, which has no field, as it's
+  /// worked out rather than typed.
+  int? _formulaTextId;
   Point2? _textAnchor;
   final _textController = StyledTextController();
   final _textFocus = FocusNode();
@@ -261,6 +265,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedBondId != null ||
       _editedRing != null ||
       _editedArrowId != null ||
+      _formulaTextId != null ||
       _textAnchor != null ||
       _pastePoint != null;
 
@@ -317,6 +322,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editedBondId != null ||
         _editedRing != null ||
         _editedArrowId != null ||
+        _formulaTextId != null ||
         _pastePoint != null) {
       _stopEditing();
       return;
@@ -705,12 +711,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Opens the field for typing text [textId], or a new text centred on
-  /// [anchor] for a null one.
+  /// [anchor] for a null one. A formula caption opens its popup instead,
+  /// so it isn't turned into typed text by accident.
   void _startEditingText(int? textId, [Point2? anchor]) {
     if (!mounted) return;
     _editor
       ..hover(null)
       ..clearSelection();
+    if (textId != null && _editor.showsFormula(textId)) {
+      setState(() => _formulaTextId = textId);
+      widget.onChanged();
+      return;
+    }
     final text = textId == null ? null : _editor.document.texts[textId];
     _textController.load(
       text == null ? StyledText.empty : StyledText.fromRuns(text.runs),
@@ -744,9 +756,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _deleteText() {
-    if (_editedTextId case final textId?) _editor.deleteText(textId);
+    if (_editedTextId ?? _formulaTextId case final textId?) {
+      _editor.deleteText(textId);
+    }
     _stopEditing();
     widget.onChanged();
+  }
+
+  void _editFormulaAsText(int textId) {
+    _editor.keepFormulaAsText(textId);
+    _stopEditing();
+    _startEditingText(textId);
   }
 
   void _startEditingBond(int bondId) {
@@ -824,6 +844,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteArrow(arrowId);
       return true;
     }
+    if (_formulaTextId != null) {
+      _deleteText();
+      return true;
+    }
     return false;
   }
 
@@ -831,6 +855,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editedAtomId = null;
     _editedBondId = null;
     _editedTextId = null;
+    _formulaTextId = null;
     _textAnchor = null;
     _editedArrowId = null;
     _editedRing = null;
@@ -907,6 +932,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _addFormula() {
+    _editor.addFormula();
+    widget.onChanged();
+  }
+
   void _deleteSelection() {
     _editor.deleteSelection();
     widget.onChanged();
@@ -953,6 +983,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (!_editor.document.arrows.containsKey(_editedArrowId)) {
       _editedArrowId = null;
+    }
+    if (_formulaTextId case final textId? when !_editor.showsFormula(textId)) {
+      _formulaTextId = null;
     }
     if (_editedTextId case final textId?
         when !_editor.document.texts.containsKey(textId)) {
@@ -1046,6 +1079,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                             )
                           : _editedArrowId != null
                           ? _editor.highlighting(arrowId: _editedArrowId)
+                          : _formulaTextId != null
+                          ? _editor.highlighting(textId: _formulaTextId)
                           : editedBondId != null
                           ? _editor.highlighting(bondId: editedBondId)
                           : editedRing != null
@@ -1071,6 +1106,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ],
         if (editedBondId != null) _bondActions(editedBondId),
         if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
+        if (_formulaTextId case final textId?) _formulaActions(textId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (selectionBounds != null) ?_rotationHandleTooltip(),
@@ -1218,9 +1254,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Below the selection, so it can be copied, cut, grouped, mirrored and
   /// deleted without a keyboard. The rotation handle is above it. Group
-  /// shows for two items or more, Ungroup for a selection in a group, and
-  /// Mirror only for selections with atoms or arrows, as texts stay
-  /// readable.
+  /// shows for two items or more, Ungroup for a selection in a group, Add
+  /// Formula for structures without a formula caption, and Mirror only for
+  /// selections with atoms or arrows, as texts stay readable.
   Widget _selectionActions(
     ({Point2 topLeft, Point2 bottomRight}) bounds,
   ) => _actionBar(
@@ -1236,6 +1272,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
       if (_editor.canGroupSelection) _action('Group', _groupSelection),
       if (_editor.canUngroupSelection) _action('Ungroup', _ungroupSelection),
+      if (_editor.canAddFormula)
+        _action(
+          'Add Formula',
+          _addFormula,
+          tooltip: 'Formula and molar mass for the entire molecule',
+        ),
       // ⟵|⟶, a mirror with an arrow out to either side, says it better
       // than a word, so it's an exception like the trash can.
       if (_editor.canReflectSelection)
@@ -1315,13 +1357,47 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         TapRegion(
           groupId: _labelTapGroup,
-          child: _action('Formula', () {
+          child: _action('Format as Formula', () {
             controller.formatAsFormula();
             _textFocus.requestFocus();
           }),
         ),
+        // Sets the styles apart from the trash can, so Format as Formula
+        // reads as one of them rather than as a way back to a formula
+        // caption. Inside the field's group, so a click on it isn't a click
+        // away.
+        TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
       ],
+      top: topLeft.y,
+    );
+  }
+
+  /// Below a formula caption, saying it's worked out from its structure,
+  /// which tells it from a typed text that looks the same. Unlink and Edit
+  /// makes it typed text to change, and the style buttons come with that,
+  /// as the formula is styled as it's worked out.
+  Widget _formulaActions(int textId) {
+    final (topLeft, bottomRight) = textBounds(
+      renderText(textId, _editor.document.texts[textId]!),
+      DrawingPainter.spanWidth,
+    );
+    return _actionBar(
+      _toScreen(Point2((topLeft.x + bottomRight.x) / 2, bottomRight.y)),
+      _popupGap(HighlightLayout.padding),
+      [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            'Formula of its structure, updated as it changes',
+            style: TextStyle(fontSize: 13, color: Colors.black54),
+          ),
+        ),
+        _actionDivider,
+        _action('Unlink and Edit', () => _editFormulaAsText(textId)),
+        _deleteAction(_deleteText),
+      ],
+      takesFocus: true,
       top: topLeft.y,
     );
   }
@@ -1964,12 +2040,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Disabled for a null [onPressed].
   /// A [shortcut], such as Ctrl+C, is its tooltip, so the popup stays short
-  /// while the key can be found; the tooltip doesn't repeat the label.
+  /// while the key can be found; the tooltip doesn't repeat the label. A
+  /// [tooltip] adds what the label can't say briefly.
   Widget _action(
     String label,
     VoidCallback? onPressed, {
     bool selected = false,
     String? shortcut,
+    String? tooltip,
   }) {
     final button = TextButton(
       onPressed: onPressed,
@@ -1982,9 +2060,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ),
       child: Text(label),
     );
-    return shortcut == null
+    final message = tooltip ?? shortcut;
+    return message == null
         ? button
-        : Tooltip(message: shortcut, child: button);
+        : Tooltip(message: message, child: button);
   }
 
   /// A picture instead of text, for bonds, whose names students often

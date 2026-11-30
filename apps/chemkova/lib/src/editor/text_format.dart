@@ -279,9 +279,9 @@ final class StyledText {
   }
 
   /// This text with every word from [start] to [end] written as a formula,
-  /// as the Formula button asks: in capitals where it reads as one, as
-  /// [formulaWordCase] says, and with subscripts and superscripts where
-  /// typing it would put them. Bold stays.
+  /// as the Format as Formula button asks: in capitals where it reads as
+  /// one, as [formulaWordCase] says, and with subscripts and superscripts
+  /// where typing it would put them. Bold stays.
   StyledText withFormulas(int start, int end) {
     var result = this;
     var at = start;

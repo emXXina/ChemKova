@@ -8,7 +8,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 ## Next
 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Nearly all alignment in the examples comes from what belongs to what: captions to their molecule, reagents and conditions to their arrow, arrows to the molecules beside them, captions in a row to each other and intermediates to their cycle. So ChemKova lays these out itself once it knows what belongs together, and commands handle what's left. Smart guides while dragging were tried and dropped: lining up each text by hand until it caught the right one of many nearby lines was fiddly, and it redid by hand what the drawing could know. A molecule aligns by its box with labels, without its captions. In order:
-  - [ ] A formula and molar mass caption worked out by the core, as in Reaktionsgleichung1 and Reaktionsgleichung4, perhaps from the structure's popup
   - [ ] Arrows between molecules: an arrow sits at the middle height of the molecules on either side, with its ends a fixed gap from them
   - [ ] A definition text and its fragments could move as one item, as captions do with their molecule
   - [ ] Align and Distribute in the selection's popup for two or more items, for what doesn't belong anywhere, such as a legend or a second row of a scheme: Left, Centre, Right, Top, Middle, Bottom, Distribute Horizontally and Distribute Vertically, each one undo step, so it works on touch screens too
@@ -57,7 +56,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ### Languages
 
-- [ ] German translation, with a way to switch between English and German
+- [ ] German translation, with a way to switch between English and German, including molar masses with a decimal comma, as in M = 116,12 g/mol
 
 ### Platforms and release
 
@@ -132,6 +131,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Molfile and SMILES exports leave texts and arrows out.
+- Formula captions have no molar mass for structures with isotopes, as the table holds only standard atomic weights, and write labels that aren't elements or known groups, such as R, as they are, after the elements.
 - Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
 - Reading a molfile turns superatoms back into labels only for end groups; links in a chain, such as CO₂, keep their atoms.
 - Groups with fused rings, such as Fmoc or adamantyl, aren't known yet, because the group layout draws only separate rings.
@@ -147,6 +147,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] Add Formula in the selection's popup adds a caption under each structure with its molecular formula in Hill order and its molar mass, as in Reaktionsgleichung1 and Reaktionsgleichung4, worked out by the core from IUPAC's standard atomic weights with groups such as OMe as their atoms. It stays up to date as the structure changes, until it's retyped, and says why when the molar mass is left out, such as for an R group. A formula caption opens its own popup, saying it's worked out from its structure, with Unlink and Edit, instead of the text field, and the text's Formula button is now called Format as Formula, set apart from the trash can with the other styles
 - [x] Text on arrows: text typed or dropped above or below an arrow attaches centred and stacked, such as reagents, conditions and yield (Reaktionsgleichung1, Glykolyse), the arrow grows to fit it, and a highlighted text highlights its arrow. Shift keeps text free
 - [x] Captions: text typed or dropped under a structure attaches to it, stays centred under it as it changes, moves with it and stacks with its other captions in their order. Captions of structures side by side share a line, so numbers line up under structures of different heights (Reaktionsgleichung4). Shift keeps text free, and so does dragging it away. A highlighted caption highlights its structure, as R-group definitions do
 

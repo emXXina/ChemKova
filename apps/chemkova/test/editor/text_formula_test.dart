@@ -57,7 +57,7 @@ void main() {
     }
   });
 
-  test('the Formula button reads words without counts too', () {
+  test('the Format as Formula button reads words without counts too', () {
     expect(formulaWordCase('co'), 'CO');
     expect(formulaWordCase('Co'), 'CO');
     expect(formulaWordCase('no'), 'NO');

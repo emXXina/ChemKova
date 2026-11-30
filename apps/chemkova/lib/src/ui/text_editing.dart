@@ -110,7 +110,8 @@ class StyledTextController extends TextEditingController {
   }
 
   /// Writes the selected words, or the word at the caret, as formulas, in
-  /// capitals and with subscripts and superscripts, for the Formula button.
+  /// capitals and with subscripts and superscripts, for the Format as
+  /// Formula button.
   void formatAsFormula() {
     final range = selection;
     if (!range.isValid) return;

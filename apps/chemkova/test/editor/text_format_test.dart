@@ -138,7 +138,7 @@ void main() {
     });
   });
 
-  group('the Formula button', () {
+  group('the Format as Formula button', () {
     test('writes the word at the caret as a formula', () {
       final styled = StyledText.plain('in co, rt');
       expect(styled.withFormulas(4, 4).text, 'in CO, rt');

@@ -47,9 +47,9 @@ String? autoFormulaCase(String word) {
   return result == word ? null : result;
 }
 
-/// [word] written as a formula, whatever its case, as the Formula button
-/// in a text's popup asks: such as "CO" for "co", "PPh3" for "pph3" or
-/// "THF" for "thf". Parts that read as no formula stay as they are, and
+/// [word] written as a formula, whatever its case, as the Format as
+/// Formula button in a text's popup asks: such as "CO" for "co", "PPh3"
+/// for "pph3" or "THF" for "thf". Parts that read as no formula stay as they are, and
 /// null means none did.
 String? formulaWordCase(String word) {
   final result = _cased(word.toLowerCase(), _formulaCase);

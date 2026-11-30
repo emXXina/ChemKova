@@ -65,7 +65,7 @@ void main() {
     expect(controller.text, 'in THF');
   });
 
-  test('the Formula button formats the word at the caret', () {
+  test('the Format as Formula button formats the word at the caret', () {
     final controller = empty();
     type(controller, 'co');
     controller.formatAsFormula();

@@ -12,6 +12,7 @@ import 'drawing.dart';
 import 'geometry.dart';
 import 'legend.dart';
 import 'renderer.dart';
+import 'warnings.dart';
 
 abstract final class CaptionLayout {
   /// From the bottom of a structure's box, with its labels, to the top of
@@ -162,6 +163,19 @@ Document _laidOutCaptions(Document document, SpanWidth widthOf) {
   }
 
   var result = document;
+  for (final structure in structures) {
+    MolecularFormula? formula;
+    for (final id in structure.captions) {
+      final text = document.texts[id]!;
+      if (!text.showsFormula) continue;
+      formula ??= molecularFormula(document.molecule, structure.atoms);
+      final runs = formulaCaptionRuns(formula);
+      if (!sameRuns(text.runs, runs)) {
+        result = result.replaceText(id, text.withRuns(runs));
+      }
+    }
+  }
+  final withFormulas = result;
   for (final (i, structure) in structures.indexed) {
     final captions = [...structure.captions]
       ..sort((a, b) {
@@ -173,7 +187,7 @@ Document _laidOutCaptions(Document document, SpanWidth widthOf) {
     final middle = (structure.box.topLeft.x + structure.box.bottomRight.x) / 2;
     var top = rowBottom[rowOf(i)]! + CaptionLayout.gap;
     for (final id in captions) {
-      final text = document.texts[id]!;
+      final text = withFormulas.texts[id]!;
       final anchor = Point2(middle, top + AcsStyle.fontSize / 2);
       final placed = text.movedTo(pageToModel(anchor));
       final (_, bottomRight) = textBounds(renderText(id, placed), widthOf);
@@ -185,6 +199,81 @@ Document _laidOutCaptions(Document document, SpanWidth widthOf) {
   }
   return result;
 }
+
+/// A formula caption's text: the formula with its counts as subscripts and
+/// its charge as a superscript, and the molar mass on a second line when
+/// it's known, as in C₅H₈O₃ over M = 116.12 g/mol.
+List<TextRun> formulaCaptionRuns(MolecularFormula formula) {
+  final runs = <TextRun>[];
+  void add(String text, [TextScript script = TextScript.normal]) {
+    if (runs.isNotEmpty && runs.last.script == script) {
+      runs.last = TextRun(runs.last.text + text, script: script);
+    } else {
+      runs.add(TextRun(text, script: script));
+    }
+  }
+
+  for (final (symbol, count) in formula.parts) {
+    add(symbol);
+    if (count > 1) add('$count', TextScript.subscript);
+  }
+  final charge = formula.charge;
+  if (charge != 0) {
+    final size = charge.abs() == 1 ? '' : '${charge.abs()}';
+    add('$size${charge > 0 ? '+' : '−'}', TextScript.superscript);
+  }
+  if (formula.molarMass case final mass?) {
+    add('\nM = ${mass.toStringAsFixed(2)} g/mol');
+  }
+  return runs;
+}
+
+/// Whether [a] and [b] hold the same text in the same styles, run by run.
+bool sameRuns(List<TextRun> a, List<TextRun> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].text != b[i].text || !a[i].hasStyleOf(b[i])) return false;
+  }
+  return true;
+}
+
+/// Warnings on formula captions whose molar mass is left out, saying why.
+List<AtomWarning> formulaWarnings(Document document) {
+  final molecule = document.molecule;
+  return [
+    for (final MapEntry(key: id, value: text) in document.texts.entries)
+      if (text.captionOf case final atomId?
+          when text.showsFormula && molecule.atoms.containsKey(atomId))
+        if (_missingMassReason(
+              molecularFormula(molecule, structureOf(molecule, atomId)),
+            )
+            case final reason?)
+          AtomWarning.onText(id, 'The molar mass is left out, as $reason.'),
+  ];
+}
+
+String? _missingMassReason(MolecularFormula formula) {
+  if (formula.otherLabels case [_, ...] && final labels) {
+    return labels.length == 1
+        ? '${labels.single} isn\'t an element or a group ChemKova knows'
+        : '${_listed(labels)} aren\'t elements or groups ChemKova knows';
+  }
+  if (formula.hasIsotopes) {
+    return 'atoms given as one isotope have no standard atomic weight';
+  }
+  if (formula.withoutWeight case [_, ...] && final elements) {
+    final symbols = [for (final element in elements) element.symbol];
+    return symbols.length == 1
+        ? '${symbols.single} has no standard atomic weight, as it has no '
+              'stable isotopes'
+        : '${_listed(symbols)} have no standard atomic weights, as they '
+              'have no stable isotopes';
+  }
+  return null;
+}
+
+String _listed(List<String> items) =>
+    '${items.take(items.length - 1).join(', ')} and ${items.last}';
 
 /// The atom of the structure that a text whose anchor is [at] would be a
 /// caption of, with how far below the structure it is, or null when it's

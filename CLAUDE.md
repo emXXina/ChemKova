@@ -141,7 +141,7 @@ It depends on `chemkova_core` by path.
 
 A pure Dart package with no Flutter dependency.
 
-- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`), and the document that holds a molecule with its texts and arrows (`document.dart`).
+- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`, and `formula.dart` for molecular formulas and molar masses), and the document that holds a molecule with its texts and arrows (`document.dart`).
 - `lib/src/formats/`: conversion to and from outside data (`chemkova_file.dart`, `molfile.dart`, `smiles.dart`). New file formats go here.
 - `test/`: mirrors the `lib/src/` layout.
 - `tool/rdkit/`: development-only checks against RDKit.
@@ -166,7 +166,7 @@ A pure Dart package with no Flutter dependency.
 - A `Document` (`lib/src/document.dart`) is what's drawn: the molecule, the texts and the arrows. It's immutable like `Molecule`, so the editor's undo history keeps documents. `withMolecule` returns the document itself for its own molecule, so edits that change nothing keep it identical, which unsaved-changes checks rely on.
 - `.chemkova` is ChemKova's own file format: versioned JSON, so it can grow beyond what molfiles hold (text, arrows, layout).
 - Readers must keep accepting every earlier version; the test with a fixed version 1 file guards that.
-- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes. Texts, arrows and groups are written beside the molecule and left out when there are none; groups, captions and texts on arrows (a text's `captionOf` and `onArrow`) came without a new version.
+- Versions so far: 2 added bold and perspective bonds, 3 texts, 4 arrows, 5 partial bonds (order 0) and unwedged hashes. Texts, arrows and groups are written beside the molecule and left out when there are none; groups, captions, texts on arrows and formula captions (a text's `captionOf`, `onArrow` and `formula`) came without a new version.
 - The session file embeds documents in the same JSON (`chemKovaDocumentToJson`), so its version goes up whenever theirs does. Sessions before version 3 hold bare molecules.
 - Molfiles, and CDXML later, are for exchange with other programs.
 

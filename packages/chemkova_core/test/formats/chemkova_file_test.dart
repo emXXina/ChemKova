@@ -190,6 +190,34 @@ void main() {
     expect(written.split('onArrow'), hasLength(2));
   });
 
+  test('round-trips formula captions, and only captions show one', () {
+    final document = Document(
+      texts: {
+        0: TextItem(
+          const [TextRun('H'), TextRun('2', script: TextScript.subscript)],
+          position: const Point2(0, -2),
+          captionOf: 7,
+          showsFormula: true,
+        ),
+        1: TextItem(
+          const [TextRun('1', bold: true)],
+          position: const Point2(0, -3),
+          captionOf: 7,
+        ),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.texts[0]!.showsFormula, isTrue);
+    expect(read.texts[0]!.runs, hasLength(2));
+    expect(read.texts[1]!.showsFormula, isFalse);
+    expect(written.split('formula'), hasLength(2));
+    expect(read.texts[0]!.captioning(null).showsFormula, isFalse);
+    expect(read.texts[0]!.captioning(3).showsFormula, isTrue);
+  });
+
   test('round-trips arrows with their kinds and ids', () {
     final document = Document(
       arrows: {

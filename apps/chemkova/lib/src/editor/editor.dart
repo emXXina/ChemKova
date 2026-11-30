@@ -596,19 +596,34 @@ final class Editor {
       _recordChangeFrom(before);
       return id;
     }
-    if (!_sameRuns(existing.runs, runs)) {
-      _document = _document.replaceText(textId!, existing.withRuns(runs));
+    if (!sameRuns(existing.runs, runs)) {
+      // A formula retyped is the user's text from then on, so it isn't
+      // worked out again over it.
+      _document = _document.replaceText(
+        textId!,
+        existing.withRuns(runs, showsFormula: false),
+      );
       _recordChangeFrom(before);
     }
     return textId;
   }
 
-  static bool _sameRuns(List<TextRun> a, List<TextRun> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i].text != b[i].text || !a[i].hasStyleOf(b[i])) return false;
-    }
-    return true;
+  /// Whether text [textId] is a formula caption, worked out from its
+  /// structure rather than typed.
+  bool showsFormula(int textId) =>
+      _document.texts[textId]?.showsFormula ?? false;
+
+  /// Makes formula caption [textId] ordinary text, kept as it is now and no
+  /// longer worked out, so it can be typed in, in one undo step.
+  void keepFormulaAsText(int textId) {
+    final text = _document.texts[textId];
+    if (text == null || !text.showsFormula) return;
+    final before = _document;
+    _document = _document.replaceText(
+      textId,
+      text.withRuns(text.runs, showsFormula: false),
+    );
+    _recordChangeFrom(before);
   }
 
   void deleteText(int textId) {
@@ -838,10 +853,12 @@ final class Editor {
   /// Includes problems caused by the bond being drawn, matching [drawing].
   List<AtomWarning> get warnings => _warningsOf(_pendingDocument());
 
-  /// The molecule's warnings and those of the legend's definitions.
+  /// The molecule's warnings and those of the legend's definitions and
+  /// formula captions.
   List<AtomWarning> _warningsOf(Document document) => [
     ...findWarnings(document.molecule),
     ...legendWarnings(document, spanWidth),
+    ...formulaWarnings(document),
   ];
 
   /// The warnings about SMILES or molfile exports differing from the
@@ -2788,6 +2805,64 @@ final class Editor {
       ),
     ]);
     _select(grouped);
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// One atom of each structure the selection has a share in that could
+  /// take a formula caption: not in the legend, and not showing its
+  /// formula already.
+  List<int> get _structuresWithoutFormula {
+    if (_gesture != null || !hasSelection) return const [];
+    final molecule = _molecule;
+    final done = <int>{
+      ...legend.fragmentAtomIds,
+      for (final text in _document.texts.values)
+        if (text.captionOf case final atomId?
+            when text.showsFormula && molecule.atoms.containsKey(atomId))
+          ...structureOf(molecule, atomId),
+    };
+    final found = <int>[];
+    for (final id in _selectedParts.atoms) {
+      if (!molecule.atoms.containsKey(id) || done.contains(id)) continue;
+      final structure = structureOf(molecule, id);
+      done.addAll(structure);
+      found.add(structure.reduce(math.min));
+    }
+    return found;
+  }
+
+  /// Whether Add Formula would add a formula caption.
+  bool get canAddFormula => _structuresWithoutFormula.isNotEmpty;
+
+  /// Adds a caption with the molecular formula and molar mass under each
+  /// structure the selection has a share in, after its other captions, in
+  /// one undo step. They're worked out again whenever the structure
+  /// changes. Returns whether it added any.
+  bool addFormula() {
+    final atomIds = _structuresWithoutFormula;
+    if (atomIds.isEmpty) return false;
+    final before = _document;
+    final molecule = _molecule;
+    for (final atomId in atomIds) {
+      final atoms = structureOf(molecule, atomId);
+      final positions = [
+        for (final id in atoms) molecule.atoms[id]!.position,
+        for (final text in _document.texts.values)
+          if (atoms.contains(text.captionOf)) text.position,
+      ];
+      // Below everything else, so it's stacked last; the layout centres it.
+      final lowest = positions.map((point) => point.y).reduce(math.min);
+      final (document, _) = _document.addText(
+        TextItem(
+          formulaCaptionRuns(molecularFormula(molecule, atoms)),
+          position: Point2(molecule.atoms[atomId]!.position.x, lowest - 1),
+          captionOf: atomId,
+          showsFormula: true,
+        ),
+      );
+      _document = document;
+    }
     _recordChangeFrom(before);
     return true;
   }

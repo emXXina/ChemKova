@@ -236,6 +236,115 @@ void main() {
     expect(editor.selectedPart!.texts.values.single.captionOf, isNull);
   });
 
+  group('formula captions', () {
+    test('Add Formula captions what is selected, kept up to date', () {
+      final editor = editorWith(ethane);
+      final number = editor.setText(null, const Point2(7, 30), one)!;
+      editor.selectAll();
+      expect(editor.canAddFormula, isTrue);
+
+      expect(editor.addFormula(), isTrue);
+      final id = editor.document.texts.keys.singleWhere((id) => id != number);
+      final formula = editor.document.texts[id]!;
+      expect(formula.showsFormula, isTrue);
+      expect(formula.captionOf, isNotNull);
+      expect(formula.text, 'C2H6\nM = 30.07 g/mol');
+      expect(formula.runs[1].script, TextScript.subscript);
+      expect(editor.canAddFormula, isFalse);
+      expect(
+        editor.pageAnchorOf(id).y,
+        greaterThan(editor.pageAnchorOf(number).y),
+      );
+
+      editor
+        ..clearSelection()
+        ..press(const Point2(14.4, 0))
+        ..move(const Point2(30, 10))
+        ..release(const Point2(30, 10));
+      expect(editor.molecule.atoms, hasLength(3));
+      expect(editor.document.texts[id]!.text, 'C3H8\nM = 44.10 g/mol');
+
+      editor.undo();
+      expect(editor.document.texts[id]!.text, 'C2H6\nM = 30.07 g/mol');
+      editor.undo();
+      expect(editor.document.texts.keys, [number]);
+    });
+
+    test('a formula retyped stays as typed', () {
+      final editor = editorWith(ethane)..selectAll();
+      editor.addFormula();
+      final id = editor.document.texts.keys.single;
+
+      editor.setText(id, editor.pageAnchorOf(id), const [TextRun('ethane')]);
+      editor
+        ..clearSelection()
+        ..press(const Point2(14.4, 0))
+        ..move(const Point2(30, 10))
+        ..release(const Point2(30, 10));
+
+      expect(editor.document.texts[id]!.showsFormula, isFalse);
+      expect(editor.document.texts[id]!.text, 'ethane');
+    });
+
+    test('Unlink and Edit keeps the formula as it is, as typed text', () {
+      final editor = editorWith(ethane)..selectAll();
+      editor.addFormula();
+      final id = editor.document.texts.keys.single;
+      expect(editor.showsFormula(id), isTrue);
+
+      editor.keepFormulaAsText(id);
+      expect(editor.showsFormula(id), isFalse);
+      expect(editor.document.texts[id]!.text, 'C2H6\nM = 30.07 g/mol');
+      expect(editor.document.texts[id]!.captionOf, isNotNull);
+
+      editor.undo();
+      expect(editor.showsFormula(id), isTrue);
+    });
+
+    test('without a molar mass, the caption says why', () {
+      final editor = editorWith(
+        Molecule(
+          atoms: {
+            0: Atom(carbon),
+            1: Atom(
+              carbon,
+              position: pageToModel(const Point2(14.4, 0)),
+              alias: 'R',
+            ),
+          },
+          bonds: {0: const Bond(0, 1)},
+        ),
+      )..selectAll();
+      editor.addFormula();
+      final id = editor.document.texts.keys.single;
+
+      expect(editor.document.texts[id]!.text, 'CH3R');
+      expect(
+        editor.warnings.singleWhere((warning) => warning.textId == id).message,
+        'The molar mass is left out, as R isn\'t an element or a group '
+        'ChemKova knows.',
+      );
+    });
+
+    test('runs lower counts and raise the charge, in Hill order', () {
+      final runs = formulaCaptionRuns(
+        molecularFormula(
+          Molecule(atoms: {0: Atom(ChemicalElement.parse('N'), charge: 1)}),
+          const [0],
+        ),
+      );
+
+      expect([for (final run in runs) run.text], [
+        'H',
+        '4',
+        'N',
+        '+',
+        '\nM = 18.04 g/mol',
+      ]);
+      expect(runs[3].script, TextScript.superscript);
+    });
+  });
+
   group('highlights the structure a caption belongs to', () {
     test('a caption under the pointer shows its structure', () {
       final editor = editorWith(

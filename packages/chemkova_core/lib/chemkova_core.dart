@@ -5,6 +5,7 @@ export 'src/abbreviations.dart';
 export 'src/chemical_element.dart';
 export 'src/document.dart';
 export 'src/drawn_bonds.dart';
+export 'src/formula.dart';
 export 'src/molecule.dart';
 export 'src/placeholders.dart';
 export 'src/formats/chemkova_file.dart';
