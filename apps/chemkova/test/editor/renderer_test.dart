@@ -300,6 +300,55 @@ void main() {
     expect(bond.to.x, lessThan(AcsStyle.bondLength - AcsStyle.marginWidth));
   });
 
+  test('a slanted bond clears the last letter of a wide symbol', () {
+    // Cl at the end of a bond rising to the right at 30°, which a bond
+    // stopping a fixed distance from the atom would nearly touch at the l.
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('Cl')),
+        1: Atom(carbon, position: const Point2(1.299, 0.75)),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    final drawing = renderMolecule(molecule);
+
+    expect(drawing.whereType<LabelOp>().single.lead.text, 'Cl');
+    final bond = drawing.whereType<LineOp>().single;
+    final atom = modelToPage(const Point2(0, 0));
+    final start = bond.from - atom;
+    final c = estimateSpanWidth(const LabelSpan('C'));
+    final l = estimateSpanWidth(const LabelSpan('l'));
+    final left = -(c + l) / 2 + c;
+    const top = -LabelLayout.capHeight * AcsStyle.fontSize / 2;
+    final dx = math.max(0.0, math.max(left - start.x, start.x - (left + l)));
+    final dy = math.max(0.0, top - start.y);
+    expect(
+      math.sqrt(dx * dx + dy * dy),
+      closeTo(AcsStyle.marginWidth, 1e-6),
+    );
+  });
+
+  test('a bond to a single letter stops the usual distance from it', () {
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('O')),
+        1: Atom(carbon, position: const Point2(1.299, 0.75)),
+        2: Atom(carbon, position: const Point2(-1.299, 0.75)),
+      },
+      bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
+    );
+
+    final lines = renderMolecule(molecule).whereType<LineOp>();
+
+    for (final line in lines) {
+      expect(
+        line.from.distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth, 1e-9),
+      );
+    }
+  });
+
   group('puts hydrogens on the side away from the bonds', () {
     final oxygen = ChemicalElement.parse('O');
 
@@ -516,12 +565,20 @@ void main() {
       expect(onward.from.x, greaterThan(atom.x + AcsStyle.fontSize * 0.6));
     });
 
-    test('a word such as Ac sits on its atom as a whole, like an element', () {
-      final group = labelWithBondTo(-modelBondLength, 'Ac');
-      expect(spansOf(group), [('Ac', false)]);
-      expect(group.lead.text, 'Ac');
+    test('a word such as Me has its first or last letter on its atom', () {
+      final left = labelWithBondTo(-modelBondLength, 'Me');
+      expect(spansOf(left), [('M', false), ('e', false)]);
+      expect(left.lead.text, 'M');
+      final right = labelWithBondTo(modelBondLength, 'Me');
+      expect(right.lead.text, 'e');
+      expect(labelWithBondTo(-modelBondLength, 'Ac').lead.text, 'A');
       final boc = labelWithBondTo(-modelBondLength, 'NHBoc');
       expect(boc.lead.text, 'N');
+    });
+
+    test('an element symbol sits on its atom as a whole', () {
+      expect(labelWithBondTo(-modelBondLength, 'SiMe3').lead.text, 'Si');
+      expect(labelWithBondTo(modelBondLength, 'SiMe3').lead.text, 'Si');
     });
 
     test('a second bond starts after the label it would cross', () {

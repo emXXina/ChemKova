@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'arrow_layout.dart';
+import 'atom_label.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -272,7 +273,8 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
 
 /// [positions], with the end of a link in a chain, such as CO₂, moved to
 /// its label's far letter for the bond it passes on, as in ChemDraw, so the
-/// bond doesn't cross the label's other letters.
+/// bond doesn't cross the label's other letters, and other labelled ends
+/// moved out to where the bond leaves the label's box.
 Map<int, Point2> _endsOf(
   Molecule molecule,
   int bondId,
@@ -280,23 +282,30 @@ Map<int, Point2> _endsOf(
   SpanWidth widthOf,
 ) {
   final bond = molecule.bonds[bondId]!;
+  final ends = {...positions};
   for (final atomId in [bond.begin, bond.end]) {
-    if (farBond(molecule, atomId) != bondId) continue;
+    if (!_needsLabel(molecule, atomId)) continue;
     final at = positions[atomId]!;
     final other = positions[bond.otherAtom(atomId)]!;
-    final offset = _farLetterOffset(molecule, atomId, widthOf);
-    // From the far letter while the bond still goes on past it.
-    if ((other.x - at.x - offset) * offset.sign > _labelClearance) {
-      return {...positions, atomId: Point2(at.x + offset, at.y)};
+    if (farBond(molecule, atomId) == bondId) {
+      final offset = _farLetterOffset(molecule, atomId, widthOf);
+      // From the far letter while the bond still goes on past it.
+      if ((other.x - at.x - offset) * offset.sign > _labelClearance) {
+        ends[atomId] = Point2(at.x + offset, at.y);
+        continue;
+      }
     }
-    // Otherwise from where it leaves the label's box, which the bond's
-    // usual clearance then starts from.
-    final exit = _boxExit(molecule, atomId, at, other, widthOf);
-    if (exit <= _labelClearance) return positions;
+    // Otherwise from where it leaves the label's box, or for other bonds
+    // its letters with the margin, where that's further than the usual
+    // clearance, which then starts from there.
+    final exit = farBond(molecule, atomId) == bondId
+        ? _boxExit(molecule, atomId, at, other, widthOf)
+        : _labelExit(molecule, atomId, at, other, widthOf);
+    if (exit <= _labelClearance) continue;
     final direction = (other - at).unit;
-    return {...positions, atomId: at + direction * (exit - _labelClearance)};
+    ends[atomId] = at + direction * (exit - _labelClearance);
   }
-  return positions;
+  return ends;
 }
 
 /// How far from [at] towards [other] a line leaves the box around
@@ -328,6 +337,112 @@ double _boxExit(
   if (direction.y > 0) exit = math.min(exit, (bottom - at.y) / direction.y);
   if (direction.y < 0) exit = math.min(exit, (top - at.y) / direction.y);
   return math.min(exit, at.distanceTo(other));
+}
+
+/// How far from [at] towards [other] a bond leaving [atomId] must start to
+/// keep the ACS margin from its label's letters: [_labelClearance] around a
+/// single letter on the atom, which is about round, and the margin around
+/// each other letter's box, such as the l of Cl, which a slanted bond
+/// would otherwise nearly touch. Small letters without ascenders are
+/// only as tall as an x.
+double _labelExit(
+  Molecule molecule,
+  int atomId,
+  Point2 at,
+  Point2 other,
+  SpanWidth widthOf,
+) {
+  // Without hydrogens stacked above or below, which bonds keep clear of.
+  final label = drawnLabel(molecule, atomId);
+  const fontSize = AcsStyle.fontSize;
+  final baseline = at.y + LabelLayout.capHeight * fontSize / 2;
+  final length = at.distanceTo(other);
+  if (length == 0) return 0;
+  final direction = (other - at) * (1 / length);
+  var exit = _labelClearance;
+  var x =
+      at.x -
+      label.beforeLead.fold(0.0, (sum, span) => sum + widthOf(span)) -
+      widthOf(label.lead) / 2;
+  for (final (index, span) in label.spans.indexed) {
+    if (index == label.leadIndex && span.text.length == 1) {
+      x += widthOf(span);
+      continue;
+    }
+    final scale = span.subscript ? LabelLayout.subscriptScale : 1.0;
+    final line = span.subscript
+        ? baseline + LabelLayout.subscriptDrop * fontSize
+        : baseline;
+    for (final character in span.text.split('')) {
+      final width = widthOf(span.withText(character));
+      final height = _xHeightLetters.contains(character)
+          ? _xHeight
+          : LabelLayout.capHeight;
+      final depth = _descenders.contains(character) ? _descent : 0.0;
+      exit = math.max(
+        exit,
+        _farExit(at, direction, length, (
+          x,
+          line - height * scale * fontSize,
+          x + width,
+          line + depth * scale * fontSize,
+        )),
+      );
+      x += width;
+    }
+  }
+  return math.min(exit, length);
+}
+
+/// Arial's x-height and descent, as fractions of the font size, and the
+/// small letters that reach only the one or also the other.
+const _xHeight = 0.52;
+const _descent = 0.21;
+const _xHeightLetters = 'acegmnopqrsuvwxyz';
+const _descenders = 'gjpqy';
+
+/// The furthest point along a line from [at] in [direction], up to
+/// [length], that's within the ACS margin of [box] (left, top, right,
+/// bottom), or 0 if none is. The distance to a box is convex along a line,
+/// so the points within the margin form one stretch, found by bisection.
+double _farExit(
+  Point2 at,
+  Point2 direction,
+  double length,
+  (double, double, double, double) box,
+) {
+  final (left, top, right, bottom) = box;
+  const margin = AcsStyle.marginWidth;
+  double distance(double t) {
+    final point = at + direction * t;
+    final dx = math.max(0, math.max(left - point.x, point.x - right));
+    final dy = math.max(0, math.max(top - point.y, point.y - bottom));
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  if (distance(length) <= margin) return length;
+  var (low, high) = (0.0, length);
+  for (var i = 0; i < 60; i++) {
+    final a = low + (high - low) / 3;
+    final b = high - (high - low) / 3;
+    if (distance(a) <= distance(b)) {
+      high = b;
+    } else {
+      low = a;
+    }
+  }
+  var inside = (low + high) / 2;
+  if (distance(inside) > margin) return 0;
+  var outside = length;
+  for (var i = 0; i < 40; i++) {
+    final middle = (inside + outside) / 2;
+    if (distance(middle) <= margin) {
+      inside = middle;
+    } else {
+      outside = middle;
+    }
+  }
+  return inside;
 }
 
 /// [onwardLabelOffset] in molfile units, for each atom, as
@@ -537,9 +652,10 @@ LabelOp _aliasLabel(
             characters.lastIndexWhere((span) => !span.subscript)
       : characters.indexWhere((span) => !span.subscript);
   if (lead < 0) return LabelOp(anchor, spans);
-  // A capital with the small letters after it, such as Ac, Me or Boc, sits
-  // on the atom as a whole, as an element symbol does, so Ac stays put
-  // whether it's acetyl or actinium.
+  // An element symbol, such as the Si of SiMe3, sits on the atom as a
+  // whole. Other text has its first or last letter there, as in ChemDraw,
+  // so a slanted bond leaves from that letter rather than passing over the
+  // e of a centred Me. Ac, Pr, Ts and Ar are groups here, not elements.
   bool isLower(int i) =>
       i >= 0 &&
       i < characters.length &&
@@ -559,6 +675,14 @@ LabelOp _aliasLabel(
     while (isLower(end)) {
       end++;
     }
+  }
+  final symbol = [
+    for (final c in characters.sublist(start, end)) c.text,
+  ].join();
+  if (end - start > 1 &&
+      (ChemicalElement.tryParse(symbol) == null ||
+          ambiguousLabels.containsKey(symbol))) {
+    (start, end) = (lead, lead + 1);
   }
   final before = _joined(characters.take(start));
   final after = _joined(characters.skip(end));

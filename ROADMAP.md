@@ -112,7 +112,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - The session is saved 0.3 s after each change, so a crash in that moment loses the last change. On platforms other than Windows, macOS and Linux it isn't saved at all, because finding the folder for it needs a plugin there.
 - After closing several ChemKova windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
-- Bonds stop short of labels by a fixed distance. Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
+- Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Export As → Copy image only works on Windows and Linux so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, and PNG on mobile and the web, since EMF is Windows-only.
 - PDF labels can only hold the characters of the Western European Windows code page, because Helvetica isn't embedded; others, such as Greek letters in free text, become "?".
 - Crossed double bonds (unknown E/Z) from molfiles are drawn as plain double bonds, and the bond popup can't make them; wavy single bonds are the way IUPAC recommends today.
@@ -148,6 +148,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Words such as Me, Ac or Ph in labels have their first or last letter on the atom instead of being centred, so a slanted bond to Me no longer nearly touches its e, and bonds stop the ACS margin short of each letter of a symbol such as Cl
 - [x] Turning a selection with the mouse wheel, or nudging it, merges atoms it lands on, as dropping it does
 - [x] A paste that would overlap the drawing goes to the nearest free space in view, to be dragged on and merged from there
 - [x] Ac, Pr and Ts typed in lower case are acetyl, propyl and tosyl with a charge too, as in ac+, which was still actinium

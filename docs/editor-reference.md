@@ -106,6 +106,11 @@ Each section describes one feature, with the code that implements it in brackets
   - the charge at the end of the field's text, such as the 2+ of C2+, takes next to no room in the field (`chargeStart`, `_LabelEditingController`), because the charge is drawn apart from the label, so the field's selection and caret don't reach past the drawn label.
 - The caret is black, as green would vanish on the green highlight.
 
+### Where bonds stop
+
+- Bonds stop the ACS margin short of a label's letters (`_labelExit` in `renderer.dart`): 5.2 pt from a single letter on the atom, which is about round, and the margin from the box of each other letter, so a slanted bond clears the l of Cl. Small letters without ascenders count as tall as an x, and g, j, p, q and y reach below the line. Hydrogens stacked above or below don't count, as bonds keep clear of them.
+- A link's onward bond starts from its far letter, or else from the edge of its label's box (see "Bonds that leave from the far end of a label").
+
 ### Where hydrogens go
 
 - Labels put their hydrogens on the side away from the bonds, as in HO or H₃C when the bonds are on the right, with the element symbol still centred on the atom.
@@ -115,7 +120,7 @@ Each section describes one feature, with the code that implements it in brackets
 ### Where free text goes
 
 - Free-text labels start at their atom, as in ChemDraw, with the first letter on it.
-- A capital with its small letters, such as Ac, Me or Boc, is centred on the atom as an element symbol is, so Ac stays put whether it's acetyl or actinium.
+- Only an element symbol in it, such as the Si of SiMe₃, sits on the atom as a whole. Words such as Me, Ac or Ph have their first letter on the atom, or their last when the bonds go to the right, like other text, as in ChemDraw. Centring them was tried and dropped: a slanted bond to a centred Me had to pass over its e. So Ac moves when the atom's popup switches it to actinium, which is centred.
 - When the bonds go to the right, the label ends at the atom instead, with the last letter that isn't a subscript on it, so the text runs away from the bonds.
 - Free text without bonds stays centred.
 
