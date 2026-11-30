@@ -11,8 +11,9 @@ final _hydrogensFirstPattern = RegExp(r'^H(\d*)([A-Z][a-z]?)$');
 
 /// Labels that name a group or an element, with each reading's name.
 /// Chemists drawing structures mean acetyl, propyl, tosyl and aryl far more
-/// often than actinium, praseodymium, tennessine and argon, so typed exactly like this
-/// they're groups, and the atom's popup switches between the two.
+/// often than actinium, praseodymium, tennessine and argon, so typed like
+/// this, even in lower case, they're groups, and the atom's popup switches
+/// between the two.
 const ambiguousLabels = {
   'Ac': (group: 'Acetyl', element: 'Actinium'),
   'Pr': (group: 'Propyl', element: 'Praseodymium'),
@@ -28,8 +29,9 @@ const ambiguousLabels = {
 /// Ac, Pr, Ts and Ar, which are groups.
 ({ChemicalElement element, int? hydrogens})? parseAtomLabel(String text) {
   final trimmed = text.trim();
-  if (trimmed.isEmpty || ambiguousLabels.containsKey(trimmed)) return null;
+  if (trimmed.isEmpty) return null;
   final normalised = trimmed[0].toUpperCase() + trimmed.substring(1);
+  if (ambiguousLabels.containsKey(normalised)) return null;
   final String symbol;
   final String? hydrogens;
   if (_labelPattern.firstMatch(normalised) case final match?) {
@@ -142,6 +144,7 @@ String labelCase(String rest, int charge) {
     return placeholder;
   }
   final capitalised = rest[0].toUpperCase() + rest.substring(1);
+  if (ambiguousLabels.containsKey(capitalised)) return capitalised;
   if (parseAtomLabel(capitalised) case final label?
       when rest[0] != rest[0].toLowerCase() ||
           !_rarelyMeant.contains(label.element.symbol)) {

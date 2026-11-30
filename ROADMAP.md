@@ -137,7 +137,6 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Molfile and SMILES exports leave texts and arrows out.
 - Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
-- Ac, Pr and Ts typed in lower case, as ac, are still read as the elements.
 - Reading a molfile turns superatoms back into labels only for end groups; links in a chain, such as CO₂, keep their atoms.
 - Groups with fused rings, such as Fmoc or adamantyl, aren't known yet, because the group layout draws only separate rings.
 - Formulas read the bonds of oxygen and sulfur from what fits, which suits CO₂Me and SO₂Ph but would give P(=O)(=O) for PO₃H₂, so groups like it need an entry in the table. A ligand such as PPh₃ on a metal counts as a link in a chain, as P can form five bonds, so it's warned about.
@@ -152,6 +151,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Sunday, 29 November 2026
 
+- [x] Ac, Pr and Ts typed in lower case are acetyl, propyl and tosyl with a charge too, as in ac+, which was still actinium
 - [x] Holding Delete or Backspace deletes every atom, bond, charge, text and arrow the pointer passes over, like rubbing them out, in one undo step
 - [x] Shorter details for the export options, and none about a transparent background for PNG, which the background toggle chooses
 - [x] A new drawing is called "New drawing" in the window title instead of "Untitled.chemkova", which looked like a file that exists, and the unsaved-changes dialogs say it hasn't been saved

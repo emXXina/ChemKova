@@ -131,7 +131,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 ### Ac, Pr and Ts
 
-- Typed exactly like this, they're acetyl, propyl and tosyl, not the elements (`parseAtomLabel`, `ambiguousLabels`), as chemists drawing structures mean them far more often.
+- Typed like this, or in lower case as ac, also with a charge, they're acetyl, propyl and tosyl, not the elements (`parseAtomLabel`, `labelCase`, `ambiguousLabels`), as chemists drawing structures mean them far more often.
 - The atom's popup shows which, as Acetyl or Actinium at the start of its second row, before a divider and Expand, and switches it (`Editor.setLabelReading`). Expand stays there greyed out while the element is chosen, so the buttons don't jump.
 - An atom set to the element keeps it when its label is applied again.
 - The reading matters beyond the picture: groups warn about extra bonds and export as their atoms, while actinium has no valence rules and exports as [Ac].

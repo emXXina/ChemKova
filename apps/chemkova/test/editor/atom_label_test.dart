@@ -69,6 +69,9 @@ void main() {
       'Ac',
       'Pr',
       'Ts',
+      'ac',
+      'pr',
+      'ts',
     ]) {
       expect(parseAtomLabel(text), isNull, reason: text);
     }
@@ -85,6 +88,9 @@ void main() {
       ('co2-', 'CO2', -1),
       ('ome', 'OMe', 0),
       ('boc', 'Boc', 0),
+      ('ac', 'Ac', 0),
+      ('ac+', 'Ac', 1),
+      ('ts-', 'Ts', -1),
       ('otbs', 'OTBS', 0),
       ('t-bu', 't-Bu', 0),
       ('cooh', 'COOH', 0),
