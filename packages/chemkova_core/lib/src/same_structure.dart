@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'abbreviations.dart';
+import 'conjugation.dart';
 import 'drawn_bonds.dart';
 import 'molecule.dart';
 import 'stereo.dart';
@@ -9,13 +10,9 @@ import 'stereo.dart';
 /// Whether the structure made of [atomsA] in [a] and the one made of
 /// [atomsB] in [b] are the same compound, however they're drawn: turned,
 /// moved, with their atoms in another order, with known groups such as OMe
-/// written out or not, and with benzene rings in either Kekulé form. Stereo
-/// counts as SMILES reads it, so enantiomers and cis and trans isomers
-/// differ.
-///
-/// Only six-membered rings of alternating single and double bonds count as
-/// aromatic, so fused rings such as naphthalene drawn in two Kekulé forms
-/// whose rings don't both alternate are taken for different compounds.
+/// written out or not, and with aromatic rings, fused ones such as
+/// naphthalene's too, in any Kekulé form. Stereo counts as SMILES reads it,
+/// so enantiomers and cis and trans isomers differ.
 bool sameStructure(
   Molecule a,
   Iterable<int> atomsA,
@@ -44,7 +41,9 @@ final class _Prepared {
     molecule = resolveDrawnBonds(expandAbbreviations(part));
     stereo = analyzeStereo(molecule);
     this.atomIds = molecule.atoms.keys.toList()..sort();
-    final aromatic = _alternatingSixRingBonds(molecule);
+    final aromatic = {
+      for (final ring in aromaticRings(molecule)) ...ringBonds(molecule, ring),
+    };
     for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
       final label = aromatic.contains(id) ? 'aromatic' : bond.order.name;
       (_neighbours[bond.begin] ??= {})[bond.end] = (id, label);
@@ -74,32 +73,6 @@ final class _Prepared {
       neighboursOf(atomId).length,
     ].join('|');
   }
-}
-
-/// The bonds in six-membered rings whose single and double bonds alternate,
-/// as in benzene, which are the same however its double bonds are drawn.
-Set<int> _alternatingSixRingBonds(Molecule molecule) {
-  final found = <int>{};
-  void walk(int start, List<int> atoms, List<int> bonds) {
-    final current = atoms.last;
-    final wanted = bonds.length.isEven ? BondOrder.double : BondOrder.single;
-    for (final bondId in molecule.bondIdsOf(current)) {
-      final bond = molecule.bonds[bondId]!;
-      if (bond.order != wanted) continue;
-      final next = bond.otherAtom(current);
-      if (bonds.length == 5) {
-        if (next == start) found.addAll([...bonds, bondId]);
-        continue;
-      }
-      if (atoms.contains(next)) continue;
-      walk(start, [...atoms, next], [...bonds, bondId]);
-    }
-  }
-
-  for (final atomId in molecule.atoms.keys) {
-    walk(atomId, [atomId], []);
-  }
-  return found;
 }
 
 final class _Matcher {

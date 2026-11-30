@@ -11,7 +11,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
   - [ ] Brackets and braces around a selection, such as resonance structures (Mechanismus3), using the same item boxes
   - [ ] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion)
   - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows with their attached text. Intermediates in a cycle can take Roman numerals (I, II, III), and Renumber counts round a cycle from the top
-- [ ] Telling compounds apart for compound numbers (`sameStructure`) only takes six-membered rings of alternating bonds as aromatic, so naphthalene drawn in two Kekulé forms counts as two compounds. It could use the core's `aromaticRings`, which perceives rings and fused aromatic systems
+- [x] Telling compounds apart for compound numbers (`sameStructure`) takes every aromatic ring of `aromaticRings` as aromatic, fused ones too, so naphthalene in any Kekulé form is one compound
 
 ## Later
 

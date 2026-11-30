@@ -107,6 +107,39 @@ Molecule toluene(int first) {
   );
 }
 
+/// Naphthalene with its double bonds at [doubles]: bonds 0 to 5 go round
+/// one ring and 5 to 10 round the other, sharing bond 5.
+Molecule naphthalene(Set<int> doubles) {
+  final atoms = [
+    for (var i = 0; i < 6; i++)
+      Point2(1.5 * math.cos(i * math.pi / 3), 1.5 * math.sin(i * math.pi / 3)),
+    for (var i = 1; i < 5; i++)
+      Point2(
+        2.25 + 1.5 * math.cos((2 - i) * math.pi / 3),
+        -1.5 * math.sin(math.pi / 3) + 1.5 * math.sin((2 - i) * math.pi / 3),
+      ),
+  ];
+  final pairs = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 0)];
+  return Molecule(
+    atoms: {for (final (i, at) in atoms.indexed) i: Atom(carbon, position: at)},
+    bonds: {
+      for (final (i, (begin, end)) in [
+        ...pairs,
+        (0, 6),
+        (6, 7),
+        (7, 8),
+        (8, 9),
+        (9, 5),
+      ].indexed)
+        i: Bond(
+          begin,
+          end,
+          order: doubles.contains(i) ? BondOrder.double : BondOrder.single,
+        ),
+    },
+  );
+}
+
 void main() {
   test('finds a structure the same however it is turned and numbered', () {
     final ethanol = Molecule(
@@ -152,6 +185,14 @@ void main() {
 
   test('takes both Kekulé forms of a benzene ring for the same', () {
     expect(same(toluene(0), toluene(1)), isTrue);
+  });
+
+  test('takes every Kekulé form of naphthalene for the same', () {
+    final bothAlternate = naphthalene({1, 3, 5, 7, 9});
+    final oneAlternates = naphthalene({0, 2, 4, 7, 9});
+
+    expect(same(bothAlternate, oneAlternates), isTrue);
+    expect(same(bothAlternate, redrawn(oneAlternates, degrees: 60)), isTrue);
   });
 
   test('tells enantiomers apart', () {
