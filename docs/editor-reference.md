@@ -52,11 +52,13 @@ Each section describes one feature, with the code that implements it in brackets
 
 - Set from the bond's popup.
 - A wedge's point marks the stereocentre, its `Bond.begin`. Choosing the selected Wedge or Hash again turns it around.
-- Wedges are filled triangles (`PolygonOp`), as wide as a bold bond at their wide end. Hashes and wavy bonds are thin lines.
+- Wedges are filled outlines (`PolygonOp`), as wide as a bold bond at their wide end, as in ChemDraw's ACS settings, and a line width wide at the stereocentre instead of a point, as in the figures of IUPAC's 2006 recommendations. ACS sets neither end's width in its own table.
+- Hashes are bars a line width thick, each the slice of that outline it covers, with square ends, so the first is a short dash, not a dot, and the last ends where the wedge would (`_hashes` in `renderer.dart`). They're `PolygonOp`s, so every export draws them as the screen does.
+- Hash bars are about the ACS hash spacing (2.5 pt) apart from centre to centre, fitted to the bond's drawn length, so gaps are about 1.7 pt, within the two to four bond widths of IUPAC's 2008 recommendations (GR-1.3). There are at least three, as GR-1.3 asks, so short bonds between labels set them closer. Wavy bonds likewise have at least three half-waves.
 
 ### Unwedged hashes
 
-- `BondStereo.unwedgedHash`: a hashed bond whose lines are all as wide as a bold bond, from the same popup, with a short tooltip naming both uses.
+- `BondStereo.unwedgedHash`: a hashed bond whose bars are all as wide as a bold bond, centred in equal steps, from the same popup, with a short tooltip naming both uses.
 - In a ring, it's a back edge of a ring drawn in perspective, both atoms behind the page, showing only depth, so stereo analysis, SMILES and molfiles read it as a plain bond (`resolveDrawnBonds`). IUPAC's 2006 recommendations note this use (ST-0.3) but advise against hashed bonds for perspective (ST-3.3); older drawings use it.
 - Outside rings, it points away from the viewer, read from whichever end is the stereocentre (`resolveDrawnBonds` in the core's `drawn_bonds.dart`): IUPAC accepts it only towards an atom with at most one other neighbour, so the end with more is the stereocentre. Where both ends have more, either could be meant, so SMILES leaves it out with a warning and the IUPAC link (`StereoProblem.ambiguousHash`). Molfiles write it as a hash from its stereocentre, or as a plain bond where it's ambiguous.
 - IUPAC prefers the hash, which narrows towards the stereocentre, so the unwedged one is there for drawings that follow older conventions.

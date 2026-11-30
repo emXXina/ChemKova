@@ -721,15 +721,19 @@ void main() {
       },
     );
 
-    test('draws a wedge from a point to a bold-width end', () {
+    test('draws a wedge from a line-width end to a bold-width end', () {
       final drawing = renderMolecule(stereoBond(BondStereo.wedge));
 
       final wedge = drawing.whereType<PolygonOp>().single;
-      final [tip, a, b] = wedge.points;
-      expect(tip.distanceTo(modelToPage(const Point2(0, 0))), closeTo(0, 1e-9));
-      expect(a.distanceTo(b), closeTo(AcsStyle.boldWidth, 1e-9));
+      final [a, b, c, d] = wedge.points;
       expect(
-        ((a + b) * 0.5).distanceTo(tip),
+        ((a + d) * 0.5).distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(0, 1e-9),
+      );
+      expect(a.distanceTo(d), closeTo(AcsStyle.lineWidth, 1e-9));
+      expect(b.distanceTo(c), closeTo(AcsStyle.boldWidth, 1e-9));
+      expect(
+        ((b + c) * 0.5).distanceTo((a + d) * 0.5),
         closeTo(AcsStyle.bondLength, 1e-9),
       );
       expect(drawing.whereType<LineOp>(), hasLength(1));
@@ -797,36 +801,84 @@ void main() {
       );
     });
 
-    test('draws a hash as widening lines a hash spacing apart', () {
+    // A hash bar's corners: two along the bond on one side, then back.
+    double thicknessOf(PolygonOp bar) =>
+        ((bar.points[0] + bar.points[3]) * 0.5).distanceTo(
+          (bar.points[1] + bar.points[2]) * 0.5,
+        );
+    double widthOf(PolygonOp bar) => bar.points[1].distanceTo(bar.points[2]);
+    Point2 centreOf(PolygonOp bar) =>
+        bar.points.reduce((a, b) => a + b) * (1 / bar.points.length);
+
+    test('draws a hash as widening bars a hash spacing apart', () {
       final drawing = renderMolecule(stereoBond(BondStereo.hash));
 
-      final hashes = drawing.whereType<LineOp>().toList()..removeLast();
-      expect(hashes, hasLength(6));
-      final gap =
-          (hashes[1].from + hashes[1].to) * 0.5 -
-          (hashes[0].from + hashes[0].to) * 0.5;
-      expect(gap.length, closeTo(AcsStyle.bondLength / 6, 1e-9));
-      final widest = hashes.last;
+      final bars = drawing.whereType<PolygonOp>().toList();
+      expect(bars, hasLength(6));
+      final step = centreOf(bars[1]).distanceTo(centreOf(bars[0]));
+      expect(step, closeTo(AcsStyle.hashSpacing, 0.2));
+      // IUPAC's 2008 recommendations (GR-1.3) ask for gaps two to four
+      // times a bond's width.
+      final gap = step - AcsStyle.lineWidth;
+      expect(gap, greaterThanOrEqualTo(2 * AcsStyle.lineWidth));
+      expect(gap, lessThanOrEqualTo(4 * AcsStyle.lineWidth));
+      for (final bar in bars) {
+        expect(thicknessOf(bar), closeTo(AcsStyle.lineWidth, 1e-9));
+      }
+      expect(widthOf(bars.last), closeTo(AcsStyle.boldWidth, 1e-9));
       expect(
-        lengthOf(widest) + AcsStyle.lineWidth,
-        closeTo(AcsStyle.boldWidth, 1e-9),
+        bars.last.points[1].distanceTo(modelToPage(const Point2(0, 0))),
+        closeTo(
+          math.sqrt(
+            math.pow(AcsStyle.bondLength, 2) +
+                math.pow(AcsStyle.boldWidth / 2, 2),
+          ),
+          1e-9,
+        ),
       );
-      for (var i = 1; i < hashes.length; i++) {
-        expect(lengthOf(hashes[i]), greaterThan(lengthOf(hashes[i - 1])));
+      // A dash, wider than it's thick, not a dot.
+      expect(widthOf(bars.first), greaterThan(AcsStyle.lineWidth * 1.3));
+      for (var i = 1; i < bars.length; i++) {
+        expect(widthOf(bars[i]), greaterThan(widthOf(bars[i - 1])));
       }
     });
 
-    test('draws an unwedged hash as bold-width lines along the bond', () {
+    test('draws an unwedged hash as bold-width bars along the bond', () {
       final drawing = renderMolecule(stereoBond(BondStereo.unwedgedHash));
 
-      final hashes = drawing.whereType<LineOp>().toList()..removeLast();
-      expect(hashes, hasLength(6));
-      for (final hash in hashes) {
+      final bars = drawing.whereType<PolygonOp>().toList();
+      expect(bars, hasLength(6));
+      for (final bar in bars) {
+        expect(thicknessOf(bar), closeTo(AcsStyle.lineWidth, 1e-9));
+        expect(widthOf(bar), closeTo(AcsStyle.boldWidth, 1e-9));
+      }
+    });
+
+    test('a hash or wavy bond between labels keeps three hashes or '
+        'half-waves', () {
+      final oxygen = ChemicalElement.parse('O');
+      Molecule between(BondStereo stereo) => Molecule(
+        atoms: {
+          0: Atom(oxygen),
+          1: Atom(oxygen, position: const Point2(modelBondLength * 0.9, 0)),
+        },
+        bonds: {0: Bond(0, 1, stereo: stereo)},
+      );
+
+      for (final stereo in [BondStereo.hash, BondStereo.unwedgedHash]) {
         expect(
-          lengthOf(hash) + AcsStyle.lineWidth,
-          closeTo(AcsStyle.boldWidth, 1e-9),
+          renderMolecule(between(stereo)).whereType<PolygonOp>(),
+          hasLength(3),
         );
       }
+      final wave = renderMolecule(between(BondStereo.wavy))
+          .whereType<LineOp>()
+          .toList();
+      final crossings = [
+        for (var i = 1; i < wave.length; i++)
+          if ((wave[i].from.y - wave.first.from.y).abs() < 1e-9) i,
+      ];
+      expect(crossings, hasLength(2));
     });
 
     test('draws a partial bond as dashes from atom to atom', () {

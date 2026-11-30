@@ -1028,11 +1028,36 @@ double _innerLineInset(
   return spacing / math.tan(angle / 2);
 }
 
-/// A wedge points at the stereocentre, its [from] end, and is as wide as a
-/// bold bond at the other, as in ChemDraw's ACS settings.
-PolygonOp _wedge(Point2 from, Point2 to, Point2 normal) {
-  const halfWidth = AcsStyle.boldWidth / 2;
-  return PolygonOp([from, to + normal * halfWidth, to - normal * halfWidth]);
+/// A wedge narrows to the stereocentre, its [from] end, and is as wide as a
+/// bold bond at the other, as in ChemDraw's ACS settings. ACS doesn't say
+/// how narrow it gets; IUPAC's figures end it a line width wide, not in a
+/// point, which also lets a hash's first line be a dash instead of a dot.
+PolygonOp _wedge(Point2 from, Point2 to, Point2 normal) =>
+    PolygonOp(_wedgeOutline(from, to, normal, 0, from.distanceTo(to)));
+
+/// The part of a wedge's outline from [start] to [end] along it, measured
+/// from its narrow end at [from].
+List<Point2> _wedgeOutline(
+  Point2 from,
+  Point2 to,
+  Point2 normal,
+  double start,
+  double end,
+) {
+  final length = from.distanceTo(to);
+  final direction = (to - from).unit;
+  double halfWidthAt(double along) =>
+      (AcsStyle.lineWidth +
+          (AcsStyle.boldWidth - AcsStyle.lineWidth) * along / length) /
+      2;
+  final a = from + direction * start;
+  final b = from + direction * end;
+  return [
+    a + normal * halfWidthAt(start),
+    b + normal * halfWidthAt(end),
+    b - normal * halfWidthAt(end),
+    a - normal * halfWidthAt(start),
+  ];
 }
 
 /// The corners of a bold end of [bond] at [atomId], on the side [normal]
@@ -1084,30 +1109,43 @@ PolygonOp _wedge(Point2 from, Point2 to, Point2 normal) {
   return square;
 }
 
-/// Thin lines across the outline a wedge would have, [AcsStyle.hashSpacing]
-/// apart. The widest sits at [to], and none at the point, where it would
-/// only be a dot. Round caps add half a line width at each end, so lines are
-/// shortened by that to keep within the outline. Unless [wedged], they're
-/// all as wide as a bold bond, centred in equal steps along the bond.
-List<LineOp> _hashes(
+/// Bars across a bond, each a line width thick, as many as fit about
+/// [AcsStyle.hashSpacing] apart from centre to centre, but at least three,
+/// as IUPAC's 2008 recommendations (GR-1.3) ask, so short bonds between
+/// labels set them closer. Each is the slice of the wedge's outline it
+/// covers, with square ends, so the first is a short dash, not a dot, and
+/// the last ends where the wedge would. None sits at the narrow end, where
+/// it would merge with the bonds there. Unless [wedged], they're all as wide
+/// as a bold bond, centred in equal steps along the bond.
+List<PolygonOp> _hashes(
   Point2 from,
   Point2 to,
   Point2 normal, {
   bool wedged = true,
 }) {
+  const thickness = AcsStyle.lineWidth;
   final length = from.distanceTo(to);
-  final count = math.max(2, (length / AcsStyle.hashSpacing).round());
+  final count = math.max(3, (length / AcsStyle.hashSpacing).round());
   final direction = (to - from).unit;
+  final step = wedged ? (length - thickness / 2) / count : length / count;
   return [
     for (var i = 1; i <= count; i++)
       () {
-        final fraction = wedged ? i / count : (i - 0.5) / count;
-        final centre = from + direction * (length * fraction);
-        final extent = wedged
-            ? math.max(AcsStyle.lineWidth, AcsStyle.boldWidth * fraction)
-            : AcsStyle.boldWidth;
-        final half = normal * ((extent - AcsStyle.lineWidth) / 2);
-        return LineOp(centre - half, centre + half);
+        final centre = wedged ? step * i : step * (i - 0.5);
+        final start = centre - thickness / 2;
+        final end = centre + thickness / 2;
+        if (wedged) {
+          return PolygonOp(_wedgeOutline(from, to, normal, start, end));
+        }
+        final a = from + direction * start;
+        final b = from + direction * end;
+        const half = AcsStyle.boldWidth / 2;
+        return PolygonOp([
+          a + normal * half,
+          b + normal * half,
+          b - normal * half,
+          a - normal * half,
+        ]);
       }(),
   ];
 }
@@ -1155,12 +1193,14 @@ const _attachmentMarkHalfLength = AcsStyle.bondLength / 4;
 
 /// ACS settings don't size wavy bonds, so these follow ChemDraw's look: a
 /// wave as wide as a wedge's wide end, with crests about a hash spacing
-/// apart. Drawn as short straight pieces, which round caps join smoothly.
+/// apart, and at least three half-waves, as IUPAC's 2008 recommendations
+/// (GR-1.3) ask. Drawn as short straight pieces, which round caps join
+/// smoothly.
 List<LineOp> _wave(Point2 from, Point2 to, Point2 normal) {
   const amplitude = AcsStyle.boldWidth / 2;
   const piecesPerHalfWave = 8;
   final length = from.distanceTo(to);
-  final halfWaves = math.max(2, (length / AcsStyle.hashSpacing).round());
+  final halfWaves = math.max(3, (length / AcsStyle.hashSpacing).round());
   final direction = (to - from).unit;
   final count = halfWaves * piecesPerHalfWave;
   Point2 at(int i) =>

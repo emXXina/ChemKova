@@ -18,7 +18,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] Conjugation and aromaticity: mark conjugated systems and aromatise rings
 - [ ] Conjugation with charges, such as allyl cations, enolates and charged aromatic rings
 - [ ] Help menu that lists every way to work with the app: clicks, drags, holding, double- and right-clicks, keys and shortcuts, such as clicking a wedge or hash to turn it around
-- [ ] Sharper outlines for wedges, and hash lines whose number, spacing and length are checked against ACS style
 
 ## Later
 
@@ -241,6 +240,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Positive and negative charges on atoms: typed in the label (NH4+, O-, Fe2+), Charge + and Charge − in the atom's popup, or + and − over an atom; a bare charge beside unlabelled carbons, placed upper right clear of bonds, and draggable around its atom
 - [x] Style → Circled Charges, as many German textbooks draw them; ACS style leaves them plain
 - [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
+- [x] Wedges a line width wide at the stereocentre, and hashes as square-ended bars cut from that outline, so the first is a dash, not a dot, with at least three hashes and half-waves and gaps of two to four bond widths, as IUPAC's 2008 recommendations ask
 - [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and an orange highlight on the marks
 - [x] Show all for a single warning too long for its line; the full list wraps long warnings
 - [x] Popups stay inside the window: moved sideways at its edges, and above what they act on when there's no room below
