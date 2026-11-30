@@ -12,9 +12,9 @@ import '../molecule.dart';
 ///
 /// Version 2 added bold and perspective bonds, version 3 text objects,
 /// version 4 arrows and version 5 partial bonds, as order 0, and unwedged
-/// hashes, which earlier readers don't know. Groups and captions came
-/// without a new version, as earlier readers ignore them and only lose the
-/// grouping, or which structure a caption belongs to.
+/// hashes, which earlier readers don't know. Groups, captions and texts on
+/// arrows came without a new version, as earlier readers ignore them and
+/// only lose the grouping, or what a text belongs to.
 const chemKovaFormatVersion = 5;
 
 // The names of Radical, BondStereo, TextScript and ArrowKind values are
@@ -42,6 +42,7 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'x': text.position.x,
           'y': text.position.y,
           'captionOf': ?text.captionOf,
+          'onArrow': ?text.onArrow,
           'runs': [
             for (final run in text.runs)
               {
@@ -152,6 +153,7 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
     _field<num>(text, 'y', where).toDouble(),
   ),
   captionOf: _field<int?>(text, 'captionOf', where),
+  onArrow: _field<int?>(text, 'onArrow', where),
 );
 
 TextRun _readRun(Map<String, Object?> run, String where) {

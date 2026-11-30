@@ -24,8 +24,12 @@ final class TextRun {
 /// Text on the page, such as reagents, conditions or a compound number.
 /// Its lines are centred on [position].
 final class TextItem {
-  TextItem(List<TextRun> runs, {required this.position, this.captionOf})
-    : runs = List.unmodifiable(runs);
+  TextItem(
+    List<TextRun> runs, {
+    required this.position,
+    this.captionOf,
+    this.onArrow,
+  }) : runs = List.unmodifiable(runs);
 
   final List<TextRun> runs;
 
@@ -39,16 +43,34 @@ final class TextItem {
   /// for groups, so atoms drawn onto the structure later count too.
   final int? captionOf;
 
+  /// The arrow this text is written on, such as its reagents, conditions
+  /// or yield, or null. A text is a caption or on an arrow, never both.
+  final int? onArrow;
+
   String get text => runs.map((run) => run.text).join();
 
-  TextItem movedTo(Point2 position) =>
-      TextItem(runs, position: position, captionOf: captionOf);
+  TextItem movedTo(Point2 position) => TextItem(
+    runs,
+    position: position,
+    captionOf: captionOf,
+    onArrow: onArrow,
+  );
 
-  TextItem withRuns(List<TextRun> runs) =>
-      TextItem(runs, position: position, captionOf: captionOf);
+  TextItem withRuns(List<TextRun> runs) => TextItem(
+    runs,
+    position: position,
+    captionOf: captionOf,
+    onArrow: onArrow,
+  );
 
+  /// A caption of the structure of [atomId], off any arrow, or free for
+  /// null.
   TextItem captioning(int? atomId) =>
       TextItem(runs, position: position, captionOf: atomId);
+
+  /// Written on arrow [arrowId], no caption, or free for null.
+  TextItem writtenOn(int? arrowId) =>
+      TextItem(runs, position: position, onArrow: arrowId);
 }
 
 /// The kinds of straight arrows in reaction schemes.

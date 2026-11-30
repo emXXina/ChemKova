@@ -162,7 +162,7 @@ void main() {
     );
   });
 
-  test('round-trips which structure a text is a caption of', () {
+  test('round-trips what a text belongs to', () {
     final document = Document(
       texts: {
         0: TextItem(
@@ -171,6 +171,11 @@ void main() {
           captionOf: 7,
         ),
         1: TextItem(const [TextRun('free')], position: const Point2(3, 0)),
+        2: TextItem(
+          const [TextRun('THF')],
+          position: const Point2(6, 1),
+          onArrow: 4,
+        ),
       },
     );
 
@@ -179,7 +184,10 @@ void main() {
 
     expect(read.texts[0]!.captionOf, 7);
     expect(read.texts[1]!.captionOf, isNull);
+    expect(read.texts[1]!.onArrow, isNull);
+    expect(read.texts[2]!.onArrow, 4);
     expect(written.split('captionOf'), hasLength(2));
+    expect(written.split('onArrow'), hasLength(2));
   });
 
   test('round-trips arrows with their kinds and ids', () {

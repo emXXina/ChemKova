@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova/src/editor/acs_style.dart';
-import 'package:chemkova/src/editor/captions.dart';
+import 'package:chemkova/src/editor/arrow_layout.dart';
+import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -267,7 +268,175 @@ void main() {
       expect(ops.whereType<AtomHighlightOp>(), hasLength(2));
     });
   });
+
+  group('texts on arrows', () {
+    test('texts above and below an arrow are centred on it and stacked', () {
+      final editor = editorWithArrow();
+
+      final above = editor.setText(null, const Point2(30, -8), thf)!;
+      final below = editor.setText(null, const Point2(10, 9), thf)!;
+      final further = editor.setText(null, const Point2(20, 20), thf)!;
+
+      expect(editor.document.texts[above]!.onArrow, 0);
+      expectPage(editor.pageAnchorOf(above), const Point2(21.6, -nextToArrow));
+      expectPage(editor.pageAnchorOf(below), const Point2(21.6, nextToArrow));
+      expectPage(
+        editor.pageAnchorOf(further),
+        const Point2(
+          21.6,
+          nextToArrow + AcsStyle.fontSize + ArrowTextLayout.spacing,
+        ),
+      );
+      editor.undo();
+      expect(editor.document.texts, hasLength(2));
+    });
+
+    test('an arrow grows around its middle to fit its texts', () {
+      final editor = editorWithArrow();
+      final id = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('TMEDA, n-BuLi'),
+      ])!;
+
+      const needed = 13 * 6 + 2 * ArrowTextLayout.overhang;
+      var drawn = editor.document.arrows[0]!;
+      expectPage(modelToPage(drawn.tail), const Point2(21.6 - needed / 2, 0));
+      expectPage(modelToPage(drawn.head), const Point2(21.6 + needed / 2, 0));
+
+      editor.setText(id, const Point2(0, 0), thf);
+      drawn = editor.document.arrows[0]!;
+      expect(modelToPage(drawn.tail).x, closeTo(21.6 - needed / 2, 1e-9));
+    });
+
+    test('texts move with their arrow and go with it', () {
+      final editor = editorWithArrow();
+      final id = editor.setText(null, const Point2(21.6, -8), thf)!;
+
+      editor
+        ..press(const Point2(10, 0))
+        ..move(const Point2(10, 50))
+        ..release(const Point2(10, 50));
+      expectPage(editor.pageAnchorOf(id), const Point2(21.6, 50 - nextToArrow));
+
+      editor
+        ..hover(const Point2(10, 50))
+        ..deleteHovered();
+      expect(editor.document.isEmpty, isTrue);
+    });
+
+    test('texts keep their sides however far their arrow moves', () {
+      final editor = editorWithArrow();
+      final above = editor.setText(null, const Point2(21.6, -8), thf)!;
+      final below = editor.setText(null, const Point2(21.6, 8), thf)!;
+
+      for (final dy in const [-40.0, 80.0]) {
+        editor
+          ..press(const Point2(10, 0))
+          ..move(Point2(10, dy));
+        final ops = editor.drawing.whereType<TextOp>().toList();
+        final drawn = {for (final op in ops) op.textId: op.anchor.y};
+        expect(drawn[above], closeTo(dy - nextToArrow, 1e-9));
+        expect(drawn[below], closeTo(dy + nextToArrow, 1e-9));
+        editor.release(Point2(10, dy));
+        expect(editor.pageAnchorOf(above).y, closeTo(dy - nextToArrow, 1e-9));
+        expect(editor.pageAnchorOf(below).y, closeTo(dy + nextToArrow, 1e-9));
+        editor.undo();
+      }
+    });
+
+    test('texts turn with their arrow, staying on its side', () {
+      final editor = editorWithArrow();
+      final above = editor.setText(null, const Point2(21.6, -8), thf)!;
+
+      editor
+        ..hover(const Point2(10, 0))
+        ..turnArrowAt(const Point2(10, 0), 6);
+
+      final arrow = editor.document.arrows[0]!;
+      final along = modelToPage(arrow.head) - modelToPage(arrow.tail);
+      final out = editor.pageAnchorOf(above) - modelToPage(arrow.tail);
+      expect(along.cross(out), lessThan(0));
+    });
+
+    test('mirroring an arrow alone keeps its texts on their sides', () {
+      final editor = editorWithArrow();
+      final above = editor.setText(null, const Point2(21.6, -8), thf)!;
+
+      editor
+        ..press(const Point2(-10, -3))
+        ..move(const Point2(60, 3))
+        ..release(const Point2(60, 3));
+      expect(editor.selectedTextIds, isEmpty);
+      editor.reflectSelection();
+
+      expect(editor.pageAnchorOf(above).y, closeTo(-nextToArrow, 1e-9));
+    });
+
+    test('with Shift, or dragged away, a text is free', () {
+      final editor = editorWithArrow()..snaps = false;
+      final shifted = editor.setText(null, const Point2(30, -8), thf)!;
+      expect(editor.document.texts[shifted]!.onArrow, isNull);
+
+      editor.snaps = true;
+      final id = editor.setText(null, const Point2(30, 8), thf)!;
+      final at = editor.pageAnchorOf(id);
+      editor
+        ..press(at)
+        ..move(at + const Point2(0, 60))
+        ..release(at + const Point2(0, 60));
+      expect(editor.document.texts[id]!.onArrow, isNull);
+    });
+
+    test('a text on an arrow highlights it', () {
+      final editor = editorWithArrow();
+      final id = editor.setText(null, const Point2(21.6, -8), thf)!;
+
+      editor.hover(editor.pageAnchorOf(id));
+
+      expect(editor.drawing.whereType<BondHighlightOp>(), hasLength(1));
+    });
+
+    test('copied without its arrow, a text is free', () {
+      final editor = editorWithArrow();
+      editor.setText(null, const Point2(21.6, -8), thf);
+
+      editor
+        ..press(const Point2(-10, -20))
+        ..move(const Point2(60, -3))
+        ..release(const Point2(60, -3));
+      expect(editor.selectedPart!.texts.values.single.onArrow, isNull);
+
+      editor.selectAll();
+      editor.paste(editor.selectedPart!, at: const Point2(200, 200));
+      final pasted = editor.document.texts[editor.selectedTextIds.single]!;
+      expect(editor.selectedArrowIds, contains(pasted.onArrow));
+    });
+  });
 }
+
+/// Every character is 6 points wide at full size.
+double widthOf(LabelSpan span) =>
+    span.text.length * 6 * spanFontSize(span) / 10;
+
+/// A reaction arrow 3 bond lengths long, pointing right from the origin,
+/// its middle at (21.6, 0).
+Editor editorWithArrow() => Editor()
+  ..spanWidth = widthOf
+  ..load(
+    Document(
+      arrows: {
+        0: Arrow(
+          pageToModel(const Point2(0, 0)),
+          pageToModel(const Point2(3 * AcsStyle.bondLength, 0)),
+        ),
+      },
+    ),
+  );
+
+/// From an arrow's line to the middle of a one-line text next to it.
+const nextToArrow =
+    ArrowLayout.headHalfWidth + ArrowTextLayout.gap + AcsStyle.fontSize / 2;
+
+const thf = [TextRun('THF')];
 
 void expectPage(Point2 actual, Point2 expected) {
   expect(actual.x, closeTo(expected.x, 1e-9));

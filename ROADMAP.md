@@ -9,7 +9,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Nearly all alignment in the examples comes from what belongs to what: captions to their molecule, reagents and conditions to their arrow, arrows to the molecules beside them, captions in a row to each other and intermediates to their cycle. So ChemKova lays these out itself once it knows what belongs together, and commands handle what's left. Smart guides while dragging were tried and dropped: lining up each text by hand until it caught the right one of many nearby lines was fiddly, and it redid by hand what the drawing could know. A molecule aligns by its box with labels, without its captions. In order:
   - [ ] A formula and molar mass caption worked out by the core, as in Reaktionsgleichung1 and Reaktionsgleichung4, perhaps from the structure's popup
-  - [ ] Text on arrows: text dropped above or below an arrow attaches centred and stacked, such as reagents, conditions and yield (Reaktionsgleichung1, Glykolyse), and the arrow grows to fit it. Shift drops text without attaching it
   - [ ] Arrows between molecules: an arrow sits at the middle height of the molecules on either side, with its ends a fixed gap from them
   - [ ] A definition text and its fragments could move as one item, as captions do with their molecule
   - [ ] Align and Distribute in the selection's popup for two or more items, for what doesn't belong anywhere, such as a legend or a second row of a scheme: Left, Centre, Right, Top, Middle, Bottom, Distribute Horizontally and Distribute Vertically, each one undo step, so it works on touch screens too
@@ -148,6 +147,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] Text on arrows: text typed or dropped above or below an arrow attaches centred and stacked, such as reagents, conditions and yield (Reaktionsgleichung1, Glykolyse), the arrow grows to fit it, and a highlighted text highlights its arrow. Shift keeps text free
 - [x] Captions: text typed or dropped under a structure attaches to it, stays centred under it as it changes, moves with it and stacks with its other captions in their order. Captions of structures side by side share a line, so numbers line up under structures of different heights (Reaktionsgleichung4). Shift keeps text free, and so does dragging it away. A highlighted caption highlights its structure, as R-group definitions do
 
 ### Sunday, 29 November 2026

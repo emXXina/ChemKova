@@ -8,7 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'atom_label.dart';
-import 'captions.dart';
+import 'attached_texts.dart';
 import 'charge_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
@@ -232,8 +232,10 @@ final class Editor {
 
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
-    _document = laidOutCaptions(
-      _withLiveGroups(withLiveCaptions(before, _document)),
+    _document = laidOutAttachedTexts(
+      _withLiveGroups(
+        withLiveAttachedTexts(before, withArrowTextsCarried(before, _document)),
+      ),
       spanWidth,
     );
     _undoStack.add(before);
@@ -322,10 +324,11 @@ final class Editor {
         atomIds: {?atomId, ...draggedSelection.atoms},
         textIds: {?textId, ...draggedSelection.texts},
       ),
-      ..._captionLinks(
+      ..._attachmentLinks(
         pending,
         {?textId, ...draggedSelection.texts},
         highlighted: {?atomId, ...draggedSelection.atoms},
+        highlightedArrows: {?arrowId, ...draggedSelection.arrows},
       ),
       ..._selectionOps(pending),
       if (ring != null && isRing(_molecule, ring))
@@ -440,7 +443,7 @@ final class Editor {
         ? (_document.replaceText(textId!, typed), textId)
         : _document.addText(typed);
     if (existing == null) {
-      withTyped = withCaptionsWhereDropped(
+      withTyped = withTextsAttachedWhereDropped(
         withTyped,
         [typedId],
         spanWidth,
@@ -449,7 +452,7 @@ final class Editor {
     }
     return [
       ..._definitionLinks(withTyped, textIds: {typedId}),
-      ..._captionLinks(withTyped, {typedId}),
+      ..._attachmentLinks(withTyped, {typedId}),
       TextHighlightOp(preview),
       ..._render(_document, editedTextId: textId),
       preview,
@@ -522,19 +525,30 @@ final class Editor {
     ];
   }
 
-  /// Highlights showing which structure the captions [textIds] belong to,
-  /// as [_definitionLinks] does for definitions, leaving out the atoms
-  /// [highlighted] themselves.
-  List<DrawOp> _captionLinks(
+  /// Highlights showing what the texts [textIds] belong to, as
+  /// [_definitionLinks] does for definitions: a caption's structure or the
+  /// arrow a text is on, leaving out the atoms [highlighted] and arrows
+  /// [highlightedArrows] themselves.
+  List<DrawOp> _attachmentLinks(
     Document document,
     Set<int> textIds, {
     Set<int> highlighted = const {},
+    Set<int> highlightedArrows = const {},
   }) {
     final molecule = document.molecule;
     final atoms = _wholeStructures(molecule, [
       for (final id in textIds) ?document.texts[id]?.captionOf,
     ]);
     return [
+      for (final id in textIds)
+        if (document.texts[id]?.onArrow case final arrowId?
+            when !highlightedArrows.contains(arrowId))
+          if (document.arrows[arrowId] case final arrow?)
+            BondHighlightOp(
+              modelToPage(arrow.tail),
+              modelToPage(arrow.head),
+              arrowBandWidth(arrow),
+            ),
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
         if (atoms.contains(bond.begin) &&
             !(highlighted.contains(bond.begin) &&
@@ -573,7 +587,7 @@ final class Editor {
       final (document, id) = _document.addText(
         TextItem(runs, position: pageToModel(anchor)),
       );
-      _document = withCaptionsWhereDropped(
+      _document = withTextsAttachedWhereDropped(
         document,
         [id],
         spanWidth,
@@ -2801,13 +2815,16 @@ final class Editor {
   /// The selected atoms with the bonds between them, and the selected texts
   /// and arrows, for copying, or null when nothing is selected. Bonds keep
   /// their order, so the copy's crossings keep which bond is in front.
-  /// Captions copied with part of their structure stay its captions, and
-  /// those copied without it are free.
+  /// Captions copied with part of their structure stay its captions, texts
+  /// on arrows copied with their arrow stay on it, and the others are free.
   Document? get selectedPart {
     final parts = _selectedParts;
     if (_isEmpty(parts)) return null;
     final ids = parts.atoms;
     TextItem copied(TextItem text) {
+      if (text.onArrow case final arrowId?) {
+        return parts.arrows.contains(arrowId) ? text : text.writtenOn(null);
+      }
       final atomId = text.captionOf;
       if (atomId == null || ids.contains(atomId)) return text;
       final left = _structureOf(_molecule, atomId).where(ids.contains);
@@ -2898,16 +2915,6 @@ final class Editor {
       );
     }
     var document = _document.withMolecule(molecule);
-    final textIds = <int, int>{};
-    for (final MapEntry(key: id, value: text) in part.texts.entries) {
-      final int newId;
-      (document, newId) = document.addText(
-        text
-            .movedTo(text.position + delta)
-            .captioning(text.captionOf == null ? null : ids[text.captionOf]),
-      );
-      textIds[id] = newId;
-    }
     final arrowIds = <int, int>{};
     for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
       final int newId;
@@ -2915,6 +2922,17 @@ final class Editor {
         arrow.copyWith(tail: arrow.tail + delta, head: arrow.head + delta),
       );
       arrowIds[id] = newId;
+    }
+    final textIds = <int, int>{};
+    for (final MapEntry(key: id, value: text) in part.texts.entries) {
+      final moved = text.movedTo(text.position + delta);
+      final int newId;
+      (document, newId) = document.addText(switch (text) {
+        TextItem(onArrow: final arrowId?) => moved.writtenOn(arrowIds[arrowId]),
+        TextItem(captionOf: final atomId?) => moved.captioning(ids[atomId]),
+        _ => moved,
+      });
+      textIds[id] = newId;
     }
     Set<int> mapped(Set<int> old, Map<int, int> newIds) => {
       for (final id in old) ?newIds[id],
@@ -3345,16 +3363,18 @@ final class Editor {
     return SelectedBondOp(from, to, HighlightLayout.bandWidth);
   }
 
-  /// Texts dragged without atoms become captions of the structures they're
-  /// dropped under, as a single text does.
+  /// Texts dragged without atoms or arrows attach where they're dropped, as
+  /// a single text does.
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
     final (:move, :turn) = _selectionTransform(gesture);
     final parts = _selectedPartsIn(document);
     final moved = _transformed(document, parts, move, turn);
-    if (parts.atoms.isNotEmpty || gesture.kind == _PressKind.rotationHandle) {
+    if (parts.atoms.isNotEmpty ||
+        parts.arrows.isNotEmpty ||
+        gesture.kind == _PressKind.rotationHandle) {
       return moved;
     }
-    return withCaptionsWhereDropped(
+    return withTextsAttachedWhereDropped(
       moved,
       parts.texts,
       spanWidth,
@@ -3436,7 +3456,7 @@ final class Editor {
       position =
           position + pageToModel(shift) - pageToModel(const Point2(0, 0));
     }
-    return withCaptionsWhereDropped(
+    return withTextsAttachedWhereDropped(
       document.replaceText(id, text.movedTo(position)),
       [id],
       spanWidth,
@@ -3722,10 +3742,22 @@ final class Editor {
       move: (point) => Point2(mirror - point.x, point.y),
       turn: 0,
     ));
+    final selected = _selectedParts;
+    // Texts on a mirrored arrow are mirrored with it, so those above it stay
+    // above, where carrying them along would take them to its other side.
+    final parts = (
+      atoms: selected.atoms,
+      texts: {
+        ...selected.texts,
+        for (final MapEntry(key: id, value: text) in _document.texts.entries)
+          if (selected.arrows.contains(text.onArrow)) id,
+      },
+      arrows: selected.arrows,
+    );
     final before = _document;
     _document = _transformed(
       _document,
-      _selectedParts,
+      parts,
       placement.move,
       0,
       reflects: true,
@@ -3788,8 +3820,10 @@ final class Editor {
 
   /// The drawing with what's being dragged where it would go, and the
   /// captions it moves along under their structures.
-  Document _pendingDocument() =>
-      laidOutCaptions(_pendingWithoutCaptions(), spanWidth);
+  Document _pendingDocument() => laidOutAttachedTexts(
+    withArrowTextsCarried(_document, _pendingWithoutCaptions()),
+    spanWidth,
+  );
 
   Document _pendingWithoutCaptions() {
     if (_ringDrag case final drag?) {
