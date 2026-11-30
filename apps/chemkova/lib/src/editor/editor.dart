@@ -13,6 +13,7 @@ import 'charge_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'joined_arrows.dart';
 import 'legend.dart';
 import 'renderer.dart';
 import 'ring_template.dart';
@@ -234,7 +235,13 @@ final class Editor {
     if (identical(before, _document)) return;
     _document = laidOutAttachedTexts(
       _withLiveGroups(
-        withLiveAttachedTexts(before, withArrowTextsCarried(before, _document)),
+        withLiveJoinedArrows(
+          before,
+          withLiveAttachedTexts(
+            before,
+            withArrowTextsCarried(before, _document),
+          ),
+        ),
       ),
       spanWidth,
     );
@@ -527,7 +534,8 @@ final class Editor {
 
   /// Highlights showing what the texts [textIds] belong to, as
   /// [_definitionLinks] does for definitions: a caption's structure or the
-  /// arrow a text is on, leaving out the atoms [highlighted] and arrows
+  /// arrow a text is on, and the structures the arrows [highlightedArrows]
+  /// join, leaving out the atoms [highlighted] and arrows
   /// [highlightedArrows] themselves.
   List<DrawOp> _attachmentLinks(
     Document document,
@@ -538,6 +546,10 @@ final class Editor {
     final molecule = document.molecule;
     final atoms = _wholeStructures(molecule, [
       for (final id in textIds) ?document.texts[id]?.captionOf,
+      for (final id in highlightedArrows) ...[
+        ?document.arrows[id]?.fromAtom,
+        ?document.arrows[id]?.toAtom,
+      ],
     ]);
     return [
       for (final id in textIds)
@@ -712,7 +724,7 @@ final class Editor {
   int _placeArrow(Arrow arrow) {
     final before = _document;
     final (document, id) = _document.addArrow(arrow);
-    _document = document;
+    _document = _withArrowsJoined(document, [id]);
     _clearHoverIds();
     _recordChangeFrom(before);
     _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
@@ -800,6 +812,7 @@ final class Editor {
         head: _turned(arrow.head, middle, turn),
       ),
     );
+    _document = _withArrowsJoined(_document, [id]);
     if (!continues) _recordChangeFrom(before);
     _arrowStep = (id: id, after: _document);
     return true;
@@ -2892,19 +2905,29 @@ final class Editor {
   /// their order, so the copy's crossings keep which bond is in front.
   /// Captions copied with part of their structure stay its captions, texts
   /// on arrows copied with their arrow stay on it, and the others are free.
+  /// Arrows join the structures copied with them.
   Document? get selectedPart {
     final parts = _selectedParts;
     if (_isEmpty(parts)) return null;
     final ids = parts.atoms;
+    int? copiedAtom(int? atomId) {
+      if (atomId == null || ids.contains(atomId)) return atomId;
+      if (!_molecule.atoms.containsKey(atomId)) return null;
+      final left = _structureOf(_molecule, atomId).where(ids.contains);
+      return left.isEmpty ? null : left.reduce(math.min);
+    }
+
     TextItem copied(TextItem text) {
       if (text.onArrow case final arrowId?) {
         return parts.arrows.contains(arrowId) ? text : text.writtenOn(null);
       }
       final atomId = text.captionOf;
       if (atomId == null || ids.contains(atomId)) return text;
-      final left = _structureOf(_molecule, atomId).where(ids.contains);
-      return text.captioning(left.isEmpty ? null : left.reduce(math.min));
+      return text.captioning(copiedAtom(atomId));
     }
+
+    Arrow copiedArrow(Arrow arrow) =>
+        arrow.joining(copiedAtom(arrow.fromAtom), copiedAtom(arrow.toAtom));
 
     return _withLiveGroups(
       Document(
@@ -2917,7 +2940,9 @@ final class Editor {
           },
         ),
         texts: {for (final id in parts.texts) id: copied(_document.texts[id]!)},
-        arrows: {for (final id in parts.arrows) id: _document.arrows[id]!},
+        arrows: {
+          for (final id in parts.arrows) id: copiedArrow(_document.arrows[id]!),
+        },
         groups: [
           for (final group in _document.groups)
             ItemGroup(
@@ -2994,7 +3019,9 @@ final class Editor {
     for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
       final int newId;
       (document, newId) = document.addArrow(
-        arrow.copyWith(tail: arrow.tail + delta, head: arrow.head + delta),
+        arrow
+            .copyWith(tail: arrow.tail + delta, head: arrow.head + delta)
+            .joining(ids[arrow.fromAtom], ids[arrow.toAtom]),
       );
       arrowIds[id] = newId;
     }
@@ -3439,16 +3466,16 @@ final class Editor {
   }
 
   /// Texts dragged without atoms or arrows attach where they're dropped, as
-  /// a single text does.
+  /// a single text does, and arrows dragged without atoms join the
+  /// structures where they're dropped, as a single arrow does.
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
     final (:move, :turn) = _selectionTransform(gesture);
     final parts = _selectedPartsIn(document);
     final moved = _transformed(document, parts, move, turn);
-    if (parts.atoms.isNotEmpty ||
-        parts.arrows.isNotEmpty ||
-        gesture.kind == _PressKind.rotationHandle) {
+    if (parts.atoms.isNotEmpty || gesture.kind == _PressKind.rotationHandle) {
       return moved;
     }
+    if (parts.arrows.isNotEmpty) return _withArrowsJoined(moved, parts.arrows);
     return withTextsAttachedWhereDropped(
       moved,
       parts.texts,
@@ -3456,6 +3483,17 @@ final class Editor {
       attaches: snaps,
     );
   }
+
+  /// [document] with arrows [arrowIds] joining the structures at their
+  /// ends, unless snapping is off, as with Shift, and the legend's
+  /// fragments joining none.
+  Document _withArrowsJoined(Document document, Iterable<int> arrowIds) =>
+      withArrowsJoinedWhereDropped(
+        document,
+        arrowIds,
+        joins: snaps,
+        excluded: readLegend(document, spanWidth).fragmentAtomIds,
+      );
 
   /// [document] with arrow [_Gesture.arrowId] moved by the drag, or with
   /// the end [_Gesture.arrowEnd] dragged, pointing from the other end in a
@@ -3507,7 +3545,7 @@ final class Editor {
       }
       changed = moved;
     }
-    return document.replaceArrow(id, changed);
+    return _withArrowsJoined(document.replaceArrow(id, changed), [id]);
   }
 
   /// [document] with text [_Gesture.textId] moved by the drag, kept on the
@@ -3584,6 +3622,7 @@ final class Editor {
           for (final id in selected) placed(_molecule.atoms[id]!.position),
         ], excluding: selected) ??
         _attachmentShift(placed, selected) ??
+        joinedArrowShift(_document, placed, selected, snapDistance) ??
         const Point2(0, 0);
     return _keptInView((move: (point) => placed(point) + snap, turn: turn));
   }

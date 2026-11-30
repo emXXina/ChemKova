@@ -530,6 +530,18 @@ Compound numbers under a structure, and reagents, conditions and yields on an ar
 - Arrows are part of the selection like texts, counted by their middle, but turn with it. The ends of a selected arrow still stretch it.
 - Atoms win over arrows under the pointer, and arrows win over bonds.
 
+### Arrows between structures
+
+A reaction arrow belongs to the structures on either side, so a scheme's rows line up from what belongs together rather than with an Align command (`lib/src/editor/joined_arrows.dart`). An arrow joins a structure at its tail (`Arrow.fromAtom`) and one at its head (`Arrow.toAtom`), any atom of each, as captions hold theirs, or only one of them, or none.
+
+- **Joining:** an arrow placed, dropped, dragged, stretched or turned by the wheel, or dragged in a selection without atoms, joins the structures where it ends up (`withArrowsJoinedWhereDropped`, `Editor._withArrowsJoined`): at each end the nearest structure beyond it, behind the tail or ahead of the head, whose box, with labels, its line runs through, no further than `JoinedArrowLayout.reach` (two bond lengths) from the end. The legend's fragments join none. A clicked arrow, which goes right of the drawing, so joins its last structure. With Shift it joins nothing, and dragged away it's free again. While it's dragged it already sits where it would go.
+- **Layout:** after every change and in every drag's preview, before the texts on arrows are laid out (`laidOutJoinedArrows`, in `laidOutAttachedTexts`), an arrow joining two structures goes on the line through the middles of their boxes, with labels but without captions, its ends `JoinedArrowLayout.gap` (a bond length) from each box along it, so it's at their middle height when they stand side by side, at any angle otherwise, such as down to a second row. Structures too close for the gaps get an arrow `ArrowLayout.minLength` long centred between them. One joining a structure at one end only keeps its direction and length, its line through that structure's middle. Texts on it are carried along, so they keep their side.
+- **Lining up:** a structure dragged, as a whole, while the structure at the other end of an arrow joining both stays, snaps so the line between their middles is in a 15° step on the page, such as level, within the selection's snap distance and after the selection's own snaps (`joinedArrowShift` in `Editor._selectionTransform`). So moving a product beside its starting material puts it level, with the arrow straight. Shift turns it off. Atoms dragged on their own don't snap, as they change the structure's shape.
+- **Showing what belongs together:** a highlighted arrow, hovered, dragged or with its popup open, highlights the structures it joins (`Editor._attachmentLinks`).
+- **Deleting:** an arrow whose atom is deleted joins another atom of that structure; once none is left it stays where it is, joining nothing there (`withLiveJoinedArrows`). A structure bonded to the one at its other end joins it at the tail only.
+- **Copying:** an arrow copied with its structures, or part of them, joins the copies; otherwise it's free at that end.
+- **Files:** `.chemkova` files save them as the arrow's `fromAtom` and `toAtom` without a new version, as older readers only lose what the arrow joins.
+
 ## The canvas view
 
 - `CanvasView` in `lib/src/editor/view.dart` (not `View`, which Flutter has), kept as `Editor.view`, outside the undo history but in the session.

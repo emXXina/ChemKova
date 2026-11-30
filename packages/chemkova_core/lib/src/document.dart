@@ -106,14 +106,40 @@ enum ArrowKind {
 /// A straight arrow from [tail] to [head], in molfile coordinates like
 /// atoms, so it moves and turns with them.
 final class Arrow {
-  const Arrow(this.tail, this.head, {this.kind = ArrowKind.reaction});
+  const Arrow(
+    this.tail,
+    this.head, {
+    this.kind = ArrowKind.reaction,
+    this.fromAtom,
+    this.toAtom,
+  });
 
   final Point2 tail;
   final Point2 head;
   final ArrowKind kind;
 
-  Arrow copyWith({Point2? tail, Point2? head, ArrowKind? kind}) =>
-      Arrow(tail ?? this.tail, head ?? this.head, kind: kind ?? this.kind);
+  /// An atom of the structure before the arrow, at its tail, such as a
+  /// starting material, or null when it joins none there. Any atom of it
+  /// will do, as for captions, so atoms drawn onto it later count too.
+  final int? fromAtom;
+
+  /// An atom of the structure after the arrow, at its head, such as a
+  /// product, or null.
+  final int? toAtom;
+
+  /// With what it joins kept.
+  Arrow copyWith({Point2? tail, Point2? head, ArrowKind? kind}) => Arrow(
+    tail ?? this.tail,
+    head ?? this.head,
+    kind: kind ?? this.kind,
+    fromAtom: fromAtom,
+    toAtom: toAtom,
+  );
+
+  /// Joining the structures of [fromAtom] and [toAtom], or none at an end
+  /// for null.
+  Arrow joining(int? fromAtom, int? toAtom) =>
+      Arrow(tail, head, kind: kind, fromAtom: fromAtom, toAtom: toAtom);
 }
 
 /// Items joined to move and align as one, such as an ion pair. A structure

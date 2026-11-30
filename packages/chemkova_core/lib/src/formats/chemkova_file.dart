@@ -62,6 +62,8 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (arrow.kind != ArrowKind.reaction) 'kind': arrow.kind.name,
           'tail': {'x': arrow.tail.x, 'y': arrow.tail.y},
           'head': {'x': arrow.head.x, 'y': arrow.head.y},
+          'fromAtom': ?arrow.fromAtom,
+          'toAtom': ?arrow.toAtom,
         },
     ],
   if (document.groups.isNotEmpty)
@@ -133,6 +135,8 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     kind: kind == null
         ? ArrowKind.reaction
         : _byName(ArrowKind.values, kind, where, 'kind'),
+    fromAtom: _field<int?>(arrow, 'fromAtom', where),
+    toAtom: _field<int?>(arrow, 'toAtom', where),
   );
 }
 

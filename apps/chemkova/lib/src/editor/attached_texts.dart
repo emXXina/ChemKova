@@ -10,6 +10,7 @@ import 'arrow_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'joined_arrows.dart';
 import 'legend.dart';
 import 'renderer.dart';
 import 'warnings.dart';
@@ -130,11 +131,14 @@ bool _inOneRow(Box a, Box b) {
   return overlap >= smaller / 2;
 }
 
-/// [document] with its captions and texts on arrows in their places, and
-/// arrows long enough for their texts. The document itself when everything
-/// is in place already.
-Document laidOutAttachedTexts(Document document, SpanWidth widthOf) =>
-    _laidOutArrowTexts(_laidOutCaptions(document, widthOf), widthOf);
+/// [document] with arrows between the structures they join, its captions
+/// and texts on arrows in their places, and arrows long enough for their
+/// texts. The document itself when everything is in place already.
+Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
+  // Texts go along with arrows the layout moves, so they keep their side.
+  final joined = withArrowTextsCarried(document, laidOutJoinedArrows(document));
+  return _laidOutArrowTexts(_laidOutCaptions(joined, widthOf), widthOf);
+}
 
 /// [document] with every caption centred under its structure, stacked in
 /// the order they're in from top to bottom. The first captions of

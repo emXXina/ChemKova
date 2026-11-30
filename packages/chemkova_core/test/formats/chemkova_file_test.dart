@@ -190,6 +190,24 @@ void main() {
     expect(written.split('onArrow'), hasLength(2));
   });
 
+  test('round-trips the structures an arrow joins', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(Point2(0, 0), Point2(3, 0), fromAtom: 2, toAtom: 9),
+        1: const Arrow(Point2(0, 2), Point2(3, 2), toAtom: 4),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.arrows[0]!.fromAtom, 2);
+    expect(read.arrows[0]!.toAtom, 9);
+    expect(read.arrows[1]!.fromAtom, isNull);
+    expect(read.arrows[1]!.toAtom, 4);
+    expect(written.split('fromAtom'), hasLength(2));
+  });
+
   test('round-trips formula captions, and only captions show one', () {
     final document = Document(
       texts: {

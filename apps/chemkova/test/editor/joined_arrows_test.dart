@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/joined_arrows.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = ChemicalElement.parse('C');
+
+/// Unlabelled atoms at [points] in page coordinates, bonded in a chain.
+Molecule chain(List<Point2> points, {Molecule? onto}) {
+  var molecule = onto ?? Molecule();
+  int? previous;
+  for (final point in points) {
+    final int id;
+    (molecule, id) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(point)),
+    );
+    if (previous != null) (molecule, _) = molecule.addBond(Bond(previous, id));
+    previous = id;
+  }
+  return molecule;
+}
+
+/// Ethane from (0, 0) to (14.4, 0), its box from (-5, -5) to (19.4, 5),
+/// and a second one from (100, 0), with its box from 95 to 119.4.
+final twoEthanes = chain(
+  const [Point2(100, 0), Point2(114.4, 0)],
+  onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+);
+
+/// Where an arrow joining both of [twoEthanes] has its tail and head: a
+/// gap from each box.
+const joinedTail = Point2(19.4 + JoinedArrowLayout.gap, 0);
+const joinedHead = Point2(95 - JoinedArrowLayout.gap, 0);
+
+Editor editorWith(Molecule molecule) =>
+    Editor()..load(Document(molecule: molecule));
+
+Point2 tailOf(Editor editor, int id) =>
+    modelToPage(editor.document.arrows[id]!.tail);
+
+Point2 headOf(Editor editor, int id) =>
+    modelToPage(editor.document.arrows[id]!.head);
+
+void expectPage(Point2 actual, Point2 expected) {
+  expect(actual.x, closeTo(expected.x, 1e-9));
+  expect(actual.y, closeTo(expected.y, 1e-9));
+}
+
+void drag(Editor editor, Point2 from, Point2 to) {
+  editor
+    ..press(from)
+    ..move(to)
+    ..release(to);
+}
+
+void main() {
+  test('an arrow placed between structures joins them, a gap from each', () {
+    final editor = editorWith(twoEthanes);
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 3));
+
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 0);
+    expect(arrow.toAtom, 2);
+    expectPage(tailOf(editor, id), joinedTail);
+    expectPage(headOf(editor, id), joinedHead);
+  });
+
+  test('a structure moved joins its arrow level with the other end', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor.clearSelection();
+
+    drag(editor, const Point2(107.2, 0), const Point2(157.2, 5));
+
+    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
+    expectPage(tailOf(editor, id), joinedTail);
+    expectPage(headOf(editor, id), const Point2(145 - 14.4, 0));
+  });
+
+  test('with Shift, a structure moved lands where dropped', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor
+      ..clearSelection()
+      ..snaps = false;
+
+    drag(editor, const Point2(107.2, 0), const Point2(157.2, 5));
+
+    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(5, 1e-9));
+    // It still sits between their middles, a little slanted.
+    expect(headOf(editor, id).y, greaterThan(tailOf(editor, id).y));
+  });
+
+  test('a structure moved far keeps its arrow, which follows it', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor.clearSelection();
+
+    drag(editor, const Point2(107.2, 0), const Point2(107.2, 100));
+
+    expect(editor.document.arrows[id]!.toAtom, 2);
+    expect(headOf(editor, id).y, greaterThan(50));
+  });
+
+  test('an arrow joining one structure keeps its direction and length', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    final length = tailOf(editor, id).distanceTo(headOf(editor, id));
+
+    expect(editor.document.arrows[id]!.fromAtom, 0);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expectPage(tailOf(editor, id), joinedTail);
+    expect(headOf(editor, id).x - tailOf(editor, id).x, closeTo(length, 1e-9));
+
+    editor.clearSelection();
+    drag(editor, const Point2(7.2, 0), const Point2(7.2, 30));
+    expectPage(tailOf(editor, id), Point2(joinedTail.x, 30));
+  });
+
+  test('an arrow dragged away is free, and with Shift joins nothing', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor.clearSelection();
+
+    drag(editor, const Point2(57.2, 0), const Point2(57.2, 80));
+    expect(editor.document.arrows[id]!.fromAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+
+    editor.snaps = false;
+    final free = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    expect(editor.document.arrows[free]!.fromAtom, isNull);
+  });
+
+  test('an arrow pointing away from a structure joins nothing there', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(7, 40));
+
+    expect(editor.document.arrows[id]!.fromAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+  });
+
+  test('deleting a structure leaves its arrow, joining it no more', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor
+      ..clearSelection()
+      ..hover(const Point2(100, 0))
+      ..deleteHovered();
+    expect(editor.document.arrows[id]!.toAtom, 3);
+
+    editor
+      ..hover(const Point2(114.4, 0))
+      ..deleteHovered();
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expect(editor.document.arrows[id]!.fromAtom, 0);
+  });
+
+  test('copies join the structures copied with them', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor.selectAll();
+
+    final part = editor.selectedPart!;
+    expect(part.arrows[id]!.toAtom, 2);
+    editor.paste(part, at: const Point2(60, 200));
+    final pasted = editor.selectedArrowIds.single;
+    final arrow = editor.document.arrows[pasted]!;
+    expect(editor.selectedAtomIds, containsAll([arrow.fromAtom, arrow.toAtom]));
+  });
+
+  test('a highlighted arrow highlights the structures it joins', () {
+    final editor = editorWith(twoEthanes);
+    editor
+      ..addArrow(ArrowKind.reaction, at: const Point2(57, 0))
+      ..clearSelection()
+      ..hover(const Point2(57.2, 0));
+
+    expect(editor.drawing.whereType<AtomHighlightOp>(), hasLength(4));
+  });
+}
