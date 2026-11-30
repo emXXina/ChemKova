@@ -769,6 +769,46 @@ void main() {
     expect(editor.drawing.whereType<LabelOp>(), isEmpty);
   });
 
+  test('dragging a bond back onto its atom takes it away', () {
+    final editor = Editor();
+    click(editor, origin);
+    final methane = editor.molecule;
+    final steps = editor.historyIndex;
+
+    editor
+      ..press(modelToPage(origin))
+      ..move(modelToPage(const Point2(modelBondLength, 0)))
+      ..move(modelToPage(const Point2(0.1, 0)));
+
+    expect(editor.drawing.whereType<LineOp>(), isEmpty);
+    editor.release(modelToPage(const Point2(0.1, 0)));
+    expect(editor.molecule, same(methane));
+    expect(editor.historyIndex, steps);
+  });
+
+  test('dragging a bond over a lone carbon\'s hydrogens keeps it', () {
+    final editor = Editor();
+    click(editor, origin);
+
+    drag(editor, origin, const Point2(modelBondLength, 0));
+
+    expect(editor.molecule.bonds, hasLength(1));
+  });
+
+  test('dragging out again after taking a bond away draws it', () {
+    final editor = Editor();
+    click(editor, origin);
+
+    editor
+      ..press(modelToPage(origin))
+      ..move(modelToPage(const Point2(modelBondLength, 0)))
+      ..move(modelToPage(origin))
+      ..move(modelToPage(const Point2(0, modelBondLength)))
+      ..release(modelToPage(const Point2(0, modelBondLength)));
+
+    expect(editor.molecule.bonds, hasLength(1));
+  });
+
   test('loading replaces the drawing and drops the bond being dragged', () {
     final editor = Editor();
     final loaded = Molecule(atoms: {0: Atom(ChemicalElement.parse('O'))});

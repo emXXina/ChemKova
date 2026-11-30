@@ -2058,6 +2058,19 @@ final class Editor {
       return;
     }
 
+    // Only the atom's own spot, not its label: a lone carbon's CH₄ reaches
+    // over where a bond to the right ends, and its hydrogens move once
+    // there's a bond.
+    if (gesture.atomId case final startId?
+        when (gesture.end != null || gesture.withdrawn) &&
+            position.distanceTo(_molecule.atoms[startId]!.position) <=
+                _atomHitRadius) {
+      gesture
+        ..end = null
+        ..endAtomId = null
+        ..withdrawn = true;
+      return;
+    }
     final targetId = _atomAt(position, excluding: gesture.atomId);
     if (targetId != null) {
       gesture
@@ -2133,6 +2146,8 @@ final class Editor {
       _molecule = _pendingCharge(_molecule, gesture);
     } else if (end != null) {
       _molecule = _withBond(gesture, end);
+    } else if (gesture.withdrawn) {
+      return;
     } else if (atomId != null) {
       _extendFrom(atomId);
     } else if (bondId != null) {
@@ -4341,4 +4356,8 @@ final class _Gesture {
   /// Set once the pointer has moved far enough to draw a bond.
   Point2? end;
   int? endAtomId;
+
+  /// Whether a bond being drawn was dragged back onto its start atom, which
+  /// takes it away, so letting go there draws nothing rather than clicking.
+  bool withdrawn = false;
 }

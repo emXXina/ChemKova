@@ -17,7 +17,8 @@ const List<HelpSection> helpSections = [
       ('Click an atom', 'Draws a bond from it, carrying on a chain\'s zigzag.'),
       (
         'Drag from an atom',
-        'Draws a bond in 15° steps, joining the atom it ends on.',
+        'Draws a bond in 15° steps, joining the atom it ends on. Dragging '
+            'back onto the atom takes the bond away again.',
       ),
       (
         'Click a bond',

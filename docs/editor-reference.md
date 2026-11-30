@@ -5,7 +5,7 @@ Each section describes one feature, with the code that implements it in brackets
 ## Drawing atoms and bonds
 
 - Click to place atoms or extend chains. A click on a chain end continues its zigzag, or, after a lone bond, puts the new atom level with the other end, so three clicks on one spot draw a flat ∨ (`Editor._freeDirection`).
-- Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw.
+- Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw. Dragging it back onto the atom itself, not its label's hydrogens, which move once there's a bond, takes it away, so letting go there draws nothing, and dragging out again brings it back (`_Gesture.withdrawn`).
 - Click a bond to cycle its order.
 - **Moving atoms and bonds:** a drag starting on an atom draws a bond, so atoms move in other ways, each moving them as a selection that lasts only while they're dragged (`Editor.startMoving`, `_Gesture.dragMoves`, `selectedWhileDragged`), so they snap and merge as a dragged selection does (see "Moving"), without a rotation handle or Mirror, as those would be gone before they could be used:
   - dragging a bond moves its whole structure, every atom connected to it by bonds, partial ones included, with the groups it's in (see "Groups of items"), with the move cursor over bonds; a click still cycles its order;
