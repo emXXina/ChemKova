@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'brackets.dart';
+import 'compound_numbers.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -46,6 +47,16 @@ abstract final class ArrowTextLayout {
 
   /// How far beyond its outermost text on a side a text still attaches.
   static const reach = 1.5 * AcsStyle.bondLength;
+}
+
+abstract final class TextNumberLayout {
+  /// How far below a text a whole number still becomes its compound
+  /// number.
+  static const reach = 0.75 * AcsStyle.bondLength;
+
+  /// How far a text narrower than this reaches to either side of its
+  /// middle for its number to attach.
+  static const minHalfWidth = AcsStyle.fontSize;
 }
 
 typedef Box = ({Point2 topLeft, Point2 bottomRight});
@@ -133,19 +144,23 @@ bool inOneRow(Box a, Box b) {
 }
 
 /// [document] with arrows between the structures they join, its captions,
-/// texts on arrows and texts at brackets in their places, and arrows long
-/// enough for their texts. The document itself when everything is in place
-/// already.
+/// texts on arrows, texts at brackets and texts' numbers in their places,
+/// and arrows long enough for their texts. The document itself when
+/// everything is in place already.
 Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
   // Captions first, as arrows clear those their line crosses, and texts
   // go along with arrows the layout moves, so they keep their side.
-  // Brackets go around all of it, so their texts come last.
+  // Brackets go around all of it, so their texts come after, and texts'
+  // numbers stand under their texts wherever the rest put them.
   final captioned = _laidOutCaptions(document, widthOf);
   final joined = withArrowTextsCarried(
     captioned,
     laidOutJoinedArrows(captioned, widthOf),
   );
-  return laidOutBracketTexts(_laidOutArrowTexts(joined, widthOf), widthOf);
+  return _laidOutTextNumbers(
+    laidOutBracketTexts(_laidOutArrowTexts(joined, widthOf), widthOf),
+    widthOf,
+  );
 }
 
 /// [document] with every caption centred under its structure, stacked in
@@ -413,6 +428,7 @@ double _extent(Point2 half, Point2 direction) =>
 /// they're on, in the order they're in from the arrow out. Beside an arrow
 /// nearer upright than level, they're stacked down instead, top to bottom,
 /// as one block centred on its middle, each [ArrowTextLayout.gap] from it.
+/// A text's compound number stands under it, in one block with it.
 /// Arrows don't shrink again, keeping the length they were drawn with.
 Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
   final byArrow = <int, List<int>>{};
@@ -421,14 +437,33 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
     if (arrowId == null || !document.arrows.containsKey(arrowId)) continue;
     (byArrow[arrowId] ??= []).add(id);
   }
+  final numbers = _textNumbers(document);
   var result = document;
   for (final MapEntry(key: arrowId, value: textIds) in byArrow.entries) {
     final arrow = document.arrows[arrowId]!;
     final frame = _frameOf(arrow);
     if (frame == null) continue;
     final boxes = {
-      for (final id in textIds) id: _boxOf(id, document.texts[id]!, widthOf),
+      for (final id in [
+        ...textIds,
+        for (final id in textIds) ?numbers[id]?.first,
+      ])
+        id: _boxOf(id, document.texts[id]!, widthOf),
     };
+    // A text's block, with its number under it: its middle and half size.
+    (Point2, Point2) blockOf(int id) {
+      final (centre, half) = boxes[id]!;
+      final numberId = numbers[id]?.first;
+      if (numberId == null) return (centre, half);
+      final numberHalf = boxes[numberId]!.$2;
+      final blockHalf = Point2(
+        math.max(half.x, numberHalf.x),
+        half.y + ArrowTextLayout.spacing / 2 + numberHalf.y,
+      );
+      return (Point2(centre.x, centre.y - half.y + blockHalf.y), blockHalf);
+    }
+
+    final blocks = {for (final id in textIds) id: blockOf(id)};
     final sides = {
       for (final sign in const [1.0, -1.0])
         sign: [
@@ -442,12 +477,12 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
     // outwards, which would put them side by side.
     final steep = frame.d.y.abs() > frame.d.x.abs();
     double blockHeight(List<int> ids) =>
-        ids.fold(0.0, (sum, id) => sum + 2 * boxes[id]!.$2.y) +
+        ids.fold(0.0, (sum, id) => sum + 2 * blocks[id]!.$2.y) +
         ArrowTextLayout.spacing * math.max(0, ids.length - 1);
     final longest = steep
         ? sides.values.map(blockHeight).reduce(math.max) / frame.d.y.abs()
-        : boxes.values
-              .map((box) => 2 * _extent(box.$2, frame.d))
+        : blocks.values
+              .map((block) => 2 * _extent(block.$2, frame.d))
               .reduce(math.max);
     final needed = longest + 2 * ArrowTextLayout.overhang;
     if (frame.length < needed - 1e-9) {
@@ -468,6 +503,12 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
       }
     }
 
+    // The number follows in [_laidOutTextNumbers].
+    void placeBlock(int id, Point2 target) => place(
+      id,
+      Point2(target.x, target.y - blocks[id]!.$2.y + boxes[id]!.$2.y),
+    );
+
     final clearance = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
     for (final MapEntry(key: sign, value: onSide) in sides.entries) {
       final side = frame.n * sign;
@@ -484,11 +525,11 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
         final outwards = Point2(side.x.sign, 0);
         var top = frame.middle.y - blockHeight(onSide) / 2;
         for (final id in onSide) {
-          final half = boxes[id]!.$2;
+          final half = blocks[id]!.$2;
           final y = top + half.y;
           final onLine =
               frame.middle + frame.d * ((y - frame.middle.y) / frame.d.y);
-          place(id, onLine + outwards * (clearance + half.x));
+          placeBlock(id, onLine + outwards * (clearance + half.x));
           top += 2 * half.y + ArrowTextLayout.spacing;
         }
         continue;
@@ -500,10 +541,50 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
       });
       var reached = clearance;
       for (final id in onSide) {
-        final extent = _extent(boxes[id]!.$2, side);
-        place(id, frame.middle + side * (reached + extent));
+        final extent = _extent(blocks[id]!.$2, side);
+        placeBlock(id, frame.middle + side * (reached + extent));
         reached += 2 * extent + ArrowTextLayout.spacing;
       }
+    }
+  }
+  return result;
+}
+
+/// The compound numbers of each numbered text, by the text's id, in the
+/// order of their ids. A text has one, unless a damaged file gives it more.
+Map<int, List<int>> _textNumbers(Document document) {
+  final numbers = <int, List<int>>{};
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    final textId = text.numberOf;
+    if (textId == null || textId == id) continue;
+    if (!document.texts.containsKey(textId)) continue;
+    (numbers[textId] ??= []).add(id);
+  }
+  for (final ids in numbers.values) {
+    ids.sort();
+  }
+  return numbers;
+}
+
+/// [document] with the compound numbers of texts centred under them,
+/// [ArrowTextLayout.spacing] apart, as the lines of one text are. On an
+/// arrow, its layout has made room for them.
+Document _laidOutTextNumbers(Document document, SpanWidth widthOf) {
+  var result = document;
+  for (final MapEntry(key: textId, value: numberIds)
+      in _textNumbers(document).entries) {
+    final (centre, half) = _boxOf(textId, document.texts[textId]!, widthOf);
+    var top = centre.y + half.y + ArrowTextLayout.spacing;
+    for (final id in numberIds) {
+      final text = document.texts[id]!;
+      final (numberCentre, numberHalf) = _boxOf(id, text, widthOf);
+      final target = Point2(centre.x, top + numberHalf.y);
+      final anchor = modelToPage(text.position);
+      final placed = anchor + (target - numberCentre);
+      if (placed.distanceTo(anchor) > 1e-6) {
+        result = result.replaceText(id, text.movedTo(pageToModel(placed)));
+      }
+      top += 2 * numberHalf.y + ArrowTextLayout.spacing;
     }
   }
   return result;
@@ -537,10 +618,42 @@ Document withArrowTextsCarried(Document from, Document to) {
   return result;
 }
 
+/// The text that text [numberId], a whole number, would be the compound
+/// number of, or null when it's under none: one that can take a number or
+/// has this one, not one of [definitions], with the middle of the number's
+/// box within its width and the number's top no further than
+/// [TextNumberLayout.reach] below it. The nearest wins.
+int? _numberTarget(
+  Document document,
+  int numberId,
+  Set<int> definitions,
+  SpanWidth widthOf,
+) {
+  final (centre, half) = _boxOf(numberId, document.texts[numberId]!, widthOf);
+  final top = centre.y - half.y;
+  (int, double)? nearest;
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (id == numberId || definitions.contains(id)) continue;
+    final withoutNumber = document.texts[numberId]!.numberOf == id
+        ? document.removeText(numberId)
+        : document;
+    if (!canTakeNumber(withoutNumber, id)) continue;
+    final (textCentre, textHalf) = _boxOf(id, text, widthOf);
+    final halfWidth = math.max(textHalf.x, TextNumberLayout.minHalfWidth);
+    if ((centre.x - textCentre.x).abs() > halfWidth) continue;
+    if (centre.y <= textCentre.y) continue;
+    final below = top - (textCentre.y + textHalf.y);
+    if (below > TextNumberLayout.reach) continue;
+    if (nearest == null || below < nearest.$2) nearest = (id, below);
+  }
+  return nearest?.$1;
+}
+
 /// [document] with texts [textIds] attached where they are: at a corner of
-/// the bracket they're beside, or else written on the arrow they're beside
-/// or made captions of the structure they're under, whichever is nearer,
-/// or free where they're near none or [attaches] is false. Definitions
+/// the bracket they're beside, or else, for a whole number, the compound
+/// number of the text it's under, or else written on the arrow they're
+/// beside or made captions of the structure they're under, whichever is
+/// nearer, or free where they're near none or [attaches] is false. Definitions
 /// such as R¹ = Me stay free, as their fragments are placed after them,
 /// and the fragments get no captions.
 Document withTextsAttachedWhereDropped(
@@ -569,6 +682,14 @@ Document withTextsAttachedWhereDropped(
         result = result.replaceText(id, text.atBracket(bracket));
       }
       continue;
+    }
+    if (attaches && !definitions.contains(id) && isWholeNumber(text)) {
+      if (_numberTarget(result, id, definitions, widthOf) case final named?) {
+        if (text.numberOf != named) {
+          result = result.replaceText(id, text.numbering(named));
+        }
+        continue;
+      }
     }
     if (attaches && !definitions.contains(id)) {
       caption = _captionTarget(
@@ -601,7 +722,8 @@ Document withTextsAttachedWhereDropped(
     } else {
       if (text.captionOf == null &&
           text.onArrow == null &&
-          text.onBracket == null) {
+          text.onBracket == null &&
+          text.numberOf == null) {
         continue;
       }
       attached = text.captioning(null);
@@ -614,12 +736,16 @@ Document withTextsAttachedWhereDropped(
 /// [document] after a change from [before], with captions whose atom is
 /// gone given another atom of their structure in [before], and deleted
 /// along with their structure when none of it is left, and texts on
-/// arrows or at brackets deleted with them. Texts naming an atom, arrow or
-/// bracket [before] didn't have either, as a damaged file might, are freed.
+/// arrows or at brackets deleted with them, as are texts' numbers with
+/// their texts. Texts naming an atom, arrow, bracket or text [before]
+/// didn't have either, as a damaged file might, are freed, as are numbers
+/// of texts that went to a structure or bracket or became numbers
+/// themselves, which a number can't name.
 Document withLiveAttachedTexts(Document before, Document document) {
   var result = document;
   final molecule = document.molecule;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (text.numberOf != null) continue;
     if (text.onBracket case final bracketId?
         when !document.brackets.containsKey(bracketId)) {
       result = before.brackets.containsKey(bracketId)
@@ -647,6 +773,22 @@ Document withLiveAttachedTexts(Document before, Document document) {
     result = left.isEmpty
         ? result.removeText(id)
         : result.replaceText(id, text.captioning(left.reduce(math.min)));
+  }
+  // After the rest, which may have deleted the texts they're numbers of.
+  for (final MapEntry(key: id, value: text) in result.texts.entries) {
+    final textId = text.numberOf;
+    if (textId == null) continue;
+    final named = result.texts[textId];
+    if (named == null && before.texts.containsKey(textId)) {
+      result = result.removeText(id);
+    } else if (named == null ||
+        textId == id ||
+        named.captionOf != null ||
+        named.onBracket != null ||
+        named.numberOf != null ||
+        isWholeNumber(named)) {
+      result = result.replaceText(id, text.numbering(null));
+    }
   }
   return result;
 }

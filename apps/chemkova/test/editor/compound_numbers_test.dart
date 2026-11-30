@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/compound_numbers.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -225,6 +226,143 @@ void main() {
     });
   });
 
+  group('Numbers of texts', () {
+    /// A reaction arrow 3 bond lengths long, pointing right from the
+    /// origin, its middle at (21.6, 0).
+    Editor editorWithArrow() => Editor()
+      ..load(
+        Document(
+          arrows: {
+            0: Arrow(
+              pageToModel(const Point2(0, 0)),
+              pageToModel(const Point2(3 * AcsStyle.bondLength, 0)),
+            ),
+          },
+        ),
+      );
+
+    MapEntry<int, TextItem> numberOf(Editor editor, int textId) => editor
+        .document
+        .texts
+        .entries
+        .singleWhere((entry) => entry.value.numberOf == textId);
+
+    test('stand under their text on an arrow, in its stack', () {
+      final editor = editorWithArrow();
+      final above = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('+ NADH'),
+      ])!;
+      final below = editor.setText(null, const Point2(21.6, 9), const [
+        TextRun('− NAD'),
+        TextRun('+', script: TextScript.superscript),
+      ])!;
+      expect(editor.document.texts[above]!.onArrow, 0);
+      expect(editor.canAddNumberTo(above), isTrue);
+
+      expect(editor.addNumberTo(above), isTrue);
+      expect(editor.addNumberTo(below), isTrue);
+      expect(editor.canAddNumberTo(above), isFalse);
+
+      final aboveNumber = numberOf(editor, above);
+      final belowNumber = numberOf(editor, below);
+      expect(aboveNumber.value.text, '1');
+      expect(aboveNumber.value.runs.single.bold, isTrue);
+      expect(belowNumber.value.text, '2');
+      final textAbove = editor.pageAnchorOf(above);
+      final numberAbove = editor.pageAnchorOf(aboveNumber.key);
+      expect(numberAbove.x, closeTo(textAbove.x, 1e-9));
+      expect(textAbove.y, lessThan(numberAbove.y));
+      expect(numberAbove.y, lessThan(0));
+      final textBelow = editor.pageAnchorOf(below);
+      final numberBelow = editor.pageAnchorOf(belowNumber.key);
+      expect(textBelow.y, greaterThan(0));
+      expect(numberBelow.y, greaterThan(textBelow.y));
+
+      editor.undo();
+      expect(
+        editor.document.texts.values.where((text) => text.numberOf != null),
+        hasLength(1),
+      );
+    });
+
+    test('give the same name the same number, without its + or −', () {
+      final editor = editorWithArrow();
+      final added = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('+ NADH'),
+      ])!;
+      final free = editor.setText(null, const Point2(200, 100), const [
+        TextRun('NADH'),
+      ])!;
+      editor.addNumberTo(added);
+      editor.addNumberTo(free);
+
+      expect(numberOf(editor, free).value.text, '1');
+    });
+
+    test('a whole number typed under a text becomes its number', () {
+      final editor = Editor();
+      final name = editor.setText(null, const Point2(100, 100), const [
+        TextRun('NAD'),
+      ])!;
+      final number = editor.setText(null, const Point2(100, 112), const [
+        TextRun('4', bold: true),
+      ])!;
+      final far = editor.setText(null, const Point2(100, 160), const [
+        TextRun('5', bold: true),
+      ])!;
+
+      expect(editor.document.texts[number]!.numberOf, name);
+      expect(editor.document.texts[far]!.numberOf, isNull);
+      expect(editor.canAddNumberTo(name), isFalse);
+    });
+
+    test('go with their text when it\'s deleted', () {
+      final editor = editorWithArrow();
+      final name = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('NADH'),
+      ])!;
+      editor.addNumberTo(name);
+      editor.deleteText(name);
+
+      expect(editor.document.texts, isEmpty);
+    });
+
+    test('are renumbered in reading order with structures', () {
+      final editor = editorWith(ethaneAt(100, 0));
+      caption(editor, 100, '3');
+      final name = editor.setText(null, const Point2(20, 0), const [
+        TextRun('NADH'),
+      ])!;
+      editor.addNumberTo(name);
+      expect(numberOf(editor, name).value.text, '4');
+
+      editor
+        ..selectAll()
+        ..renumber();
+
+      expect(numberOf(editor, name).value.text, '3');
+      expect(numbersOf(editor, [0]), ['4']);
+    });
+
+    test('aren\'t added to captions or numbers', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final number = caption(editor, 0, '1');
+      final named = caption(editor, 0, 'ethane');
+
+      expect(editor.canAddNumberTo(number), isFalse);
+      expect(editor.canAddNumberTo(named), isFalse);
+    });
+
+    test('name a compound by its lines without their signs', () {
+      TextItem text(String written) =>
+          TextItem([TextRun(written)], position: const Point2(0, 0));
+
+      expect(compoundName(text('+ H+\n+  NADH')), 'H+\nNADH');
+      expect(compoundName(text('− NAD+')), 'NAD+');
+      expect(compoundName(text(' - ')), '');
+    });
+  });
+
   test('only whole-number captions are compound numbers', () {
     TextItem captionWith(String text) =>
         TextItem([TextRun(text)], position: const Point2(0, 0), captionOf: 0);
@@ -237,6 +375,16 @@ void main() {
         TextItem([const TextRun('2')], position: const Point2(0, 0)),
       ),
       isNull,
+    );
+    expect(
+      compoundNumber(
+        TextItem(
+          [const TextRun('2')],
+          position: const Point2(0, 0),
+          numberOf: 3,
+        ),
+      ),
+      2,
     );
   });
 }

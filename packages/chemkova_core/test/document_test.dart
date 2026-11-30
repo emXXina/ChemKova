@@ -70,4 +70,14 @@ void main() {
     expect(atBracket.writtenOn(2).onBracket, isNull);
     expect(text.writtenOn(2).atBracket(3).onArrow, isNull);
   });
+
+  test('keeps a number with its text only until it goes elsewhere', () {
+    final number = text.numbering(3);
+    expect(number.numberOf, 3);
+    expect(number.movedTo(const Point2(1, 1)).numberOf, 3);
+    expect(number.withRuns(const [TextRun('2')]).numberOf, 3);
+    expect(number.writtenOn(2).numberOf, isNull);
+    expect(number.captioning(2).numberOf, isNull);
+    expect(number.numbering(null).numberOf, isNull);
+  });
 }

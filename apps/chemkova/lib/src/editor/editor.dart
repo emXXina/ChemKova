@@ -544,10 +544,10 @@ final class Editor {
   }
 
   /// Highlights showing what the texts [textIds] belong to, as
-  /// [_definitionLinks] does for definitions: a caption's structure or the
-  /// arrow a text is on, and the structures the arrows [highlightedArrows]
-  /// join, leaving out the atoms [highlighted] and arrows
-  /// [highlightedArrows] themselves.
+  /// [_definitionLinks] does for definitions: a caption's structure, the
+  /// arrow a text is on or the text a number is the number of, and the
+  /// structures the arrows [highlightedArrows] join, leaving out the atoms
+  /// [highlighted] and arrows [highlightedArrows] themselves.
   List<DrawOp> _attachmentLinks(
     Document document,
     Set<int> textIds, {
@@ -563,6 +563,11 @@ final class Editor {
       ],
     ]);
     return [
+      for (final id in textIds)
+        if (document.texts[id]?.numberOf case final namedId?
+            when !textIds.contains(namedId))
+          if (document.texts[namedId] case final named?)
+            TextHighlightOp(renderText(namedId, named)),
       for (final id in textIds)
         if (document.texts[id]?.onArrow case final arrowId?
             when !highlightedArrows.contains(arrowId))
@@ -3110,18 +3115,61 @@ final class Editor {
     return found;
   }
 
+  /// The selected texts that can take a compound number, such as NADH on
+  /// an arrow, not counting definitions, in reading order.
+  List<int> get _textsWithoutNumber {
+    if (_gesture != null || !hasSelection) return const [];
+    final selected = _selectedParts.texts;
+    if (selected.isEmpty) return const [];
+    final definitions = {
+      for (final definition in legend.definitions) definition.textId,
+    };
+    final found = [
+      for (final id in selected)
+        if (!definitions.contains(id) && canTakeNumber(_document, id)) id,
+    ];
+    // Top to bottom, each line left to right; y is up in molfile
+    // coordinates.
+    found.sort((a, b) {
+      final pa = _document.texts[a]!.position;
+      final pb = _document.texts[b]!.position;
+      final byHeight = pb.y.compareTo(pa.y);
+      return byHeight != 0 ? byHeight : pa.x.compareTo(pb.x);
+    });
+    return found;
+  }
+
   /// Whether Add Number would add a compound number.
-  bool get canAddNumber => _structuresWithoutNumber.isNotEmpty;
+  bool get canAddNumber =>
+      _structuresWithoutNumber.isNotEmpty || _textsWithoutNumber.isNotEmpty;
 
   /// Adds a bold compound number under each structure the selection has a
-  /// share in that has none, above its other captions, in one undo step:
-  /// the number of the same compound elsewhere in the drawing, or the next
-  /// free one. Returns whether it added any.
+  /// share in that has none, above its other captions, and under each
+  /// selected text that can take one, such as NADH on an arrow, in one undo
+  /// step: the number of the same compound elsewhere in the drawing, or
+  /// the next free one. Returns whether it added any.
   bool addNumber() {
     final atomIds = _structuresWithoutNumber;
-    if (atomIds.isEmpty) return false;
+    final textIds = _textsWithoutNumber;
+    if (atomIds.isEmpty && textIds.isEmpty) return false;
     final before = _document;
-    _document = withCompoundNumbers(_document, atomIds);
+    _document = withCompoundNumbers(_document, atomIds, textIds: textIds);
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// Whether text [textId] can take a compound number from its popup.
+  bool canAddNumberTo(int textId) =>
+      _gesture == null &&
+      canTakeNumber(_document, textId) &&
+      !legend.definitions.any((definition) => definition.textId == textId);
+
+  /// Adds a bold compound number under text [textId], such as NADH on an
+  /// arrow, as Add Number does for a selection. Returns whether it did.
+  bool addNumberTo(int textId) {
+    if (!canAddNumberTo(textId)) return false;
+    final before = _document;
+    _document = withCompoundNumbers(_document, const [], textIds: [textId]);
     _recordChangeFrom(before);
     return true;
   }
@@ -3144,6 +3192,7 @@ final class Editor {
       _document,
       atomIds: selected.atoms,
       textIds: selected.texts,
+      widthOf: spanWidth,
     );
     _renumbering = (document: _document, selected: selected, result: result);
     return result;
@@ -3219,6 +3268,9 @@ final class Editor {
     };
 
     TextItem copied(TextItem text) {
+      if (text.numberOf case final namedId?) {
+        return parts.texts.contains(namedId) ? text : text.numbering(null);
+      }
       if (text.onArrow case final arrowId?) {
         return parts.arrows.contains(arrowId) ? text : text.writtenOn(null);
       }
@@ -3347,6 +3399,7 @@ final class Editor {
         TextItem(onArrow: final arrowId?) => moved.writtenOn(arrowIds[arrowId]),
         TextItem(captionOf: final atomId?) => moved.captioning(ids[atomId]),
         TextItem(onBracket: _?) => moved.atBracket(null),
+        TextItem(numberOf: _?) => moved.numbering(null),
         _ => moved,
       });
       textIds[id] = newId;
@@ -3367,11 +3420,17 @@ final class Editor {
       bracketIds[id] = newId;
     }
     for (final MapEntry(key: id, value: text) in part.texts.entries) {
+      final newId = textIds[id]!;
       if (bracketIds[text.onBracket] case final bracketId?) {
-        final newId = textIds[id]!;
         document = document.replaceText(
           newId,
           document.texts[newId]!.atBracket(bracketId),
+        );
+      }
+      if (textIds[text.numberOf] case final namedId?) {
+        document = document.replaceText(
+          newId,
+          document.texts[newId]!.numbering(namedId),
         );
       }
     }
@@ -4368,7 +4427,8 @@ final class Editor {
         if (document.texts[id] case final text?
             when text.captionOf == null &&
                 text.onArrow == null &&
-                text.onBracket == null)
+                text.onBracket == null &&
+                text.numberOf == null)
           id,
     };
     final arrows = {

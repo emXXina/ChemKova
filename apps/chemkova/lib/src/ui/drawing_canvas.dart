@@ -803,6 +803,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// Keeps what was typed, then numbers the text, as Add Number does for
+  /// a selected one.
+  void _addTextNumber() {
+    final textId = _editedTextId;
+    _applyText();
+    if (textId != null) _editor.addNumberTo(textId);
+    widget.onChanged();
+  }
+
   void _deleteText() {
     if (_editedTextId ?? _formulaTextId case final textId?) {
       _editor.deleteText(textId);
@@ -1499,8 +1508,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ], takesFocus: true);
 
   /// Below the text being typed. Its buttons belong with the field, so
-  /// clicking them doesn't count as clicking away, and each shows whether
-  /// the selection, or what's typed next, has its style.
+  /// clicking them doesn't count as clicking away, and each style shows
+  /// whether the selection, or what's typed next, has it. Add Number is
+  /// greyed out for a new text, a number, a caption, a text at a bracket
+  /// and a text that has a number already.
   Widget _textActions(Point2 anchor) {
     final (topLeft, bottomRight) = textBounds(
       _typedText(anchor),
@@ -1524,6 +1535,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ),
     );
     final controller = _textController;
+    final editedTextId = _editedTextId;
     return _actionBar(
       _toScreen(Point2(anchor.x, bottomRight.y)),
       _popupGap(HighlightLayout.padding),
@@ -1557,6 +1569,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         // as a style rather than as a way back to a formula caption. Inside
         // the field's group, so a click on it isn't a click away.
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
+        TapRegion(
+          groupId: _labelTapGroup,
+          child: _action(
+            'Add Number',
+            editedTextId != null && _editor.canAddNumberTo(editedTextId)
+                ? _addTextNumber
+                : null,
+            tooltip:
+                'Compound number under the text, the same for the same name',
+          ),
+        ),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
       ],
       top: topLeft.y,

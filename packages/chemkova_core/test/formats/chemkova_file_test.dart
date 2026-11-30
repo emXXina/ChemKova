@@ -215,6 +215,11 @@ void main() {
           position: const Point2(6, 1),
           onArrow: 4,
         ),
+        3: TextItem(
+          const [TextRun('5', bold: true)],
+          position: const Point2(6, 0),
+          numberOf: 2,
+        ),
       },
     );
 
@@ -222,6 +227,9 @@ void main() {
     final read = readChemKovaFile(written);
 
     expect(read.texts[0]!.captionOf, 7);
+    expect(read.texts[3]!.numberOf, 2);
+    expect(read.texts[2]!.numberOf, isNull);
+    expect(written.split('numberOf'), hasLength(2));
     expect(read.texts[1]!.captionOf, isNull);
     expect(read.texts[1]!.onArrow, isNull);
     expect(read.texts[2]!.onArrow, 4);

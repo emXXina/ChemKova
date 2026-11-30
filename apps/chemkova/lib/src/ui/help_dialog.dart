@@ -235,8 +235,19 @@ const List<HelpSection> helpSections = [
       ('Shift while dropping a text', 'Keeps it free.'),
       (
         'Add Number in the selection\'s popup',
-        'Adds a bold compound number under the structure: the number of the '
-            'same compound elsewhere in the drawing, or the next free one.',
+        'Adds a bold compound number under the structure, or under a '
+            'selected text such as NADH: the number of the same compound '
+            'elsewhere in the drawing, or the next free one.',
+      ),
+      (
+        'Add Number in a text\'s popup',
+        'Adds a compound number under the text, such as a reagent too large '
+            'to draw. Texts with the same name, without a + or − in front, '
+            'get the same number.',
+      ),
+      (
+        'Type a number under a text',
+        'Makes it the text\'s compound number, which moves with it.',
       ),
       (
         'Renumber in the selection\'s popup',

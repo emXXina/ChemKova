@@ -30,6 +30,7 @@ final class TextItem {
     this.captionOf,
     this.onArrow,
     this.onBracket,
+    this.numberOf,
     bool showsFormula = false,
   }) : runs = List.unmodifiable(runs),
        showsFormula = showsFormula && captionOf != null;
@@ -47,13 +48,17 @@ final class TextItem {
   final int? captionOf;
 
   /// The arrow this text is written on, such as its reagents, conditions
-  /// or yield, or null. A text belongs to one structure, arrow or bracket
-  /// at most.
+  /// or yield, or null. A text belongs to one structure, arrow, bracket or
+  /// text at most.
   final int? onArrow;
 
   /// The bracket this text stands at, after its top or bottom corner, such
   /// as a charge or the n of a repeating unit, or null.
   final int? onBracket;
+
+  /// The text this is the compound number of, such as NADH written on an
+  /// arrow, or null. Such a number stands under its text.
+  final int? numberOf;
 
   /// Whether this caption shows its structure's molecular formula and
   /// molar mass, which an editor keeps in [runs] as the structure changes.
@@ -68,6 +73,7 @@ final class TextItem {
     captionOf: captionOf,
     onArrow: onArrow,
     onBracket: onBracket,
+    numberOf: numberOf,
     showsFormula: showsFormula,
   );
 
@@ -79,6 +85,7 @@ final class TextItem {
     captionOf: captionOf,
     onArrow: onArrow,
     onBracket: onBracket,
+    numberOf: numberOf,
     showsFormula: showsFormula ?? this.showsFormula,
   );
 
@@ -98,6 +105,10 @@ final class TextItem {
   /// At a corner of bracket [bracketId], no caption, or free for null.
   TextItem atBracket(int? bracketId) =>
       TextItem(runs, position: position, onBracket: bracketId);
+
+  /// The compound number of text [textId], or free for null.
+  TextItem numbering(int? textId) =>
+      TextItem(runs, position: position, numberOf: textId);
 }
 
 /// The kinds of straight arrows in reaction schemes.
