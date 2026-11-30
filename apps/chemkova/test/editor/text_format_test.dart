@@ -25,6 +25,16 @@ String marked(StyledText styled) => [
 ].join();
 
 void main() {
+  test('a bold number typed over stays bold', () {
+    final number = StyledText.fromRuns(const [TextRun('3', bold: true)]);
+
+    final retyped = number.edited('5').edited('5a');
+    expect(retyped.styles.every((style) => style.bold), isTrue);
+    expect(StyledText.fromRuns(const [TextRun('3')]).edited('5').styles, [
+      CharStyle.plain,
+    ]);
+  });
+
   test('writes digits in formulas as subscripts', () {
     expect(marked(typed('K2CO3')), 'K_2CO_3');
     expect(marked(typed('Pd(PPh3)4')), 'Pd(PPh_3)_4');

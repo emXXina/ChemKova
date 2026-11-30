@@ -82,7 +82,10 @@ final class StyledText {
   /// This text changed to [newText], as a text field reports typing,
   /// deleting and pasting. What stays keeps its style; what's new gets
   /// [typingStyle] if given, as after the Subscript button with nothing
-  /// selected, and otherwise [autoStyled]'s chemistry formatting.
+  /// selected, and otherwise [autoStyled]'s chemistry formatting. Typing
+  /// over a selection at the start, with nothing before it to carry bold
+  /// on from, takes it from what it replaces, so a bold compound number
+  /// typed over stays bold.
   StyledText edited(String newText, {CharStyle? typingStyle}) {
     var prefix = 0;
     final shorter = newText.length < text.length ? newText.length : text.length;
@@ -100,10 +103,18 @@ final class StyledText {
       text.substring(0, prefix) + text.substring(text.length - suffix),
       [...styles.take(prefix), ...styles.skip(text.length - suffix)],
     );
+    final replacedBold = prefix == 0 && text.length - suffix > 0
+        ? styles.first.bold
+        : null;
     for (var i = 0; i < inserted.length; i++) {
       result = typingStyle == null
           ? result.autoStyled(prefix + i, inserted[i])
           : result._inserted(prefix + i, inserted[i], typingStyle);
+      if (i == 0 && typingStyle == null && replacedBold != null) {
+        result = result._restyled({
+          prefix: result.styles[prefix].copyWith(bold: replacedBold),
+        });
+      }
     }
     return result;
   }

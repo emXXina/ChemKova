@@ -10,6 +10,7 @@ import 'arrow_layout.dart';
 import 'atom_label.dart';
 import 'attached_texts.dart';
 import 'charge_layout.dart';
+import 'compound_numbers.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -2927,6 +2928,82 @@ final class Editor {
       );
       _document = document;
     }
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// One atom of each structure the selection has a share in that has no
+  /// compound number yet, not counting the legend's fragments.
+  List<int> get _structuresWithoutNumber {
+    if (_gesture != null || !hasSelection) return const [];
+    final molecule = _molecule;
+    final done = <int>{...legend.fragmentAtomIds};
+    final found = <int>[];
+    for (final id in _selectedParts.atoms) {
+      if (!molecule.atoms.containsKey(id) || done.contains(id)) continue;
+      final structure = structureOf(molecule, id);
+      done.addAll(structure);
+      if (hasCompoundNumber(_document, id)) continue;
+      found.add(structure.reduce(math.min));
+    }
+    return found;
+  }
+
+  /// Whether Add Number would add a compound number.
+  bool get canAddNumber => _structuresWithoutNumber.isNotEmpty;
+
+  /// Adds a bold compound number under each structure the selection has a
+  /// share in that has none, above its other captions, in one undo step:
+  /// the number of the same compound elsewhere in the drawing, or the next
+  /// free one. Returns whether it added any.
+  bool addNumber() {
+    final atomIds = _structuresWithoutNumber;
+    if (atomIds.isEmpty) return false;
+    final before = _document;
+    _document = withCompoundNumbers(_document, atomIds);
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  ({Document document, _Parts selected, Document result})? _renumbering;
+
+  /// The drawing with the selection renumbered, kept while neither
+  /// changes, as comparing structures is too slow to repeat for every
+  /// frame that asks.
+  Document get _renumberedDocument {
+    final selected = _selectedParts;
+    final kept = _renumbering;
+    if (kept != null &&
+        identical(kept.document, _document) &&
+        _sameSet(kept.selected.atoms, selected.atoms) &&
+        _sameSet(kept.selected.texts, selected.texts)) {
+      return kept.result;
+    }
+    final result = renumbered(
+      _document,
+      atomIds: selected.atoms,
+      textIds: selected.texts,
+    );
+    _renumbering = (document: _document, selected: selected, result: result);
+    return result;
+  }
+
+  static bool _sameSet(Set<int> a, Set<int> b) =>
+      a.length == b.length && a.containsAll(b);
+
+  /// Whether Renumber would change a compound number of the selection.
+  bool get canRenumber =>
+      _gesture == null &&
+      hasSelection &&
+      !identical(_renumberedDocument, _document);
+
+  /// Numbers the compounds the selection has a share in again in reading
+  /// order from their lowest number, closing gaps and keeping every other
+  /// number, in one undo step. Returns whether any number changed.
+  bool renumber() {
+    if (!canRenumber) return false;
+    final before = _document;
+    _document = _renumberedDocument;
     _recordChangeFrom(before);
     return true;
   }

@@ -8,6 +8,7 @@ export 'src/drawn_bonds.dart';
 export 'src/formula.dart';
 export 'src/molecule.dart';
 export 'src/placeholders.dart';
+export 'src/same_structure.dart';
 export 'src/formats/chemkova_file.dart';
 export 'src/formats/molfile.dart';
 export 'src/formats/smiles.dart';

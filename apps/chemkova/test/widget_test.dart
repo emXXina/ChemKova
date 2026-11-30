@@ -2597,7 +2597,9 @@ void main() {
       await waitFor(tester, () => clipboard != null);
       expect(clipboard!['emf'], isNotNull);
       expect(clipboard!['png'], isNotNull);
-      final paste = centre + const Offset(0, 150);
+      // Above it, as the selection's popup below reaches far down in a
+      // window this narrow, where its first row wraps.
+      final paste = centre - const Offset(0, 150);
       await tester.tapAt(
         paste,
         kind: PointerDeviceKind.mouse,

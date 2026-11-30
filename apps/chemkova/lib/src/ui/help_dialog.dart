@@ -178,7 +178,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Add Formula, Group, Ungroup, Mirror, aligning, '
+        'Copy, Cut, Add Number, Renumber, Add Formula, Group, Ungroup, '
+            'Mirror, aligning, '
             'distributing and the trash can.',
       ),
       (
@@ -232,6 +233,17 @@ const List<HelpSection> helpSections = [
         'Puts it on the arrow, as reagents or conditions.',
       ),
       ('Shift while dropping a text', 'Keeps it free.'),
+      (
+        'Add Number in the selection\'s popup',
+        'Adds a bold compound number under the structure: the number of the '
+            'same compound elsewhere in the drawing, or the next free one.',
+      ),
+      (
+        'Renumber in the selection\'s popup',
+        'Numbers the selected compounds again, row by row from the top and '
+            'left to right, from their lowest number. All other numbers, and '
+            'numbers such as 3a, stay as they are.',
+      ),
       (
         'Add Formula in the selection\'s popup',
         'Adds the formula and molar mass under the structure, updated as it '

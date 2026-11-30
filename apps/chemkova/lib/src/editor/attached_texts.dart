@@ -120,7 +120,7 @@ List<({Set<int> atoms, Box box, List<int> captions})> _captioned(
 
 /// Whether [a] and [b] stand side by side, as in a row of a scheme: their
 /// heights overlap by at least half the smaller one's.
-bool _inOneRow(Box a, Box b) {
+bool inOneRow(Box a, Box b) {
   final overlap =
       math.min(a.bottomRight.y, b.bottomRight.y) -
       math.max(a.topLeft.y, b.topLeft.y);
@@ -157,7 +157,7 @@ Document _laidOutCaptions(Document document, SpanWidth widthOf) {
   int rowOf(int i) => row[i] == i ? i : row[i] = rowOf(row[i]);
   for (var i = 0; i < structures.length; i++) {
     for (var j = i + 1; j < structures.length; j++) {
-      if (_inOneRow(structures[i].box, structures[j].box)) {
+      if (inOneRow(structures[i].box, structures[j].box)) {
         row[rowOf(j)] = rowOf(i);
       }
     }

@@ -934,6 +934,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _addNumber() {
+    _editor.addNumber();
+    widget.onChanged();
+  }
+
+  void _renumber() {
+    _editor.renumber();
+    widget.onChanged();
+  }
+
   void _addFormula() {
     _editor.addFormula();
     widget.onChanged();
@@ -1270,8 +1280,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// sit, with the trash can last. The rotation handle is above
   /// it. It keeps its shape, as the ring popup does, so buttons don't jump
   /// as the selection changes: Group is greyed out for fewer than two
-  /// items, Ungroup for a selection without a group, Add Formula for
-  /// structures that all have a formula caption, and Mirror for selections
+  /// items, Ungroup for a selection without a group, Add Number for
+  /// structures that all have a number, Renumber for a selection whose
+  /// numbers are in order, Add Formula for structures that all have a
+  /// formula caption, and Mirror for selections
   /// without atoms or arrows, as texts stay readable. Pictures after Mirror
   /// align and distribute.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) {
@@ -1293,6 +1305,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
         _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
         _actionDivider,
+        _action(
+          'Add Number',
+          _editor.canAddNumber ? _addNumber : null,
+          tooltip: 'Compound number, the same for the same compound',
+        ),
+        _action(
+          'Renumber',
+          _editor.canRenumber ? _renumber : null,
+          tooltip:
+              'Number the selected compounds in reading order, from their '
+              'lowest number, keeping all other numbers',
+        ),
         _action(
           'Add Formula',
           _editor.canAddFormula ? _addFormula : null,

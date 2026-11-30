@@ -147,7 +147,7 @@ It depends on `chemkova_core` by path.
 
 A pure Dart package with no Flutter dependency.
 
-- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`, and `formula.dart` for molecular formulas and molar masses), and the document that holds a molecule with its texts and arrows (`document.dart`).
+- `lib/src/`: the chemistry model (`chemical_element.dart`, `molecule.dart`, `stereo.dart`, `valence.dart`, and `formula.dart` for molecular formulas and molar masses, `same_structure.dart` for telling whether two drawn structures are the same compound), and the document that holds a molecule with its texts and arrows (`document.dart`).
 - `lib/src/formats/`: conversion to and from outside data (`chemkova_file.dart`, `molfile.dart`, `smiles.dart`). New file formats go here.
 - `test/`: mirrors the `lib/src/` layout.
 - `tool/rdkit/`: development-only checks against RDKit.
@@ -187,5 +187,5 @@ A pure Dart package with no Flutter dependency.
 
 Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds. Allenes, atropisomers, and square-planar metals aren't covered. The core has no ring perception yet.
 
-Next comes the rest of alignment, planned step by step in `ROADMAP.md`: compound numbers, brackets, curved arrows and reaction cycles. Smart guides were tried and dropped, as the plan explains.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: brackets, curved arrows and reaction cycles. Smart guides were tried and dropped, as the plan explains.
 
