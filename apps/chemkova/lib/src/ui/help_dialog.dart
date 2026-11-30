@@ -129,7 +129,7 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag the Templates heading to an edge of the window',
-        'Docks the panel there. View → Templates Panel does the same.',
+        'Docks the panel there. Settings → Templates Panel does the same.',
       ),
     ],
   ),

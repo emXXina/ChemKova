@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova_core/chemkova_core.dart'
@@ -1184,7 +1185,6 @@ class _EditorScreenState extends State<EditorScreen> {
                     _settings.askAboutUnsavedChangesWhenClosing,
                 onAskAboutUnsavedChangesWhenClosingChanged:
                     _setAskAboutUnsavedChangesWhenClosing,
-                onFileMenuOpened: _reloadSettings,
                 onUndo: _editor.canUndo ? _undo : null,
                 onRedo: _editor.canRedo ? _redo : null,
                 warningsOn: _warningDisplay != WarningDisplay.off,
@@ -1193,10 +1193,9 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
                 templatesSide: _settings.templatesSide,
                 onTemplatesSideChanged: _setTemplatesSide,
-                onViewMenuOpened: _reloadSettings,
                 circledCharges: _settings.circledCharges,
                 onCircledChargesChanged: _setCircledCharges,
-                onStyleMenuOpened: _reloadSettings,
+                onSettingsMenuOpened: _reloadSettings,
                 onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
@@ -1835,6 +1834,12 @@ class _ExportOptionState extends State<_ExportOption> {
   }
 }
 
+/// As wide as the menu's name, as Flutter's minimum width of 64 pads short
+/// names such as File, so the gaps between names differ.
+final _topLevelMenuStyle = SubmenuButton.styleFrom(
+  minimumSize: const Size(0, 48),
+);
+
 class _AppMenuBar extends StatelessWidget {
   const _AppMenuBar({
     required this.onNew,
@@ -1844,7 +1849,6 @@ class _AppMenuBar extends StatelessWidget {
     required this.onExportAs,
     required this.askAboutUnsavedChangesWhenClosing,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
-    required this.onFileMenuOpened,
     required this.onUndo,
     required this.onRedo,
     required this.warningsOn,
@@ -1853,8 +1857,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onCircledChargesChanged,
     required this.templatesSide,
     required this.onTemplatesSideChanged,
-    required this.onViewMenuOpened,
-    required this.onStyleMenuOpened,
+    required this.onSettingsMenuOpened,
     required this.onHelp,
     required this.onOpenChanged,
   });
@@ -1867,9 +1870,6 @@ class _AppMenuBar extends StatelessWidget {
   final bool askAboutUnsavedChangesWhenClosing;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
 
-  /// Lets the checkbox show a setting changed in another window.
-  final VoidCallback onFileMenuOpened;
-
   /// Null while there is nothing to undo, which disables the command.
   final VoidCallback? onUndo;
   final VoidCallback? onRedo;
@@ -1881,10 +1881,7 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<PanelSide> onTemplatesSideChanged;
 
   /// Lets the menu show a setting changed in another window.
-  final VoidCallback onViewMenuOpened;
-
-  /// Lets the checkbox show a setting changed in another window.
-  final VoidCallback onStyleMenuOpened;
+  final VoidCallback onSettingsMenuOpened;
   final VoidCallback onHelp;
   final ValueChanged<bool> onOpenChanged;
 
@@ -1900,10 +1897,8 @@ class _AppMenuBar extends StatelessWidget {
             ),
             children: [
               SubmenuButton(
-                onOpen: () {
-                  onOpenChanged(true);
-                  onFileMenuOpened();
-                },
+                style: _topLevelMenuStyle,
+                onOpen: () => onOpenChanged(true),
                 onClose: () => onOpenChanged(false),
                 menuChildren: [
                   MenuItemButton(
@@ -1933,31 +1928,27 @@ class _AppMenuBar extends StatelessWidget {
                     onPressed: onExportAs,
                     child: const Text('Export As…'),
                   ),
-                  const Divider(height: 1),
-                  CheckboxMenuButton(
-                    value: askAboutUnsavedChangesWhenClosing,
-                    onChanged: (ask) =>
-                        onAskAboutUnsavedChangesWhenClosingChanged(
-                          ask ?? false,
-                        ),
-                    child: const Text('Ask About Unsaved Changes When Closing'),
-                  ),
                 ],
                 child: const Text('File'),
               ),
+              // All settings in one menu, so it's clear what can be changed.
               SubmenuButton(
+                style: _topLevelMenuStyle,
                 onOpen: () {
                   onOpenChanged(true);
-                  onViewMenuOpened();
+                  onSettingsMenuOpened();
                 },
                 onClose: () => onOpenChanged(false),
                 menuChildren: [
+                  const _MenuHeading('View'),
                   CheckboxMenuButton(
                     value: warningsOn,
                     onChanged: (on) => onWarningsChanged(on ?? false),
                     child: const Text('Show Warnings'),
                   ),
                   SubmenuButton(
+                    // Lines its name up with the checkboxes' labels.
+                    leadingIcon: const SizedBox(width: Checkbox.width),
                     menuChildren: [
                       for (final (side, name) in const [
                         (PanelSide.left, 'Left'),
@@ -1976,25 +1967,28 @@ class _AppMenuBar extends StatelessWidget {
                     ],
                     child: const Text('Templates Panel'),
                   ),
-                ],
-                child: const Text('View'),
-              ),
-              SubmenuButton(
-                onOpen: () {
-                  onOpenChanged(true);
-                  onStyleMenuOpened();
-                },
-                onClose: () => onOpenChanged(false),
-                menuChildren: [
+                  const Divider(height: 1),
+                  const _MenuHeading('Style'),
                   CheckboxMenuButton(
                     value: circledCharges,
                     onChanged: (on) => onCircledChargesChanged(on ?? false),
                     child: const Text('Circled Charges'),
                   ),
+                  const Divider(height: 1),
+                  const _MenuHeading('Files'),
+                  CheckboxMenuButton(
+                    value: askAboutUnsavedChangesWhenClosing,
+                    onChanged: (ask) =>
+                        onAskAboutUnsavedChangesWhenClosingChanged(
+                          ask ?? false,
+                        ),
+                    child: const Text('Ask About Unsaved Changes When Closing'),
+                  ),
                 ],
-                child: const Text('Style'),
+                child: const Text('Settings'),
               ),
               SubmenuButton(
+                style: _topLevelMenuStyle,
                 onOpen: () => onOpenChanged(true),
                 onClose: () => onOpenChanged(false),
                 menuChildren: [
@@ -2024,6 +2018,32 @@ class _AppMenuBar extends StatelessWidget {
         ),
         const SizedBox(width: 8),
       ],
+    );
+  }
+}
+
+/// Names a group of items in a menu. It can't be clicked or reached by
+/// keys. Grey and small, lined up with the items' left edge, and close
+/// above its items with more room above, so it reads as their title rather
+/// than as one of them.
+class _MenuHeading extends StatelessWidget {
+  const _MenuHeading(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // The items' own padding, as Flutter works it out for the density.
+    final left = math.max(8.0, 12 + theme.visualDensity.baseSizeAdjustment.dx);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(left, 12, left, 2),
+      child: Text(
+        title,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }

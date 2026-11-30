@@ -144,6 +144,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 30 November 2026
 
+- [x] A Settings menu holds every setting under View, Style and Files headings, replacing the View and Style menus and the closing question in the File menu, so it's clear what can be changed
 - [x] Help → How to Do What? lists every way to work with the app, such as clicking a wedge or hash to turn it around, in sections by what it acts on that open and close, with a search field
 - [x] Arrows down to a second row start below the captions they'd cross, and texts beside an upright arrow are stacked down, centred on its middle, instead of side by side
 - [x] Arrows between structures: an arrow placed, dropped or dragged between two structures joins them, sitting on the line through their middles with its ends a bond length from each, so it's at their middle height when they stand side by side, and follows them as they change. Moving one of them snaps it to a 15° step from the other, such as level, so a row of a scheme lines up without an Align command; Shift places it freely. An arrow beside one structure joins it alone, keeping its direction and length. Dragging the arrow away frees it, and a highlighted arrow highlights its structures

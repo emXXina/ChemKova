@@ -234,7 +234,7 @@ R groups, X and Ar stand for a part of the structure left open (`Placeholder` in
 - Dragging the charge turns it around its atom and keeps that as `Atom.chargeAngle` (degrees, molfile coordinates, saved in `.chemkova` files, which older readers ignore).
 - A charge right under the pointer wins over its atom, but the extra room around it, which makes the small sign easy to grab, counts only away from atoms.
 - Signs are drawn as lines, not glyphs, so every export draws them alike. ACS settings don't size them, so they follow ChemDraw's look.
-- Style → Circled Charges (a setting, `circledCharges`) draws them in circles (`CircleOp`), as many German textbooks do. ACS style writes them plain, so it's off by default.
+- Settings → Circled Charges (a setting, `circledCharges`) draws them in circles (`CircleOp`), as many German textbooks do. ACS style writes them plain, so it's off by default.
 
 ## Warnings
 
@@ -365,7 +365,7 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 - `lib/src/ui/template_panel.dart`, docked to the right of the canvas by default.
 - A Templates heading, then sections, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come. The sections are Rings, Conformations and Arrows.
 - The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips, with the number key that places a ring, as in Cyclohexane (6) or Benzene (6 twice), as the key places the saturated ring and pressing it again the unsaturated one.
-- Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where. Dropping it in the middle leaves it where it was. View → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows.
+- Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where. Dropping it in the middle leaves it where it was. Settings → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows.
 
 ### Ring templates
 
@@ -591,7 +591,7 @@ A reaction arrow belongs to the structures on either side, so a scheme's rows li
 
 - New and Open ask Save, Don't Save or Cancel ("Save changes first?") whenever there are unsaved changes, in the same dialog as closing, and go on only once the drawing is saved or Don't Save is chosen.
 - Closing asks only when there are unsaved changes and the session couldn't keep them: its last save failed, even after one more try on closing, or there is no session store. Closing then also marks the session out of date, so the next start doesn't reopen an older state.
-- File → Ask About Unsaved Changes When Closing makes closing ask whenever there are unsaved changes, for people who'd rather decide and for lab PCs that wipe the profile. Don't Save then saves the session as if the changes had been undone: the drawing as last saved, with the undo history up to there and nothing to redo. Only if that can't be saved is the session deleted, so the discarded changes never come back.
+- Settings → Ask About Unsaved Changes When Closing makes closing ask whenever there are unsaved changes, for people who'd rather decide and for lab PCs that wipe the profile. Don't Save then saves the session as if the changes had been undone: the drawing as last saved, with the undo history up to there and nothing to redo. Only if that can't be saved is the session deleted, so the discarded changes never come back.
 
 ## Help
 
@@ -603,8 +603,9 @@ A reaction arrow belongs to the structures on either side, so a scheme's rows li
 
 ## Settings
 
+- The Settings menu, between File and Help, holds every setting, so it's clear what can be changed: Show Warnings and Templates Panel under View, Circled Charges under Style, and Ask About Unsaved Changes When Closing under Files. The headings can't be clicked (`_MenuHeading` in `editor_screen.dart`). They're small and grey, lined up with the items' left edge, close above their items with more room above, so they read as titles rather than items; Templates Panel has an empty space the width of a checkbox before it, so its name lines up with the checkboxes' labels. The top-level menus are as wide as their names, as Flutter's minimum width of 64 put more room after File than after Settings. There were View and Style menus at first, and the closing question was in the File menu, spread out so the settings were easily missed. Transparent or white backgrounds stay in Export As, where they're used.
 - Shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`.
-- Read again when the File or Style menu or Export As opens, and on closing, so a change in one window counts in the others.
+- Read again when the Settings menu or Export As opens, and on closing, so a change in one window counts in the others.
 - Among them: `circledCharges`, `closedFontWarning`, `closedTemplateSections`, `templatesSide` and `whiteExportBackground`. Whether warnings are shown is kept in the session instead.
 
 ## Exports

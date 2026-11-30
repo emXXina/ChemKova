@@ -140,6 +140,30 @@ void main() {
     expect(find.text('Ctrl+Shift+S'), findsOneWidget);
   });
 
+  testWidgets('one Settings menu holds every setting, under headings', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    expect(find.text('View'), findsNothing);
+    expect(find.text('Style'), findsNothing);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    final items = [
+      'View',
+      'Show Warnings',
+      'Templates Panel',
+      'Style',
+      'Circled Charges',
+      'Files',
+      'Ask About Unsaved Changes When Closing',
+    ];
+    final tops = [
+      for (final item in items) tester.getTopLeft(find.text(item)).dy,
+    ];
+    expect(tops, orderedEquals([...tops]..sort()));
+  });
+
   testWidgets('the undo and redo arrows line up with the menus', (
     tester,
   ) async {
@@ -1384,7 +1408,7 @@ void main() {
     });
   });
 
-  testWidgets('Style → Circled Charges is a setting of every window', (
+  testWidgets('Settings → Circled Charges is a setting of every window', (
     tester,
   ) async {
     final settings = MemorySettingsStore();
@@ -1392,12 +1416,12 @@ void main() {
     final editor = tester
         .widget<DrawingCanvas>(find.byType(DrawingCanvas))
         .editor;
-    Future<void> openStyle() async {
-      await tester.tap(find.text('Style'));
+    Future<void> openSettings() async {
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
     }
 
-    await openStyle();
+    await openSettings();
     await tester.tap(find.text('Circled Charges'));
     await tester.pumpAndSettle();
     expect(settings.settings.circledCharges, isTrue);
@@ -1405,14 +1429,16 @@ void main() {
 
     // Another window switched it off.
     settings.settings = const Settings();
-    await openStyle();
+    await openSettings();
     expect(editor.circledCharges, isFalse);
   });
 
-  testWidgets('View → Show Warnings turns warnings off and on', (tester) async {
+  testWidgets('Settings → Show Warnings turns warnings off and on', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ChemKovaApp());
     Future<void> toggle() async {
-      await tester.tap(find.text('View'));
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Show Warnings'));
       await tester.pumpAndSettle();
@@ -1674,11 +1700,13 @@ void main() {
     group('with Ask About Unsaved Changes When Closing', () {
       const askOnClosing = Settings(askAboutUnsavedChangesWhenClosing: true);
 
-      testWidgets('the File menu turns it on and saves it', (tester) async {
+      testWidgets('the Settings menu turns it on and saves it', (
+        tester,
+      ) async {
         final settings = MemorySettingsStore();
         await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
 
-        await tester.tap(find.text('File'));
+        await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Ask About Unsaved Changes When Closing'));
         await tester.pumpAndSettle();
@@ -1757,14 +1785,14 @@ void main() {
         expect(await closeWindow(tester, answer: 'Cancel'), isFalse);
       });
 
-      testWidgets('the File menu shows a change from another window', (
+      testWidgets('the Settings menu shows a change from another window', (
         tester,
       ) async {
         final settings = MemorySettingsStore();
         await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
         settings.settings = askOnClosing;
 
-        await tester.tap(find.text('File'));
+        await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
 
         final checkbox = tester.widget<CheckboxMenuButton>(
@@ -2147,11 +2175,11 @@ void main() {
       expect(panel(tester), before);
     });
 
-    testWidgets('View → Templates Panel moves it without dragging', (
+    testWidgets('Settings → Templates Panel moves it without dragging', (
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.text('View'));
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Templates Panel'));
       await tester.pumpAndSettle();
