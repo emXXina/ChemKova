@@ -330,6 +330,11 @@ const List<HelpSection> helpSections = [
         'Joins them: it stays between them as they move, and a structure '
             'moved near level with the other lines up with it.',
       ),
+      (
+        'Select an arrow between two structures, then turn it more than a '
+            'quarter turn or Mirror it',
+        'Flips it, so it points from the second back to the first.',
+      ),
       ('Shift while dropping an arrow', 'Joins nothing.'),
     ],
   ),

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
@@ -154,6 +156,59 @@ void main() {
     expect(editor.document.arrows[id]!.bend, isNot(0));
     expect(editor.document.arrows[id]!.fromAtom, isNull);
     expect(editor.document.arrows[id]!.toAtom, isNull);
+  });
+
+  group('a selected arrow joining two structures', () {
+    Editor selectedArrow() =>
+        editorWith(twoEthanes)
+          ..addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+
+    void turnByHandle(Editor editor, double quarterTurns) {
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      final bounds = editor.selectionBounds!;
+      final centre = (bounds.topLeft + bounds.bottomRight) * 0.5;
+      final d = handle.centre - centre;
+      final angle = quarterTurns * math.pi / 2;
+      final to = Point2(
+        centre.x + d.x * math.cos(angle) - d.y * math.sin(angle),
+        centre.y + d.x * math.sin(angle) + d.y * math.cos(angle),
+      );
+      drag(editor, handle.centre, to);
+    }
+
+    test('half a turn by the rotation handle flips it', () {
+      final editor = selectedArrow();
+      final id = editor.document.arrows.keys.single;
+
+      turnByHandle(editor, 2);
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.fromAtom, 2);
+      expect(arrow.toAtom, 0);
+      expectPage(tailOf(editor, id), Point2(95 - JoinedArrowLayout.gap, 0));
+      expectPage(headOf(editor, id), Point2(19.4 + JoinedArrowLayout.gap, 0));
+    });
+
+    test('less than a quarter turn keeps it', () {
+      final editor = selectedArrow();
+      final id = editor.document.arrows.keys.single;
+
+      turnByHandle(editor, 0.9);
+
+      expect(editor.document.arrows[id]!.fromAtom, 0);
+      expectPage(tailOf(editor, id), joinedTail);
+      expectPage(headOf(editor, id), joinedHead);
+    });
+
+    test('Mirror flips it', () {
+      final editor = selectedArrow();
+      final id = editor.document.arrows.keys.single;
+
+      expect(editor.reflectSelection(), isTrue);
+
+      expect(editor.document.arrows[id]!.fromAtom, 2);
+      expectPage(tailOf(editor, id), Point2(95 - JoinedArrowLayout.gap, 0));
+    });
   });
 
   test('an arrow pointing away from a structure joins nothing there', () {

@@ -160,6 +160,30 @@ Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
   return result;
 }
 
+/// [document] with arrows [arrowIds] that join two structures but were
+/// turned or reflected to point back from the second to the first joining
+/// them the other way round, so the layout flips them rather than turning
+/// them back.
+Document withJoinedArrowsFacing(Document document, Iterable<int> arrowIds) {
+  final molecule = document.molecule;
+  var result = document;
+  for (final id in arrowIds) {
+    final arrow = document.arrows[id];
+    final (from, to) = (arrow?.fromAtom, arrow?.toAtom);
+    if (arrow == null || from == null || to == null) continue;
+    final (fromMiddle, toMiddle) = (
+      structureMiddle(molecule, from),
+      structureMiddle(molecule, to),
+    );
+    if (fromMiddle == null || toMiddle == null) continue;
+    if (structureOf(molecule, from).contains(to)) continue;
+    final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
+    if (pointing.dot(toMiddle - fromMiddle) >= 0) continue;
+    result = result.replaceArrow(id, arrow.joining(to, from));
+  }
+  return result;
+}
+
 /// The atom of the structure that the end of [arrow] at [end], pointing
 /// on in direction [d], joins, or null: the structure lies beyond that end
 /// (behind the tail or ahead of the head), the arrow's line passes through

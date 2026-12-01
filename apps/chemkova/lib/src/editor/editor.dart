@@ -4405,7 +4405,7 @@ final class Editor {
         ),
       );
     }
-    return moved;
+    return withJoinedArrowsFacing(moved, parts.arrows);
   }
 
   /// [degrees] turned by [turn] radians, between -180 and 180, in whole
