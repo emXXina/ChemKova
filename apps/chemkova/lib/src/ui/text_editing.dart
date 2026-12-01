@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../editor/acs_style.dart';
-import '../editor/charge_layout.dart';
 import '../editor/drawing.dart';
 import '../editor/text_format.dart';
 
@@ -266,13 +265,18 @@ class StyledTextController extends TextEditingController {
       children: [
         for (final run in shown.toRuns())
           if (run.script == TextScript.superscript)
-            for (final part in signParts(run.text))
+            for (final (part, before) in _partsAfter(run.text))
               TextSpan(
                 text: part,
                 style: styleOf(
                   run,
                   letterSpacing: textSigns.contains(part)
-                      ? _signSpacing(part, styleOf(run), style)
+                      ? _signSpacing(
+                          part,
+                          textSignRoom(before),
+                          styleOf(run),
+                          style,
+                        )
                       : null,
                 ),
               )
@@ -287,12 +291,17 @@ class StyledTextController extends TextEditingController {
   /// The sign is measured at the field's own size, as glyphs don't grow
   /// exactly with the font size on Windows, and the field is a few pixels
   /// off when it's measured in points and scaled.
-  static double _signSpacing(String sign, TextStyle run, TextStyle? field) {
+  static double _signSpacing(
+    String sign,
+    double signRoom,
+    TextStyle run,
+    TextStyle? field,
+  ) {
     final style = (field ?? const TextStyle()).merge(run);
     final fontSize = style.fontSize!;
     final key = (sign, fontSize, style.fontWeight, style.fontFamily);
     final room =
-        ChargeLayout.textSignWidth *
+        signRoom *
         fontSize /
         (AcsStyle.fontSize * LabelLayout.subscriptScale);
     if (_signWidths[key] case final width?) return room - width;
@@ -306,6 +315,15 @@ class StyledTextController extends TextEditingController {
         .dx;
     painter.dispose();
     return room - (_signWidths[key] = width);
+  }
+
+  /// [signParts] of [text], each with the text before it.
+  static Iterable<(String, String)> _partsAfter(String text) sync* {
+    var before = '';
+    for (final part in signParts(text)) {
+      yield (part, before);
+      before += part;
+    }
   }
 
   static final _signWidths = <(String, double, FontWeight?, String?), double>{};

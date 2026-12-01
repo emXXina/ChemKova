@@ -33,6 +33,12 @@ abstract final class ChargeLayout {
   /// around them.
   static const textSignWidth = 2 * (circleRadius + labelGap);
 
+  /// The room a superscript sign takes after a count, as in Cu²⁺: [countGap]
+  /// from the count, as an atom's charge keeps, then a circled sign and
+  /// [labelGap].
+  static const textSignAfterCountWidth =
+      countGap + 2 * circleRadius + labelGap;
+
   /// Between a charge and an atom drawn without a label, where only bonds
   /// meet. Puts a lone sign [unlabelledRadius] from the atom, wherever it's
   /// turned.

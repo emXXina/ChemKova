@@ -130,8 +130,10 @@ void main() {
         ], [
           ['+ Cu', '2'],
         ]);
-        // 24 + 4.2 points wide, and the sign's room, centred on 100.
-        const left = 100 - (24 + 4.2 + ChargeLayout.textSignWidth) / 2;
+        // 24 + 4.2 points wide, and the sign's room after a count, centred
+        // on 100.
+        const left =
+            100 - (24 + 4.2 + ChargeLayout.textSignAfterCountWidth) / 2;
         expect(labels.single.anchor.x, closeTo(left + 12, 1e-9));
         final lines = ops.whereType<LineOp>().toList();
         expect(lines, hasLength(2));
@@ -140,9 +142,12 @@ void main() {
             : ChargeLayout.signHalfSize;
         expect(lines.first.to.x - lines.first.from.x, closeTo(2 * half, 1e-9));
         final centre = (lines.first.from + lines.first.to) * 0.5;
+        final extent = circled
+            ? ChargeLayout.circleRadius
+            : ChargeLayout.signHalfSize;
         expect(
           centre.x,
-          closeTo(left + 24 + 4.2 + ChargeLayout.textSignWidth / 2, 1e-9),
+          closeTo(left + 24 + 4.2 + ChargeLayout.countGap + extent, 1e-9),
         );
         expect(centre.y, lessThan(page.y));
         expect(
@@ -153,7 +158,24 @@ void main() {
       final (topLeft, bottomRight) = textBounds(renderText(0, text), widthOf);
       expect(
         bottomRight.x - topLeft.x,
-        closeTo(24 + 4.2 + ChargeLayout.textSignWidth, 1e-9),
+        closeTo(24 + 4.2 + ChargeLayout.textSignAfterCountWidth, 1e-9),
+      );
+    });
+
+    test('a superscript sign after a letter keeps a label\'s gap', () {
+      final text = TextItem(const [
+        TextRun('Na'),
+        TextRun('+', script: TextScript.superscript),
+      ], position: pageToModel(page));
+
+      final ops = textOps(renderText(0, text), widthOf);
+      final label = ops.whereType<LabelOp>().single;
+      final width = widthOf(label.spans.single);
+      final left = 100 - (width + ChargeLayout.textSignWidth) / 2;
+      final line = ops.whereType<LineOp>().first;
+      expect(
+        (line.from.x + line.to.x) / 2,
+        closeTo(left + width + ChargeLayout.textSignWidth / 2, 1e-9),
       );
     });
   });

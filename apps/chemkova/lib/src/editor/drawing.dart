@@ -100,16 +100,30 @@ final _signOrRest = RegExp(r'[+\-−]|[^+\-−]+');
 Iterable<String> signParts(String text) =>
     _signOrRest.allMatches(text).map((match) => match[0]!);
 
+final _endsInCount = RegExp(r'[0-9]$');
+
+/// Whether a superscript sign after [before], the superscript it follows,
+/// stands after a count, as in Cu²⁺.
+bool signAfterCount(String before) => _endsInCount.hasMatch(before);
+
+/// The room a superscript sign takes instead of its character, after
+/// [before], the superscript it follows.
+double textSignRoom(String before) => signAfterCount(before)
+    ? ChargeLayout.textSignAfterCountWidth
+    : ChargeLayout.textSignWidth;
+
 /// Measures text spans as [textOps] draws them: each superscript sign takes
-/// [ChargeLayout.textSignWidth] instead of its character's width. The text
-/// field gives the sign the same room, so the caret stays on the drawn text.
+/// [textSignRoom] instead of its character's width. The text field gives the
+/// sign the same room, so the caret stays on the drawn text.
 SpanWidth withSignRoom(SpanWidth widthOf) => (span) {
   if (!span.raised || !span.text.contains(_anySign)) return widthOf(span);
   var width = 0.0;
+  var before = '';
   for (final part in signParts(span.text)) {
     width += textSigns.contains(part)
-        ? ChargeLayout.textSignWidth
+        ? textSignRoom(before)
         : widthOf(span.withText(part));
+    before += part;
   }
   return width;
 };
@@ -158,6 +172,7 @@ List<DrawOp> _withSigns(
     for (final part in signParts(span.text)) {
       final left =
           lefts[i] + (before.isEmpty ? 0 : widthOf(span.withText(before)));
+      final afterCount = signAfterCount(before);
       before += part;
       if (!textSigns.contains(part)) {
         if (segment.isEmpty) segmentLeft = left;
@@ -169,7 +184,13 @@ List<DrawOp> _withSigns(
       ops.addAll(
         signOps(
           Point2(
-            left + ChargeLayout.textSignWidth / 2,
+            afterCount
+                ? left +
+                      ChargeLayout.countGap +
+                      (circled
+                          ? ChargeLayout.circleRadius
+                          : ChargeLayout.signHalfSize)
+                : left + ChargeLayout.textSignWidth / 2,
             spanBaseline(line, sign) -
                 spanFontSize(sign) * LabelLayout.capHeight / 2,
           ),
