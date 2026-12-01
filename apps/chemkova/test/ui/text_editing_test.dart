@@ -63,6 +63,25 @@ void main() {
     expect(controller.text, 'CH3');
   });
 
+  test('writes hyphens as dashes once their word ends', () {
+    final controller = empty();
+    type(controller, 'C-H at -78 °C, 0-5 h');
+    controller.finishWord();
+    expect(controller.text, 'C—H at −78 °C, 0–5 h');
+  });
+
+  test('joins two hyphens into an em dash, and Backspace splits it', () {
+    final controller = empty();
+    type(controller, 'a--b ');
+    expect(controller.text, 'a—b ');
+    expect(controller.selection, const TextSelection.collapsed(offset: 4));
+    backspace(controller);
+    expect(controller.text, 'a--b');
+    expect(controller.selection, const TextSelection.collapsed(offset: 4));
+    type(controller, ' c');
+    expect(controller.text, 'a--b c');
+  });
+
   test('the word at the caret is written as a formula when applied', () {
     final controller = empty();
     type(controller, 'in thf');

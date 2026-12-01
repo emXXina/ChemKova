@@ -143,11 +143,15 @@ final class StyledText {
   /// after a letter or bracket are subscripts, as in K₂CO₃ or Pd(PPh₃)₄,
   /// and a sign after one is a superscript, which takes the digits before
   /// it along, as in Cu²⁺. A letter right after such a minus makes it a
-  /// hyphen again, as in n-BuLi or H₂O-THF. Bold carries on from the
-  /// character before, as in word processors, and so do subscripts and
-  /// superscripts set by hand on letters, as in S_N. Digits after an R on
-  /// its own are superscripts, as in R¹ = Me, since R groups come up far
-  /// more often in texts than formulas such as R₂NH.
+  /// hyphen again, as in n-BuLi or H₂O-THF, and so does a digit, as in C-1
+  /// or E-2-butene, as a charge's count comes before its sign, as in O²⁻.
+  /// It takes the minuses right before it along, so two hyphens between
+  /// words stay on the line, for [withDashesBefore] to join into an em
+  /// dash. Bold carries on from the character before, as in word
+  /// processors, and so do subscripts and superscripts set by hand on
+  /// letters, as in S_N. Digits after an R on its own are superscripts, as
+  /// in R¹ = Me, since R groups come up far more often in texts than
+  /// formulas such as R₂NH.
   StyledText autoStyled(int at, String char) {
     final previous = at > 0 ? text[at - 1] : null;
     final before = at > 0 ? styles[at - 1] : null;
@@ -162,13 +166,20 @@ final class StyledText {
           i: result.styles[i].copyWith(script: TextScript.superscript),
       });
     }
-    if (_isLetter(char) &&
+    if ((_isLetter(char) || _isDigit(char)) &&
         previous != null &&
         _isMinus(previous) &&
         before!.script == TextScript.superscript) {
+      var first = at - 1;
+      while (first > 0 &&
+          _isMinus(text[first - 1]) &&
+          styles[first - 1].script == TextScript.superscript) {
+        first--;
+      }
       result = result._restyled({
-        at - 1: before.copyWith(script: TextScript.normal),
-        for (final i in result._digitsBefore(at - 1, TextScript.superscript))
+        for (var i = first; i < at; i++)
+          i: result.styles[i].copyWith(script: TextScript.normal),
+        for (final i in result._digitsBefore(first, TextScript.superscript))
           i: result.styles[i].copyWith(script: TextScript.subscript),
       });
     }
@@ -300,15 +311,217 @@ final class StyledText {
     );
   }
 
+  /// This text with the word that ends at [end] written as it's meant,
+  /// once it ends: as a formula, as [withFormulaCaseBefore] says, with its
+  /// hyphens as the dashes [withDashesBefore] makes of them; or null to
+  /// leave it. A word in [kept], which the user put back as typed, stays.
+  /// Two hyphens become one em dash, so the text may get shorter.
+  StyledText? withWordFinishedBefore(int end, {Set<String> kept = const {}}) {
+    final (start, _) = wordAround(end);
+    if (kept.contains(text.substring(start, end))) return null;
+    final cased = withFormulaCaseBefore(end) ?? this;
+    final dashed = cased.withDashesBefore(end) ?? cased;
+    return identical(dashed, this) ? null : dashed;
+  }
+
+  /// This text with the hyphens of the word that ends at [end] written as
+  /// the dashes they stand for, or null when they all stay hyphens:
+  ///
+  /// - a minus sign for a raised one, a charge or an exponent's sign, as
+  ///   in Cl⁻ or 10⁻³, as IUPAC asks; before a number, as in −78 °C; and
+  ///   on its own at the start of a line, as in − NAD⁺ on an arrow, where
+  ///   it says what comes out, as + says what goes in;
+  /// - an en dash between numbers, for ranges, as in 0–5 °C, between
+  ///   spaces, as a dash in a sentence, as Word sets it and German writes
+  ///   it, and between two people's names, as in Diels–Alder;
+  /// - an em dash between formulas of element symbols, showing a bond, as
+  ///   in C—H, CH₃—CH₂—OH or (CH₃)₃C—Br, and for two hyphens.
+  ///
+  /// The others stay hyphens, as in n-BuLi, 2-methyl, (S)-2-butanol,
+  /// N-Boc, Boc-Gly-OH or H₂O-THF.
+  StyledText? withDashesBefore(int end) {
+    final (start, _) = wordAround(end);
+    final dashed = _withDashes(start, end);
+    return identical(dashed, this) ? null : dashed;
+  }
+
+  StyledText _withDashes(int start, int end) {
+    var result = this;
+    var stop = end;
+    for (var i = start; i < stop; i++) {
+      if (result.text[i] == '-' &&
+          result.styles[i].script == TextScript.superscript) {
+        result = StyledText(
+          result.text.replaceRange(i, i + 1, minus),
+          result.styles,
+        );
+      }
+      if (!result._isHyphen(i)) continue;
+      if (i + 1 < stop && result._isHyphen(i + 1)) {
+        result = StyledText(result.text.replaceRange(i, i + 2, emDash), [
+          ...result.styles.take(i + 1),
+          ...result.styles.skip(i + 2),
+        ]);
+        stop--;
+      } else if (result._dashFor(i, start, stop) case final dash?) {
+        result = StyledText(
+          result.text.replaceRange(i, i + 1, dash),
+          result.styles,
+        );
+      }
+    }
+    return result;
+  }
+
+  static const minus = '−';
+  static const enDash = '–';
+  static const emDash = '—';
+
+  bool _isHyphen(int at) =>
+      text[at] == '-' && styles[at].script == TextScript.normal;
+
+  bool _isPlainDigit(int at) =>
+      _isDigit(text[at]) && styles[at].script == TextScript.normal;
+
+  /// The dash the hyphen at [at], in the word from [start] to [end], stands
+  /// for, if not a hyphen.
+  String? _dashFor(int at, int start, int end) {
+    if (start == at && end == at + 1) {
+      if (end == text.length || text[end] != ' ') return null;
+      if (at == 0 || _isLineBreak(text[at - 1])) return minus;
+      return text[at - 1] == ' ' ? enDash : null;
+    }
+    if (at + 1 < end && _isPlainDigit(at + 1)) {
+      if (at == start || _beforeNegative.contains(text[at - 1])) return minus;
+      if (_isPlainDigit(at - 1)) return enDash;
+    }
+    final (before, after) = (_partBefore(at, start), _partAfter(at, end));
+    if (before == null || after == null) return null;
+    if (_isElementFormula(before, at) && _isElementFormula(at + 1, after)) {
+      return emDash;
+    }
+    return _isName(before, at) && _isName(at + 1, after) ? enDash : null;
+  }
+
+  /// What a minus sign may follow, as in (−78 °C) or ΔG=−5.
+  static const _beforeNegative = {'(', '[', '{', '=', '<', '>', '≤', '≥', '≈'};
+
+  /// Where the part of a word that ends at the hyphen at [at] starts, as in
+  /// (CH₃)₃C—Br or Diels–Alder, or null when something else comes before
+  /// it, such as a count in front, as in 2H₂O-THF. Brackets around the
+  /// part, as in (C—H), stay out of it.
+  int? _partBefore(int at, int start) {
+    var from = at;
+    while (from > start && _inPart(from - 1)) {
+      from--;
+    }
+    if (from > start && !_joins.contains(text[from - 1])) return null;
+    while (from < at &&
+        _openingBrackets.contains(text[from]) &&
+        _bracketDepth(from, at) > 0) {
+      from++;
+    }
+    return from;
+  }
+
+  /// Where the part of a word that starts after the hyphen at [at] ends,
+  /// as [_partBefore] finds it.
+  int? _partAfter(int at, int end) {
+    var to = at + 1;
+    while (to < end && _inPart(to)) {
+      to++;
+    }
+    if (to < end && !_joins.contains(text[to])) return null;
+    while (to > at + 1 &&
+        _closingBrackets.contains(text[to - 1]) &&
+        _bracketDepth(at + 1, to) < 0) {
+      to--;
+    }
+    return to;
+  }
+
+  /// What joins the parts of a chain, as in CH₃—CH₂—OH or
+  /// Horner–Wadsworth–Emmons.
+  static const _joins = {'-', enDash, emDash};
+
+  bool _inPart(int at) =>
+      _isLetter(text[at]) ||
+      _openingBrackets.contains(text[at]) ||
+      _closingBrackets.contains(text[at]) ||
+      (_isDigit(text[at]) && styles[at].script == TextScript.subscript);
+
+  /// Brackets opened from [from] to [to] and not closed, less those closed
+  /// and not opened.
+  int _bracketDepth(int from, int to) {
+    var depth = 0;
+    for (var i = from; i < to; i++) {
+      if (_openingBrackets.contains(text[i])) depth++;
+      if (_closingBrackets.contains(text[i])) depth--;
+    }
+    return depth;
+  }
+
+  /// Whether [from] to [to] is a formula of element symbols, with counts
+  /// and brackets, which a bond can join, as in C, CH₃ or C(CH₃)₃.
+  /// Formulas with groups such as Me or THF are mixtures and names more
+  /// often, as in H₂O-THF or N-Boc.
+  bool _isElementFormula(int from, int to) {
+    if (from == to) return false;
+    var depth = 0;
+    for (var i = from; i < to; i++) {
+      final char = text[i];
+      if (_isUpper(char)) {
+        final two =
+            i + 1 < to && _isLetter(text[i + 1]) && !_isUpper(text[i + 1]);
+        final symbol = text.substring(i, two ? i + 2 : i + 1);
+        if (ChemicalElement.tryParse(symbol) == null) return false;
+        if (two) i++;
+      } else if (_isDigit(char)) {
+        if (i == from) return false;
+        final previous = text[i - 1];
+        if (styles[i].script != TextScript.subscript ||
+            !(_isLetter(previous) ||
+                _isDigit(previous) ||
+                _closingBrackets.contains(previous))) {
+          return false;
+        }
+      } else if (_openingBrackets.contains(char)) {
+        depth++;
+      } else if (_closingBrackets.contains(char)) {
+        if (--depth < 0) return false;
+      } else {
+        return false;
+      }
+    }
+    return depth == 0;
+  }
+
+  /// Whether [from] to [to] is a name, a capital and at least three small
+  /// letters, as in Diels–Alder or Friedel–Crafts, which join two people's
+  /// names with an en dash. Shorter ones are left out, as peptides join
+  /// amino acids with hyphens, as in Boc-Gly-OH.
+  bool _isName(int from, int to) {
+    if (to - from < 4 || !_isUpper(text[from])) return false;
+    for (var i = from + 1; i < to; i++) {
+      if (!_isLetter(text[i]) || _isUpper(text[i])) return false;
+    }
+    return true;
+  }
+
+  static bool _isUpper(String char) =>
+      _isLetter(char) && char == char.toUpperCase();
+
   /// This text with every word from [start] to [end] written as a formula,
   /// as the Format as Formula button asks: in capitals where it reads as
-  /// one, as [formulaWordCase] says, and with subscripts and superscripts
-  /// where typing it would put them. Bold stays.
+  /// one, as [formulaWordCase] says, with subscripts and superscripts
+  /// where typing it would put them, and with dashes, as
+  /// [withDashesBefore] says, as in C—H for c-h. Bold stays.
   StyledText withFormulas(int start, int end) {
     var result = this;
     var at = start;
     while (true) {
-      final (wordStart, wordEnd) = result.wordAround(at);
+      final (wordStart, typedEnd) = result.wordAround(at);
+      var wordEnd = typedEnd;
       if (wordEnd > wordStart) {
         final word = result.text.substring(wordStart, wordEnd);
         final cased = formulaWordCase(word) ?? word;
@@ -328,6 +541,11 @@ final class StyledText {
             ],
           );
         }
+        final dashed = result._withDashes(wordStart, wordEnd);
+        final shortened = result.text.length - dashed.text.length;
+        wordEnd -= shortened;
+        end -= shortened;
+        result = dashed;
       }
       at = wordEnd + 1;
       if (at > end || at > result.text.length) return result;
@@ -342,6 +560,8 @@ final class StyledText {
     }
     return styled;
   }
+
+  static const _openingBrackets = {'(', '[', '{'};
 
   static const _closingBrackets = {')', ']', '}'};
 

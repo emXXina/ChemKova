@@ -104,7 +104,8 @@ Uint8List writePdf(
   for (final font in ['Helvetica', 'Helvetica-Bold']) {
     object(
       '<< /Type /Font /Subtype /Type1 /BaseFont /$font '
-      '/Encoding /WinAnsiEncoding >>',
+      '/Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding '
+      '/Differences [$_minusCode /minus] >> >>',
     );
   }
 
@@ -145,6 +146,13 @@ String _circle(
 /// 4/3 (√2 − 1), the usual constant for drawing circles with Bézier curves.
 const _kappa = 0.5522847498;
 
+/// A code WinAnsiEncoding leaves unused, which the fonts' encoding gives
+/// the minus sign: Helvetica has one, but WinAnsiEncoding doesn't name it.
+const _minusCode = 0x81;
+
+/// Characters outside Latin-1 that WinAnsiEncoding, or [_minusCode], has.
+const _winAnsiExtras = {'–': 0x96, '—': 0x97, '−': _minusCode};
+
 /// A PDF string in WinAnsiEncoding, which matches Latin-1 for letters and
 /// digits. Characters it lacks, such as Greek letters in free text, become
 /// "?", because the built-in fonts can't draw them.
@@ -156,6 +164,8 @@ String _pdfString(String text) {
       escaped.write('\\$char');
     } else if (rune >= 0x20 && rune < 0x7F || rune >= 0xA0 && rune <= 0xFF) {
       escaped.write(char);
+    } else if (_winAnsiExtras[char] case final code?) {
+      escaped.write('\\${code.toRadixString(8)}');
     } else {
       escaped.write('?');
     }

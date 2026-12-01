@@ -85,6 +85,12 @@ void main() {
     expect(marked(typed('Na+ + Cl-')), 'Na^+ + Cl^-');
   });
 
+  test('turns a minus followed by a digit back into a hyphen', () {
+    expect(marked(typed('C-1')), 'C-1');
+    expect(marked(typed('E-2-butene')), 'E-2-butene');
+    expect(marked(typed('O2-')), 'O^2^-');
+  });
+
   test('keeps the style of text that stays when typing in the middle', () {
     final styled = typed('K2CO3').edited('K2CO34');
     expect(marked(styled), 'K_2CO_3_4');
@@ -164,6 +170,85 @@ void main() {
     });
   });
 
+  group('hyphens once their word ends', () {
+    /// [text] typed, each word finished as it ends, and the last one as
+    /// when the text is applied.
+    String finished(String text) {
+      var styled = StyledText.empty;
+      for (final char in text.split('')) {
+        styled = styled.edited(styled.text + char);
+        if (StyledText.endsWord(char)) {
+          final end = styled.text.length - 1;
+          styled = styled.withWordFinishedBefore(end) ?? styled;
+        }
+      }
+      final end = styled.text.length;
+      return (styled.withWordFinishedBefore(end) ?? styled).text;
+    }
+
+    test('become minus signs in charges, as IUPAC asks', () {
+      expect(finished('Na+ + Cl- '), 'Na+ + Cl− ');
+      expect(finished('e-'), 'e−');
+      expect(finished('SO4 2-'), 'SO4 2-');
+      expect(finished('O2-'), 'O2−');
+    });
+
+    test('become minus signs before numbers', () {
+      expect(finished('-78 °C '), '−78 °C ');
+      expect(finished('at (-78'), 'at (−78');
+      expect(finished('ΔG=-5'), 'ΔG=−5');
+      expect(finished('-5-10'), '−5–10');
+    });
+
+    test('become minus signs on their own at the start of a line', () {
+      expect(finished('- NAD+'), '− NAD+');
+      expect(finished('+ NADH\n- NAD+'), '+ NADH\n− NAD+');
+    });
+
+    test('become en dashes between numbers and between spaces', () {
+      expect(finished('0-5'), '0–5');
+      expect(finished('rt, 2-3'), 'rt, 2–3');
+      expect(finished('heat - then cool '), 'heat – then cool ');
+    });
+
+    test('become en dashes between two people\'s names', () {
+      expect(finished('Diels-Alder'), 'Diels–Alder');
+      expect(finished('Horner-Wadsworth-Emmons'), 'Horner–Wadsworth–Emmons');
+    });
+
+    test('become em dashes between formulas, showing bonds', () {
+      expect(finished('C-H'), 'C—H');
+      expect(finished('the O-H'), 'the O—H');
+      expect(finished('(C-Cl)'), '(C—Cl)');
+      expect(finished('C-C-C'), 'C—C—C');
+      expect(finished('CH3-CH2-OH'), 'CH3—CH2—OH');
+      expect(finished('(CH3)3C-Br'), '(CH3)3C—Br');
+    });
+
+    test('become an em dash when there are two', () {
+      expect(finished('word--word'), 'word—word');
+      expect(finished('a -- b '), 'a — b ');
+    });
+
+    test('stay elsewhere', () {
+      for (final text in [
+        'n-BuLi', 'H2O-THF', '2H2O-THF', '2-methyl', '(S)-2-butanol', //
+        'N-Boc', 'Boc-Gly-OH', 'C-Ph', 'C-1', 'E-2-butene', 'tert-butyl', //
+        '-', 'x -',
+      ]) {
+        expect(finished(text), text, reason: text);
+      }
+    });
+
+    test('raised ones stay raised', () {
+      expect(marked(typed('O-- ').withDashesBefore(3)!), 'O^−^− ');
+    });
+
+    test('stay in words put back as typed', () {
+      expect(typed('C-H ').withWordFinishedBefore(3, kept: {'C-H'}), isNull);
+    });
+  });
+
   group('the Format as Formula button', () {
     test('writes the word at the caret as a formula', () {
       final styled = StyledText.plain('in co, rt');
@@ -175,6 +260,12 @@ void main() {
       final formatted = styled.withFormulas(0, 0);
       expect(marked(formatted), 'K_2CO_3');
       expect(formatted.styles.every((style) => style.bold), isTrue);
+    });
+
+    test('writes bonds between element symbols as em dashes', () {
+      final styled = StyledText.plain('a c-h, rt');
+      expect(styled.withFormulas(2, 2).text, 'a C—H, rt');
+      expect(styled.withFormulas(0, 9).text, 'a C—H, rt');
     });
 
     test('formats every selected word', () {

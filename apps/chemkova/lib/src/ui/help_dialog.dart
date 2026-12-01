@@ -262,8 +262,18 @@ const List<HelpSection> helpSections = [
             'ends.',
       ),
       (
+        '- in a text',
+        'A hyphen, as in n-BuLi, which becomes a minus in a charge (Cl⁻), '
+            'before a number (−78 °C) or at the start of a line (− NAD⁺), '
+            'an en dash between numbers or '
+            'spaces (0–5 °C) or names (Diels–Alder), and an em dash between '
+            'formulas, for a bond (C—H, CH₃—OH), or for two hyphens, once '
+            'the word ends.',
+      ),
+      (
         'Backspace right after a word was formatted',
-        'Puts it back as typed, such as thf instead of THF.',
+        'Puts it back as typed, such as thf instead of THF, or C-H '
+            'instead of C—H.',
       ),
       (
         'Turn Off Auto-Formatting in a text\'s popup',

@@ -25,10 +25,11 @@ class StyledTextController extends TextEditingController {
   /// chemistry formatting takes over again for the next word.
   CharStyle? _typingStyle;
 
-  /// The text as typed before a word ending was written as a formula, and
-  /// the caret after the word's end, so Backspace right after puts it
-  /// back.
-  ({StyledText typed, int caret})? _recased;
+  /// The text as typed before a word ending was written as a formula or
+  /// given dashes, with the caret after the word's end in it and in the
+  /// text shown, which two hyphens joined into an em dash shorten, so
+  /// Backspace right after puts it back.
+  ({StyledText typed, int typedCaret, int caret})? _recased;
 
   /// Words put back as typed with Backspace, which stay that way while
   /// this text is edited.
@@ -65,22 +66,29 @@ class StyledTextController extends TextEditingController {
   }
 
   /// A word typed in lower case that reads as a formula, such as ch3 or
-  /// thf, is written as one once it ends, or once the caret leaves it, and
-  /// Backspace right after a word end puts it back as typed.
+  /// thf, is written as one once it ends, or once the caret leaves it,
+  /// and its hyphens as dashes once it ends, and Backspace right after a
+  /// word end puts it back as typed.
   @override
   set value(TextEditingValue newValue) {
     final recased = _recased;
     if (newValue.text != _styled.text) {
       _recased = null;
+      final typedText = newValue.text;
       final caret = newValue.selection.start;
       if (recased != null && _undoesRecasing(newValue, recased.caret)) {
         final typed = recased.typed.text;
+        final typedCaret = recased.typedCaret - 1;
         final restored =
-            typed.substring(0, caret) + typed.substring(recased.caret);
+            typed.substring(0, typedCaret) +
+            typed.substring(recased.typedCaret);
         _styled = recased.typed.edited(restored);
-        final (start, end) = _styled.wordAround(caret);
+        final (start, end) = _styled.wordAround(typedCaret);
         _kept.add(_styled.text.substring(start, end));
-        super.value = newValue.copyWith(text: restored);
+        super.value = newValue.copyWith(
+          text: restored,
+          selection: TextSelection.collapsed(offset: typedCaret),
+        );
         return;
       }
       var edited = _styled.edited(
@@ -93,17 +101,21 @@ class StyledTextController extends TextEditingController {
           caret > 0 &&
           caret <= newValue.text.length &&
           StyledText.endsWord(newValue.text[caret - 1])) {
-        if (edited.withFormulaCaseBefore(caret - 1, kept: _kept)
-            case final cased?) {
-          _recased = (typed: edited, caret: caret);
-          edited = cased;
-          newValue = newValue.copyWith(text: cased.text);
+        if (edited.withWordFinishedBefore(caret - 1, kept: _kept)
+            case final finished?) {
+          final shown = caret - edited.text.length + finished.text.length;
+          _recased = (typed: edited, typedCaret: caret, caret: shown);
+          edited = finished;
+          newValue = newValue.copyWith(
+            text: finished.text,
+            selection: TextSelection.collapsed(offset: shown),
+          );
         }
       }
-      if (newValue.text.length > _styled.text.length &&
+      if (typedText.length > _styled.text.length &&
           caret > 0 &&
-          caret <= newValue.text.length &&
-          _endsWord.hasMatch(newValue.text[caret - 1])) {
+          caret <= typedText.length &&
+          _endsWord.hasMatch(typedText[caret - 1])) {
         _typingStyle = null;
       }
       _styled = edited;
@@ -141,21 +153,24 @@ class StyledTextController extends TextEditingController {
         newValue.text == old.substring(0, caret - 1) + old.substring(caret);
   }
 
-  /// Writes the word at the caret as a formula, as a word end would, for
-  /// when the text is applied right after it.
+  /// Writes the word at the caret as a word end would, for when the text
+  /// is applied right after it.
   void finishWord() {
     final range = selection;
     if (!_autoFormat || !range.isValid || !range.isCollapsed) return;
     final (_, end) = styled.wordAround(range.start);
-    if (styled.withFormulaCaseBefore(end, kept: _kept) case final cased?) {
-      _styled = cased;
-      super.value = value.copyWith(text: cased.text);
+    if (styled.withWordFinishedBefore(end, kept: _kept) case final finished?) {
+      _styled = finished;
+      super.value = value.copyWith(
+        text: finished.text,
+        selection: _shortenedBy(range, text.length - finished.text.length),
+      );
     }
   }
 
   /// Writes the selected words, or the word at the caret, as formulas, in
-  /// capitals and with subscripts and superscripts, for the Format as
-  /// Formula button.
+  /// capitals, with subscripts and superscripts and with dashes, for the
+  /// Format as Formula button.
   void formatAsFormula() {
     final range = selection;
     if (!range.isValid) return;
@@ -164,7 +179,21 @@ class StyledTextController extends TextEditingController {
     _kept.remove(text.substring(start, end));
     _typingStyle = null;
     _styled = formatted;
-    super.value = value.copyWith(text: formatted.text);
+    super.value = value.copyWith(
+      text: formatted.text,
+      selection: _shortenedBy(range, text.length - formatted.text.length),
+    );
+  }
+
+  /// [range] in the text after two hyphens in it became an em dash
+  /// [shortened] times.
+  static TextSelection _shortenedBy(TextSelection range, int shortened) {
+    if (shortened == 0) return range;
+    final end = range.end < shortened ? 0 : range.end - shortened;
+    return TextSelection(
+      baseOffset: range.start < end ? range.start : end,
+      extentOffset: end,
+    );
   }
 
   /// Turns formatting formulas while typing off, so what's typed stays as

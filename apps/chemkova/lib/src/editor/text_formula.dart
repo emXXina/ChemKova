@@ -33,7 +33,7 @@ const _ligands = {'dba', 'cod', 'acac', 'dppf', 'dppe', 'dppp', 'bpy', 'phen'};
 /// or null to leave it. It's a formula when it has a count after a letter
 /// or bracket, as in ch3, k2co3 or zn(oac)2, which plain words almost never
 /// have, and reads completely as one without rare elements; or it's one of
-/// [reagentWords], such as thf or n-buli. Parts joined by a hyphen or
+/// [reagentWords], such as thf or n-buli. Parts joined by a hyphen, dash or
 /// slash, as in h2o-thf, are read on their own, and a charge or brackets
 /// around the word stay as they are. A part that reads as no formula but
 /// starts with one keeps that start's case, with the rest as typed, so a
@@ -83,7 +83,7 @@ String _cased(String word, String? Function(String part) cased) {
   return '$lead$joined$trail';
 }
 
-final _partSeparator = RegExp(r'[-/·–]');
+final _partSeparator = RegExp(r'[-/·–—]');
 
 final _digitAfterFormula = RegExp(r'[a-z)\]][0-9]');
 

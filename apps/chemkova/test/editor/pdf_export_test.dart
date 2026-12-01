@@ -97,6 +97,17 @@ void main() {
     expect(text, contains(r'(\(R\)\\?) Tj'));
   });
 
+  test('writes dashes and the minus sign, which Helvetica has', () {
+    final text = textOf(
+      writePdf([
+        const LabelOp(Point2(0, 0), [LabelSpan('−78 – 0, C—H')]),
+      ], widthOf),
+    );
+
+    expect(text, contains(r'(\20178 \226 0, C\227H) Tj'));
+    expect(text, contains('/Differences [129 /minus]'));
+  });
+
   test('fills a white background only when asked', () {
     const line = LineOp(Point2(0, 0), Point2(14.4, 0));
 
