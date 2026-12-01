@@ -2217,6 +2217,34 @@ void main() {
       expect(find.text('150%'), findsOneWidget);
     });
 
+    testWidgets('a zoom typed into the percentage applies on Enter', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.tap(find.text('200%'));
+      await tester.pump();
+
+      await tester.enterText(find.byType(TextField), '400');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(editorOf(tester).view.zoom, 4);
+      expect(find.text('400%'), findsOneWidget);
+
+      await tester.tap(find.text('400%'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '50');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(editorOf(tester).view.zoom, 4);
+
+      await tester.tap(find.text('400%'));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), '12,5%');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(editorOf(tester).view.zoom, 0.125);
+    });
+
     testWidgets('drawing still works at another zoom', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.tap(find.byTooltip(zoomIn));

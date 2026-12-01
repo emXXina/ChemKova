@@ -250,6 +250,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void zoomOut() =>
       _setView(_editor.view.stepped(_canvasMiddle, inwards: false));
 
+  /// To [percent] of print size, within the limits, around the middle of
+  /// the canvas, as typed into the zoom.
+  void zoomTo(double percent) =>
+      _setView(_editor.view.zoomedTo(percent / 100, _canvasMiddle));
+
   /// Moves the view a step the way [direction] points, such as left for
   /// (-1, 0), as the arrow keys, WASD and the arrows below the zoom do.
   void panView(Point2 direction) =>
@@ -1318,11 +1323,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               ),
               SizedBox(
                 width: _percentWidth,
-                child: Text(
-                  '${view.percent}%',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13),
-                ),
+                child: _ZoomField(percent: view.percent, onSubmitted: zoomTo),
               ),
               _zoomButton(
                 Icons.add,
@@ -2690,6 +2691,119 @@ class _RepeatingButtonState extends State<_RepeatingButton> {
     customBorder: const CircleBorder(),
     child: SizedBox.fromSize(size: widget.size, child: widget.child),
   );
+}
+
+/// The zoom's percentage, which turns into a field on a click: Enter
+/// applies the number typed, with or without %, and Escape or clicking
+/// elsewhere leaves the zoom as it was.
+class _ZoomField extends StatefulWidget {
+  const _ZoomField({required this.percent, required this.onSubmitted});
+
+  final int percent;
+  final ValueChanged<double> onSubmitted;
+
+  @override
+  State<_ZoomField> createState() => _ZoomFieldState();
+}
+
+class _ZoomFieldState extends State<_ZoomField> {
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+  var _editing = false;
+
+  static const _style = TextStyle(fontSize: 13);
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus) _stop();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _start() {
+    final text = '${widget.percent}';
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection(baseOffset: 0, extentOffset: text.length),
+    );
+    setState(() => _editing = true);
+    _focus.requestFocus();
+  }
+
+  void _stop() {
+    if (!_editing || !mounted) return;
+    setState(() => _editing = false);
+    _focus.unfocus();
+  }
+
+  /// German keyboards type a decimal comma.
+  void _submit(String text) {
+    final percent = double.tryParse(
+      text.replaceAll('%', '').replaceAll(',', '.').trim(),
+    );
+    if (percent != null && percent.isFinite && percent > 0) {
+      widget.onSubmitted(percent);
+    }
+    _stop();
+  }
+
+  KeyEventResult _cancelOnEscape(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _stop();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_editing) {
+      return Tooltip(
+        message: 'Click to Type a Zoom',
+        child: InkWell(
+          onTap: _start,
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              '${widget.percent}%',
+              textAlign: TextAlign.center,
+              style: _style,
+            ),
+          ),
+        ),
+      );
+    }
+    return Focus(
+      onKeyEvent: _cancelOnEscape,
+      child: TextField(
+        controller: _controller,
+        focusNode: _focus,
+        textAlign: TextAlign.center,
+        style: _style,
+        decoration: const InputDecoration(
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(vertical: 4),
+          suffixText: '%',
+          suffixStyle: _style,
+        ),
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[0-9.,%\s]')),
+        ],
+        onSubmitted: _submit,
+        onTapOutside: (_) => _stop(),
+      ),
+    );
+  }
 }
 
 /// Hit like its child, so tooltips in it see the pointer, but reports

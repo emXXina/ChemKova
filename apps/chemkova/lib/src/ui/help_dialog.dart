@@ -424,6 +424,10 @@ const List<HelpSection> helpSections = [
         '− and +, and the arrows below them',
         'Zoom, and move the view, without a keyboard.',
       ),
+      (
+        'Click the zoom percentage',
+        'Type a zoom, such as 400, and press Enter; Escape keeps the old one.',
+      ),
     ],
   ),
   (
