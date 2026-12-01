@@ -100,7 +100,8 @@ final class RingTemplate {
 /// The corners are 3D models projected onto the page, so opposite bonds
 /// that are parallel in space stay parallel, as in hand-drawn chairs. They
 /// are in molfile coordinates around the ring's middle, with bonds 1.5 long
-/// on average; bonds that point into the page come out shorter.
+/// on average, except the larger Haworth rings; bonds that point into the
+/// page come out shorter.
 ///
 /// [frontBonds] are the bonds nearest the viewer, each by the index of the
 /// corner it starts at, going round: drawn bold for a bold front, with the
@@ -162,6 +163,38 @@ enum RingConformation {
     ],
     doubleBonds: {1, 5},
     frontBonds: {4, 6},
+  ),
+
+  /// The flat rings of Haworth projections, as sugars are drawn: a
+  /// pyranose's ring, its oxygen at the back right, and a furanose's, its
+  /// oxygen at the back. Shaped and sized as in the figures of IUPAC's 2006
+  /// recommendations (ST-1.9), measured against their bonds outside the
+  /// ring: larger than other rings, with a front edge one and a half bond
+  /// lengths long, so there's room for the groups above and below.
+  haworthSix(
+    'Cyclohexane, Haworth projection',
+    frontBonds: {1},
+    symmetric: true,
+    [
+      Point2(-2.25, 0.08),
+      Point2(-1.13, -1.28),
+      Point2(1.13, -1.28),
+      Point2(2.25, 0.08),
+      Point2(1.13, 1.28),
+      Point2(-1.13, 1.28),
+    ],
+  ),
+  haworthFive(
+    'Cyclopentane, Haworth projection',
+    frontBonds: {1},
+    symmetric: true,
+    [
+      Point2(-1.84, 0.34),
+      Point2(-1.14, -1.11),
+      Point2(1.14, -1.11),
+      Point2(1.84, 0.34),
+      Point2(0, 1.11),
+    ],
   );
 
   const RingConformation(

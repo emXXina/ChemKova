@@ -352,6 +352,8 @@ void main() {
       expect(chair, isNot(const RingTemplate(6)));
     });
 
+    const haworth = {RingConformation.haworthSix, RingConformation.haworthFive};
+
     for (final conformation in RingConformation.values) {
       test('${conformation.title} keeps its shape and closes', () {
         const centre = Point2(3, 1);
@@ -378,7 +380,18 @@ void main() {
             molecule.atoms[bond.end]!.position,
           );
         }
-        expect(total / size, closeTo(modelBondLength, 0.01));
+        if (haworth.contains(conformation)) {
+          // As IUPAC's figures draw them, larger than the bonds around them.
+          final front = conformation.frontBonds.single;
+          expect(
+            conformation.corners[front].distanceTo(
+              conformation.corners[front + 1],
+            ),
+            closeTo(1.5 * modelBondLength, 0.05),
+          );
+        } else {
+          expect(total / size, closeTo(modelBondLength, 0.01));
+        }
       });
     }
 
@@ -403,6 +416,15 @@ void main() {
         final a = corners[(i + 1) % 6] - corners[i];
         final b = corners[(i + 4) % 6] - corners[(i + 3) % 6];
         expect(a.cross(b).abs(), lessThan(0.02));
+      }
+    });
+
+    test('Haworth rings lie flat, with a level front edge', () {
+      for (final conformation in haworth) {
+        final corners = conformation.corners;
+        expect(corners[1].y, corners[2].y);
+        expect(corners[1].x, -corners[2].x);
+        expect(conformation.symmetric, isTrue);
       }
     });
 

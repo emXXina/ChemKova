@@ -2096,11 +2096,11 @@ void main() {
       await tester.tap(find.text('Rings'));
       await tester.pump();
       expect(find.byTooltip('Benzene (6 twice)'), findsNothing);
-      expect(find.byType(RingPicture), findsNWidgets(14));
+      expect(find.byType(RingPicture), findsNWidgets(18));
 
       await tester.tap(find.text('Rings'));
       await tester.pump();
-      expect(find.byType(RingPicture), findsNWidgets(26));
+      expect(find.byType(RingPicture), findsNWidgets(30));
     });
 
     testWidgets('ring tooltips name the key that places them', (
@@ -2131,7 +2131,7 @@ void main() {
       expect(find.text('Templates'), findsOneWidget);
       expect(find.text('Rings'), findsOneWidget);
       expect(find.text('Conformations'), findsOneWidget);
-      expect(find.byType(RingPicture), findsNWidgets(26));
+      expect(find.byType(RingPicture), findsNWidgets(30));
       expect(
         find.byTooltip('Cyclohexane, chair, mirrored, bold front'),
         findsOneWidget,
