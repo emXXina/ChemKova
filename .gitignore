@@ -8,6 +8,9 @@ __pycache__/
 # Example PDFs by others, kept locally as references for the alignment plan.
 /Beispielbilder/
 
+# Local test drawings, compared against the examples.
+/Beispielbilder My Tests/
+
 # IUPAC's 2006 recommendations on drawing stereochemistry and 2008 ones on
 # structure diagrams, which IUPAC holds the copyright for, kept locally as
 # references, with their text extracted.
