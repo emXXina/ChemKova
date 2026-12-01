@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/reaction_plus.dart';
+import 'package:chemkova/src/editor/renderer.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = ChemicalElement.parse('C');
+
+/// Unlabelled atoms at [points] in page coordinates, bonded in a chain.
+Molecule chain(List<Point2> points, {Molecule? onto}) {
+  var molecule = onto ?? Molecule();
+  int? previous;
+  for (final point in points) {
+    final int id;
+    (molecule, id) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(point)),
+    );
+    if (previous != null) (molecule, _) = molecule.addBond(Bond(previous, id));
+    previous = id;
+  }
+  return molecule;
+}
+
+/// Ethane at the top left, its box from (-5, -5) to (19.4, 5), and another
+/// from (75, -5) to (99.4, 5).
+final twoEthanes = chain(
+  const [Point2(80, 0), Point2(94.4, 0)],
+  onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+);
+
+Editor editorWith(Molecule molecule) =>
+    Editor()..load(Document(molecule: molecule));
+
+int plusIn(Editor editor) => editor.document.texts.entries
+    .singleWhere((entry) => isReactionPlus(entry.value))
+    .key;
+
+void main() {
+  test('a plus between two structures joins them, halfway and level', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+
+    final id = plusIn(editor);
+    final plus = editor.document.texts[id]!;
+    expect(editor.isPlus(id), isTrue);
+    expect(plus.plusAfter, const PlusNeighbour.atom(0));
+    expect(plus.plusBefore, const PlusNeighbour.atom(2));
+    expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 75) / 2, 0));
+    editor.undo();
+    expect(editor.document.texts, isEmpty);
+  });
+
+  test('a plus follows the structures it joins', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    final id = plusIn(editor);
+
+    editor
+      ..press(const Point2(87.2, 0))
+      ..move(const Point2(107.2, 0))
+      ..release(const Point2(107.2, 0));
+
+    final left = editor.molecule.atoms.values
+        .map((atom) => modelToPage(atom.position).x)
+        .where((x) => x > 50)
+        .reduce((a, b) => a < b ? a : b);
+    expect(left, greaterThan(80));
+    expectPage(editor.pageAnchorOf(id), Point2((19.4 + left - 5) / 2, 0));
+  });
+
+  test('a structure moved snaps level with what a plus joins it to', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    final id = plusIn(editor);
+
+    editor
+      ..press(const Point2(87.2, 0))
+      ..move(const Point2(107.2, 5))
+      ..release(const Point2(107.2, 5));
+
+    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
+    expect(editor.pageAnchorOf(id).y, closeTo(0, 1e-9));
+  });
+
+  test('a text moved snaps level with what a plus joins it to', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final textId = editor.setText(null, const Point2(60, 0), const [
+      TextRun('CH'),
+      TextRun('4', script: TextScript.subscript),
+    ])!;
+    editor.placePlus(const Point2(35, 3));
+
+    editor
+      ..press(const Point2(60, 0))
+      ..move(const Point2(80, 4))
+      ..release(const Point2(80, 4));
+
+    expect(editor.pageAnchorOf(textId).y, closeTo(0, 1e-9));
+    expect(editor.pageAnchorOf(textId).x, closeTo(80, 1e-9));
+  });
+
+  test('with Shift, a structure a plus joins lands where dropped', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    editor.snaps = false;
+
+    editor
+      ..press(const Point2(87.2, 0))
+      ..move(const Point2(107.2, 5))
+      ..release(const Point2(107.2, 5));
+
+    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(5, 1e-9));
+  });
+
+  test('a plus beside one structure keeps a gap after it', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
+      ..placePlus(const Point2(30, 3));
+    final id = plusIn(editor);
+    final (topLeft, bottomRight) = textBounds(
+      renderText(id, editor.document.texts[id]!),
+      editor.spanWidth,
+    );
+
+    expect(editor.document.texts[id]!.plusBefore, isNull);
+    expectPage(
+      editor.pageAnchorOf(id),
+      Point2(
+        19.4 + ReactionPlusLayout.gap + (bottomRight.x - topLeft.x) / 2,
+        0,
+      ),
+    );
+  });
+
+  test('deleting one structure leaves the plus beside the other', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    final id = plusIn(editor);
+
+    editor.deleteBond(1);
+
+    final plus = editor.document.texts[id]!;
+    expect(plus.plusAfter, const PlusNeighbour.atom(0));
+    expect(plus.plusBefore, isNull);
+    expect(editor.pageAnchorOf(id).x, lessThan((19.4 + 75) / 2));
+  });
+
+  test('a plus copied with both structures joins the copies', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    editor.selectAll();
+    final part = editor.selectedPart!;
+    final plus = part.texts.values.single;
+
+    expect(plus.plusAfter, const PlusNeighbour.atom(0));
+    expect(plus.plusBefore, const PlusNeighbour.atom(2));
+  });
+
+  test('a plus between a structure and a text joins both', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final textId = editor.setText(null, const Point2(60, 0), const [
+      TextRun('e'),
+      TextRun('−', script: TextScript.superscript),
+    ])!;
+    final text = editor.document.texts[textId]!;
+    final (textLeft, _) = textBounds(
+      renderText(textId, text),
+      editor.spanWidth,
+    );
+
+    editor.placePlus(const Point2(35, 3));
+
+    expect(
+      editor.document.texts[plusIn(editor)]!.plusBefore,
+      PlusNeighbour.text(textId),
+    );
+    expectPage(
+      editor.pageAnchorOf(plusIn(editor)),
+      Point2((19.4 + textLeft.x) / 2, 0),
+    );
+  });
+
+  test('a plus away from things, or placed with Shift, stays free', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(7, 30));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.captionOf, isNull);
+    expectPage(editor.pageAnchorOf(id), const Point2(7, 30));
+
+    final shifted = editorWith(twoEthanes)
+      ..snaps = false
+      ..placePlus(const Point2(50, 3));
+    expectPage(shifted.pageAnchorOf(plusIn(shifted)), const Point2(50, 3));
+    expect(shifted.document.texts.values.single.plusAfter, isNull);
+  });
+
+  test('+ places a plus over empty canvas, not over an atom', () {
+    final editor = editorWith(twoEthanes)..hover(const Point2(0, 0));
+    expect(editor.placePlusAtPointer(), isFalse);
+
+    editor.hover(const Point2(50, 3));
+    expect(editor.placePlusAtPointer(), isTrue);
+    expect(editor.document.texts, hasLength(1));
+  });
+
+  test('only a lone + on the line is a plus', () {
+    final editor = editorWith(twoEthanes);
+    final withWater = editor.setText(null, const Point2(50, 40), const [
+      TextRun('+ H'),
+      TextRun('2', script: TextScript.subscript),
+      TextRun('O'),
+    ])!;
+    final charge = editor.setText(null, const Point2(50, 60), const [
+      TextRun('+', script: TextScript.superscript),
+    ])!;
+
+    expect(editor.isPlus(withWater), isFalse);
+    expect(editor.isPlus(charge), isFalse);
+  });
+}
+
+void expectPage(Point2 actual, Point2 expected) {
+  expect(actual.x, closeTo(expected.x, 1e-9));
+  expect(actual.y, closeTo(expected.y, 1e-9));
+}

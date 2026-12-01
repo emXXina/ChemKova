@@ -21,6 +21,25 @@ final class TextRun {
       bold == other.bold && script == other.script;
 }
 
+/// What a reaction plus stands between: a structure, by any of its atoms,
+/// as for captions, or a text.
+final class PlusNeighbour {
+  const PlusNeighbour.atom(int this.atomId) : textId = null;
+  const PlusNeighbour.text(int this.textId) : atomId = null;
+
+  final int? atomId;
+  final int? textId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlusNeighbour &&
+      other.atomId == atomId &&
+      other.textId == textId;
+
+  @override
+  int get hashCode => Object.hash(atomId, textId);
+}
+
 /// Text on the page, such as reagents, conditions or a compound number.
 /// Its lines are centred on [position].
 final class TextItem {
@@ -31,6 +50,8 @@ final class TextItem {
     this.onArrow,
     this.onBracket,
     this.numberOf,
+    this.plusAfter,
+    this.plusBefore,
     bool showsFormula = false,
     this.autoFormat = true,
   }) : runs = List.unmodifiable(runs),
@@ -61,6 +82,12 @@ final class TextItem {
   /// arrow, or null. Such a number stands under its text.
   final int? numberOf;
 
+  /// For a reaction plus, the item it comes after, as A in A + B, or null.
+  final PlusNeighbour? plusAfter;
+
+  /// For a reaction plus, the item it comes before, as B in A + B, or null.
+  final PlusNeighbour? plusBefore;
+
   /// Whether this caption shows its structure's molecular formula and
   /// molar mass, which an editor keeps in [runs] as the structure changes.
   /// Only captions can.
@@ -80,6 +107,8 @@ final class TextItem {
     onArrow: onArrow,
     onBracket: onBracket,
     numberOf: numberOf,
+    plusAfter: plusAfter,
+    plusBefore: plusBefore,
     showsFormula: showsFormula,
     autoFormat: autoFormat,
   );
@@ -97,6 +126,8 @@ final class TextItem {
     onArrow: onArrow,
     onBracket: onBracket,
     numberOf: numberOf,
+    plusAfter: plusAfter,
+    plusBefore: plusBefore,
     showsFormula: showsFormula ?? this.showsFormula,
     autoFormat: autoFormat ?? this.autoFormat,
   );
@@ -134,6 +165,17 @@ final class TextItem {
     numberOf: textId,
     autoFormat: autoFormat,
   );
+
+  /// A reaction plus between [after] and [before], or beside one of them,
+  /// or free for two nulls.
+  TextItem joiningPlus(PlusNeighbour? after, PlusNeighbour? before) =>
+      TextItem(
+        runs,
+        position: position,
+        plusAfter: after,
+        plusBefore: before,
+        autoFormat: autoFormat,
+      );
 }
 
 /// The kinds of arrows in reaction schemes and mechanisms.

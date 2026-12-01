@@ -49,6 +49,10 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'onArrow': ?text.onArrow,
           'onBracket': ?text.onBracket,
           'numberOf': ?text.numberOf,
+          if (text.plusAfter case final after?)
+            'plusAfter': _plusNeighbourToJson(after),
+          if (text.plusBefore case final before?)
+            'plusBefore': _plusNeighbourToJson(before),
           if (text.showsFormula) 'formula': true,
           if (!text.autoFormat) 'autoFormat': false,
           'runs': [
@@ -212,9 +216,28 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
   onArrow: _field<int?>(text, 'onArrow', where),
   onBracket: _field<int?>(text, 'onBracket', where),
   numberOf: _field<int?>(text, 'numberOf', where),
+  plusAfter: _readPlusNeighbour(text, 'plusAfter', where),
+  plusBefore: _readPlusNeighbour(text, 'plusBefore', where),
   showsFormula: _field<bool?>(text, 'formula', where) ?? false,
   autoFormat: _field<bool?>(text, 'autoFormat', where) ?? true,
 );
+
+Map<String, Object?> _plusNeighbourToJson(PlusNeighbour neighbour) => {
+  'atom': ?neighbour.atomId,
+  'text': ?neighbour.textId,
+};
+
+PlusNeighbour? _readPlusNeighbour(
+  Map<String, Object?> text,
+  String key,
+  String where,
+) {
+  final neighbour = _field<Map<String, Object?>?>(text, key, where);
+  if (neighbour == null) return null;
+  final atomId = _field<int?>(neighbour, 'atom', '$where $key');
+  if (atomId != null) return PlusNeighbour.atom(atomId);
+  return PlusNeighbour.text(_field<int>(neighbour, 'text', '$where $key'));
+}
 
 TextRun _readRun(Map<String, Object?> run, String where) {
   final script = _field<String?>(run, 'script', where);

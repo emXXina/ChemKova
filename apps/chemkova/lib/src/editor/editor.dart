@@ -17,6 +17,7 @@ import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'legend.dart';
+import 'reaction_plus.dart';
 import 'renderer.dart';
 import 'ring_template.dart';
 import 'snapping.dart';
@@ -564,6 +565,10 @@ final class Editor {
     final molecule = document.molecule;
     final atoms = _wholeStructures(molecule, [
       for (final id in textIds) ?document.texts[id]?.captionOf,
+      for (final id in textIds) ...[
+        ?document.texts[id]?.plusAfter?.atomId,
+        ?document.texts[id]?.plusBefore?.atomId,
+      ],
       for (final id in highlightedArrows) ...[
         ?document.arrows[id]?.fromAtom,
         ?document.arrows[id]?.toAtom,
@@ -575,6 +580,14 @@ final class Editor {
             when !textIds.contains(namedId))
           if (document.texts[namedId] case final named?)
             TextHighlightOp(renderText(namedId, named)),
+      for (final id in textIds)
+        for (final neighbour in [
+          document.texts[id]?.plusAfter?.textId,
+          document.texts[id]?.plusBefore?.textId,
+        ])
+          if (neighbour != null && !textIds.contains(neighbour))
+            if (document.texts[neighbour] case final named?)
+              TextHighlightOp(renderText(neighbour, named)),
       for (final id in textIds)
         if (document.texts[id]?.onArrow case final arrowId?
             when !highlightedArrows.contains(arrowId))
@@ -673,6 +686,34 @@ final class Editor {
   /// structure rather than typed.
   bool showsFormula(int textId) =>
       _document.texts[textId]?.showsFormula ?? false;
+
+  /// Whether text [textId] is a reaction plus, as in A + B → C, which has
+  /// a popup of its own rather than the text field.
+  bool isPlus(int textId) {
+    final text = _document.texts[textId];
+    return text != null && isReactionPlus(text);
+  }
+
+  /// Places a reaction plus centred on [pagePosition], lined up with what's
+  /// beside it unless Shift is held, in one undo step.
+  void placePlus(Point2 pagePosition) {
+    _dropLightSelection();
+    clearSelection();
+    setText(null, pagePosition, plusRuns);
+  }
+
+  /// For +: places a reaction plus at the pointer when it's over empty
+  /// canvas. Returns whether it did.
+  bool placePlusAtPointer() {
+    final pagePosition = _hoverPosition;
+    if (pagePosition == null ||
+        _gesture != null ||
+        !_itemAt(pagePosition).isNothing) {
+      return false;
+    }
+    placePlus(pagePosition);
+    return true;
+  }
 
   /// Makes formula caption [textId] ordinary text, kept as it is now and no
   /// longer worked out, so it can be typed in, in one undo step.
@@ -3381,7 +3422,23 @@ final class Editor {
           ),
     };
 
+    PlusNeighbour? copiedNeighbour(PlusNeighbour? ref) => switch (ref) {
+      PlusNeighbour(atomId: final atomId?) => switch (copiedAtom(atomId)) {
+        final id? => PlusNeighbour.atom(id),
+        null => null,
+      },
+      PlusNeighbour(textId: final textId?) when parts.texts.contains(textId) =>
+        ref,
+      _ => null,
+    };
+
     TextItem copied(TextItem text) {
+      if (text.plusAfter != null || text.plusBefore != null) {
+        return text.joiningPlus(
+          copiedNeighbour(text.plusAfter),
+          copiedNeighbour(text.plusBefore),
+        );
+      }
       if (text.numberOf case final namedId?) {
         return parts.texts.contains(namedId) ? text : text.numbering(null);
       }
@@ -3515,6 +3572,8 @@ final class Editor {
         TextItem(captionOf: final atomId?) => moved.captioning(ids[atomId]),
         TextItem(onBracket: _?) => moved.atBracket(null),
         TextItem(numberOf: _?) => moved.numbering(null),
+        _ when text.plusAfter != null || text.plusBefore != null =>
+          moved.joiningPlus(null, null),
         _ => moved,
       });
       textIds[id] = newId;
@@ -3546,6 +3605,26 @@ final class Editor {
         document = document.replaceText(
           newId,
           document.texts[newId]!.numbering(namedId),
+        );
+      }
+      if (text.plusAfter != null || text.plusBefore != null) {
+        PlusNeighbour? pasted(PlusNeighbour? ref) => switch (ref) {
+          PlusNeighbour(atomId: final atomId?) => switch (ids[atomId]) {
+            final id? => PlusNeighbour.atom(id),
+            null => null,
+          },
+          PlusNeighbour(textId: final textId?) => switch (textIds[textId]) {
+            final id? => PlusNeighbour.text(id),
+            null => null,
+          },
+          _ => null,
+        };
+        document = document.replaceText(
+          newId,
+          document.texts[newId]!.joiningPlus(
+            pasted(text.plusAfter),
+            pasted(text.plusBefore),
+          ),
         );
       }
     }
@@ -4109,14 +4188,29 @@ final class Editor {
     );
   }
 
-  /// [document] with text [_Gesture.textId] moved by the drag, kept on the
-  /// page in view.
+  /// [document] with text [_Gesture.textId] moved by the drag, lined up
+  /// with what a plus joins it to as a dragged selection is, and kept on
+  /// the page in view.
   Document _withTextMoved(Document document, _Gesture gesture) {
     final id = gesture.textId!;
     final text = document.texts[id];
     final current = gesture.current;
     if (text == null || current == null) return document;
-    var position = text.position + (current - gesture.pressedAt);
+    final offset = current - gesture.pressedAt;
+    var position = text.position + offset;
+    if (snaps) {
+      if (joinedPlusShift(
+            document,
+            (point) => point + offset,
+            const {},
+            {id},
+            snapDistance,
+            spanWidth,
+          )
+          case final shift?) {
+        position = position + shift;
+      }
+    }
     if (visiblePage case final area?) {
       final (topLeft, bottomRight) = textBounds(
         renderText(id, text.movedTo(position)),
@@ -4186,9 +4280,26 @@ final class Editor {
           for (final id in selected) placed(_molecule.atoms[id]!.position),
         ], excluding: selected) ??
         _attachmentShift(placed, selected) ??
-        joinedArrowShift(_document, placed, selected, snapDistance) ??
+        _joinedShift(placed, selected) ??
         const Point2(0, 0);
     return _keptInView((move: (point) => placed(point) + snap, turn: turn));
+  }
+
+  /// How far to shift the selection, once [placed], in molfile
+  /// coordinates, so a structure or text lines up with what an arrow or
+  /// plus joins it to, whichever is nearer, or null.
+  Point2? _joinedShift(Point2 Function(Point2) placed, Set<int> atoms) {
+    final byArrow = joinedArrowShift(_document, placed, atoms, snapDistance);
+    final byPlus = joinedPlusShift(
+      _document,
+      placed,
+      atoms,
+      selectedTextIds,
+      snapDistance,
+      spanWidth,
+    );
+    if (byArrow == null || byPlus == null) return byArrow ?? byPlus;
+    return byPlus.length < byArrow.length ? byPlus : byArrow;
   }
 
   /// How far to shift the selection, once [placed], in molfile
@@ -4595,7 +4706,9 @@ final class Editor {
             when text.captionOf == null &&
                 text.onArrow == null &&
                 text.onBracket == null &&
-                text.numberOf == null)
+                text.numberOf == null &&
+                text.plusAfter == null &&
+                text.plusBefore == null)
           id,
     };
     final arrows = {

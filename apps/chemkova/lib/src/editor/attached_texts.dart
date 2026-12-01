@@ -14,6 +14,7 @@ import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'legend.dart';
+import 'reaction_plus.dart';
 import 'renderer.dart';
 import 'warnings.dart';
 
@@ -150,15 +151,20 @@ bool inOneRow(Box a, Box b) {
 Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
   // Captions first, as arrows clear those their line crosses, and texts
   // go along with arrows the layout moves, so they keep their side.
-  // Brackets go around all of it, so their texts come after, and texts'
-  // numbers stand under their texts wherever the rest put them.
+  // Pluses stand between structures and free texts, which the rest leave
+  // where they are. Brackets go around all of it, so their texts come
+  // after, and texts' numbers stand under their texts wherever the rest
+  // put them.
   final captioned = _laidOutCaptions(document, widthOf);
   final joined = withArrowTextsCarried(
     captioned,
     laidOutJoinedArrows(captioned, widthOf),
   );
   return _laidOutTextNumbers(
-    laidOutBracketTexts(_laidOutArrowTexts(joined, widthOf), widthOf),
+    laidOutBracketTexts(
+      laidOutPluses(_laidOutArrowTexts(joined, widthOf), widthOf),
+      widthOf,
+    ),
     widthOf,
   );
 }
@@ -671,7 +677,8 @@ int? _numberTarget(
 /// beside or made captions of the structure they're under, whichever is
 /// nearer, or free where they're near none or [attaches] is false. Definitions
 /// such as R¹ = Me stay free, as their fragments are placed after them,
-/// and the fragments get no captions.
+/// and the fragments get no captions. Reaction pluses away from brackets
+/// join the items beside them instead ([plusNeighboursAt]).
 Document withTextsAttachedWhereDropped(
   Document document,
   Iterable<int> textIds,
@@ -696,6 +703,25 @@ Document withTextsAttachedWhereDropped(
     if (bracket != null) {
       if (text.onBracket != bracket) {
         result = result.replaceText(id, text.atBracket(bracket));
+      }
+      continue;
+    }
+    if (isPlusSign(text)) {
+      final (after, before) = attaches
+          ? plusNeighboursAt(
+              result,
+              id,
+              widthOf,
+              skippedAtoms: legend.fragmentAtomIds,
+            )
+          : (null, null);
+      if (text.plusAfter != after ||
+          text.plusBefore != before ||
+          text.captionOf != null ||
+          text.onArrow != null ||
+          text.onBracket != null ||
+          text.numberOf != null) {
+        result = result.replaceText(id, text.joiningPlus(after, before));
       }
       continue;
     }
@@ -756,7 +782,8 @@ Document withTextsAttachedWhereDropped(
 /// their texts. Texts naming an atom, arrow, bracket or text [before]
 /// didn't have either, as a damaged file might, are freed, as are numbers
 /// of texts that went to a structure or bracket or became numbers
-/// themselves, which a number can't name.
+/// themselves, which a number can't name. Pluses keep what they stand
+/// between as far as it's left ([withLivePluses]).
 Document withLiveAttachedTexts(Document before, Document document) {
   var result = document;
   final molecule = document.molecule;
@@ -806,5 +833,5 @@ Document withLiveAttachedTexts(Document before, Document document) {
       result = result.replaceText(id, text.numbering(null));
     }
   }
-  return result;
+  return withLivePluses(before, result);
 }

@@ -238,6 +238,28 @@ void main() {
     expect(written.split('onArrow'), hasLength(2));
   });
 
+  test('round-trips what a reaction plus stands between', () {
+    final document = Document(
+      texts: {
+        0: TextItem(const [TextRun('e')], position: const Point2(3, 0)),
+        1: TextItem(
+          const [TextRun('+')],
+          position: const Point2(1, 0),
+          plusAfter: const PlusNeighbour.atom(4),
+          plusBefore: const PlusNeighbour.text(0),
+        ),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.texts[1]!.plusAfter, const PlusNeighbour.atom(4));
+    expect(read.texts[1]!.plusBefore, const PlusNeighbour.text(0));
+    expect(read.texts[0]!.plusAfter, isNull);
+    expect(written.split('plusAfter'), hasLength(2));
+  });
+
   test('round-trips the structures an arrow joins', () {
     final document = Document(
       arrows: {

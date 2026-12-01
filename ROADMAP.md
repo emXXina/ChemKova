@@ -145,6 +145,10 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Tuesday, 1 December 2026
+
+- [x] Reaction pluses, as in Na → Na⁺ + e⁻ (Natrtium): + over empty canvas or Plus in its popup places one, which joins the structures or texts on either side as an arrow joins structures, staying halfway between them as they move, and snapping a structure or text dragged level with the item on its other side, as arrows do, never becomes a caption or arrow text, and has a popup with Select and the trash can
+
 ### Monday, 30 November 2026
 
 - [x] Compound numbers for texts, such as NADH and NAD⁺ written on an arrow (Reaktionsgleichung1): Add Number in the selection's popup and in the text's popup puts a bold number under the text, the same for texts with the same name without their + or −, counted together with the structures' numbers and renumbered with them in reading order. On an arrow, the text and its number stack as one block, so a number above the arrow stands between its text and the line. A whole number typed under a text becomes its number, and it moves, copies and is deleted with its text

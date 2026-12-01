@@ -162,9 +162,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// new one, which is added once it's applied.
   int? _editedTextId;
 
-  /// The formula caption whose popup is open, which has no field, as it's
-  /// worked out rather than typed.
-  int? _formulaTextId;
+  /// The formula caption or reaction plus whose popup is open, which has no
+  /// field: a formula is worked out rather than typed, and a plus has
+  /// nothing to type.
+  int? _fixedTextId;
   Point2? _textAnchor;
   final _textController = StyledTextController();
   final _textFocus = FocusNode();
@@ -275,7 +276,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedRing != null ||
       _editedArrowId != null ||
       _editedBracketId != null ||
-      _formulaTextId != null ||
+      _fixedTextId != null ||
       _textAnchor != null ||
       _pastePoint != null;
 
@@ -333,7 +334,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _editedRing != null ||
         _editedArrowId != null ||
         _editedBracketId != null ||
-        _formulaTextId != null ||
+        _fixedTextId != null ||
         _pastePoint != null) {
       _stopEditing();
       return;
@@ -760,15 +761,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Opens the field for typing text [textId], or a new text centred on
-  /// [anchor] for a null one. A formula caption opens its popup instead,
-  /// so it isn't turned into typed text by accident.
+  /// [anchor] for a null one. A formula caption or reaction plus opens its
+  /// popup instead, so it isn't turned into typed text by accident.
   void _startEditingText(int? textId, [Point2? anchor]) {
     if (!mounted) return;
     _editor
       ..hover(null)
       ..clearSelection();
-    if (textId != null && _editor.showsFormula(textId)) {
-      setState(() => _formulaTextId = textId);
+    if (textId != null &&
+        (_editor.showsFormula(textId) || _editor.isPlus(textId))) {
+      setState(() => _fixedTextId = textId);
       widget.onChanged();
       return;
     }
@@ -820,7 +822,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _deleteText() {
-    if (_editedTextId ?? _formulaTextId case final textId?) {
+    if (_editedTextId ?? _fixedTextId case final textId?) {
       _editor.deleteText(textId);
     }
     _stopEditing();
@@ -912,7 +914,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteBracket(bracketId);
       return true;
     }
-    if (_formulaTextId != null) {
+    if (_fixedTextId != null) {
       _deleteText();
       return true;
     }
@@ -923,7 +925,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editedAtomId = null;
     _editedBondId = null;
     _editedTextId = null;
-    _formulaTextId = null;
+    _fixedTextId = null;
     _textAnchor = null;
     _editedArrowId = null;
     _editedBracketId = null;
@@ -1142,8 +1144,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (!_editor.document.brackets.containsKey(_editedBracketId)) {
       _editedBracketId = null;
     }
-    if (_formulaTextId case final textId? when !_editor.showsFormula(textId)) {
-      _formulaTextId = null;
+    if (_fixedTextId case final textId?
+        when !_editor.showsFormula(textId) && !_editor.isPlus(textId)) {
+      _fixedTextId = null;
     }
     if (_editedTextId case final textId?
         when !_editor.document.texts.containsKey(textId)) {
@@ -1239,8 +1242,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                           ? _editor.highlighting(arrowId: _editedArrowId)
                           : _editedBracketId != null
                           ? _editor.highlighting(bracketId: _editedBracketId)
-                          : _formulaTextId != null
-                          ? _editor.highlighting(textId: _formulaTextId)
+                          : _fixedTextId != null
+                          ? _editor.highlighting(textId: _fixedTextId)
                           : editedBondId != null
                           ? _editor.highlighting(bondId: editedBondId)
                           : editedRing != null
@@ -1268,7 +1271,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
         if (_editedBracketId case final bracketId?)
           _bracketActions(bracketId),
-        if (_formulaTextId case final textId?) _formulaActions(textId),
+        if (_fixedTextId case final textId?)
+          _editor.isPlus(textId)
+              ? _plusActions(textId)
+              : _formulaActions(textId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (selectionBounds != null) ?_rotationHandleTooltip(),
@@ -1592,6 +1598,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _stopEditing();
           _startEditingText(null, position);
         }, shortcut: 'T'),
+        _action('Plus', () {
+          _stopEditing();
+          _editor.placePlus(position);
+          widget.onChanged();
+        }, shortcut: '+'),
       ], takesFocus: true);
 
   /// Below the text being typed. Its buttons belong with the field, so
@@ -1716,6 +1727,25 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         _actionDivider,
         _action('Unlink and Edit', () => _editFormulaAsText(textId)),
+        _deleteAction(_deleteText),
+      ],
+      takesFocus: true,
+      top: topLeft.y,
+    );
+  }
+
+  /// Below a reaction plus, which has nothing to type or style.
+  Widget _plusActions(int textId) {
+    final (topLeft, bottomRight) = textBounds(
+      renderText(textId, _editor.document.texts[textId]!),
+      DrawingPainter.spanWidth,
+    );
+    return _actionBar(
+      _toScreen(Point2((topLeft.x + bottomRight.x) / 2, bottomRight.y)),
+      _popupGap(HighlightLayout.padding),
+      [
+        _selectAction(() => _selectItems(texts: {textId})),
+        _actionDivider,
         _deleteAction(_deleteText),
       ],
       takesFocus: true,

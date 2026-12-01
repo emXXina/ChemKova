@@ -290,6 +290,25 @@ const List<HelpSection> helpSections = [
       ),
       ('Shift while dropping a text', 'Keeps it free.'),
       (
+        '+ over empty canvas, or Plus in its popup',
+        'Places a plus, as in A + B → C, joined to the structures or texts '
+            'on either side, so it stays halfway between them as they move.',
+      ),
+      (
+        'Drag a plus',
+        'Joins it to what\'s beside it where it\'s dropped, or keeps it '
+            'free with Shift.',
+      ),
+      (
+        'Drag a structure or text a plus joins',
+        'Snaps it level, or at a 15° step, with the item on the plus\'s '
+            'other side; Shift turns it off.',
+      ),
+      (
+        'Click, double-click, right-click or hold a plus',
+        'Opens its popup, to select or delete it.',
+      ),
+      (
         'Add Number in the selection\'s popup',
         'Adds a bold compound number under the structure, or under a '
             'selected text such as NADH: the number of the same compound '

@@ -296,6 +296,17 @@ Document withLiveJoinedArrows(Document before, Document document) {
   return result;
 }
 
+/// How far to shift [middle] so the line to it from [anchor] is in a 15°
+/// step, such as level, keeping its distance along that step, or null
+/// when they're the same point.
+Point2? angleStepShift(Point2 anchor, Point2 middle) {
+  final pointing = middle - anchor;
+  if (pointing.length == 0) return null;
+  const step = math.pi / 12;
+  final angle = (pointing.angle / step).round() * step;
+  return anchor + unitAt(angle) * pointing.dot(unitAt(angle)) - middle;
+}
+
 /// How far to shift the atoms [moving], once [placed], in molfile
 /// coordinates, so that a structure among them lines up with the structure
 /// at the other end of an arrow joining both, which stays: the line
@@ -326,15 +337,8 @@ Point2? joinedArrowShift(
           structureOf(molecule, fixed).any(moving.contains)) {
         continue;
       }
-      final anchor = middleOf(fixed)!;
-      final middle = placed(middleOf(moved)!);
-      final pointing = middle - anchor;
-      if (pointing.length == 0) continue;
-      const step = math.pi / 12;
-      final angle = (pointing.angle / step).round() * step;
-      final shift =
-          anchor + unitAt(angle) * pointing.dot(unitAt(angle)) - middle;
-      if (shift.length < nearest) {
+      final shift = angleStepShift(middleOf(fixed)!, placed(middleOf(moved)!));
+      if (shift != null && shift.length < nearest) {
         nearest = shift.length;
         best = shift;
       }
