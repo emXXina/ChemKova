@@ -557,6 +557,7 @@ Molecule? expandAbbreviation(
             order: bond.order,
             stereo: stereo,
             doubleBondSide: side,
+            delocalised: bond.delocalised,
           ),
         );
       }
@@ -573,6 +574,7 @@ Molecule? expandAbbreviation(
         order: bond.order,
         stereo: bond.stereo,
         doubleBondSide: bond.doubleBondSide,
+        delocalised: bond.delocalised,
       ),
     );
   }

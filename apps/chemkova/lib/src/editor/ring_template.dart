@@ -823,6 +823,46 @@ Molecule saturateRing(Molecule molecule, List<int> ring) {
 Molecule unsaturateRing(Molecule molecule, List<int> ring) =>
     _alternate(molecule, _ringEdges(molecule, ring), 0);
 
+/// [molecule] with [ring] aromatic and drawn with a circle: its double
+/// bonds as they are if that makes it aromatic, or else the first of the
+/// ways alternating double bonds fit, with the ones it has or from none,
+/// that does, as for cyclohexane, which becomes benzene. Only [ring]'s own
+/// bonds are drawn delocalised. Null if no arrangement is aromatic, as for
+/// cyclopentane, which can only become cyclopentadiene.
+Molecule? aromatisedRing(Molecule molecule, List<int> ring) {
+  final edges = _ringEdges(molecule, ring);
+  final key = _ringKey(ring);
+  bool isAromatic(Molecule candidate) =>
+      aromaticRings(candidate).any((other) => _ringKey(other) == key);
+  Molecule? aromatic;
+  if (isAromatic(molecule)) {
+    aromatic = molecule;
+  } else {
+    for (final base in [molecule, saturateRing(molecule, ring)]) {
+      for (final arrangement in _arrangements(base, edges)) {
+        var candidate = base;
+        for (final id in arrangement) {
+          final bond = candidate.bonds[id]!;
+          if (bond.order == BondOrder.double) continue;
+          candidate = candidate.replaceBond(
+            id,
+            Bond(bond.begin, bond.end, order: BondOrder.double),
+          );
+        }
+        if (isAromatic(candidate)) {
+          aromatic = candidate;
+          break;
+        }
+      }
+      if (aromatic != null) break;
+    }
+  }
+  if (aromatic == null) return null;
+  return delocalise(aromatic, edges);
+}
+
+String _ringKey(List<int> ring) => ([...ring]..sort()).join(',');
+
 /// [molecule] without [ring]: its atoms and bonds go, except those that
 /// other rings share, as in naphthalene, which leaves benzene. Atoms left
 /// alone by it, such as a methyl group's carbon, go too if [isDisposable]

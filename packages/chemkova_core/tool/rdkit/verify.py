@@ -29,6 +29,13 @@ def main():
             problems.append(f"SMILES {result['smiles']!r} gave {from_smiles!r}")
         if from_molfile != expected:
             problems.append(f"molfile gave {from_molfile!r}")
+        aromatic = result.get("aromaticSmiles")
+        if aromatic is not None and aromatic != result["smiles"]:
+            from_aromatic = canonical(Chem.MolFromSmiles(aromatic))
+            if from_aromatic != expected:
+                problems.append(
+                    f"aromatic SMILES {aromatic!r} gave {from_aromatic!r}"
+                )
 
         if problems:
             failures += 1

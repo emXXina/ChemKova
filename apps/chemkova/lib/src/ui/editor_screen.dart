@@ -205,7 +205,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _editor.view = session.view;
     _editor
       ..showWarnings = _warningDisplay != WarningDisplay.off
-      ..circledCharges = _settings.circledCharges;
+      ..circledCharges = _settings.circledCharges
+      ..dashedDelocalisation = _settings.dashedDelocalisation;
   }
 
   late final AppLifecycleListener _lifecycle;
@@ -411,7 +412,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Settings that change the drawing go to the editor, which draws it.
   void _useSettings(Settings settings) => setState(() {
     _settings = settings;
-    _editor.circledCharges = settings.circledCharges;
+    _editor
+      ..circledCharges = settings.circledCharges
+      ..dashedDelocalisation = settings.dashedDelocalisation;
   });
 
   Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) =>
@@ -424,6 +427,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _setCircledCharges(bool circled) =>
       _changeSettings(_settings.copyWith(circledCharges: circled));
+
+  Future<void> _setDashedDelocalisation(bool dashed) =>
+      _changeSettings(_settings.copyWith(dashedDelocalisation: dashed));
 
   Future<void> _closeFontWarning() => _changeSettings(
     _settings.copyWith(closedFontWarning: widget.labelFontWarning?.fingerprint),
@@ -769,6 +775,7 @@ class _EditorScreenState extends State<EditorScreen> {
       await copyPart(
         part,
         circledCharges: _settings.circledCharges,
+        dashedDelocalisation: _settings.dashedDelocalisation,
         whiteBackground: _settings.whiteExportBackground,
       );
       return true;
@@ -1195,6 +1202,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 onTemplatesSideChanged: _setTemplatesSide,
                 circledCharges: _settings.circledCharges,
                 onCircledChargesChanged: _setCircledCharges,
+                dashedDelocalisation: _settings.dashedDelocalisation,
+                onDashedDelocalisationChanged: _setDashedDelocalisation,
                 onSettingsMenuOpened: _reloadSettings,
                 onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
@@ -1855,6 +1864,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onWarningsChanged,
     required this.circledCharges,
     required this.onCircledChargesChanged,
+    required this.dashedDelocalisation,
+    required this.onDashedDelocalisationChanged,
     required this.templatesSide,
     required this.onTemplatesSideChanged,
     required this.onSettingsMenuOpened,
@@ -1877,6 +1888,8 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<bool> onWarningsChanged;
   final bool circledCharges;
   final ValueChanged<bool> onCircledChargesChanged;
+  final bool dashedDelocalisation;
+  final ValueChanged<bool> onDashedDelocalisationChanged;
   final PanelSide templatesSide;
   final ValueChanged<PanelSide> onTemplatesSideChanged;
 
@@ -1973,6 +1986,12 @@ class _AppMenuBar extends StatelessWidget {
                     value: circledCharges,
                     onChanged: (on) => onCircledChargesChanged(on ?? false),
                     child: const Text('Circled Charges'),
+                  ),
+                  CheckboxMenuButton(
+                    value: dashedDelocalisation,
+                    onChanged: (on) =>
+                        onDashedDelocalisationChanged(on ?? false),
+                    child: const Text('Dashed Delocalisation'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Files'),

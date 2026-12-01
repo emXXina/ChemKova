@@ -108,7 +108,7 @@ const wedgeTooltip =
     'stereocentre at its narrow end (click again to turn it around)';
 
 /// The tooltip of the ring popup's Rotate Double Bonds picture.
-const rotateDoubleBonds = 'Rotate double bonds';
+const unsaturate = 'Unsaturate (click again to rotate the double bonds)';
 
 void main() {
   setUp(() {
@@ -156,6 +156,7 @@ void main() {
       'Templates Panel',
       'Style',
       'Circled Charges',
+      'Dashed Delocalisation',
       'Files',
       'Ask About Unsaved Changes When Closing',
     ];
@@ -1889,7 +1890,7 @@ void main() {
       expect(moleculeOf(tester).atoms, hasLength(5));
     });
 
-    testWidgets('a click inside a ring opens its popup to rotate bonds', (
+    testWidgets('Unsaturate again in the ring popup rotates its bonds', (
       tester,
     ) async {
       Set<int> doubles() => {
@@ -1906,11 +1907,13 @@ void main() {
 
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
       expect(moleculeOf(tester).atoms, hasLength(6));
-      await tester.tap(find.byTooltip(rotateDoubleBonds));
+      await tester.tap(find.byTooltip(unsaturate));
       await tester.pump();
       expect(doubles(), hasLength(3));
       expect(doubles(), isNot(before));
-      expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
+      await tester.tap(find.byTooltip(unsaturate));
+      await tester.pump();
+      expect(doubles(), before);
     });
 
     testWidgets('the ring popup saturates, unsaturates and deletes', (
@@ -1930,20 +1933,19 @@ void main() {
           .onPressed;
 
       // The same buttons whatever the ring is, so they don't jump.
-      expect(onPressed('Unsaturated'), isNotNull);
-      await tester.tap(find.byTooltip('Saturated'));
+      expect(onPressed(unsaturate), isNotNull);
+      await tester.tap(find.byTooltip('Saturate'));
       await tester.pump();
       expect(doubleBonds(moleculeOf(tester)), 0);
-      expect(find.byTooltip('Saturated'), findsOneWidget);
-      expect(onPressed(rotateDoubleBonds), isNull);
-      await tester.tap(find.byTooltip('Unsaturated'));
+      expect(find.byTooltip('Saturate'), findsOneWidget);
+      await tester.tap(find.byTooltip(unsaturate));
       await tester.pump();
       expect(doubleBonds(moleculeOf(tester)), 3);
 
       await tester.tap(find.byTooltip('Delete'));
       await tester.pump();
       expect(moleculeOf(tester).atoms, isEmpty);
-      expect(find.byTooltip('Saturated'), findsNothing);
+      expect(find.byTooltip('Saturate'), findsNothing);
     });
 
     testWidgets('Delete deletes the ring whose popup is open', (tester) async {
@@ -1951,12 +1953,12 @@ void main() {
       await tester.tap(find.byTooltip('Benzene (6 twice)'));
       await tester.pump();
       await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
-      expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
+      expect(find.byTooltip(unsaturate), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.delete);
       await tester.pump();
       expect(moleculeOf(tester).atoms, isEmpty);
-      expect(find.byTooltip(rotateDoubleBonds), findsNothing);
+      expect(find.byTooltip(unsaturate), findsNothing);
     });
 
     testWidgets('the wheel turns a ring dragged from the panel', (
@@ -1999,7 +2001,7 @@ void main() {
       await tester.tapAt(centre);
       await tester.pump(kDoubleTapTimeout);
 
-      expect(find.byTooltip(rotateDoubleBonds), findsOneWidget);
+      expect(find.byTooltip(unsaturate), findsOneWidget);
       expect(moleculeOf(tester).atoms, hasLength(6));
     });
 

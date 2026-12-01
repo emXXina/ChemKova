@@ -18,7 +18,7 @@ final class ExportLayout {
         if (op is ChargeOp)
           ...chargeShape(op, widthOf).ops
         else if (op is TextOp)
-          ...textLines(op, widthOf)
+          ...textOps(op, widthOf)
         else if (_isExported(op))
           op,
     ];

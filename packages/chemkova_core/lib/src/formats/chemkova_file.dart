@@ -15,9 +15,10 @@ import '../molecule.dart';
 /// version 4 arrows, version 5 partial bonds, as order 0, and unwedged
 /// hashes, which earlier readers don't know, version 6 brackets, and
 /// version 7 bent arrows and fishhooks.
-/// Groups, captions and texts on arrows came without a new version, as
-/// earlier readers ignore them and only lose the grouping, or what a text
-/// belongs to.
+/// Groups, captions, texts on arrows and delocalised bonds came without a
+/// new version, as earlier readers ignore them and only lose the
+/// grouping, what a text belongs to, or the circle or curve, showing the
+/// Kekulé structure kept underneath.
 const chemKovaFormatVersion = 7;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
@@ -251,6 +252,7 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
         if (bond.order != BondOrder.single) 'order': bond.order.value,
         if (bond.stereo != BondStereo.none) 'stereo': bond.stereo.name,
         'side': ?bond.doubleBondSide?.name,
+        if (bond.delocalised) 'delocalised': true,
       },
   ],
 };
@@ -357,6 +359,7 @@ Bond _readBond(Map<String, Object?> bond, String where) {
     doubleBondSide: side == null
         ? null
         : _byName(DoubleBondSide.values, side, where, 'side'),
+    delocalised: _field<bool?>(bond, 'delocalised', where) ?? false,
   );
 }
 

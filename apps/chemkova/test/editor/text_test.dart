@@ -110,6 +110,30 @@ void main() {
       ], widthOf);
       expect(layout.ops.single, isA<LabelOp>());
     });
+
+    test('circled charges draw superscript signs in circles', () {
+      final text = TextItem(const [
+        TextRun('+ Cu'),
+        TextRun('2+', script: TextScript.superscript),
+      ], position: pageToModel(page));
+
+      expect(textOps(renderText(0, text), widthOf).single, isA<LabelOp>());
+
+      final ops = textOps(renderText(0, text, circledCharges: true), widthOf);
+      final labels = ops.whereType<LabelOp>().toList();
+      expect([
+        for (final label in labels) [for (final span in label.spans) span.text],
+      ], [
+        ['+ Cu', '2'],
+      ]);
+      // 24 + 8.4 points wide, so the line starts at 83.8, and the raised 2
+      // and + are 4.2 each.
+      expect(labels.single.anchor.x, closeTo(83.8 + 12, 1e-9));
+      final circle = ops.whereType<CircleOp>().single;
+      expect(circle.centre.x, closeTo(83.8 + 24 + 4.2 + 2.1, 1e-9));
+      expect(circle.centre.y, lessThan(page.y));
+      expect(ops.whereType<LineOp>(), hasLength(2));
+    });
   });
 
   group('editing', () {

@@ -9,6 +9,7 @@ import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'atom_label.dart';
 import 'brackets.dart';
+import 'charge_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -27,11 +28,13 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// which links in a chain, such as CO₂, start their onward bond after.
 /// [quietAtomIds] leave out those atoms' warnings, such as while they're
 /// selected, as the selection's highlight would be hidden behind them.
+/// [dashedDelocalisation] draws delocalised bonds' curves dashed.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
   Set<int> quietAtomIds = const {},
   bool circledCharges = false,
+  bool dashedDelocalisation = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) {
   final positions = {
@@ -42,6 +45,12 @@ List<DrawOp> renderMolecule(
     for (final id in molecule.atoms.keys)
       if (_needsLabel(molecule, id)) id,
   };
+  final delocalisation = _delocalisation(
+    molecule,
+    positions,
+    labelled,
+    dashed: dashedDelocalisation,
+  );
   return [
     for (final warning in findWarnings(molecule))
       if (warning.atomId != editedAtomId &&
@@ -55,9 +64,11 @@ List<DrawOp> renderMolecule(
       molecule,
       positions,
       labelled,
+      delocalisation.bonds,
       widthOf,
     ).values)
       ...ops,
+    ...delocalisation.ops,
     for (final id in molecule.atoms.keys) ...?attachmentMark(molecule, id),
     for (final id in labelled)
       if (id != editedAtomId) ...[
@@ -71,6 +82,7 @@ List<DrawOp> renderMolecule(
           id,
           atomLabel(molecule, id),
           circled: circledCharges,
+          chargeSpots: delocalisation.chargeSpots,
         )!,
   ];
 }
@@ -86,6 +98,7 @@ List<DrawOp> renderDocument(
   Set<int> quietAtomIds = const {},
   Set<int> quietTextIds = const {},
   bool circledCharges = false,
+  bool dashedDelocalisation = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) => [
   for (final warning in legendWarnings(document, widthOf))
@@ -101,17 +114,20 @@ List<DrawOp> renderDocument(
     editedAtomId: editedAtomId,
     quietAtomIds: quietAtomIds,
     circledCharges: circledCharges,
+    dashedDelocalisation: dashedDelocalisation,
     widthOf: widthOf,
   ),
   for (final arrow in document.arrows.values) ...arrowOps(arrow),
   ...renderBrackets(document, widthOf),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
-    if (id != editedTextId) renderText(id, text),
+    if (id != editedTextId)
+      renderText(id, text, circledCharges: circledCharges),
 ];
 
 /// [text]'s runs split into lines at their line breaks, as [TextOp] spans.
 /// Windows line breaks count as one, as text fields show them.
-TextOp renderText(int? id, TextItem text) {
+/// [circledCharges] draws superscript signs in circles.
+TextOp renderText(int? id, TextItem text, {bool circledCharges = false}) {
   final lines = <List<LabelSpan>>[[]];
   for (final run in text.runs) {
     for (final (i, part) in run.text.split(_lineBreak).indexed) {
@@ -127,21 +143,36 @@ TextOp renderText(int? id, TextItem text) {
       );
     }
   }
-  return TextOp(id, modelToPage(text.position), lines);
+  return TextOp(
+    id,
+    modelToPage(text.position),
+    lines,
+    circledCharges: circledCharges,
+  );
 }
 
 final _lineBreak = RegExp('\r\n|\r|\n');
 
 /// The charge of [atomId] beside [label], or null if it has none. The label
 /// is passed in, so a preview of a label can carry the charge along.
+///
+/// The charge of a delocalised system goes inside its curve or circle,
+/// where [chargeSpots] says, as [renderMolecule] works it out; without
+/// them, it's worked out here.
 ChargeOp? chargeOf(
   Molecule molecule,
   int atomId,
   LabelOp? label, {
   bool circled = false,
+  Map<int, Point2>? chargeSpots,
 }) {
   final atom = molecule.atoms[atomId]!;
   if (atom.charge == 0) return null;
+  final spots =
+      chargeSpots ??
+      (atom.chargeAngle == null
+          ? {atomId: ?delocalisedChargeSpot(molecule, atomId)}
+          : const <int, Point2>{});
   final anchor = modelToPage(atom.position);
   final angle = atom.chargeAngle;
   return ChargeOp(
@@ -156,6 +187,7 @@ ChargeOp? chargeOf(
         ?_obstacle(molecule, atomId, bondId, anchor),
     ],
     circled: circled,
+    at: spots[atomId],
   );
 }
 
@@ -169,8 +201,11 @@ ChargeObstacle? _obstacle(
   final other = modelToPage(molecule.atoms[bond.otherAtom(atomId)]!.position);
   if (other.distanceTo(anchor) == 0) return null;
   const halfLine = AcsStyle.lineWidth / 2;
+  // A delocalised bond's curve runs a bond spacing beside it, as a
+  // double bond's second line does.
   final halfWidth = switch (bond) {
-    Bond(order: BondOrder.double) => AcsStyle.bondSpacing + halfLine,
+    Bond(order: BondOrder.double) ||
+    Bond(delocalised: true) => AcsStyle.bondSpacing + halfLine,
     Bond(order: BondOrder.triple) => AcsStyle.bondSpacing + halfLine,
     Bond(
       stereo: BondStereo.wedge ||
@@ -743,6 +778,7 @@ Map<int, List<DrawOp>> _bondsWithGaps(
   Molecule molecule,
   Map<int, Point2> positions,
   Set<int> labelled,
+  Set<int> delocalised,
   SpanWidth widthOf,
 ) {
   final ends = {
@@ -751,7 +787,13 @@ Map<int, List<DrawOp>> _bondsWithGaps(
   };
   final drawn = {
     for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-      id: _bondLines(molecule, bond, ends[id]!, labelled),
+      id: _bondLines(
+        molecule,
+        bond,
+        ends[id]!,
+        labelled,
+        delocalised: delocalised.contains(id),
+      ),
   };
   final ids = molecule.bonds.keys.toList();
   for (var i = 0; i < ids.length; i++) {
@@ -889,12 +931,15 @@ PolygonOp? _clipPolygon(
   return result.length < 3 ? null : PolygonOp(result);
 }
 
+/// A [delocalised] bond is drawn as a single line, whatever its order, as
+/// [_delocalisation] draws its π bonds.
 List<DrawOp> _bondLines(
   Molecule molecule,
   Bond bond,
   Map<int, Point2> positions,
-  Set<int> labelled,
-) {
+  Set<int> labelled, {
+  bool delocalised = false,
+}) {
   var from = positions[bond.begin]!;
   var to = positions[bond.end]!;
   if (from.distanceTo(to) == 0) return const [];
@@ -971,6 +1016,7 @@ List<DrawOp> _bondLines(
       );
 
   const spacing = AcsStyle.bondSpacing;
+  if (delocalised) return [LineOp(from, to)];
   switch (bond.order) {
     case BondOrder.single:
       return [LineOp(from, to)];
@@ -1270,6 +1316,9 @@ DoubleBondSide? drawnDoubleBondSide(Molecule molecule, int bondId) {
   if (_needsLabel(molecule, bond.begin) || _needsLabel(molecule, bond.end)) {
     return null;
   }
+  if (bond.delocalised && delocalisedBonds(molecule).contains(bondId)) {
+    return null;
+  }
   final positions = {
     for (final MapEntry(:key, :value) in molecule.atoms.entries)
       key: modelToPage(value.position),
@@ -1323,4 +1372,389 @@ int _doubleBondSide(Molecule molecule, Bond bond, Map<int, Point2> positions) {
   }
   if (balance != 0) return balance.sign;
   return offAxis == 0 ? 0 : 1;
+}
+
+/// How delocalised bonds show their π electrons: a circle in each aromatic
+/// ring drawn with one, as is usual for benzene, and a curve along the other
+/// delocalised bonds, as for the allyl cation or a carboxylate, which is part
+/// of the ring's circle where they all lie in one ring, as for the
+/// cyclohexadienyl cation of an electrophilic substitution. Solid, as
+/// chemists sketch them; a charge spread over them goes inside, at
+/// [chargeSpots] (see [_chargeSpots]).
+typedef _Delocalisation = ({
+  Set<int> bonds,
+  List<DrawOp> ops,
+  Map<int, Point2> chargeSpots,
+});
+
+_Delocalisation _delocalisation(
+  Molecule molecule,
+  Map<int, Point2> positions,
+  Set<int> labelled, {
+  bool dashed = false,
+}) {
+  List<LineOp> line(List<Point2> points) =>
+      dashed ? _dashedLine(points) : _line(points);
+  final delocalised = delocalisedBonds(molecule);
+  if (delocalised.isEmpty) {
+    return (bonds: delocalised, ops: const [], chargeSpots: const {});
+  }
+  final ops = <DrawOp>[];
+  final spots = <(Iterable<int>, Point2)>[];
+  final covered = <int>{};
+  for (final ring in circledRings(molecule)) {
+    final bonds = ringBonds(molecule, ring);
+    if (!bonds.every(delocalised.contains)) continue;
+    covered.addAll(bonds);
+    final (centre, radius) = _ringCircle(ring, positions, labelled);
+    if (radius <= 0) continue;
+    ops.add(CircleOp(centre, radius));
+    spots.add((ring, centre));
+  }
+  final rings = findRings(molecule);
+  for (final path in _delocalisedPaths(
+    molecule,
+    delocalised.difference(covered),
+  )) {
+    final closed = path.first == path.last;
+    final ring = _ringAlong(rings, path);
+    if (ring != null) {
+      final (centre, radius) = _ringCircle(ring, positions, labelled);
+      if (radius <= 0) continue;
+      ops.addAll(line(_arc(path, centre, radius, positions)));
+      spots.add((path, centre));
+    } else if (!closed) {
+      final curve = _curveAlong(molecule, path, positions, labelled);
+      ops.addAll(line(curve));
+      spots.add((path, _insideCurve(curve)));
+    }
+  }
+  return (
+    bonds: delocalised,
+    ops: ops,
+    chargeSpots: _chargeSpots(molecule, spots),
+  );
+}
+
+/// Where the charge of each of [spots]' atoms goes: the spot of the one
+/// curve or circle it's on that has no other charged atom, as the charge is
+/// spread over all of it. Charges that were dragged keep their direction.
+Map<int, Point2> _chargeSpots(
+  Molecule molecule,
+  List<(Iterable<int>, Point2)> spots,
+) {
+  final result = <int, Point2>{};
+  for (final (atomIds, spot) in spots) {
+    final charged = {
+      for (final id in atomIds)
+        if (molecule.atoms[id]!.charge != 0 &&
+            molecule.atoms[id]!.chargeAngle == null)
+          id,
+    };
+    if (charged.length != 1) continue;
+    result.putIfAbsent(charged.single, () => spot);
+  }
+  return result;
+}
+
+/// The middle of what [curve] encloses: halfway from its middle to the
+/// middle of the line between its ends, as for a U-shaped chain, but at
+/// least a sign's width inside it, as for the shallow bend of an allyl
+/// cation.
+Point2 _insideCurve(List<Point2> curve) {
+  final lengths = [0.0];
+  for (var i = 1; i < curve.length; i++) {
+    lengths.add(lengths.last + curve[i - 1].distanceTo(curve[i]));
+  }
+  final half = lengths.last / 2;
+  var i = 1;
+  while (i < curve.length - 1 && lengths[i] < half) {
+    i++;
+  }
+  final piece = lengths[i] - lengths[i - 1];
+  final t = piece > 0 ? (half - lengths[i - 1]) / piece : 0.0;
+  final middle = curve[i - 1] + (curve[i] - curve[i - 1]) * t;
+  final across = (curve.first + curve.last) * 0.5 - middle;
+  if (across.length == 0) return middle;
+  const room = ChargeLayout.signHalfSize + ChargeLayout.vertexGap / 2;
+  return middle + across.unit * math.max(room, across.length / 2);
+}
+
+/// How far an aromatic ring's circle reaches towards its bonds, as a share
+/// of the distance from its middle to the nearest one. ACS settings don't
+/// size it, so it follows ChemDraw's look.
+const _circleShare = 0.65;
+
+/// The middle of [ring] and the radius of its circle, kept clear of its
+/// labels, such as pyridine's N, by the ACS margin.
+(Point2, double) _ringCircle(
+  List<int> ring,
+  Map<int, Point2> positions,
+  Set<int> labelled,
+) {
+  final corners = [for (final id in ring) positions[id]!];
+  final centre =
+      corners.reduce((a, b) => a + b) * (1 / corners.length.toDouble());
+  var radius = double.infinity;
+  for (var i = 0; i < corners.length; i++) {
+    final inside = distanceToSegment(
+      centre,
+      corners[i],
+      corners[(i + 1) % corners.length],
+    );
+    radius = math.min(radius, inside * _circleShare);
+  }
+  for (final (i, id) in ring.indexed) {
+    if (!labelled.contains(id)) continue;
+    radius = math.min(
+      radius,
+      corners[i].distanceTo(centre) - _labelClearance - AcsStyle.marginWidth,
+    );
+  }
+  return (centre, radius);
+}
+
+/// The smallest of [rings] that holds every atom of [path], or null.
+List<int>? _ringAlong(List<List<int>> rings, List<int> path) {
+  final atoms = path.toSet();
+  List<int>? best;
+  for (final ring in rings) {
+    if (!ring.toSet().containsAll(atoms)) continue;
+    if (best == null || ring.length < best.length) best = ring;
+  }
+  return best;
+}
+
+/// [bonds] split into paths of atoms, each running from an atom where they
+/// branch or end to the next one, so a branched system, such as a
+/// guanidinium ion's, gets a curve along each branch. A closed loop starts
+/// and ends at the same atom.
+List<List<int>> _delocalisedPaths(Molecule molecule, Set<int> bonds) {
+  final around = <int, List<int>>{};
+  for (final id in bonds) {
+    final bond = molecule.bonds[id]!;
+    around.putIfAbsent(bond.begin, () => []).add(id);
+    around.putIfAbsent(bond.end, () => []).add(id);
+  }
+  final used = <int>{};
+  List<int> walk(int start, int firstBond) {
+    final path = [start];
+    var at = start;
+    var bondId = firstBond;
+    while (used.add(bondId)) {
+      at = molecule.bonds[bondId]!.otherAtom(at);
+      path.add(at);
+      final onward = around[at]!;
+      if (onward.length != 2 || at == start) break;
+      bondId = onward.first == bondId ? onward.last : onward.first;
+    }
+    return path;
+  }
+
+  final paths = <List<int>>[];
+  final ends = [
+    for (final MapEntry(:key, :value) in around.entries)
+      if (value.length != 2) key,
+  ]..sort();
+  for (final atomId in ends) {
+    for (final bondId in around[atomId]!) {
+      if (!used.contains(bondId)) paths.add(walk(atomId, bondId));
+    }
+  }
+  for (final bondId in bonds) {
+    if (!used.contains(bondId)) {
+      paths.add(walk(molecule.bonds[bondId]!.begin, bondId));
+    }
+  }
+  return paths;
+}
+
+/// Points along the circle round [centre] from [path]'s first atom to its
+/// last, the way the path runs, or all the way round for a closed one.
+List<Point2> _arc(
+  List<int> path,
+  Point2 centre,
+  double radius,
+  Map<int, Point2> positions,
+) {
+  final angles = [for (final id in path) (positions[id]! - centre).angle];
+  var sweep = 0.0;
+  for (var i = 1; i < angles.length; i++) {
+    var step = angles[i] - angles[i - 1];
+    while (step > math.pi) {
+      step -= 2 * math.pi;
+    }
+    while (step <= -math.pi) {
+      step += 2 * math.pi;
+    }
+    sweep += step;
+  }
+  final count = math.max(8, (sweep.abs() * radius / 0.5).ceil());
+  return [
+    for (var i = 0; i <= count; i++)
+      centre + unitAt(angles.first + sweep * i / count) * radius,
+  ];
+}
+
+/// Points along a curve beside [path], a bond spacing off it, as a double
+/// bond's second line is, on the side its bends turn to, rounded at each
+/// atom on the way. It stops short of its end atoms as a double bond's
+/// inner line does, or of their labels.
+List<Point2> _curveAlong(
+  Molecule molecule,
+  List<int> path,
+  Map<int, Point2> positions,
+  Set<int> labelled,
+) {
+  const spacing = AcsStyle.bondSpacing;
+  final points = [for (final id in path) positions[id]!];
+  final normals = [
+    for (var i = 1; i < points.length; i++)
+      (points[i] - points[i - 1]).unit.perpendicular,
+  ];
+  var side = 0.0;
+  for (var i = 1; i < points.length - 1; i++) {
+    final inside = (points[i - 1] + points[i + 1]) * 0.5 - points[i];
+    side += normals[i - 1].dot(inside).sign;
+  }
+  if (side == 0) {
+    // A straight path, or a zigzag that turns both ways as often, goes on
+    // the side with more of the structure's other atoms, as a double
+    // bond's second line does.
+    for (final (i, id) in path.indexed) {
+      for (final bondId in molecule.bondIdsOf(id)) {
+        final other = molecule.bonds[bondId]!.otherAtom(id);
+        if (path.contains(other)) continue;
+        final normal = normals[math.min(i, normals.length - 1)];
+        side += normal.dot(positions[other]! - points[i]).sign;
+      }
+    }
+  }
+  final sign = side < 0 ? -1.0 : 1.0;
+  final offset = <Point2>[];
+  for (var i = 0; i < points.length; i++) {
+    if (i == 0 || i == points.length - 1) {
+      final normal = normals[i == 0 ? 0 : normals.length - 1];
+      final along = i == 0
+          ? points[1] - points[0]
+          : points[i - 1] - points[i];
+      final inset = labelled.contains(path[i])
+          ? _labelClearance
+          : spacing / math.sqrt(3);
+      offset.add(points[i] + normal * (spacing * sign) + along.unit * inset);
+      continue;
+    }
+    final a = normals[i - 1];
+    final b = normals[i];
+    final miter = 1 + a.dot(b);
+    offset.add(
+      points[i] +
+          (miter.abs() < 1e-6 ? a : (a + b) * (1 / miter)) * (spacing * sign),
+    );
+  }
+  final curve = [offset.first];
+  for (var i = 1; i < offset.length - 1; i++) {
+    final start = (offset[i - 1] + offset[i]) * 0.5;
+    final end = (offset[i] + offset[i + 1]) * 0.5;
+    curve.add(start);
+    const steps = 10;
+    for (var step = 1; step < steps; step++) {
+      final t = step / steps;
+      curve.add(
+        start * ((1 - t) * (1 - t)) +
+            offset[i] * (2 * (1 - t) * t) +
+            end * (t * t),
+      );
+    }
+    curve.add(end);
+  }
+  curve.add(offset.last);
+  return curve;
+}
+
+/// Where [atomId]'s charge goes when it's placed automatically, inside the
+/// curve or circle of the delocalised bonds it's on, in page coordinates, or
+/// null where it goes beside the atom. Its [Atom.chargeAngle] is ignored,
+/// so a dragged charge can snap back there.
+Point2? delocalisedChargeSpot(Molecule molecule, int atomId) {
+  if (!molecule
+      .bondIdsOf(atomId)
+      .any((id) => molecule.bonds[id]!.delocalised)) {
+    return null;
+  }
+  final atom = molecule.atoms[atomId]!;
+  final placed = atom.chargeAngle == null
+      ? molecule
+      : molecule.replaceAtom(
+          atomId,
+          Atom(
+            atom.element,
+            position: atom.position,
+            charge: atom.charge,
+            isotope: atom.isotope,
+            radical: atom.radical,
+            explicitHydrogens: atom.explicitHydrogens,
+            alias: atom.alias,
+          ),
+        );
+  return _delocalisation(
+    placed,
+    {
+      for (final MapEntry(:key, :value) in placed.atoms.entries)
+        key: modelToPage(value.position),
+    },
+    {
+      for (final id in placed.atoms.keys)
+        if (_needsLabel(placed, id)) id,
+    },
+  ).chargeSpots[atomId];
+}
+
+/// A line through [points], as short straight pieces, which round caps join
+/// smoothly.
+List<LineOp> _line(List<Point2> points) => [
+  for (var i = 1; i < points.length; i++) LineOp(points[i - 1], points[i]),
+];
+
+/// Dashes along the line through [points], spaced as a partial bond's, with
+/// a dash at each end. Each dash's ends come from its number, not from
+/// steps added up along the line, which rounding could stall.
+List<LineOp> _dashedLine(List<Point2> points) {
+  const period = AcsStyle.hashSpacing;
+  // Round caps make each dash half a line width longer at both ends.
+  final dash = math.max(0.0, period / 2 - AcsStyle.lineWidth);
+  final lengths = [0.0];
+  for (var i = 1; i < points.length; i++) {
+    lengths.add(lengths.last + points[i - 1].distanceTo(points[i]));
+  }
+  final total = lengths.last;
+  if (total <= dash) return const [];
+  final count = math.max(1, (total / period).round());
+  final step = (total - dash) / count;
+
+  Point2 pointAt(int segment, double at) {
+    final from = lengths[segment - 1];
+    final length = lengths[segment] - from;
+    final t = length > 0 ? ((at - from) / length).clamp(0.0, 1.0) : 0.0;
+    return points[segment - 1] + (points[segment] - points[segment - 1]) * t;
+  }
+
+  final lines = <LineOp>[];
+  var segment = 1;
+  for (var i = 0; i <= count; i++) {
+    final start = step * i;
+    final end = start + dash;
+    while (segment < points.length - 1 && lengths[segment] <= start) {
+      segment++;
+    }
+    var from = pointAt(segment, start);
+    var corner = segment;
+    while (corner < points.length - 1 && lengths[corner] < end) {
+      lines.add(LineOp(from, points[corner]));
+      from = points[corner];
+      corner++;
+    }
+    lines.add(LineOp(from, pointAt(corner, end)));
+  }
+  return lines;
 }
