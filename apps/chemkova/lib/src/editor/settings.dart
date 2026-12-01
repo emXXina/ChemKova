@@ -10,6 +10,10 @@ const settingsFormatVersion = 1;
 /// The edge of the window a panel is docked to.
 enum PanelSide { left, right, top, bottom }
 
+/// What the free end of a carbon chain shows: nothing, as skeletal
+/// formulas draw it, its hydrogens, as CH₃, CH₂ or CH, or Me for a methyl.
+enum BondEnds { nothing, hydrogens, methyl }
+
 /// Preferences shared by every ChemKova window of a user, unlike the
 /// session, which each window has for itself.
 final class Settings {
@@ -18,6 +22,7 @@ final class Settings {
     this.whiteExportBackground = false,
     this.circledCharges = false,
     this.dashedDelocalisation = false,
+    this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
     this.closedTemplateSections = const {},
     this.closedFontWarning,
@@ -43,6 +48,10 @@ final class Settings {
   /// as chemists often sketch them. Aromatic rings' circles stay solid.
   final bool dashedDelocalisation;
 
+  /// Some teachers and journals want methyls written out, as CH₃ or Me,
+  /// rather than left as a bare line end, where students miss them.
+  final BondEnds bondEnds;
+
   /// Where the Templates panel sits. Wide screens have room beside the
   /// canvas more than above it, so it starts on the right.
   final PanelSide templatesSide;
@@ -59,6 +68,7 @@ final class Settings {
     bool? whiteExportBackground,
     bool? circledCharges,
     bool? dashedDelocalisation,
+    BondEnds? bondEnds,
     PanelSide? templatesSide,
     Set<String>? closedTemplateSections,
     String? closedFontWarning,
@@ -69,6 +79,7 @@ final class Settings {
     whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
     circledCharges: circledCharges ?? this.circledCharges,
     dashedDelocalisation: dashedDelocalisation ?? this.dashedDelocalisation,
+    bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
@@ -83,6 +94,7 @@ final class Settings {
       other.whiteExportBackground == whiteExportBackground &&
       other.circledCharges == circledCharges &&
       other.dashedDelocalisation == dashedDelocalisation &&
+      other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
       other.closedTemplateSections.length == closedTemplateSections.length &&
       other.closedTemplateSections.containsAll(closedTemplateSections) &&
@@ -94,6 +106,7 @@ final class Settings {
     whiteExportBackground,
     circledCharges,
     dashedDelocalisation,
+    bondEnds,
     templatesSide,
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
@@ -106,6 +119,7 @@ final class Settings {
     'whiteExportBackground': whiteExportBackground,
     'circledCharges': circledCharges,
     'dashedDelocalisation': dashedDelocalisation,
+    'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
@@ -155,6 +169,9 @@ final class Settings {
         final bool value => value,
         _ => defaults.dashedDelocalisation,
       },
+      bondEnds:
+          BondEnds.values.asNameMap()[document['bondEnds']] ??
+          defaults.bondEnds,
       templatesSide:
           PanelSide.values.asNameMap()[document['templatesSide']] ??
           defaults.templatesSide,

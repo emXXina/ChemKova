@@ -19,6 +19,7 @@ import '../editor/file_format.dart';
 import '../editor/geometry.dart';
 import '../editor/legend.dart';
 import '../editor/pdf_export.dart';
+import '../editor/renderer.dart' show bondEndLabels;
 import '../editor/ring_template.dart';
 import '../editor/session.dart';
 import '../editor/settings.dart';
@@ -207,6 +208,7 @@ class _EditorScreenState extends State<EditorScreen> {
       ..showWarnings = _warningDisplay != WarningDisplay.off
       ..circledCharges = _settings.circledCharges
       ..dashedDelocalisation = _settings.dashedDelocalisation;
+    bondEndLabels = _settings.bondEnds;
   }
 
   late final AppLifecycleListener _lifecycle;
@@ -415,6 +417,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _editor
       ..circledCharges = settings.circledCharges
       ..dashedDelocalisation = settings.dashedDelocalisation;
+    bondEndLabels = settings.bondEnds;
   });
 
   Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) =>
@@ -430,6 +433,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _setDashedDelocalisation(bool dashed) =>
       _changeSettings(_settings.copyWith(dashedDelocalisation: dashed));
+
+  Future<void> _setBondEnds(BondEnds ends) =>
+      _changeSettings(_settings.copyWith(bondEnds: ends));
 
   Future<void> _closeFontWarning() => _changeSettings(
     _settings.copyWith(closedFontWarning: widget.labelFontWarning?.fingerprint),
@@ -1200,6 +1206,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 onCircledChargesChanged: _setCircledCharges,
                 dashedDelocalisation: _settings.dashedDelocalisation,
                 onDashedDelocalisationChanged: _setDashedDelocalisation,
+                bondEnds: _settings.bondEnds,
+                onBondEndsChanged: _setBondEnds,
                 onSettingsMenuOpened: _reloadSettings,
                 onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
@@ -1860,6 +1868,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onCircledChargesChanged,
     required this.dashedDelocalisation,
     required this.onDashedDelocalisationChanged,
+    required this.bondEnds,
+    required this.onBondEndsChanged,
     required this.templatesSide,
     required this.onTemplatesSideChanged,
     required this.onSettingsMenuOpened,
@@ -1884,6 +1894,8 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<bool> onCircledChargesChanged;
   final bool dashedDelocalisation;
   final ValueChanged<bool> onDashedDelocalisationChanged;
+  final BondEnds bondEnds;
+  final ValueChanged<BondEnds> onBondEndsChanged;
   final PanelSide templatesSide;
   final ValueChanged<PanelSide> onTemplatesSideChanged;
 
@@ -1986,6 +1998,25 @@ class _AppMenuBar extends StatelessWidget {
                     onChanged: (on) =>
                         onDashedDelocalisationChanged(on ?? false),
                     child: const Text('Dashed Delocalisation'),
+                  ),
+                  SubmenuButton(
+                    leadingIcon: const SizedBox(width: Checkbox.width),
+                    menuChildren: [
+                      for (final (ends, name) in const [
+                        (BondEnds.nothing, 'Nothing'),
+                        (BondEnds.hydrogens, 'CH₃, CH₂ or CH'),
+                        (BondEnds.methyl, 'Me for Methyl'),
+                      ])
+                        RadioMenuButton(
+                          value: ends,
+                          groupValue: bondEnds,
+                          onChanged: (ends) {
+                            if (ends != null) onBondEndsChanged(ends);
+                          },
+                          child: Text(name),
+                        ),
+                    ],
+                    child: const Text('Bond Ends'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Files'),

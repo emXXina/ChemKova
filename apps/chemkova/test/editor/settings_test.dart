@@ -13,6 +13,8 @@ void main() {
       Settings(whiteExportBackground: true),
       Settings(circledCharges: true),
       Settings(dashedDelocalisation: true),
+      Settings(bondEnds: BondEnds.hydrogens),
+      Settings(bondEnds: BondEnds.methyl),
       Settings(templatesSide: PanelSide.left),
       Settings(templatesSide: PanelSide.bottom),
       Settings(closedTemplateSections: {'rings'}),
@@ -27,6 +29,7 @@ void main() {
     expect(const Settings().whiteExportBackground, isFalse);
     expect(const Settings().circledCharges, isFalse);
     expect(const Settings().dashedDelocalisation, isFalse);
+    expect(const Settings().bondEnds, BondEnds.nothing);
     expect(const Settings().templatesSide, PanelSide.right);
     expect(const Settings().closedTemplateSections, isEmpty);
     expect(const Settings().closedFontWarning, isNull);
@@ -41,6 +44,7 @@ void main() {
         'whiteExportBackground': ?value,
         'circledCharges': ?value,
         'dashedDelocalisation': ?value,
+        'bondEnds': ?value,
         'templatesSide': ?value,
         'closedTemplateSections': ?value,
         'closedFontWarning': ?(value == 1 ? value : null),

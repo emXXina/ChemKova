@@ -8,6 +8,8 @@ import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/renderer.dart' show bondEndLabels;
+import 'package:chemkova/src/editor/settings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -427,6 +429,20 @@ void main() {
       expect(typing('NH0+'), [('N', false), ('H', false), ('0', true)]);
       expect(typing('NH'), [('N', false), ('H', false)]);
       expect(typing('N'), [('N', false), ('H', false), ('2', true)]);
+    });
+
+    test('keeps a methyl written as Me a carbon when its label is '
+        'confirmed unchanged', () {
+      bondEndLabels = BondEnds.methyl;
+      addTearDown(() => bondEndLabels = BondEnds.nothing);
+      final editor = chainEnd();
+      final before = editor.molecule;
+
+      expect(editor.labelText(1), 'Me');
+      editor.setAtomLabel(1, editor.labelText(1));
+
+      expect(editor.molecule, same(before));
+      expect(editor.molecule.atoms[1]!.alias, isNull);
     });
 
     test('shows hydrogens fixed at zero as H0', () {

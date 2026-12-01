@@ -15,7 +15,14 @@ import 'drawing.dart';
 import 'geometry.dart';
 import 'legend.dart';
 import 'ring_template.dart';
+import 'settings.dart';
 import 'warnings.dart';
+
+/// The Bond Ends setting, on screen and in exports. It's set once for the
+/// app rather than passed along like circled charges, because whether an
+/// atom has a label decides where its bonds stop, its highlight and what a
+/// click hits, all through the editor, not only how it's drawn.
+BondEnds bondEndLabels = BondEnds.nothing;
 
 /// Roughly half a capital letter's height plus the ACS margin, so bonds stop
 /// short of atom labels.
@@ -612,6 +619,9 @@ LabelOp fullLabel(Molecule molecule, int atomId, {int? writtenCount}) {
   if (atom.alias case final alias?) {
     return _aliasLabel(molecule, atomId, anchor, alias);
   }
+  if (writtenCount == null && shownAsMe(molecule, atomId)) {
+    return _aliasLabel(molecule, atomId, anchor, 'Me');
+  }
   final count = writtenCount ?? molecule.hydrogenCount(atomId);
   final symbol = LabelSpan(atom.element.symbol);
   final hydrogens = [
@@ -651,7 +661,32 @@ bool _needsLabel(Molecule molecule, int atomId) {
       molecule.bondIdsOf(atomId).isEmpty ||
       atom.explicitHydrogens != null ||
       atom.isotope != null ||
-      atom.radical != Radical.none;
+      atom.radical != Radical.none ||
+      _labelledEnd(molecule, atomId);
+}
+
+/// Whether [bondEndLabels] labels [atomId] as the free end of a chain: a
+/// plain carbon with one bond. Me labels them all too, writing the ends
+/// that aren't methyls with their hydrogens, such as CH₂⁺ or =CH₂, as a bare
+/// end among the Me labels looks left out.
+bool _labelledEnd(Molecule molecule, int atomId) =>
+    bondEndLabels != BondEnds.nothing && _isPlainEnd(molecule, atomId);
+
+/// Whether [atomId] is a methyl that [bondEndLabels] writes as Me.
+bool shownAsMe(Molecule molecule, int atomId) =>
+    bondEndLabels == BondEnds.methyl &&
+    _isPlainEnd(molecule, atomId) &&
+    molecule.atoms[atomId]!.charge == 0 &&
+    molecule.hydrogenCount(atomId) == 3;
+
+bool _isPlainEnd(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  return atom.alias == null &&
+      atom.element.symbol == 'C' &&
+      atom.explicitHydrogens == null &&
+      atom.isotope == null &&
+      atom.radical == Radical.none &&
+      molecule.bondIdsOf(atomId).length == 1;
 }
 
 /// Free text starts at its atom, as ChemDraw places it, or ends there when

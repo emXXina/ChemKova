@@ -269,6 +269,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Rings placed by a key or dragged snap onto nearby bonds and atoms, keeping the usual angles and bond lengths
 - [x] Positive and negative charges on atoms: typed in the label (NH4+, O-, Fe2+), Charge + and Charge − in the atom's popup, or + and − over an atom; a bare charge beside unlabelled carbons, placed upper right clear of bonds, and draggable around its atom
 - [x] Style → Circled Charges, as many German textbooks draw them; ACS style leaves them plain
+- [x] Settings → Bond Ends shows the free ends of carbon chains as nothing (skeletal, the default), their hydrogens (CH₃, CH₂, CH) or Me for methyls with the other ends' hydrogens, such as =CH₂ or CH₂⁺, without changing the structure
 - [x] Wedge, hash and wavy bonds (German "Keile"), from the bond's popup; clicking a wedge or hash, or choosing it again in the popup, turns it around
 - [x] Warn when SMILES leaves out a wedge or hash, with the reason, such as a wedge drawn from the wrong end or an atom with two identical neighbours, and an orange highlight on the marks
 - [x] Show all for a single warning too long for its line; the full list wraps long warnings

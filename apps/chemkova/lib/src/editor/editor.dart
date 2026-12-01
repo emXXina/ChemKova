@@ -2055,10 +2055,16 @@ final class Editor {
       _molecule = _withCharge(_molecule, atomId, charge);
       return true;
     }
+    // The field shows a methyl's Me while Bond Ends writes it so, and
+    // confirming it unchanged keeps it a carbon rather than free text.
+    final rest =
+        typed.rest == 'Me' && charge == 0 && shownAsMe(_molecule, atomId)
+        ? 'CH3'
+        : typed.rest;
     final chargeAngle = charge == 0 ? null : atom.chargeAngle;
     final label =
-        parseAtomLabel(typed.rest) ??
-        (_keepsElement(atom, typed.rest)
+        parseAtomLabel(rest) ??
+        (_keepsElement(atom, rest)
             ? (element: atom.element, hydrogens: null)
             : null);
     final Atom changed;
@@ -2069,7 +2075,7 @@ final class Editor {
         charge: charge,
         isotope: atom.isotope,
         radical: atom.radical,
-        alias: typed.rest,
+        alias: rest,
         chargeAngle: chargeAngle,
       );
     } else {

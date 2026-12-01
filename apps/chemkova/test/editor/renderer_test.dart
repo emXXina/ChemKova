@@ -9,6 +9,7 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova/src/editor/ring_template.dart';
+import 'package:chemkova/src/editor/settings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -1077,6 +1078,78 @@ void main() {
       // Six single bonds and two double bonds of two lines each, with one
       // single bond cut in two behind the front double bond.
       expect(drawing.whereType<LineOp>(), hasLength(6 + 4 + 1));
+    });
+  });
+
+  group('bond ends', () {
+    tearDown(() => bondEndLabels = BondEnds.nothing);
+
+    Molecule propane([BondOrder last = BondOrder.single]) => chain(
+      [const Point2(0, 0), const Point2(1.299, 0.75), const Point2(2.598, 0)],
+      [BondOrder.single, last],
+    );
+
+    // In the order of their atoms.
+    List<String> labels(Molecule molecule) => [
+      for (final label in renderMolecule(molecule).whereType<LabelOp>())
+        label.spans.map((span) => span.text).join(),
+    ];
+
+    Point2 at(Molecule molecule, int id) =>
+        modelToPage(molecule.atoms[id]!.position);
+
+    test('show nothing by default', () {
+      expect(labels(propane()), isEmpty);
+    });
+
+    test('show their hydrogens, away from the bond', () {
+      bondEndLabels = BondEnds.hydrogens;
+      final molecule = propane();
+
+      expect(labels(molecule), ['H3C', 'CH3']);
+      expect(atomLabel(molecule, 1), isNull);
+    });
+
+    test('stop bonds short of their labels', () {
+      bondEndLabels = BondEnds.hydrogens;
+      final molecule = propane();
+
+      for (final line in renderMolecule(molecule).whereType<LineOp>()) {
+        for (final end in [0, 2]) {
+          expect(line.from.distanceTo(at(molecule, end)), greaterThan(4));
+          expect(line.to.distanceTo(at(molecule, end)), greaterThan(4));
+        }
+      }
+    });
+
+    test('show =CH₂ as CH₂, also beside Me', () {
+      final molecule = propane(BondOrder.double);
+
+      bondEndLabels = BondEnds.hydrogens;
+      expect(labels(molecule), ['H3C', 'CH2']);
+
+      bondEndLabels = BondEnds.methyl;
+      expect(labels(molecule), ['Me', 'CH2']);
+    });
+
+    test('write methyls as Me', () {
+      bondEndLabels = BondEnds.methyl;
+      final molecule = propane();
+
+      expect(labels(molecule), ['Me', 'Me']);
+    });
+
+    test('write charged ends with their hydrogens beside Me', () {
+      bondEndLabels = BondEnds.methyl;
+      final plain = propane();
+      final molecule = plain.replaceAtom(
+        2,
+        Atom(carbon, position: plain.atoms[2]!.position, charge: 1),
+      );
+
+      expect(labels(molecule), ['Me', 'CH2']);
+      final charge = renderMolecule(molecule).whereType<ChargeOp>().single;
+      expect(charge.label?.spans.map((span) => span.text).join(), 'CH2');
     });
   });
 }
