@@ -110,6 +110,22 @@ void main() {
       expect(visible.bottomRight.x, greaterThan(1500));
     });
 
+    test('keeps a given zoom where the drawing fits at it', () {
+      const drawing = (
+        topLeft: Point2(1000, 1000),
+        bottomRight: Point2(1050, 1020),
+      );
+      expect(CanvasView.showing(drawing, screen, upTo: 4).zoom, 4);
+      expect(CanvasView.showing(drawing, screen, upTo: 0.5).zoom, 0.5);
+      expect(
+        CanvasView.showing((
+          topLeft: const Point2(-500, 0),
+          bottomRight: const Point2(1500, 100),
+        ), screen, upTo: 4).zoom,
+        lessThan(1),
+      );
+    });
+
     test('gives the default view for an empty drawing', () {
       final view = CanvasView.showing(null, screen);
       expect(view.zoom, CanvasView.defaultZoom);

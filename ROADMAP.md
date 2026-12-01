@@ -185,6 +185,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Holding Delete or Backspace deletes every atom, bond, charge, text and arrow the pointer passes over, like rubbing them out, in one undo step
 - [x] Shorter details for the export options, and none about a transparent background for PNG, which the background toggle chooses
 - [x] A new drawing is called "New drawing" in the window title instead of "Untitled.chemkova", which looked like a file that exists, and the unsaved-changes dialogs say it hasn't been saved
+- [x] Fit keeps the zoom where the drawing fits at it, zooming out only when it doesn't, instead of going back to 200%
 - [x] Fit places the drawing a little above centre, which looks centred, as an exactly centred drawing looks low
 - [x] A ring template clicked in the panel, or a paste with the pointer off the canvas, goes to free space: the middle of the view if it's clear of structures, texts and arrows, else the nearest clear spot in view, else right of the drawing with the view following, as a clicked arrow now does too
 - [x] Open RGfiles, reading their definitions back into a legend below the structure, with written labels such as Me back in the text, as RGfiles now mark them as superatoms

@@ -259,9 +259,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   static const panStep = 40.0;
 
   /// Shows the whole drawing, zoomed out until it fits, for when the view
-  /// has been moved away from it and it's lost.
-  void fitDrawing() =>
-      _setView(CanvasView.showing(_editor.drawingBounds, _canvasSize));
+  /// has been moved away from it and it's lost. [keepZoom] keeps the zoom
+  /// where the drawing fits at it, as for Fit, instead of going back to the
+  /// default, as for an opened drawing.
+  void fitDrawing({bool keepZoom = false}) => _setView(
+    CanvasView.showing(
+      _editor.drawingBounds,
+      _canvasSize,
+      upTo: keepZoom ? _editor.view.zoom : CanvasView.defaultZoom,
+    ),
+  );
 
   Point2 _toPage(Offset position) =>
       _editor.view.toPage(Point2(position.dx, position.dy));
@@ -1302,7 +1309,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             children: [
               Tooltip(
                 message: 'Fit the drawing into view',
-                child: _action('Fit', fitDrawing),
+                child: _action('Fit', () => fitDrawing(keepZoom: true)),
               ),
               _zoomButton(
                 Icons.remove,

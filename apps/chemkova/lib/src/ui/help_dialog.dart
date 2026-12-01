@@ -416,7 +416,10 @@ const List<HelpSection> helpSections = [
         'Arrow keys, or W, A, S and D',
         'Move the view while nothing is selected.',
       ),
-      ('Fit, at the top right of the canvas', 'Shows the whole drawing.'),
+      (
+        'Fit, at the top right of the canvas',
+        'Shows the whole drawing, zooming out only if it doesn\'t fit.',
+      ),
       (
         '− and +, and the arrows below them',
         'Zoom, and move the view, without a keyboard.',

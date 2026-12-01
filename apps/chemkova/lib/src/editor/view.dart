@@ -93,9 +93,13 @@ final class CanvasView {
 
   /// [drawing] in the middle of a canvas of [screenSize] logical pixels,
   /// a little above centre where there's room, zoomed so all of it fits but
-  /// no further than [defaultZoom], so a lone ring isn't blown up. The
-  /// default view for an empty drawing.
-  static CanvasView showing(PageBox? drawing, Point2 screenSize) {
+  /// no further than [upTo], so a lone ring isn't blown up. The default view
+  /// for an empty drawing.
+  static CanvasView showing(
+    PageBox? drawing,
+    Point2 screenSize, {
+    double upTo = defaultZoom,
+  }) {
     if (drawing == null) return const CanvasView();
     final width = drawing.bottomRight.x - drawing.topLeft.x;
     final height = drawing.bottomRight.y - drawing.topLeft.y;
@@ -103,7 +107,7 @@ final class CanvasView {
       math.max(1, screenSize.x - 2 * _margin),
       math.max(1, screenSize.y - 2 * _margin),
     );
-    var zoom = defaultZoom;
+    var zoom = upTo;
     if (width > 0) {
       zoom = math.min(zoom, room.x / (width * pixelsPerPointAtPrintSize));
     }
