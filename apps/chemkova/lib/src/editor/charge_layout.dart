@@ -26,12 +26,13 @@ abstract final class ChargeLayout {
   /// Between a charge and its atom's label.
   static const labelGap = 1.0;
 
-  /// The room a superscript sign in a text, as in Cu²⁺, takes instead of its
-  /// character, drawn as an atom's charge is: a circled sign with
-  /// [labelGap] either side, as an atom's charge keeps from its label,
-  /// circled or not, so the setting doesn't move texts and what's laid out
-  /// around them.
-  static const textSignWidth = 2 * (circleRadius + labelGap);
+  /// The room a superscript sign in a text, as in Na⁺, takes instead of its
+  /// character, drawn as an atom's charge is: [aboveCaps] in from the
+  /// corner of the letter before it, as far right as up, then a circled sign
+  /// and [labelGap], circled or not, so the setting doesn't move texts and
+  /// what's laid out around them.
+  static final textSignWidth =
+      aboveCaps(circleRadius) + circleRadius + labelGap;
 
   /// The room a superscript sign takes after a count, as in Cu²⁺: [countGap]
   /// from the count, as an atom's charge keeps, then a circled sign and
@@ -86,7 +87,7 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
   final countWidth = count == null ? 0.0 : widthOf(count);
   // How far the count reaches left of the sign's edge.
   final countReach = count == null ? 0.0 : ChargeLayout.countGap + countWidth;
-  final box = _labelBox(op, widthOf);
+  final boxes = _labelBoxes(op, widthOf);
   final clearance = op.label == null
       ? ChargeLayout.vertexGap
       : ChargeLayout.labelGap;
@@ -94,7 +95,7 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
   Point2 centreAt(double direction) {
     final towards = unitAt(direction);
     bool clear(double distance) =>
-        _distanceToBox(box, op.anchor + towards * distance, countReach) -
+        _distanceToBoxes(boxes, op.anchor + towards * distance, countReach) -
             extent >=
         clearance;
     var low = 0.0;
@@ -117,7 +118,7 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
       op.at ??
       centreAt(
         op.direction ??
-            _clearDirection(op, box, extent, countReach, centreAt),
+            _clearDirection(op, boxes.first, extent, countReach, centreAt),
       );
   final ops = <DrawOp>[
     ...signOps(centre, positive: op.charge > 0, circled: op.circled),
@@ -161,30 +162,52 @@ List<DrawOp> signOps(
 
 typedef _Box = ({double left, double top, double right, double bottom});
 
-/// The label's capitals, or just the atom without one.
-_Box _labelBox(ChargeOp op, SpanWidth widthOf) {
+/// The label's capitals first, then each subscript, or just the atom
+/// without a label. Kept apart, so a charge after hydrogens, as in CH₂⁺,
+/// sits over the low subscript as close as after a capital.
+List<_Box> _labelBoxes(ChargeOp op, SpanWidth widthOf) {
   final label = op.label;
   if (label == null || label.spans.isEmpty) {
-    return (
-      left: op.anchor.x,
-      top: op.anchor.y,
-      right: op.anchor.x,
-      bottom: op.anchor.y,
-    );
+    return [
+      (
+        left: op.anchor.x,
+        top: op.anchor.y,
+        right: op.anchor.x,
+        bottom: op.anchor.y,
+      ),
+    ];
   }
   final widths = [for (final span in label.spans) widthOf(span)];
   final lefts = spanLefts(label, widths);
   final halfCap = AcsStyle.fontSize * LabelLayout.capHeight / 2;
-  final drop = label.spans.any((span) => span.subscript)
-      ? AcsStyle.fontSize * LabelLayout.subscriptDrop
-      : 0.0;
-  return (
-    left: lefts.first,
-    top: label.anchor.y - halfCap,
-    right: lefts.last + widths.last,
-    bottom: label.anchor.y + halfCap + drop,
-  );
+  final full = [
+    for (final (i, span) in label.spans.indexed)
+      if (!span.subscript) (left: lefts[i], right: lefts[i] + widths[i]),
+  ];
+  return [
+    (
+      left: full.isEmpty ? lefts.first : full.first.left,
+      top: label.anchor.y - halfCap,
+      right: full.isEmpty ? lefts.last + widths.last : full.last.right,
+      bottom: label.anchor.y + halfCap,
+    ),
+    for (final (i, span) in label.spans.indexed)
+      if (span.subscript)
+        (
+          left: lefts[i],
+          top:
+              spanBaseline(label, span) -
+              spanFontSize(span) * LabelLayout.capHeight,
+          right: lefts[i] + widths[i],
+          bottom: spanBaseline(label, span),
+        ),
+  ];
 }
+
+double _distanceToBoxes(List<_Box> boxes, Point2 centre, double countReach) =>
+    boxes
+        .map((box) => _distanceToBox(box, centre, countReach))
+        .reduce(math.min);
 
 /// The distance between [box] and a charge whose sign is centred on
 /// [centre], with its count reaching [countReach] further left, before
@@ -198,8 +221,8 @@ double _distanceToBox(_Box box, Point2 centre, double countReach) {
   return math.sqrt(dx * dx + dy * dy);
 }
 
-/// The direction closest to the upper right, after the whole label as in
-/// NH₄⁺, where the charge keeps clear of the atom's bonds. If there's no
+/// The direction closest to the upper right, after the label's capitals,
+/// over the subscript as in NH₄⁺, where the charge keeps clear of the atom's bonds. If there's no
 /// such direction, the one with the most room.
 double _clearDirection(
   ChargeOp op,

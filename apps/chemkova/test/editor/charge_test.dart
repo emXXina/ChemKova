@@ -127,17 +127,23 @@ void main() {
       );
     });
 
-    test('goes after a whole label, as in NH₄⁺', () {
+    test('goes after the hydrogens, over their count, as in NH₄⁺', () {
       final molecule = Molecule(atoms: {0: Atom(nitrogen, charge: 1)});
       final drawing = renderMolecule(molecule);
       final label = drawing.whereType<LabelOp>().single;
-      final (_, bottomRight) = estimateLabelBounds(label);
+      final widths = [for (final span in label.spans) estimateSpanWidth(span)];
+      final lefts = spanLefts(label, widths);
+      final count = label.spans.last;
+      final countTop =
+          spanBaseline(label, count) -
+          spanFontSize(count) * LabelLayout.capHeight;
 
       final shape = shapeOf(drawing);
 
       expect(label.spans.map((s) => s.text), ['N', 'H', '4']);
-      expect(shape.topLeft.x, greaterThan(bottomRight.x));
-      expect(shape.centre.y, lessThan(0));
+      expect(shape.centre.x, greaterThan(lefts[1] + widths[1]));
+      expect(shape.centre.x, lessThan(lefts[2] + widths[2]));
+      expect(shape.bottomRight.y, lessThan(countTop));
     });
 
     test('follows the direction it was turned to', () {

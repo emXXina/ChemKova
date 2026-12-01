@@ -209,7 +209,12 @@ List<DrawOp> _withSigns(
                       (circled
                           ? ChargeLayout.circleRadius
                           : ChargeLayout.signHalfSize)
-                : left + ChargeLayout.textSignWidth / 2,
+                : left +
+                      ChargeLayout.aboveCaps(
+                        circled
+                            ? ChargeLayout.circleRadius
+                            : ChargeLayout.signHalfSize,
+                      ),
             signY,
           ),
           positive: part == '+',

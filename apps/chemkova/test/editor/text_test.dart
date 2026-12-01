@@ -183,7 +183,7 @@ void main() {
       expect(topLeft.y, lessThanOrEqualTo(signTop));
     });
 
-    test('a superscript sign after a letter keeps a label\'s gap', () {
+    test('a superscript sign after a letter sits as an atom\'s charge does', () {
       final text = TextItem(const [
         TextRun('Na'),
         TextRun('+', script: TextScript.superscript),
@@ -196,7 +196,10 @@ void main() {
       final line = ops.whereType<LineOp>().first;
       expect(
         (line.from.x + line.to.x) / 2,
-        closeTo(left + width + ChargeLayout.textSignWidth / 2, 1e-9),
+        closeTo(
+          left + width + ChargeLayout.aboveCaps(ChargeLayout.signHalfSize),
+          1e-9,
+        ),
       );
     });
   });
