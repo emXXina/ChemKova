@@ -2999,7 +2999,8 @@ final class _Click {
 }
 
 /// Lays its text out as the label is drawn, so the field's caret and
-/// selection fit the drawing underneath. Hydrogen counts are smaller, as in
+/// selection fit the drawing underneath. Letters are in the case they're
+/// drawn in, as "ch2o" is drawn CH₂O. Hydrogen counts are smaller, as in
 /// the label itself; a text field can't lower them, so they stay on the
 /// line. The charge at the end takes next to no room, as it's drawn apart
 /// from the label, beside the atom where it was turned to.
@@ -3021,10 +3022,11 @@ class _LabelEditingController extends TextEditingController {
       fontSize: fontSize * LabelLayout.subscriptScale,
     );
     final end = chargeStart(text) ?? text.length;
+    final shown = typedInDrawnCase(text);
     return TextSpan(
       style: style,
       children: [
-        for (final match in _runs.allMatches(text.substring(0, end)))
+        for (final match in _runs.allMatches(shown.substring(0, end)))
           TextSpan(
             text: match[0],
             style: match[0]!.startsWith(_small) ? subscript : null,

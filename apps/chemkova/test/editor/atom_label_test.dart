@@ -115,6 +115,16 @@ void main() {
     expect(chargeStart('CH3'), isNull);
   });
 
+  test('gives typed text in the case its label is drawn in', () {
+    expect(typedInDrawnCase('ch2o'), 'CH2O');
+    expect(typedInDrawnCase('cl'), 'Cl');
+    expect(typedInDrawnCase('ome'), 'OMe');
+    expect(typedInDrawnCase('nh4+'), 'NH4+');
+    expect(typedInDrawnCase(' fe 2+'), ' Fe 2+');
+    expect(typedInDrawnCase('rt'), 'rt');
+    expect(typedInDrawnCase(''), '');
+  });
+
   test('keeps element symbols and text without a reading as typed', () {
     for (final (typed, rest, charge) in [
       ('cl', 'cl', 0),

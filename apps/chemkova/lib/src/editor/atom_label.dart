@@ -126,6 +126,24 @@ int? chargeStart(String text) {
   return start < text.length ? start : null;
 }
 
+/// [text] with its label in the case it's drawn in, as [readLabel] reads it,
+/// such as "CH2O" for "ch2o" or "Cl" for "cl". It's as long as [text], so
+/// the label field can lay out the drawn letters' widths around its caret.
+String typedInDrawnCase(String text) {
+  var rest = readLabel(text).rest;
+  final start = text.length - text.trimLeft().length;
+  final end = start + rest.length;
+  if (rest.isEmpty ||
+      end > text.length ||
+      text.substring(start, end).toLowerCase() != rest.toLowerCase()) {
+    return text;
+  }
+  if (parseAtomLabel(rest) != null) {
+    rest = rest[0].toUpperCase() + rest.substring(1);
+  }
+  return text.replaceRange(start, end, rest);
+}
+
 /// [rest] in the case it's meant in, if it has no capitals after its first
 /// letter. Element symbols win, so "cl" stays chlorine and "co" cobalt, as
 /// with a lower-case first letter, except those chemists rarely mean typed
