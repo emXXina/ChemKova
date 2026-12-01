@@ -109,7 +109,7 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.
 - Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Export As → Copy image only works on Windows and Linux so far. Elsewhere the option is still offered, but only says that copying images isn't available on the system yet. Each platform's runner has to put images on the clipboard itself, in the formats its programs paste: PDF and PNG on macOS, and PNG on mobile and the web, since EMF is Windows-only.
-- PDF labels can only hold the characters of the Western European Windows code page, because Helvetica isn't embedded; others, such as Greek letters in free text, become "?".
+- PDF labels can only hold the characters of the Western European Windows code page, because Helvetica isn't embedded; others, such as Greek letters in free text, become "?", except μ, written as the micro sign.
 - Crossed double bonds (unknown E/Z) from molfiles are drawn as plain double bonds, and the bond popup can't make them; wavy single bonds are the way IUPAC recommends today.
 - ACS settings don't size wavy bonds, so their wave follows ChemDraw's look: as wide as a wedge's wide end, with crests about a hash spacing apart.
 - The Templates panel scrolls when the window is too small for it, and on touch screens a swipe there may scroll instead of dragging a ring.
@@ -147,6 +147,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Tuesday, 1 December 2026
 
+- [x] LaTeX commands for Greek letters, such as \alpha or \Delta, become the letters in texts and labels as soon as they're typed
 - [x] Reaction pluses, as in Na → Na⁺ + e⁻ (Natrtium): + over empty canvas or Plus in its popup places one, which joins the structures or texts on either side as an arrow joins structures, staying halfway between them as they move, and snapping a structure or text dragged level with the item on its other side, as arrows do, never becomes a caption or arrow text, and has a popup with Select and the trash can
 
 ### Monday, 30 November 2026

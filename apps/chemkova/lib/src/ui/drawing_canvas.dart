@@ -44,6 +44,7 @@ import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
 import '../editor/geometry.dart';
+import '../editor/greek_letters.dart';
 import '../editor/legend.dart';
 import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
@@ -3057,13 +3058,35 @@ final class _Click {
 /// drawn in, as "ch2o" is drawn CH₂O. Hydrogen counts are smaller, as in
 /// the label itself; a text field can't lower them, so they stay on the
 /// line. The charge at the end takes next to no room, as it's drawn apart
-/// from the label, beside the atom where it was turned to.
+/// from the label, beside the atom where it was turned to. A LaTeX command
+/// for a Greek letter, such as \mu, becomes the letter as soon as its name
+/// is typed, as in texts.
 class _LabelEditingController extends TextEditingController {
   static final _runs = RegExp(r'[\d+\-−]+|[^\d+\-−]+');
   static final _small = RegExp(r'^[\d+\-−]');
 
   /// Small enough to take no room, as Flutter needs a size above zero.
   static const _hiddenFontSize = 0.01;
+
+  @override
+  set value(TextEditingValue newValue) {
+    final caret = newValue.selection.start;
+    if (newValue.text.length == text.length + 1 &&
+        newValue.selection.isCollapsed &&
+        caret > 0 &&
+        caret <= newValue.text.length) {
+      if (greekCommandBefore(newValue.text, caret) case (
+        :final start,
+        :final letter,
+      )) {
+        newValue = TextEditingValue(
+          text: newValue.text.replaceRange(start, caret, letter),
+          selection: TextSelection.collapsed(offset: start + letter.length),
+        );
+      }
+    }
+    super.value = newValue;
+  }
 
   @override
   TextSpan buildTextSpan({

@@ -67,7 +67,8 @@ class StyledTextController extends TextEditingController {
   /// A word typed in lower case that reads as a formula, such as ch3 or
   /// thf, is written as one once it ends, or once the caret leaves it,
   /// and its hyphens as dashes once it ends, and Backspace right after a
-  /// word end puts it back as typed.
+  /// word end puts it back as typed. A LaTeX command for a Greek letter,
+  /// such as \alpha, becomes the letter as soon as its name is typed.
   @override
   set value(TextEditingValue newValue) {
     final recased = _recased;
@@ -95,11 +96,22 @@ class StyledTextController extends TextEditingController {
         typingStyle: _typingStyle,
         autoStyle: _autoFormat,
       );
-      if (_autoFormat &&
+      final typedOne =
+          _autoFormat &&
           newValue.text.length == _styled.text.length + 1 &&
+          newValue.selection.isCollapsed &&
           caret > 0 &&
-          caret <= newValue.text.length &&
-          StyledText.endsWord(newValue.text[caret - 1])) {
+          caret <= newValue.text.length;
+      final greek = typedOne ? edited.withGreekLetterBefore(caret) : null;
+      if (greek != null) {
+        newValue = newValue.copyWith(
+          text: greek.text,
+          selection: TextSelection.collapsed(
+            offset: caret - edited.text.length + greek.text.length,
+          ),
+        );
+        edited = greek;
+      } else if (typedOne && StyledText.endsWord(newValue.text[caret - 1])) {
         if (edited.withWordFinishedBefore(caret - 1, kept: _kept)
             case final finished?) {
           final shown = caret - edited.text.length + finished.text.length;

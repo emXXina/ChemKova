@@ -108,6 +108,16 @@ void main() {
     expect(text, contains('/Differences [129 /minus]'));
   });
 
+  test('writes the Greek mu as the micro sign', () {
+    final text = textOf(
+      writePdf([
+        const LabelOp(Point2(0, 0), [LabelSpan('5 μL')]),
+      ], widthOf),
+    );
+
+    expect(text, contains(r'(5 \265L) Tj'));
+  });
+
   test('fills a white background only when asked', () {
     const line = LineOp(Point2(0, 0), Point2(14.4, 0));
 

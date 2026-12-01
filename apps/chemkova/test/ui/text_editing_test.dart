@@ -122,6 +122,22 @@ void main() {
     expect(controller.text, 'in CH3');
   });
 
+  test('writes LaTeX commands for Greek letters as the letters', () {
+    final controller = empty();
+    type(controller, r'\DeltaG, \alpha-helix, 5 \mu');
+    expect(controller.text, 'ΔG, α-helix, 5 μ');
+    expect(controller.selection, const TextSelection.collapsed(offset: 16));
+    type(controller, 'L');
+    expect(controller.text, 'ΔG, α-helix, 5 μL');
+  });
+
+  test('with auto-formatting off, LaTeX commands stay as typed', () {
+    final controller = empty();
+    controller.toggleAutoFormat();
+    type(controller, r'\alpha');
+    expect(controller.text, r'\alpha');
+  });
+
   test('with auto-formatting off, typing stays as it is', () {
     final controller = empty();
     controller.toggleAutoFormat();

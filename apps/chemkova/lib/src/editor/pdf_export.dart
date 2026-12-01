@@ -151,7 +151,9 @@ const _kappa = 0.5522847498;
 const _minusCode = 0x81;
 
 /// Characters outside Latin-1 that WinAnsiEncoding, or [_minusCode], has.
-const _winAnsiExtras = {'–': 0x96, '—': 0x97, '−': _minusCode};
+/// The Greek μ, as typed with \mu, is drawn as the micro sign, which looks
+/// the same, as in µL.
+const _winAnsiExtras = {'–': 0x96, '—': 0x97, '−': _minusCode, 'μ': 0xB5};
 
 /// A PDF string in WinAnsiEncoding, which matches Latin-1 for letters and
 /// digits. Characters it lacks, such as Greek letters in free text, become

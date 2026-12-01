@@ -149,6 +149,9 @@ void main() {
       ('CO', 'CO', 0),
       ('Rt', 'Rt', 0),
       ('rt', 'rt', 0),
+      ('μ', 'μ', 0),
+      ('Δ', 'Δ', 0),
+      ('δ+', 'δ', 1),
     ]) {
       final label = readLabel(typed);
       expect(label.rest, rest, reason: typed);

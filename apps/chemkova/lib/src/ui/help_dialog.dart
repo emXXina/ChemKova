@@ -271,6 +271,10 @@ const List<HelpSection> helpSections = [
             'the word ends.',
       ),
       (
+        '\\alpha, \\beta, \\Delta, … in a text or label',
+        'Types the Greek letter, such as α, β or Δ, as LaTeX writes them.',
+      ),
+      (
         'Backspace right after a word was formatted',
         'Puts it back as typed, such as thf instead of THF, or C-H '
             'instead of C—H.',
