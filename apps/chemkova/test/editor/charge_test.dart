@@ -296,6 +296,25 @@ void main() {
       expect(middle().charge, 1);
     });
 
+    test('a dragged charge snaps back to where it was placed by itself', () {
+      editor.setCharge(1, 1);
+      final suggested = chargeCentre();
+      final below = modelToPage(const Point2(0, -1));
+      editor
+        ..press(suggested)
+        ..move(below)
+        ..release(below);
+      expect(middle().chargeAngle, isNotNull);
+
+      final near = suggested + const Point2(1, 1);
+      editor
+        ..press(chargeCentre())
+        ..move(near)
+        ..release(near);
+      expect(middle().chargeAngle, isNull);
+      expect(chargeCentre().distanceTo(suggested), closeTo(0, 1e-9));
+    });
+
     test('clicking a charge changes nothing', () {
       editor.setCharge(1, 1);
       final before = editor.molecule;

@@ -2344,10 +2344,9 @@ final class Editor {
       return;
     }
     if (gesture.chargeAtomId case final atomId?) {
-      final spot = delocalisedChargeSpot(_molecule, atomId);
-      gesture.chargeCentred =
-          spot != null &&
-          pageToModel(spot).distanceTo(position) <= _chargeSnapDistance;
+      gesture.chargeAutomatic =
+          pageToModel(_automaticChargeCentre(atomId)).distanceTo(position) <=
+          _chargeSnapDistance;
       final offset = position - _molecule.atoms[atomId]!.position;
       if (offset.length > 0) {
         // Whole degrees keep files tidy, and finer steps can't be seen.
@@ -4993,12 +4992,12 @@ final class Editor {
   }
 
   /// [molecule] with the charge turned to where [gesture] dragged it, or
-  /// placed automatically again where it snapped back inside its curve or
-  /// circle.
+  /// placed automatically again where it snapped back to its suggested
+  /// place.
   static Molecule _pendingCharge(Molecule molecule, _Gesture gesture) {
     final atomId = gesture.chargeAtomId!;
     final atom = molecule.atoms[atomId]!;
-    if (gesture.chargeCentred) {
+    if (gesture.chargeAutomatic) {
       if (atom.chargeAngle == null) return molecule;
       return molecule.replaceAtom(atomId, _copyAtom(atom));
     }
@@ -5007,11 +5006,28 @@ final class Editor {
     return molecule.replaceAtom(atomId, _copyAtom(atom, chargeAngle: angle));
   }
 
-  /// How near the pointer brings a dragged charge to its place inside the
-  /// curve or circle of its delocalised bonds for it to snap there, in
-  /// molfile units: about a third of a bond, so it's easy to hit but still
-  /// lets the charge sit close beside it.
+  /// How near the pointer brings a dragged charge to where it's placed
+  /// automatically for it to snap there, in molfile units: about a third of
+  /// a bond, so it's easy to hit but still lets the charge sit close beside
+  /// it.
   static const _chargeSnapDistance = 0.35 * modelBondLength;
+
+  /// The page centre of [atomId]'s charge where ChemKova places it by
+  /// itself: at the upper right clear of the bonds, or inside the curve or
+  /// circle of its delocalised bonds.
+  Point2 _automaticChargeCentre(int atomId) {
+    final molecule = _molecule.replaceAtom(
+      atomId,
+      _copyAtom(_molecule.atoms[atomId]!),
+    );
+    final op = chargeOf(
+      molecule,
+      atomId,
+      atomLabel(molecule, atomId),
+      circled: circledCharges,
+    )!;
+    return chargeShape(op, spanWidth).centre;
+  }
 
   Point2 _startOf(_Gesture gesture) => switch (gesture.atomId) {
     final id? => _molecule.atoms[id]!.position,
@@ -5405,9 +5421,9 @@ final class _Gesture {
   /// Where the charge has been dragged to, as in [Atom.chargeAngle].
   double? chargeAngle;
 
-  /// Whether the charge has been dragged onto its place inside the curve or
-  /// circle of its delocalised bonds, where it's placed automatically.
-  bool chargeCentred = false;
+  /// Whether the charge has been dragged back onto where it's placed
+  /// automatically.
+  bool chargeAutomatic = false;
 
   /// Set once the pointer has moved far enough to draw a bond.
   Point2? end;
