@@ -264,13 +264,51 @@ void main() {
     });
   });
 
-  test('an arrow pointing away from a structure joins nothing there', () {
+  test('an arrow with no structure along its line joins nothing', () {
     final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(60, 40));
+
+    expect(editor.document.arrows[id]!.fromAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expect(tailOf(editor, id).y, closeTo(headOf(editor, id).y, 1e-9));
+  });
+
+  test('an arrow placed between structures above each other points down', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(0, 80), Point2(14.4, 80)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(7, 40));
+
+    expect(editor.document.arrows[id]!.fromAtom, 0);
+    expect(editor.document.arrows[id]!.toAtom, 2);
+    expectPage(
+      tailOf(editor, id),
+      const Point2(7.2, 5 + JoinedArrowLayout.gap),
+    );
+    expectPage(
+      headOf(editor, id),
+      const Point2(7.2, 75 - JoinedArrowLayout.gap),
+    );
+  });
+
+  test('pointing right wins when it joins a structure', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(60, 40), Point2(74.4, 40)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
 
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(7, 40));
 
     expect(editor.document.arrows[id]!.fromAtom, isNull);
-    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, 2);
+    expect(tailOf(editor, id).y, closeTo(40, 1e-9));
   });
 
   test('deleting a structure leaves its arrow, joining it no more', () {

@@ -2997,26 +2997,33 @@ void main() {
     Editor editorOf(WidgetTester tester) =>
         tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
 
-    testWidgets('one from the Templates panel goes in the middle, and a click '
-        'on it offers its kinds', (tester) async {
+    Future<void> placeArrow(
+      WidgetTester tester,
+      Offset at,
+      String name,
+    ) async {
+      await tester.tapAt(
+        at,
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(name));
+      await tester.pump();
+    }
+
+    testWidgets('one from the popup of empty canvas goes where it opened, '
+        'and a click on it offers its kinds', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       final centre = tester.getCenter(find.byType(DrawingCanvas));
 
-      // Below the rings and conformations, off a small window's panel.
-      await tester.ensureVisible(find.byTooltip('Reaction arrow'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Reaction arrow'));
-      await tester.pump();
+      await placeArrow(tester, centre, 'Reaction arrow');
       final editor = editorOf(tester);
       expect(editor.document.arrows, hasLength(1));
 
       await click(tester, centre);
       await tester.pumpAndSettle();
-      // The popup's picture, not the Templates panel's of the same name.
-      final equilibrium = find.byWidgetPredicate(
-        (widget) =>
-            widget is IconButton && widget.tooltip == 'Equilibrium arrow',
-      );
+      final equilibrium = find.byTooltip('Equilibrium arrow');
       await tester.tap(equilibrium);
       await tester.pumpAndSettle();
 
@@ -3028,11 +3035,7 @@ void main() {
     testWidgets('its popup\'s trash can deletes it', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       final centre = tester.getCenter(find.byType(DrawingCanvas));
-      // Below the rings and conformations, off a small window's panel.
-      await tester.ensureVisible(find.byTooltip('Resonance arrow'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Resonance arrow'));
-      await tester.pump();
+      await placeArrow(tester, centre, 'Resonance arrow');
 
       await tester.tapAt(
         centre,

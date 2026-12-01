@@ -220,7 +220,6 @@ final class Editor {
     stopRubbing();
     _gesture = null;
     _ringDrag = null;
-    _arrowDrag = null;
     _clearHover();
   }
 
@@ -810,15 +809,33 @@ final class Editor {
     return (topLeft: topLeft, bottomRight: bottomRight);
   }
 
-  /// Adds an arrow of [kind] where [placeArrowAt] would place it, in one
-  /// undo step, selected as a light selection. Returns its id.
-  int addArrow(ArrowKind kind, {Point2? at}) =>
-      _placeArrow(placeArrowAt(kind, at: at));
-
-  int _placeArrow(Arrow arrow) {
+  /// Adds an arrow of [kind] centred on [at], as from the popup of empty
+  /// canvas, joined to the structures beside it as a dropped one is, in one
+  /// undo step, selected as a light selection. Returns its id. It points
+  /// right, or down when that joins structures above or below it and
+  /// pointing right joins none, as schemes run on in rows and then down.
+  int addArrow(ArrowKind kind, {required Point2 at}) {
+    _dropLightSelection();
+    clearSelection();
     final before = _document;
-    final (document, id) = _document.addArrow(arrow);
-    _document = _withArrowsJoined(document, [id]);
+    (Document, int) placed(Point2 direction) {
+      final (document, id) = _document.addArrow(
+        _newArrow(kind, at, direction),
+      );
+      return (_withArrowsJoined(document, [id]), id);
+    }
+
+    bool joins((Document, int) placed) {
+      final arrow = placed.$1.arrows[placed.$2]!;
+      return arrow.fromAtom != null || arrow.toAtom != null;
+    }
+
+    var (document, id) = placed(const Point2(1, 0));
+    if (!joins((document, id))) {
+      final down = placed(const Point2(0, 1));
+      if (joins(down)) (document, id) = down;
+    }
+    _document = document;
     _clearHoverIds();
     _recordChangeFrom(before);
     _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
@@ -826,61 +843,22 @@ final class Editor {
   }
 
   /// An arrow of [kind], [ArrowLayout.defaultLength] long, centred on [at],
-  /// such as where it's dropped, pointing right, or turned by [turn]
-  /// radians clockwise on the page, as the wheel turns one being dragged.
-  /// Without a place, it goes to the right of the drawing, at its middle
-  /// height, as the next step of a scheme, even out of view, or to the
-  /// middle of the page in view on an empty page. Placed at [at], it stays
-  /// on the page in view.
-  Arrow placeArrowAt(ArrowKind kind, {Point2? at, double turn = 0}) {
-    final half = unitAt(turn) * (ArrowLayout.defaultLength / 2);
-    final area = visiblePage;
-    final drawing = drawingBounds;
-    final centre =
-        at ??
-        (drawing != null
-            ? Point2(
-                drawing.bottomRight.x + AcsStyle.bondLength + half.x,
-                (drawing.topLeft.y + drawing.bottomRight.y) / 2,
-              )
-            : area != null
-            ? (area.topLeft + area.bottomRight) * 0.5
-            : const Point2(0, 0));
-    var tail = centre - half;
-    var head = centre + half;
-    // Right of the drawing, it may be out of view, which the UI brings
-    // into view, as pushing it in would put it on the drawing.
-    if (area != null && (at != null || drawing == null)) {
+  /// pointing along [direction] on the page, right or down, kept on the
+  /// page in view.
+  Arrow _newArrow(ArrowKind kind, Point2 at, Point2 direction) {
+    final half = direction * (ArrowLayout.defaultLength / 2);
+    var tail = at - half;
+    var head = at + half;
+    if (visiblePage case final area?) {
       final reach = arrowHalfWidth(kind) + HighlightLayout.padding;
       final shift = shiftIntoView((
-        topLeft:
-            Point2(math.min(tail.x, head.x), math.min(tail.y, head.y)) -
-            Point2(reach, reach),
-        bottomRight:
-            Point2(math.max(tail.x, head.x), math.max(tail.y, head.y)) +
-            Point2(reach, reach),
+        topLeft: tail - Point2(reach, reach),
+        bottomRight: head + Point2(reach, reach),
       ), area);
       tail = tail + shift;
       head = head + shift;
     }
     return Arrow(pageToModel(tail), pageToModel(head), kind: kind);
-  }
-
-  /// How the wheel turned the arrow being dragged from the Templates panel,
-  /// clockwise on the page in radians, kept while the drag leaves the canvas
-  /// and comes back, until [startArrowDrag].
-  double _arrowDragTurn = 0;
-
-  /// Forgets how the last dragged arrow was turned, when a new drag begins.
-  void startArrowDrag() => _arrowDragTurn = 0;
-
-  /// Turns the arrow being dragged by [steps] of [ringTurnStep],
-  /// counterclockwise on the page for positive ones, as the wheel turns a
-  /// dragged ring. Returns whether there was one.
-  bool turnDraggedArrow(int steps) {
-    if (_arrowDrag == null || steps == 0) return false;
-    _arrowDragTurn -= steps * ringTurnStep;
-    return true;
   }
 
   /// Turns the arrow at [pagePosition] around its middle by [steps] of
@@ -915,31 +893,6 @@ final class Editor {
   /// The arrow the last wheel turn turned and what it made, so further
   /// turns of it join its undo step.
   ({int id, Document after})? _arrowStep;
-
-  /// Shows an arrow of [kind] where dropping it at [pagePosition] would put
-  /// it, or nothing for null, such as when the drag leaves the canvas.
-  void dragArrow(ArrowKind kind, Point2? pagePosition) {
-    _arrowDrag = pagePosition == null
-        ? null
-        : (kind: kind, pagePosition: pagePosition);
-    _clearHover();
-  }
-
-  /// Adds the arrow being dragged, selected as a light selection. Returns
-  /// whether there was one.
-  bool dropArrow() {
-    final drag = _arrowDrag;
-    if (drag == null) return false;
-    _arrowDrag = null;
-    _placeArrow(
-      placeArrowAt(drag.kind, at: drag.pagePosition, turn: _arrowDragTurn),
-    );
-    startArrowDrag();
-    return true;
-  }
-
-  /// The arrow being dragged onto the drawing from the Templates panel.
-  ({ArrowKind kind, Point2 pagePosition})? _arrowDrag;
 
   void setArrowKind(int arrowId, ArrowKind kind) {
     final arrow = _document.arrows[arrowId];
@@ -5016,17 +4969,6 @@ final class Editor {
   Document _pendingWithoutCaptions() {
     if (_ringDrag case final drag?) {
       return _document.withMolecule(_withDraggedRing(_molecule, drag));
-    }
-    if (_arrowDrag case final drag?) {
-      return _document
-          .addArrow(
-            placeArrowAt(
-              drag.kind,
-              at: drag.pagePosition,
-              turn: _arrowDragTurn,
-            ),
-          )
-          .$1;
     }
     final gesture = _gesture;
     if (gesture == null) return _document;

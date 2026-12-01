@@ -3,7 +3,6 @@
 
 import 'dart:math' as math;
 
-import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
@@ -181,37 +180,6 @@ void main() {
       expect(editor.document.arrows, isEmpty);
     });
 
-    test('without a place, it goes to the right of the drawing', () {
-      final editor = Editor()..setText(null, page, const [TextRun('A')]);
-      final right = editor.drawingBounds!.bottomRight.x;
-
-      final id = editor.addArrow(ArrowKind.reaction);
-
-      expect(tailOf(editor, id).x, closeTo(right + AcsStyle.bondLength, 1e-9));
-    });
-
-    test('without a place, it stays right of the drawing out of view', () {
-      final editor = Editor()
-        ..visiblePage = (topLeft: const Point2(0, 0), bottomRight: page)
-        ..setText(null, page, const [TextRun('A')]);
-      final right = editor.drawingBounds!.bottomRight.x;
-
-      final id = editor.addArrow(ArrowKind.reaction);
-
-      expect(tailOf(editor, id).x, closeTo(right + AcsStyle.bondLength, 1e-9));
-      expect(editor.selectedArrowIds, {id});
-    });
-
-    test('a dragged arrow shows where it would go and drops there', () {
-      final editor = Editor()..dragArrow(ArrowKind.resonance, page);
-      expect(editor.drawing.whereType<PolygonOp>(), hasLength(2));
-      expect(editor.document.arrows, isEmpty);
-
-      expect(editor.dropArrow(), isTrue);
-      expect(editor.document.arrows.values.single.kind, ArrowKind.resonance);
-      expect(editor.dropArrow(), isFalse);
-    });
-
     test('a placed arrow is selected, and a click on it clears that', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
@@ -224,25 +192,6 @@ void main() {
 
       expect(editor.hasSelection, isFalse);
       expect(identical(editor.document, placed), isTrue);
-    });
-
-    test('the wheel turns one being dragged, until the next drag', () {
-      final editor = Editor()..dragArrow(ArrowKind.reaction, page);
-      expect(editor.turnDraggedArrow(6), isTrue);
-      editor.dropArrow();
-      final id = editor.document.arrows.keys.single;
-      // Six steps counterclockwise on the page point it up.
-      final pointing = headOf(editor, id) - tailOf(editor, id);
-      expect(pointing.x, closeTo(0, 1e-9));
-      expect(pointing.y, lessThan(0));
-
-      editor
-        ..startArrowDrag()
-        ..dragArrow(ArrowKind.reaction, const Point2(300, 300))
-        ..dropArrow();
-      final next = editor.document.arrows.keys.last;
-      expect((headOf(editor, next) - tailOf(editor, next)).y, closeTo(0, 1e-9));
-      expect(editor.turnDraggedArrow(1), isFalse);
     });
 
     test('stays on the page in view', () {

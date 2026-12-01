@@ -50,6 +50,7 @@ import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/text_format.dart';
 import '../editor/view.dart';
+import 'arrow_picture.dart';
 import 'bond_picture.dart';
 import 'bracket_picture.dart';
 import 'drawing_painter.dart';
@@ -611,7 +612,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         final steps = delta.dy > 0 ? -1 : 1;
         final at = _toPage(scroll.localPosition);
         if (_editor.turnDraggedRing(steps) ||
-            _editor.turnDraggedArrow(steps) ||
             _editor.turnSelectionAt(at, steps) ||
             _editor.turnArrowAt(at, steps)) {
           widget.onChanged();
@@ -691,29 +691,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _onRingDragMove(details);
     widget.ringDragOverCanvas.value = false;
     _editor.dropRing();
-    widget.onChanged();
-  }
-
-  void _onArrowDragMove(DragTargetDetails<ArrowKind> details) {
-    final box = context.findRenderObject()! as RenderBox;
-    if (_editedAtomId != null) _applyLabel();
-    if (_textAnchor != null) _applyText();
-    if (_isEditing) _stopEditing();
-    widget.ringDragOverCanvas.value = true;
-    _editor.dragArrow(details.data, _toPage(box.globalToLocal(details.offset)));
-    widget.onChanged();
-  }
-
-  void _onArrowDragLeave(ArrowKind? kind) {
-    widget.ringDragOverCanvas.value = false;
-    if (kind != null) _editor.dragArrow(kind, null);
-    widget.onChanged();
-  }
-
-  void _onArrowDrop(DragTargetDetails<ArrowKind> details) {
-    _onArrowDragMove(details);
-    widget.ringDragOverCanvas.value = false;
-    _editor.dropArrow();
     widget.onChanged();
   }
 
@@ -1203,70 +1180,65 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   ) {
     return Stack(
       children: [
-        DragTarget<ArrowKind>(
-          onMove: _onArrowDragMove,
-          onLeave: _onArrowDragLeave,
-          onAcceptWithDetails: _onArrowDrop,
-          builder: (context, candidates, rejected) => DragTarget<RingTemplate>(
-            onMove: _onRingDragMove,
-            onLeave: _onRingDragLeave,
-            onAcceptWithDetails: _onRingDrop,
-            builder: (context, candidates, rejected) => MouseRegion(
-              onExit: _onExit,
-              cursor: switch (_editor.hoveredSelectionPart) {
-                _ when _panPointer != null => SystemMouseCursors.move,
-                // Texts and charges are moved by dragging them.
-                // Their ends are stretched, and Windows has no grab cursor.
-                SelectionPart.none when _editor.isOverArrowEnd =>
-                  SystemMouseCursors.precise,
-                SelectionPart.none when _editor.isOverMovable =>
-                  SystemMouseCursors.move,
-                SelectionPart.body => SystemMouseCursors.move,
-                // Windows has no grab cursor, but a hand for clicking.
-                SelectionPart.rotationHandle => SystemMouseCursors.click,
-                SelectionPart.none => MouseCursor.defer,
-              },
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerHover: _onHover,
-                onPointerDown: _onDown,
-                onPointerMove: _onMove,
-                onPointerUp: _onUp,
-                onPointerCancel: _onCancel,
-                onPointerSignal: _onSignal,
-                onPointerPanZoomStart: _onPanZoomStart,
-                onPointerPanZoomUpdate: _onPanZoomUpdate,
-                child: ColoredBox(
-                  color: Colors.white,
-                  child: CustomPaint(
-                    painter: DrawingPainter(
-                      editedAtomId != null
-                          ? _editor.editingLabelOf(
-                              editedAtomId,
-                              _labelController.text,
-                            )
-                          : _textAnchor != null
-                          ? _editor.editingTextOf(
-                              _editedTextId,
-                              _textAnchor!,
-                              _textController.shown.toRuns(),
-                            )
-                          : _editedArrowId != null
-                          ? _editor.highlighting(arrowId: _editedArrowId)
-                          : _editedBracketId != null
-                          ? _editor.highlighting(bracketId: _editedBracketId)
-                          : _fixedTextId != null
-                          ? _editor.highlighting(textId: _fixedTextId)
-                          : editedBondId != null
-                          ? _editor.highlighting(bondId: editedBondId)
-                          : editedRing != null
-                          ? _editor.highlighting(ring: editedRing)
-                          : _editor.drawing,
-                      _pixelsPerPoint,
-                      origin: _editor.view.origin,
-                    ),
-                    child: const SizedBox.expand(),
+        DragTarget<RingTemplate>(
+          onMove: _onRingDragMove,
+          onLeave: _onRingDragLeave,
+          onAcceptWithDetails: _onRingDrop,
+          builder: (context, candidates, rejected) => MouseRegion(
+            onExit: _onExit,
+            cursor: switch (_editor.hoveredSelectionPart) {
+              _ when _panPointer != null => SystemMouseCursors.move,
+              // Texts and charges are moved by dragging them.
+              // Their ends are stretched, and Windows has no grab cursor.
+              SelectionPart.none when _editor.isOverArrowEnd =>
+                SystemMouseCursors.precise,
+              SelectionPart.none when _editor.isOverMovable =>
+                SystemMouseCursors.move,
+              SelectionPart.body => SystemMouseCursors.move,
+              // Windows has no grab cursor, but a hand for clicking.
+              SelectionPart.rotationHandle => SystemMouseCursors.click,
+              SelectionPart.none => MouseCursor.defer,
+            },
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerHover: _onHover,
+              onPointerDown: _onDown,
+              onPointerMove: _onMove,
+              onPointerUp: _onUp,
+              onPointerCancel: _onCancel,
+              onPointerSignal: _onSignal,
+              onPointerPanZoomStart: _onPanZoomStart,
+              onPointerPanZoomUpdate: _onPanZoomUpdate,
+              child: ColoredBox(
+                color: Colors.white,
+                child: CustomPaint(
+                  painter: DrawingPainter(
+                    editedAtomId != null
+                        ? _editor.editingLabelOf(
+                            editedAtomId,
+                            _labelController.text,
+                          )
+                        : _textAnchor != null
+                        ? _editor.editingTextOf(
+                            _editedTextId,
+                            _textAnchor!,
+                            _textController.shown.toRuns(),
+                          )
+                        : _editedArrowId != null
+                        ? _editor.highlighting(arrowId: _editedArrowId)
+                        : _editedBracketId != null
+                        ? _editor.highlighting(bracketId: _editedBracketId)
+                        : _fixedTextId != null
+                        ? _editor.highlighting(textId: _fixedTextId)
+                        : editedBondId != null
+                        ? _editor.highlighting(bondId: editedBondId)
+                        : editedRing != null
+                        ? _editor.highlighting(ring: editedRing)
+                        : _editor.drawing,
+                    _pixelsPerPoint,
+                    origin: _editor.view.origin,
                   ),
+                  child: const SizedBox.expand(),
                 ),
               ),
             ),
@@ -1595,7 +1567,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// point, where Paste puts the copy. Paste stays greyed out while the
   /// clipboard holds no drawing, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
-  /// shortcut.
+  /// shortcut. The plus and the arrows are pictures of what they place
+  /// there, joined to what's beside it.
   Widget _pasteActions(Point2 position) =>
       _actionBar(_toScreen(position), _popupGap(0), [
         _action(
@@ -1607,11 +1580,27 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _stopEditing();
           _startEditingText(null, position);
         }, shortcut: 'T'),
-        _action('Plus', () {
-          _stopEditing();
-          _editor.placePlus(position);
-          widget.onChanged();
-        }, shortcut: '+'),
+        _actionDivider,
+        _pictureAction(
+          const TextStylePicture('+'),
+          'Plus, as in A + B → C (+)',
+          () {
+            _stopEditing();
+            _editor.placePlus(position);
+            widget.onChanged();
+          },
+        ),
+        _actionDivider,
+        for (final kind in ArrowKind.values)
+          _pictureAction(
+            ArrowPicture(kind, width: BondPicture.size.width),
+            arrowName(kind),
+            () {
+              _stopEditing();
+              _editor.addArrow(kind, at: position);
+              widget.onChanged();
+            },
+          ),
       ], takesFocus: true);
 
   /// Below the text being typed. Its buttons belong with the field, so
@@ -2221,7 +2210,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               bend: arrow.bend == 0 ? 0 : curvedArrowBend,
               width: BondPicture.size.width,
             ),
-            TemplatePanel.arrowName(option),
+            arrowName(option),
             () => _setArrowKind(arrowId, option),
             selected: option == kind,
           ),

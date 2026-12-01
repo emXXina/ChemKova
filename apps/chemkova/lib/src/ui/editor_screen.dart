@@ -8,7 +8,7 @@ import 'dart:math' as math;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova_core/chemkova_core.dart'
-    show ArrowKind, Document, Point2, writeSmiles;
+    show Document, Point2, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -749,11 +749,6 @@ class _EditorScreenState extends State<EditorScreen> {
     _showSelection();
   }
 
-  void _addArrow(ArrowKind kind) {
-    setState(() => _editor.addArrow(kind));
-    _showSelection();
-  }
-
   /// Brings what was just placed without a position into view, as it goes
   /// right of the drawing when there's no room in view.
   void _showSelection() {
@@ -1240,8 +1235,6 @@ class _EditorScreenState extends State<EditorScreen> {
       onSectionToggled: _toggleTemplateSection,
       onPressed: _addRing,
       onRingDragStarted: _editor.startRingDrag,
-      onArrowPressed: _addArrow,
-      onArrowDragStarted: _editor.startArrowDrag,
       overCanvas: _ringDragOverCanvas,
       onMoveStarted: () => setState(() => _movingTemplates = true),
       onMoveEnded: () => setState(() {

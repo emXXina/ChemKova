@@ -294,7 +294,7 @@ const List<HelpSection> helpSections = [
       ),
       ('Shift while dropping a text', 'Keeps it free.'),
       (
-        '+ over empty canvas, or Plus in its popup',
+        '+ over empty canvas, or the + in its popup',
         'Places a plus, as in A + B → C, joined to the structures or texts '
             'on either side, so it stays halfway between them as they move.',
       ),
@@ -350,8 +350,10 @@ const List<HelpSection> helpSections = [
     title: 'Arrows',
     entries: [
       (
-        'Drag or click an arrow in the Templates panel',
-        'Places it; a clicked one goes to the right of the drawing.',
+        'Hold or right-click empty canvas, then an arrow in its popup',
+        'Places it there, joined to the structures on either side, so it '
+            'snaps between them: pointing right, or down between structures '
+            'above and below it.',
       ),
       ('Drag an arrow', 'Moves it.'),
       (
@@ -365,7 +367,7 @@ const List<HelpSection> helpSections = [
             'have no middle handle: stretch one to bend it, then shorten it.',
       ),
       (
-        'Fishhook arrow in the Templates panel',
+        'Fishhook arrow in the popup of empty canvas',
         'Moves one electron in a mechanism; bend it, as any arrow, by its '
             'middle handle. Bent arrows join no structures.',
       ),
