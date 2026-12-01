@@ -346,3 +346,115 @@ Point2? joinedArrowShift(
   }
   return best;
 }
+
+/// The free ends of [arrow], if it's straight: where each is on the page,
+/// the direction it points on, away from the arrow, whether it's the head,
+/// and the atom joined at the other end, if any.
+List<({Point2 end, Point2 d, bool isHead, int? other})> _freeEnds(
+  Arrow arrow,
+) {
+  final tail = modelToPage(arrow.tail);
+  final head = modelToPage(arrow.head);
+  final length = tail.distanceTo(head);
+  if (arrow.bend != 0 || length == 0) return const [];
+  final d = (head - tail) * (1 / length);
+  return [
+    if (arrow.fromAtom == null)
+      (end: tail, d: d * -1, isHead: false, other: arrow.toAtom),
+    if (arrow.toAtom == null)
+      (end: head, d: d, isHead: true, other: arrow.fromAtom),
+  ];
+}
+
+/// [document] with the free ends of its straight arrows, other than
+/// [movedArrows], joining a structure among [movedAtoms], moved whole,
+/// where [_joinedAt] finds it, so a structure dragged up to an arrow joins
+/// it as an arrow dragged up to a structure does. [excluded] atoms, such
+/// as the legend's fragments, join none.
+Document withArrowsJoiningMoved(
+  Document document,
+  Set<int> movedAtoms, {
+  Set<int> movedArrows = const {},
+  Set<int> excluded = const {},
+}) {
+  if (movedAtoms.isEmpty) return document;
+  final molecule = document.molecule;
+  var result = document;
+  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+    if (movedArrows.contains(id)) continue;
+    var (from, to) = (arrow.fromAtom, arrow.toAtom);
+    for (final (:end, :d, :isHead, :other) in _freeEnds(arrow)) {
+      final found = _joinedAt(
+        molecule,
+        end,
+        d,
+        excluded,
+        not: other ?? (isHead ? from : to),
+      );
+      if (found == null ||
+          !structureOf(molecule, found).every(movedAtoms.contains)) {
+        continue;
+      }
+      if (isHead) {
+        to = found;
+      } else {
+        from = found;
+      }
+    }
+    if (from == arrow.fromAtom && to == arrow.toAtom) continue;
+    result = result.replaceArrow(id, arrow.joining(from, to));
+  }
+  return result;
+}
+
+/// How far to shift the atoms [moving], once [placed], in molfile
+/// coordinates, so that a structure among them, moved whole, that would
+/// join a free end of a straight arrow other than [movedArrows] lies on
+/// the arrow's line, which then points at its middle. The nearest such
+/// shift within [distance], or null. [excluded] atoms, such as the
+/// legend's fragments, join none, so they don't snap.
+Point2? freeArrowEndShift(
+  Document document,
+  Point2 Function(Point2) placed,
+  Set<int> moving,
+  double distance, {
+  Set<int> movedArrows = const {},
+  Set<int> excluded = const {},
+}) {
+  final ends = [
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+      if (!movedArrows.contains(id)) ..._freeEnds(arrow),
+  ];
+  if (ends.isEmpty) return null;
+  final molecule = document.molecule;
+  final seen = <int>{...excluded};
+  Point2? best;
+  var nearest = distance;
+  for (final atomId in moving) {
+    if (seen.contains(atomId)) continue;
+    final atoms = structureOf(molecule, atomId);
+    seen.addAll(atoms);
+    if (!atoms.every(moving.contains)) continue;
+    final box = structureBox(molecule, atoms);
+    final half = (box.bottomRight - box.topLeft) * 0.5;
+    final middle = modelToPage(
+      placed(pageToModel((box.topLeft + box.bottomRight) * 0.5)),
+    );
+    for (final (:end, :d, isHead: _, :other) in ends) {
+      if (other != null && atoms.contains(other)) continue;
+      final along = (middle - end).dot(d);
+      if (along <= 0) continue;
+      final beyond = along - (d.x.abs() * half.x + d.y.abs() * half.y);
+      if (beyond > JoinedArrowLayout.reach) continue;
+      final n = Point2(d.y, -d.x);
+      final shift =
+          pageToModel(n * -(middle - end).dot(n)) -
+          pageToModel(const Point2(0, 0));
+      if (shift.length < nearest) {
+        nearest = shift.length;
+        best = shift;
+      }
+    }
+  }
+  return best;
+}

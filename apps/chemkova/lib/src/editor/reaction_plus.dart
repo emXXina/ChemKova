@@ -270,3 +270,136 @@ Point2? joinedPlusShift(
   }
   return best;
 }
+
+/// Whether [ref] is among the items moved: a structure moved whole, of
+/// [movingAtoms], or a text of [movingTexts].
+bool _isMoving(
+  Molecule molecule,
+  PlusNeighbour ref,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+) => switch (ref) {
+  PlusNeighbour(textId: final textId?) => movingTexts.contains(textId),
+  _ => structureOf(molecule, ref.atomId!).every(movingAtoms.contains),
+};
+
+/// Whether [a] and [b] are the same item: the same text, or atoms of the
+/// same structure.
+bool _sameItem(Molecule molecule, PlusNeighbour? a, PlusNeighbour? b) {
+  if (a == null || b == null) return false;
+  if (a.atomId == null || b.atomId == null) return a == b;
+  return molecule.atoms.containsKey(a.atomId) &&
+      structureOf(molecule, a.atomId!).contains(b.atomId);
+}
+
+/// [document] with reaction pluses other than [movedTexts] that stand
+/// beside nothing on a side joining a structure among [movedAtoms], moved
+/// whole, or a text among [movedTexts] that [plusNeighboursAt] finds
+/// there, so an item dragged up to a plus joins it as a plus dragged up to
+/// an item does. Fragments of the legend [skippedAtoms] join none.
+Document withPlusesJoiningMoved(
+  Document document,
+  Set<int> movedAtoms,
+  Set<int> movedTexts,
+  SpanWidth widthOf, {
+  Set<int> skippedAtoms = const {},
+}) {
+  if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
+  final molecule = document.molecule;
+  bool joins(PlusNeighbour? found, PlusNeighbour? other) =>
+      found != null &&
+      _isMoving(molecule, found, movedAtoms, movedTexts) &&
+      !_sameItem(molecule, found, other);
+  var result = document;
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (movedTexts.contains(id) || !isReactionPlus(text)) continue;
+    if (text.plusAfter != null && text.plusBefore != null) continue;
+    final (left, right) = plusNeighboursAt(
+      document,
+      id,
+      widthOf,
+      skippedAtoms: skippedAtoms,
+    );
+    var after = text.plusAfter;
+    var before = text.plusBefore;
+    if (after == null && joins(left, before)) after = left;
+    if (before == null && joins(right, after)) before = right;
+    if (after == text.plusAfter && before == text.plusBefore) continue;
+    result = result.replaceText(id, text.joiningPlus(after, before));
+  }
+  return result;
+}
+
+/// How far to shift the items moving, once [placed], in molfile
+/// coordinates, so that a structure among [movingAtoms], moved whole, or a
+/// free text among [movingTexts] that comes beside a plus on a side where
+/// it stands beside nothing, no further than [ReactionPlusLayout.reach]
+/// from it, goes level with it, its middle at the plus's height, as it
+/// then joins it. The nearest such shift within [distance], or null.
+/// Fragments of the legend [skippedAtoms] don't snap, as they join none.
+Point2? freePlusSideShift(
+  Document document,
+  Point2 Function(Point2) placed,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+  double distance,
+  SpanWidth widthOf, {
+  Set<int> skippedAtoms = const {},
+}) {
+  final pluses = [
+    for (final MapEntry(key: id, value: text) in document.texts.entries)
+      if (!movingTexts.contains(id) &&
+          isReactionPlus(text) &&
+          (text.plusAfter == null || text.plusBefore == null))
+        text,
+  ];
+  if (pluses.isEmpty) return null;
+  final molecule = document.molecule;
+  final moving = <_Neighbour>[];
+  final seen = <int>{...skippedAtoms};
+  for (final atomId in movingAtoms) {
+    if (seen.contains(atomId)) continue;
+    final atoms = structureOf(molecule, atomId);
+    seen.addAll(atoms);
+    if (atoms.every(movingAtoms.contains)) {
+      moving.add(_structure(molecule, atomId));
+    }
+  }
+  for (final id in movingTexts) {
+    if (document.texts[id] case final text? when _canNeighbour(id, text)) {
+      moving.add(_text(id, text, widthOf));
+    }
+  }
+  Point2? best;
+  var nearest = distance;
+  for (final item in moving) {
+    final middle = modelToPage(placed(pageToModel(item.middle)));
+    final offset = middle - item.middle;
+    final left = item.box.topLeft.x + offset.x;
+    final right = item.box.bottomRight.x + offset.x;
+    for (final plus in pluses) {
+      final at = modelToPage(plus.position);
+      final PlusNeighbour? other;
+      if (plus.plusBefore == null &&
+          left - at.x >= 0 &&
+          left - at.x <= ReactionPlusLayout.reach) {
+        other = plus.plusAfter;
+      } else if (plus.plusAfter == null &&
+          at.x - right >= 0 &&
+          at.x - right <= ReactionPlusLayout.reach) {
+        other = plus.plusBefore;
+      } else {
+        continue;
+      }
+      if (_sameItem(molecule, item.ref, other)) continue;
+      final shift =
+          pageToModel(Point2(0, at.y - middle.y)) -
+          pageToModel(const Point2(0, 0));
+      if (shift.length < nearest) {
+        nearest = shift.length;
+        best = shift;
+      }
+    }
+  }
+  return best;
+}

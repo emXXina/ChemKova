@@ -309,6 +309,11 @@ const List<HelpSection> helpSections = [
             'other side; Shift turns it off.',
       ),
       (
+        'Drag a structure or text up beside a plus',
+        'Snaps it level with the plus and joins it, if nothing is on that '
+            'side yet; Shift drops it where it is.',
+      ),
+      (
         'Click, double-click, right-click or hold a plus',
         'Opens its popup, to select or delete it.',
       ),
@@ -378,6 +383,11 @@ const List<HelpSection> helpSections = [
         'Select an arrow between two structures, then turn it more than a '
             'quarter turn or Mirror it',
         'Flips it, so it points from the second back to the first.',
+      ),
+      (
+        'Drag a structure up to an arrow\'s free end',
+        'Snaps it onto the arrow\'s line and joins it there; Shift drops '
+            'it where it is.',
       ),
       ('Shift while dropping an arrow', 'Joins nothing.'),
     ],

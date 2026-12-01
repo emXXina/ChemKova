@@ -149,6 +149,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 - [x] LaTeX commands for Greek letters, such as \alpha or \Delta, become the letters in texts and labels as soon as they're typed
 - [x] Reaction pluses, as in Na → Na⁺ + e⁻ (Natrtium): + over empty canvas or Plus in its popup places one, which joins the structures or texts on either side as an arrow joins structures, staying halfway between them as they move, and snapping a structure or text dragged level with the item on its other side, as arrows do, never becomes a caption or arrow text, and has a popup with Select and the trash can
+- [x] Joining the other way round: a structure dragged up to an arrow's free end snaps onto its line and joins it, and a structure or text dragged beside a plus's free side snaps level with it and joins it, so an arrow or plus can be placed first
 
 ### Monday, 30 November 2026
 

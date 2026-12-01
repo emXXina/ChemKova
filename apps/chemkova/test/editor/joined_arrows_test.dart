@@ -129,6 +129,59 @@ void main() {
     expectPage(tailOf(editor, id), Point2(joinedTail.x, 30));
   });
 
+  group('a structure dragged up to a free arrow head', () {
+    /// Ethane at the top left with an arrow from it, and a second ethane
+    /// from (100, 60), away from the arrow's line.
+    (Editor, int) arrowAndEthaneBelow() {
+      final editor = editorWith(
+        chain(
+          const [Point2(100, 60), Point2(114.4, 60)],
+          onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+        ),
+      );
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+      editor.clearSelection();
+      return (editor, id);
+    }
+
+    /// Drags the second ethane to 10 pt beyond the arrow's head, 4 pt low.
+    void dragAhead(Editor editor, int id) {
+      final left = headOf(editor, id).x + 10;
+      drag(
+        editor,
+        const Point2(107.2, 60),
+        Point2(107.2 + left + 5 - 100, 4),
+      );
+    }
+
+    test('snaps onto its line and joins it', () {
+      final (editor, id) = arrowAndEthaneBelow();
+      expect(editor.document.arrows[id]!.toAtom, isNull);
+
+      dragAhead(editor, id);
+
+      expect(editor.document.arrows[id]!.toAtom, 2);
+      expect(
+        modelToPage(editor.molecule.atoms[2]!.position).y,
+        closeTo(0, 1e-9),
+      );
+      expect(headOf(editor, id).y, closeTo(0, 1e-9));
+    });
+
+    test('with Shift lands where dropped and joins nothing', () {
+      final (editor, id) = arrowAndEthaneBelow();
+      editor.snaps = false;
+
+      dragAhead(editor, id);
+
+      expect(editor.document.arrows[id]!.toAtom, isNull);
+      expect(
+        modelToPage(editor.molecule.atoms[2]!.position).y,
+        closeTo(4, 1e-9),
+      );
+    });
+  });
+
   test('an arrow dragged away is free, and with Shift joins nothing', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));

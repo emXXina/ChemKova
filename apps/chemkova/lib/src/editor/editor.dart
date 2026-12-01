@@ -4073,20 +4073,46 @@ final class Editor {
 
   /// Texts dragged without atoms or arrows attach where they're dropped, as
   /// a single text does, and arrows dragged without atoms join the
-  /// structures where they're dropped, as a single arrow does.
+  /// structures where they're dropped, as a single arrow does. Structures
+  /// and free texts dragged join the arrows and pluses they're dropped
+  /// beside ([_withJoiningMoved]).
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
     final (:move, :turn) = _selectionTransform(gesture);
     final parts = _selectedPartsIn(document);
     final moved = _transformed(document, parts, move, turn);
-    if (parts.atoms.isNotEmpty || gesture.kind == _PressKind.rotationHandle) {
-      return moved;
+    if (gesture.kind == _PressKind.rotationHandle) return moved;
+    final attached = parts.atoms.isNotEmpty
+        ? moved
+        : parts.arrows.isNotEmpty
+        ? _withArrowsJoined(moved, parts.arrows)
+        : withTextsAttachedWhereDropped(
+            moved,
+            parts.texts,
+            spanWidth,
+            attaches: snaps,
+          );
+    return _withJoiningMoved(attached, parts);
+  }
+
+  /// [document] with the free ends of arrows and free sides of pluses that
+  /// aren't among [parts] joining the structures, moved whole, and free
+  /// texts among them that are dropped there, unless snapping is off.
+  Document _withJoiningMoved(Document document, _Parts parts) {
+    if (!snaps || (document.arrows.isEmpty && document.texts.isEmpty)) {
+      return document;
     }
-    if (parts.arrows.isNotEmpty) return _withArrowsJoined(moved, parts.arrows);
-    return withTextsAttachedWhereDropped(
-      moved,
+    final fragments = readLegend(document, spanWidth).fragmentAtomIds;
+    return withPlusesJoiningMoved(
+      withArrowsJoiningMoved(
+        document,
+        parts.atoms,
+        movedArrows: parts.arrows,
+        excluded: fragments,
+      ),
+      parts.atoms,
       parts.texts,
       spanWidth,
-      attaches: snaps,
+      skippedAtoms: fragments,
     );
   }
 
@@ -4199,14 +4225,25 @@ final class Editor {
     final offset = current - gesture.pressedAt;
     var position = text.position + offset;
     if (snaps) {
-      if (joinedPlusShift(
-            document,
-            (point) => point + offset,
-            const {},
-            {id},
-            snapDistance,
-            spanWidth,
-          )
+      Point2 placed(Point2 point) => point + offset;
+      if (_nearest([
+            joinedPlusShift(
+              document,
+              placed,
+              const {},
+              {id},
+              snapDistance,
+              spanWidth,
+            ),
+            freePlusSideShift(
+              document,
+              placed,
+              const {},
+              {id},
+              snapDistance,
+              spanWidth,
+            ),
+          ])
           case final shift?) {
         position = position + shift;
       }
@@ -4224,11 +4261,14 @@ final class Editor {
       position =
           position + pageToModel(shift) - pageToModel(const Point2(0, 0));
     }
-    return withTextsAttachedWhereDropped(
-      document.replaceText(id, text.movedTo(position)),
-      [id],
-      spanWidth,
-      attaches: snaps,
+    return _withJoiningMoved(
+      withTextsAttachedWhereDropped(
+        document.replaceText(id, text.movedTo(position)),
+        [id],
+        spanWidth,
+        attaches: snaps,
+      ),
+      (atoms: const {}, texts: {id}, arrows: const {}),
     );
   }
 
@@ -4287,19 +4327,49 @@ final class Editor {
 
   /// How far to shift the selection, once [placed], in molfile
   /// coordinates, so a structure or text lines up with what an arrow or
-  /// plus joins it to, whichever is nearer, or null.
+  /// plus joins it to, or with an arrow or plus it comes beside and would
+  /// join, whichever is nearest, or null.
   Point2? _joinedShift(Point2 Function(Point2) placed, Set<int> atoms) {
-    final byArrow = joinedArrowShift(_document, placed, atoms, snapDistance);
-    final byPlus = joinedPlusShift(
-      _document,
-      placed,
-      atoms,
-      selectedTextIds,
-      snapDistance,
-      spanWidth,
-    );
-    if (byArrow == null || byPlus == null) return byArrow ?? byPlus;
-    return byPlus.length < byArrow.length ? byPlus : byArrow;
+    final texts = selectedTextIds;
+    final fragments = _document.arrows.isEmpty && _document.texts.isEmpty
+        ? const <int>{}
+        : readLegend(_document, spanWidth).fragmentAtomIds;
+    return _nearest([
+      joinedArrowShift(_document, placed, atoms, snapDistance),
+      joinedPlusShift(
+        _document,
+        placed,
+        atoms,
+        texts,
+        snapDistance,
+        spanWidth,
+      ),
+      freeArrowEndShift(
+        _document,
+        placed,
+        atoms,
+        snapDistance,
+        movedArrows: selectedArrowIds,
+        excluded: fragments,
+      ),
+      freePlusSideShift(
+        _document,
+        placed,
+        atoms,
+        texts,
+        snapDistance,
+        spanWidth,
+        skippedAtoms: fragments,
+      ),
+    ]);
+  }
+
+  static Point2? _nearest(List<Point2?> shifts) {
+    Point2? best;
+    for (final shift in shifts.nonNulls) {
+      if (best == null || shift.length < best.length) best = shift;
+    }
+    return best;
   }
 
   /// How far to shift the selection, once [placed], in molfile

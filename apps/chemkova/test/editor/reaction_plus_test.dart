@@ -178,6 +178,64 @@ void main() {
     );
   });
 
+  test('a structure dragged up to a plus snaps level and joins it', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(80, 60), Point2(94.4, 60)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    )..placePlus(const Point2(30, 3));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusBefore, isNull);
+
+    editor
+      ..press(const Point2(87.2, 60))
+      ..move(const Point2(67.2, 4))
+      ..release(const Point2(67.2, 4));
+
+    expect(editor.document.texts[id]!.plusAfter, const PlusNeighbour.atom(0));
+    expect(editor.document.texts[id]!.plusBefore, const PlusNeighbour.atom(2));
+    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
+    expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 55) / 2, 0));
+  });
+
+  test('a text dragged up to a plus snaps level and joins it', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final textId = editor.setText(null, const Point2(60, 50), const [
+      TextRun('CH'),
+      TextRun('4', script: TextScript.subscript),
+    ])!;
+    editor.placePlus(const Point2(30, 3));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusBefore, isNull);
+
+    editor
+      ..press(const Point2(60, 50))
+      ..move(const Point2(60, 4))
+      ..release(const Point2(60, 4));
+
+    expect(editor.document.texts[id]!.plusBefore, PlusNeighbour.text(textId));
+    expectPage(editor.pageAnchorOf(textId), const Point2(60, 0));
+  });
+
+  test('with Shift, a structure dragged up to a plus joins nothing', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(80, 60), Point2(94.4, 60)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    )..placePlus(const Point2(30, 3));
+    editor.snaps = false;
+
+    editor
+      ..press(const Point2(87.2, 60))
+      ..move(const Point2(67.2, 4))
+      ..release(const Point2(67.2, 4));
+
+    expect(editor.document.texts[plusIn(editor)]!.plusBefore, isNull);
+    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(4, 1e-9));
+  });
+
   test('a plus away from things, or placed with Shift, stays free', () {
     final editor = editorWith(twoEthanes)..placePlus(const Point2(7, 30));
     final id = plusIn(editor);
