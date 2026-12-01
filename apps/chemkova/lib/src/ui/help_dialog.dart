@@ -179,6 +179,12 @@ const List<HelpSection> helpSections = [
       ),
       ('Shift+drag', 'Adds what\'s inside the rectangle to the selection.'),
       ('Ctrl+A', 'Selects everything.'),
+      (
+        'Dashed rectangle first in the popup of an atom, bond, ring, text, '
+            'arrow or bracket',
+        'Selects it, for the selection\'s popup; for brackets, what they '
+            'enclose.',
+      ),
       ('Click anywhere, or Esc', 'Clears the selection.'),
     ],
   ),

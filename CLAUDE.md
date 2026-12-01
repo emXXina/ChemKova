@@ -26,6 +26,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
   - the selection's rotation handle, and the Mirror button in its popup, ⟵|⟶, a mirror with an arrow out to either side, with Mirror as its tooltip,
+  - the Select button first in the popups of atoms, bonds, rings, texts, arrows and brackets, a dashed rectangle with a pointer, as image editors show selecting, with Select in its tooltip,
   - the ⌄ button that scrolls a list down,
   - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow, ring and bracket popups' pictures, the text popup's styles shown as what they make (a bold B, X₂, X², CO₂ for Format as Formula), the atom popup's charges (the atom's element with a raised + or −), and the selection popup's align and distribute pictures (bars lined up against an edge or the middle, and a block between two lines with arrows showing equal gaps), with tooltips naming them and their shortcuts,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.

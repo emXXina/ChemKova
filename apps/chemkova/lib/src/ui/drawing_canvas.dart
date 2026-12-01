@@ -926,6 +926,46 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _ringOpeningClick = null;
   });
 
+  /// Closes the popup and selects what it acted on, so the selection's
+  /// popup opens on it.
+  void _selectItems({
+    Set<int> atoms = const {},
+    Set<int> texts = const {},
+    Set<int> arrows = const {},
+  }) {
+    _stopEditing();
+    _editor.select(atoms: atoms, texts: texts, arrows: arrows);
+    widget.onChanged();
+  }
+
+  /// Applies the label typed so far first, as clicking away would.
+  void _selectAtom(int atomId) {
+    _applyLabel();
+    _selectItems(atoms: {atomId});
+  }
+
+  /// Keeps what was typed first, so a new text is added and selected.
+  void _selectText() {
+    final anchor = _textAnchor;
+    if (anchor == null) return;
+    _textController.finishWord();
+    final textId = _editor.setText(
+      _editedTextId,
+      anchor,
+      _textController.styled.toRuns(),
+    );
+    _selectItems(texts: {?textId});
+  }
+
+  /// First in each popup, set apart by a thin line. A dashed rectangle
+  /// with a pointer, the sign for selecting from image editors, is an
+  /// exception to text labels like the trash can.
+  Widget _selectAction(VoidCallback onPressed) => _pictureAction(
+    const CustomPaint(size: Size.square(20), painter: _SelectIconPainter()),
+    'Select, for the selection\'s popup: Copy, Mirror, Align and more',
+    onPressed,
+  );
+
   void _deleteAtom(int atomId) {
     _editor.deleteAtom(atomId);
     _stopEditing();
@@ -1580,6 +1620,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _toScreen(Point2(anchor.x, bottomRight.y)),
       _popupGap(HighlightLayout.padding),
       [
+        TapRegion(groupId: _labelTapGroup, child: _selectAction(_selectText)),
+        TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         styleAction(
           const TextStylePicture('B', bold: true),
           'Bold (Ctrl+B)',
@@ -1639,6 +1681,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _toScreen(Point2((topLeft.x + bottomRight.x) / 2, bottomRight.y)),
       _popupGap(HighlightLayout.padding),
       [
+        _selectAction(() => _selectItems(texts: {textId})),
+        _actionDivider,
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 10),
           child: Text(
@@ -1788,6 +1832,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _toScreen(position),
       _popupGap(_labelFieldReach),
       [
+        inField(_selectAction(() => _selectAtom(atomId))),
+        inField(_actionDivider),
         // An attachment point is no atom, so it has no charge.
         if (!isAttachmentPoint(atom)) ...[
           for (final (change, sign) in [(1, '+'), (-1, '−')])
@@ -2008,6 +2054,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _toScreen(_editor.pageBelowBond(bondId)),
       _popupGap(HighlightLayout.bandWidth / 2),
       [
+        _selectAction(() => _selectItems(atoms: {bond.begin, bond.end})),
+        _actionDivider,
         orderAction(BondOrder.single, 'Single bond'),
         orderAction(
           BondOrder.double,
@@ -2101,6 +2149,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ),
       _popupGap(ArrowHandleOp.radius),
       [
+        _selectAction(() => _selectItems(arrows: {arrowId})),
+        _actionDivider,
         for (final option in ArrowKind.values)
           _pictureAction(
             ArrowPicture(
@@ -2135,6 +2185,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ),
       _popupGap(BracketLayout.bandWidth / 2),
       [
+        // Brackets follow what they enclose, which is what gets selected.
+        _selectAction(() {
+          final items = bracketItems(_editor.document, bracketId);
+          _selectItems(
+            atoms: items.atoms,
+            texts: items.texts,
+            arrows: items.arrows,
+          );
+        }),
+        _actionDivider,
         for (final option in BracketKind.values)
           _pictureAction(
             BracketPicture(option),
@@ -2188,6 +2248,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _toScreen(Point2(centre.x, bottom.y)),
       _popupGap(HighlightLayout.bandWidth / 2),
       [
+        _selectAction(() => _selectItems(atoms: {...ring})),
+        _actionDivider,
         _pictureAction(
           picture(),
           'Saturate',
@@ -2721,6 +2783,53 @@ class _MirrorIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MirrorIconPainter oldDelegate) => false;
+}
+
+/// A dashed rectangle with a pointer arrow at its lower right corner.
+class _SelectIconPainter extends CustomPainter {
+  const _SelectIconPainter();
+
+  static final _line = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.5;
+  static final _fill = Paint()..color = Colors.white;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final box = Rect.fromLTWH(s * 0.08, s * 0.08, s * 0.64, s * 0.64);
+    final dash = s * 0.12;
+    for (final (from, to) in [
+      (box.topLeft, box.topRight),
+      (box.topRight, box.bottomRight),
+      (box.bottomRight, box.bottomLeft),
+      (box.bottomLeft, box.topLeft),
+    ]) {
+      final length = (to - from).distance;
+      final step = (to - from) / length;
+      for (var at = 0.0; at < length; at += 2 * dash) {
+        canvas.drawLine(
+          from + step * at,
+          from + step * math.min(at + dash, length),
+          _line,
+        );
+      }
+    }
+    final tip = Offset(s * 0.5, s * 0.5);
+    final pointer = Path()..addPolygon([
+      tip,
+      tip + Offset(0, s * 0.46),
+      tip + Offset(s * 0.13, s * 0.34),
+      tip + Offset(s * 0.34, s * 0.34),
+    ], true);
+    canvas
+      ..drawPath(pointer, _fill)
+      ..drawPath(pointer, _line);
+  }
+
+  @override
+  bool shouldRepaint(_SelectIconPainter oldDelegate) => false;
 }
 
 /// What a picture in the selection popup's second row shows.

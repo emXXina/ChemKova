@@ -1882,6 +1882,17 @@ void main() {
       expect(editor.molecule.atoms, hasLength(2));
     });
 
+    test('Select in a popup selects just that item, as a full selection', () {
+      final editor = ethaneAndMethane();
+      final bond = editor.molecule.bonds.values.single;
+
+      editor.select(atoms: {bond.begin, bond.end, 99});
+
+      expect(editor.selectedAtomIds, {bond.begin, bond.end});
+      expect(editor.drawing.whereType<SelectedBondOp>(), hasLength(1));
+      expect(editor.drawing.whereType<RotationHandleOp>(), hasLength(1));
+    });
+
     test('shows the rectangle and what it would select while dragging', () {
       final editor = ethaneAndMethane();
 

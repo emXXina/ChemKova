@@ -3564,6 +3564,17 @@ final class Editor {
     return hasSelection;
   }
 
+  /// Selects just these, as Select in an atom's, bond's, ring's, arrow's or
+  /// text's popup does, leaving out any that are gone.
+  void select({
+    Set<int> atoms = const {},
+    Set<int> texts = const {},
+    Set<int> arrows = const {},
+  }) {
+    _select((atoms: {...atoms}, texts: {...texts}, arrows: {...arrows}));
+    _clearHoverIds();
+  }
+
   /// Returns whether anything was selected.
   bool clearSelection() {
     final hadSelection = hasSelection;
