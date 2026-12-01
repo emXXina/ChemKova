@@ -168,19 +168,38 @@ List<DrawOp> _withSigns(
       segment.add(span);
       continue;
     }
+    final signY = line.anchor.y - _textSignAbove(circled: circled);
+    final parts = [
+      for (final part in signParts(span.text))
+        if (_beforeCount.firstMatch(part) case final match?) ...[
+          if (match[1]!.isNotEmpty) match[1]!,
+          match[2]!,
+        ] else
+          part,
+    ];
     var before = '';
-    for (final part in signParts(span.text)) {
+    for (final (j, part) in parts.indexed) {
       final left =
           lefts[i] + (before.isEmpty ? 0 : widthOf(span.withText(before)));
       final afterCount = signAfterCount(before);
       before += part;
       if (!textSigns.contains(part)) {
+        final count =
+            j + 1 < parts.length &&
+            textSigns.contains(parts[j + 1]) &&
+            _endsInCount.hasMatch(part);
+        if (count) {
+          flush();
+          // Centred on the sign, as an atom's count is.
+          final digits = LabelSpan(part, superscript: true, bold: span.bold);
+          ops.add(LabelOp(Point2(left + widthOf(digits) / 2, signY), [digits]));
+          continue;
+        }
         if (segment.isEmpty) segmentLeft = left;
         segment.add(span.withText(part));
         continue;
       }
       flush();
-      final sign = span.withText(part);
       ops.addAll(
         signOps(
           Point2(
@@ -191,8 +210,7 @@ List<DrawOp> _withSigns(
                           ? ChargeLayout.circleRadius
                           : ChargeLayout.signHalfSize)
                 : left + ChargeLayout.textSignWidth / 2,
-            spanBaseline(line, sign) -
-                spanFontSize(sign) * LabelLayout.capHeight / 2,
+            signY,
           ),
           positive: part == '+',
           circled: circled,
@@ -203,6 +221,18 @@ List<DrawOp> _withSigns(
   flush();
   return ops;
 }
+
+/// Splits a part ending in a count, such as the 2 of Cu²⁺, from what comes
+/// before it.
+final _beforeCount = RegExp(r'^(.*?)([0-9]+)$');
+
+/// How far a text's charge sits above its line's anchor: as high as an
+/// atom's charge above its label, so they look the same.
+double _textSignAbove({required bool circled}) =>
+    AcsStyle.fontSize * LabelLayout.capHeight / 2 +
+    ChargeLayout.aboveCaps(
+      circled ? ChargeLayout.circleRadius : ChargeLayout.signHalfSize,
+    );
 
 LabelOp _lineLabel(
   TextOp text,
@@ -237,9 +267,26 @@ LabelOp _lineLabel(
   final drop = last.any((span) => span.subscript)
       ? AcsStyle.fontSize * LabelLayout.subscriptDrop
       : 0.0;
+  final first = text.lines.isEmpty ? const <LabelSpan>[] : text.lines.first;
+  final charged = first.any(
+    (span) => span.raised && span.text.contains(_anySign),
+  );
+  final circled = text.circledCharges;
+  final above = charged
+      ? _textSignAbove(circled: circled) +
+            math.max(
+              circled ? ChargeLayout.circleRadius : ChargeLayout.signHalfSize,
+              spanFontSize(const LabelSpan('', superscript: true)) *
+                  LabelLayout.capHeight /
+                  2,
+            )
+      : 0.0;
   final lineCount = math.max(1, text.lines.length);
   return (
-    Point2(text.anchor.x - width / 2, text.anchor.y - AcsStyle.fontSize / 2),
+    Point2(
+      text.anchor.x - width / 2,
+      text.anchor.y - math.max(AcsStyle.fontSize / 2, above),
+    ),
     Point2(
       text.anchor.x + width / 2,
       text.anchor.y +

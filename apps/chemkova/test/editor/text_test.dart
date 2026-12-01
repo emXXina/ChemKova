@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
@@ -128,13 +130,15 @@ void main() {
           for (final label in labels)
             [for (final span in label.spans) span.text],
         ], [
-          ['+ Cu', '2'],
+          ['+ Cu'],
+          ['2'],
         ]);
         // 24 + 4.2 points wide, and the sign's room after a count, centred
         // on 100.
         const left =
             100 - (24 + 4.2 + ChargeLayout.textSignAfterCountWidth) / 2;
-        expect(labels.single.anchor.x, closeTo(left + 12, 1e-9));
+        expect(labels.first.anchor.x, closeTo(left + 12, 1e-9));
+        expect(labels.last.anchor.x, closeTo(left + 24 + 2.1, 1e-9));
         final lines = ops.whereType<LineOp>().toList();
         expect(lines, hasLength(2));
         final half = circled
@@ -149,7 +153,19 @@ void main() {
           centre.x,
           closeTo(left + 24 + 4.2 + ChargeLayout.countGap + extent, 1e-9),
         );
-        expect(centre.y, lessThan(page.y));
+        // As high as an atom's charge at its label's upper right corner,
+        // with the count centred on the sign.
+        expect(
+          centre.y,
+          closeTo(
+            page.y -
+                AcsStyle.fontSize * LabelLayout.capHeight / 2 -
+                ChargeLayout.aboveCaps(extent),
+            1e-9,
+          ),
+        );
+        expect(labels.last.anchor.y, closeTo(centre.y, 1e-9));
+        expect(labels.last.spans.single.superscript, isTrue);
         expect(
           ops.whereType<CircleOp>().map((circle) => circle.radius),
           circled ? [ChargeLayout.circleRadius] : isEmpty,
@@ -160,6 +176,11 @@ void main() {
         bottomRight.x - topLeft.x,
         closeTo(24 + 4.2 + ChargeLayout.textSignAfterCountWidth, 1e-9),
       );
+      final signTop = textOps(renderText(0, text), widthOf)
+          .whereType<LineOp>()
+          .map((line) => math.min(line.from.y, line.to.y))
+          .reduce(math.min);
+      expect(topLeft.y, lessThanOrEqualTo(signTop));
     });
 
     test('a superscript sign after a letter keeps a label\'s gap', () {

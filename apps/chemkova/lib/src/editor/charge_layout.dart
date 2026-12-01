@@ -39,6 +39,11 @@ abstract final class ChargeLayout {
   static const textSignAfterCountWidth =
       countGap + 2 * circleRadius + labelGap;
 
+  /// How far the centre of a sign [extent] in from its edge sits above a
+  /// label's capitals when the sign sits at their upper right corner, as an
+  /// atom's charge does, [labelGap] from the corner.
+  static double aboveCaps(double extent) => (extent + labelGap) * math.sqrt1_2;
+
   /// Between a charge and an atom drawn without a label, where only bonds
   /// meet. Puts a lone sign [unlabelledRadius] from the atom, wherever it's
   /// turned.
