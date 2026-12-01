@@ -20,16 +20,18 @@ abstract final class ChargeLayout {
   static const circledSignHalfSize = 1.6;
   static const circleRadius = 3.0;
 
-  /// A circled superscript sign in a text, as in H⁺, fits the character it
-  /// stands for, so it doesn't crowd the letters.
-  static const textCircleRadius = 2.1;
-  static const textCircledSignHalfSize = 1.1;
-
   /// Between the count and the sign, as in 2+.
   static const countGap = 0.4;
 
   /// Between a charge and its atom's label.
   static const labelGap = 1.0;
+
+  /// The room a superscript sign in a text, as in Cu²⁺, takes instead of its
+  /// character, drawn as an atom's charge is: a circled sign with
+  /// [labelGap] either side, as an atom's charge keeps from its label,
+  /// circled or not, so the setting doesn't move texts and what's laid out
+  /// around them.
+  static const textSignWidth = 2 * (circleRadius + labelGap);
 
   /// Between a charge and an atom drawn without a label, where only bonds
   /// meet. Puts a lone sign [unlabelledRadius] from the atom, wherever it's
@@ -130,27 +132,19 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
 }
 
 /// A + or − centred on [centre], drawn with lines, in a circle if
-/// [circled]. [inText] draws a circled sign smaller, to fit a text's
-/// superscript.
+/// [circled].
 List<DrawOp> signOps(
   Point2 centre, {
   required bool positive,
   bool circled = false,
-  bool inText = false,
 }) {
-  final half = !circled
-      ? ChargeLayout.signHalfSize
-      : inText
-      ? ChargeLayout.textCircledSignHalfSize
-      : ChargeLayout.circledSignHalfSize;
+  final half = circled
+      ? ChargeLayout.circledSignHalfSize
+      : ChargeLayout.signHalfSize;
   return [
     LineOp(centre - Point2(half, 0), centre + Point2(half, 0)),
     if (positive) LineOp(centre - Point2(0, half), centre + Point2(0, half)),
-    if (circled)
-      CircleOp(
-        centre,
-        inText ? ChargeLayout.textCircleRadius : ChargeLayout.circleRadius,
-      ),
+    if (circled) CircleOp(centre, ChargeLayout.circleRadius),
   ];
 }
 

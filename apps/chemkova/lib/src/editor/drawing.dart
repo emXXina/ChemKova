@@ -87,26 +87,49 @@ abstract final class TextLayout {
 /// screen draws it with [widthOf].
 List<LabelOp> textLines(TextOp text, SpanWidth widthOf) => [
   for (final (i, line) in text.lines.indexed)
-    if (line.isNotEmpty) _lineLabel(text, i, line, widthOf),
+    if (line.isNotEmpty) _lineLabel(text, i, line, withSignRoom(widthOf)),
 ];
 
-/// What [text] draws: [textLines], with superscript signs drawn as lines in
-/// circles where it has [TextOp.circledCharges]. A circled sign takes the
-/// place of its character, as wide as the text field has it, so the caret
-/// stays on the drawn text.
-List<DrawOp> textOps(TextOp text, SpanWidth widthOf) => [
-  for (final line in textLines(text, widthOf))
-    if (text.circledCharges)
-      ..._withCircledSigns(line, widthOf)
-    else
-      line,
-];
+/// The signs a text's superscript draws as charges, as in H⁺ or Cu²⁺.
+const textSigns = {'+', '-', '−'};
 
-final _sign = RegExp(r'[+\-−]');
+final _anySign = RegExp(r'[+\-−]');
 final _signOrRest = RegExp(r'[+\-−]|[^+\-−]+');
 
-List<DrawOp> _withCircledSigns(LabelOp line, SpanWidth widthOf) {
-  if (!line.spans.any((span) => span.raised && span.text.contains(_sign))) {
+/// [text] split into single signs and what lies between them.
+Iterable<String> signParts(String text) =>
+    _signOrRest.allMatches(text).map((match) => match[0]!);
+
+/// Measures text spans as [textOps] draws them: each superscript sign takes
+/// [ChargeLayout.textSignWidth] instead of its character's width. The text
+/// field gives the sign the same room, so the caret stays on the drawn text.
+SpanWidth withSignRoom(SpanWidth widthOf) => (span) {
+  if (!span.raised || !span.text.contains(_anySign)) return widthOf(span);
+  var width = 0.0;
+  for (final part in signParts(span.text)) {
+    width += textSigns.contains(part)
+        ? ChargeLayout.textSignWidth
+        : widthOf(span.withText(part));
+  }
+  return width;
+};
+
+/// What [text] draws: [textLines], with superscript signs drawn as atoms'
+/// charges are, the same size and in circles where it has
+/// [TextOp.circledCharges], so a charge looks the same in a text as on an
+/// atom. Signs on the line, such as the + of + H⁺, are plus signs and stay
+/// characters.
+List<DrawOp> textOps(TextOp text, SpanWidth widthOf) => [
+  for (final line in textLines(text, widthOf))
+    ..._withSigns(line, withSignRoom(widthOf), circled: text.circledCharges),
+];
+
+List<DrawOp> _withSigns(
+  LabelOp line,
+  SpanWidth widthOf, {
+  required bool circled,
+}) {
+  if (!line.spans.any((span) => span.raised && span.text.contains(_anySign))) {
     return [line];
   }
   final ops = <DrawOp>[];
@@ -132,12 +155,11 @@ List<DrawOp> _withCircledSigns(LabelOp line, SpanWidth widthOf) {
       continue;
     }
     var before = '';
-    for (final match in _signOrRest.allMatches(span.text)) {
-      final part = match[0]!;
+    for (final part in signParts(span.text)) {
       final left =
           lefts[i] + (before.isEmpty ? 0 : widthOf(span.withText(before)));
       before += part;
-      if (!_sign.hasMatch(part)) {
+      if (!textSigns.contains(part)) {
         if (segment.isEmpty) segmentLeft = left;
         segment.add(span.withText(part));
         continue;
@@ -147,13 +169,12 @@ List<DrawOp> _withCircledSigns(LabelOp line, SpanWidth widthOf) {
       ops.addAll(
         signOps(
           Point2(
-            left + widthOf(sign) / 2,
+            left + ChargeLayout.textSignWidth / 2,
             spanBaseline(line, sign) -
                 spanFontSize(sign) * LabelLayout.capHeight / 2,
           ),
           positive: part == '+',
-          circled: true,
-          inText: true,
+          circled: circled,
         ),
       );
     }
@@ -184,7 +205,8 @@ LabelOp _lineLabel(
 /// frame, and lower where the last line has subscripts. A text without
 /// letters, such as a new one, is a narrow box around its anchor, so it can
 /// still be shown and clicked.
-(Point2, Point2) textBounds(TextOp text, SpanWidth widthOf) {
+(Point2, Point2) textBounds(TextOp text, SpanWidth glyphWidth) {
+  final widthOf = withSignRoom(glyphWidth);
   var width = 0.0;
   for (final line in text.lines) {
     width = math.max(width, line.fold(0.0, (sum, span) => sum + widthOf(span)));

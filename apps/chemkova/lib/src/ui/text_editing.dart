@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import 'package:chemkova_core/chemkova_core.dart' show TextScript;
+import 'package:chemkova_core/chemkova_core.dart' show TextRun, TextScript;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/acs_style.dart';
+import '../editor/charge_layout.dart';
 import '../editor/drawing.dart';
 import '../editor/text_format.dart';
 
@@ -173,22 +175,61 @@ class StyledTextController extends TextEditingController {
     required bool withComposing,
   }) {
     final fontSize = style?.fontSize ?? 14;
+    TextStyle styleOf(TextRun run, {double? letterSpacing}) => TextStyle(
+      fontWeight: run.bold ? FontWeight.bold : FontWeight.normal,
+      fontSize: run.script == TextScript.normal
+          ? fontSize
+          : fontSize * LabelLayout.subscriptScale,
+      letterSpacing: letterSpacing,
+    );
     return TextSpan(
       style: style,
       children: [
         for (final run in styled.toRuns())
-          TextSpan(
-            text: run.text,
-            style: TextStyle(
-              fontWeight: run.bold ? FontWeight.bold : FontWeight.normal,
-              fontSize: run.script == TextScript.normal
-                  ? fontSize
-                  : fontSize * LabelLayout.subscriptScale,
-            ),
-          ),
+          if (run.script == TextScript.superscript)
+            for (final part in signParts(run.text))
+              TextSpan(
+                text: part,
+                style: styleOf(
+                  run,
+                  letterSpacing: textSigns.contains(part)
+                      ? _signSpacing(part, styleOf(run), style)
+                      : null,
+                ),
+              )
+          else
+            TextSpan(text: run.text, style: styleOf(run)),
       ],
     );
   }
+
+  /// Widens a superscript sign to the room the painter draws it in, as an
+  /// atom's charge (`withSignRoom`), so the caret stays on the drawn text.
+  /// The sign is measured at the field's own size, as glyphs don't grow
+  /// exactly with the font size on Windows, and the field is a few pixels
+  /// off when it's measured in points and scaled.
+  static double _signSpacing(String sign, TextStyle run, TextStyle? field) {
+    final style = (field ?? const TextStyle()).merge(run);
+    final fontSize = style.fontSize!;
+    final key = (sign, fontSize, style.fontWeight, style.fontFamily);
+    final room =
+        ChargeLayout.textSignWidth *
+        fontSize /
+        (AcsStyle.fontSize * LabelLayout.subscriptScale);
+    if (_signWidths[key] case final width?) return room - width;
+    if (_signWidths.length >= 256) _signWidths.clear();
+    final painter = TextPainter(
+      text: TextSpan(text: sign, style: style.copyWith(letterSpacing: 0)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final width = painter
+        .getOffsetForCaret(TextPosition(offset: sign.length), Rect.zero)
+        .dx;
+    painter.dispose();
+    return room - (_signWidths[key] = width);
+  }
+
+  static final _signWidths = <(String, double, FontWeight?, String?), double>{};
 
   /// Ctrl+B for bold, and Ctrl+# and Ctrl++ for subscript and superscript,
   /// as in the German Word on Windows. Returns whether [event] was one of

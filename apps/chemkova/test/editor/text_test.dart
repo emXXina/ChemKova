@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -111,28 +112,49 @@ void main() {
       expect(layout.ops.single, isA<LabelOp>());
     });
 
-    test('circled charges draw superscript signs in circles', () {
+    test('superscript signs are drawn like atom charges, circled or not', () {
       final text = TextItem(const [
         TextRun('+ Cu'),
         TextRun('2+', script: TextScript.superscript),
       ], position: pageToModel(page));
 
-      expect(textOps(renderText(0, text), widthOf).single, isA<LabelOp>());
-
-      final ops = textOps(renderText(0, text, circledCharges: true), widthOf);
-      final labels = ops.whereType<LabelOp>().toList();
-      expect([
-        for (final label in labels) [for (final span in label.spans) span.text],
-      ], [
-        ['+ Cu', '2'],
-      ]);
-      // 24 + 8.4 points wide, so the line starts at 83.8, and the raised 2
-      // and + are 4.2 each.
-      expect(labels.single.anchor.x, closeTo(83.8 + 12, 1e-9));
-      final circle = ops.whereType<CircleOp>().single;
-      expect(circle.centre.x, closeTo(83.8 + 24 + 4.2 + 2.1, 1e-9));
-      expect(circle.centre.y, lessThan(page.y));
-      expect(ops.whereType<LineOp>(), hasLength(2));
+      for (final circled in [false, true]) {
+        final ops = textOps(
+          renderText(0, text, circledCharges: circled),
+          widthOf,
+        );
+        final labels = ops.whereType<LabelOp>().toList();
+        expect([
+          for (final label in labels)
+            [for (final span in label.spans) span.text],
+        ], [
+          ['+ Cu', '2'],
+        ]);
+        // 24 + 4.2 points wide, and the sign's room, centred on 100.
+        const left = 100 - (24 + 4.2 + ChargeLayout.textSignWidth) / 2;
+        expect(labels.single.anchor.x, closeTo(left + 12, 1e-9));
+        final lines = ops.whereType<LineOp>().toList();
+        expect(lines, hasLength(2));
+        final half = circled
+            ? ChargeLayout.circledSignHalfSize
+            : ChargeLayout.signHalfSize;
+        expect(lines.first.to.x - lines.first.from.x, closeTo(2 * half, 1e-9));
+        final centre = (lines.first.from + lines.first.to) * 0.5;
+        expect(
+          centre.x,
+          closeTo(left + 24 + 4.2 + ChargeLayout.textSignWidth / 2, 1e-9),
+        );
+        expect(centre.y, lessThan(page.y));
+        expect(
+          ops.whereType<CircleOp>().map((circle) => circle.radius),
+          circled ? [ChargeLayout.circleRadius] : isEmpty,
+        );
+      }
+      final (topLeft, bottomRight) = textBounds(renderText(0, text), widthOf);
+      expect(
+        bottomRight.x - topLeft.x,
+        closeTo(24 + 4.2 + ChargeLayout.textSignWidth, 1e-9),
+      );
     });
   });
 

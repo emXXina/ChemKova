@@ -257,7 +257,7 @@ R groups, X and Ar stand for a part of the structure left open (`Placeholder` in
 - A charge right under the pointer wins over its atom, but the extra room around it, which makes the small sign easy to grab, counts only away from atoms.
 - Signs are drawn as lines, not glyphs, so every export draws them alike. ACS settings don't size them, so they follow ChemDraw's look.
 - Settings → Circled Charges (a setting, `circledCharges`) draws them in circles (`CircleOp`), as many German textbooks do. ACS style writes them plain, so it's off by default.
-- It circles the superscript signs of texts too, as in H⁺, NAD⁺ or Cu²⁺ on an arrow (see "Texts in the drawing").
+- The superscript signs of texts, as in H⁺, NAD⁺ or Cu²⁺ on an arrow, are drawn as atoms' charges are, the same size and circled with them (see "Texts in the drawing").
 
 ## Warnings
 
@@ -494,7 +494,7 @@ The field works like the label field:
 - Texts are part of the selection (`Editor.selectedTextIds`): moved, nudged, copied, cut, pasted and deleted with the atoms.
 - Atoms win over texts under the pointer, and texts win over bonds.
 - The screen and exports turn each line into a `LabelOp` (`textOps` in `drawing.dart`), so SVG, PDF (Helvetica-Bold for bold), EMF and PNG draw them as the screen does. Molfiles and SMILES leave them out.
-- With Settings → Circled Charges, a superscript +, - or − is drawn as an atom's circled charge is, with lines in a circle (`signOps` in `charge_layout.dart`), splitting its line into labels around it. It's centred where the character was and keeps its width, as the text field has it, so the caret stays on the drawn text. The circle is smaller than an atom's (`ChargeLayout.textCircleRadius`), about as wide as the superscript character, as the atom's size crowded the letters before it. Signs on the line, such as the + of + H⁺, are plus signs, not charges, and stay as they are.
+- A superscript +, - or −, as in H⁺, NAD⁺ or Cu²⁺, is drawn as an atom's charge is, with lines of the same size, and in a circle of the same size with Settings → Circled Charges (`signOps` in `charge_layout.dart`, `textOps`), splitting its line into labels around it, so a charge looks the same in a text as on an atom. In place of its character it takes `ChargeLayout.textSignWidth`, room for a circled sign with the gap an atom's charge keeps from its label (`ChargeLayout.labelGap`) on either side, circled or not, as the gap between an atom's count and sign crowded the letters, so the setting doesn't move texts or what's laid out around them (`withSignRoom`, which `textLines` and `textBounds` measure with). The text field widens the sign by the same room with letter spacing (`StyledTextController._signSpacing`), so the caret stays on the drawn text. A circle of the character's width, smaller than an atom's, was tried first and dropped, as charges then looked different in texts and on atoms. Signs on the line, such as the + of + H⁺, are plus signs, not charges, and stay as they are.
 
 ### Captions and texts on arrows
 

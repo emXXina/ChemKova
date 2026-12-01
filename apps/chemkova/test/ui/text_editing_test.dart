@@ -1,10 +1,15 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova/src/editor/text_format.dart';
+import 'package:chemkova/src/ui/drawing_painter.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
-import 'package:flutter/services.dart';
+import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   void type(StyledTextController controller, String text) {
@@ -70,5 +75,64 @@ void main() {
     type(controller, 'co');
     controller.formatAsFormula();
     expect(controller.text, 'CO');
+  });
+
+  testWidgets('keeps the caret on the drawn text around superscript signs', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SizedBox());
+    final context = tester.element(find.byType(SizedBox));
+    const runs = [
+      TextRun('C'),
+      TextRun('2+', script: TextScript.superscript),
+      TextRun(' X'),
+      TextRun('4-', script: TextScript.superscript),
+    ];
+    final controller = StyledTextController()
+      ..load(StyledText.fromRuns(runs));
+    final widthOf = withSignRoom(DrawingPainter.spanWidth);
+    final spans = renderText(
+      null,
+      TextItem(runs, position: const Point2(0, 0)),
+    ).lines.single;
+    // The screen at 200%, as in the field.
+    const pixelsPerPoint = 2 * 96 / 72;
+    final painter = TextPainter(
+      text: controller.buildTextSpan(
+        context: context,
+        style: const TextStyle(
+          inherit: false,
+          fontFamily: AcsStyle.fontFamily,
+          fontFamilyFallback: AcsStyle.fontFamilyFallback,
+          fontSize: AcsStyle.fontSize * pixelsPerPoint,
+          height: 1,
+          letterSpacing: 0,
+          wordSpacing: 0,
+        ),
+        withComposing: false,
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(painter.dispose);
+
+    var offset = 0;
+    var drawn = 0.0;
+    for (final span in spans) {
+      for (var i = 1; i <= span.text.length; i++) {
+        final caret = painter.getOffsetForCaret(
+          TextPosition(offset: offset + i),
+          Rect.zero,
+        );
+        final before = span.withText(span.text.substring(0, i));
+        expect(
+          caret.dx / pixelsPerPoint,
+          closeTo(drawn + widthOf(before), 0.05),
+          reason: 'caret after ${offset + i} characters',
+        );
+      }
+      offset += span.text.length;
+      drawn += widthOf(span);
+    }
+    expect(painter.width / pixelsPerPoint, closeTo(drawn, 0.05));
   });
 }
