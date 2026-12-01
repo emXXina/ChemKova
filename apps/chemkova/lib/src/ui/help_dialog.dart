@@ -256,8 +256,19 @@ const List<HelpSection> helpSections = [
       ('Ctrl+#', 'Subscript.'),
       ('Ctrl++', 'Superscript.'),
       (
+        'Type a formula in lower case, such as ch2oh',
+        'Shows it in capitals with its counts lowered, as CH₂OH, as soon as '
+            'it has a count. Reagents such as thf get theirs once the word '
+            'ends.',
+      ),
+      (
         'Backspace right after a word was formatted',
         'Puts it back as typed, such as thf instead of THF.',
+      ),
+      (
+        'Turn Off Auto-Formatting in a text\'s popup',
+        'Types this text as it is, without formatting formulas. Turn On '
+            'Auto-Formatting turns it back on.',
       ),
       (
         'Drop a text under a structure',

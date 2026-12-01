@@ -41,6 +41,12 @@ void main() {
     }
   });
 
+  test('keeps the case of the longest start that reads as a formula', () {
+    expect(autoFormulaCase('co2m'), 'CO2m');
+    expect(autoFormulaCase('h2o-thfx'), 'H2O-thfx');
+    expect(autoFormulaCase('step2x'), isNull);
+  });
+
   test('reads parts and keeps brackets around the word', () {
     expect(autoFormulaCase('h2o-thf'), 'H2O-THF');
     expect(autoFormulaCase('thf/h2o'), 'THF/H2O');

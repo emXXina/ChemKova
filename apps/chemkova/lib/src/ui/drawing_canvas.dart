@@ -775,6 +775,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final text = textId == null ? null : _editor.document.texts[textId];
     _textController.load(
       text == null ? StyledText.empty : StyledText.fromRuns(text.runs),
+      autoFormat: text?.autoFormat ?? true,
     );
     setState(() {
       _editedTextId = text == null ? null : textId;
@@ -799,7 +800,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final anchor = _textAnchor;
     if (anchor == null) return;
     _textController.finishWord();
-    _editor.setText(_editedTextId, anchor, _textController.styled.toRuns());
+    _editor.setText(
+      _editedTextId,
+      anchor,
+      _textController.styled.toRuns(),
+      autoFormat: _textController.autoFormat,
+    );
     _stopEditing();
     widget.onChanged();
   }
@@ -953,6 +959,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedTextId,
       anchor,
       _textController.styled.toRuns(),
+      autoFormat: _textController.autoFormat,
     );
     _selectItems(texts: {?textId});
   }
@@ -1226,7 +1233,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                           ? _editor.editingTextOf(
                               _editedTextId,
                               _textAnchor!,
-                              _textController.styled.toRuns(),
+                              _textController.shown.toRuns(),
                             )
                           : _editedArrowId != null
                           ? _editor.highlighting(arrowId: _editedArrowId)
@@ -1589,7 +1596,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Below the text being typed. Its buttons belong with the field, so
   /// clicking them doesn't count as clicking away, and each style shows
-  /// whether the selection, or what's typed next, has it. Add Number is
+  /// whether the selection, or what's typed next, has it. Turn Off
+  /// Auto-Formatting, after Format as Formula, turns formatting formulas
+  /// while typing off for this text, and on again. Add Number is
   /// greyed out for a new text, a number, a caption, a text at a bracket
   /// and a text that has a number already.
   Widget _textActions(Point2 anchor) {
@@ -1647,6 +1656,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           false,
           controller.formatAsFormula,
         ),
+        TapRegion(
+          groupId: _labelTapGroup,
+          child: _action(
+            controller.autoFormat
+                ? 'Turn Off Auto-Formatting'
+                : 'Turn On Auto-Formatting',
+            () {
+              controller.toggleAutoFormat();
+              _textFocus.requestFocus();
+            },
+            tooltip: controller.autoFormat
+                ? 'Type this text as it is, without formatting formulas'
+                : 'Format formulas while typing, such as ch2 → CH₂',
+          ),
+        ),
         // Sets Format as Formula apart from the trash can too, so it reads
         // as a style rather than as a way back to a formula caption. Inside
         // the field's group, so a click on it isn't a click away.
@@ -1702,7 +1726,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The text being typed, laid out as the painter draws it.
   TextOp _typedText(Point2 anchor) => renderText(
     null,
-    TextItem(_textController.styled.toRuns(), position: pageToModel(anchor)),
+    TextItem(_textController.shown.toRuns(), position: pageToModel(anchor)),
   );
 
   /// Sits where the painter draws the text being typed, in the same font,

@@ -3,6 +3,8 @@
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'text_formula.dart';
+
 final _labelPattern = RegExp(r'^([A-Z][a-z]?)(?:H(\d*))?$');
 
 /// Hydrogens first, as labels are drawn when their bonds are on the right.
@@ -153,11 +155,35 @@ String typedInDrawnCase(String text) {
 /// condensed formula with the fewest small letters, counting none for those
 /// of common elements such as Si or Cl, then with the fewest capitals, and
 /// then with its small letters as late as can be. So "co2me" is CO2Me rather
-/// than Co2Me, and "sime3" SiMe3 rather than SIMe3. Text with no reading
-/// stays as typed. Placeholders come first, so "r1" is R1 and "ar" Ar,
-/// read as aryl as "ac" is acetyl.
+/// than Co2Me, and "sime3" SiMe3 rather than SIMe3. Placeholders come
+/// first, so "r1" is R1 and "ar" Ar, read as aryl as "ac" is acetyl.
+///
+/// Text with no such reading is read as a formula in a text would be, so
+/// "et3n" is Et3N and "h2" H2, though they stay free text. Otherwise its
+/// longest start of two letters or more that has a reading keeps that
+/// reading's case, with the rest as typed, so a label doesn't fall back to
+/// lower case while it's typed, as "co2m" on the way to "co2me" shows
+/// CO2m. Text with neither, such as rt, stays as typed.
 String labelCase(String rest, int charge) {
   if (!_smallAfterFirst(rest) || !_isLetter(rest[0])) return rest;
+  if (_labelReading(rest, charge) case final reading?) return reading;
+  if (autoFormulaCase(rest.toLowerCase()) case final formula?) return formula;
+  for (var end = rest.length - 1; end >= 2; end--) {
+    final start = rest.substring(0, end);
+    final reading =
+        _labelReading(start, 0) ?? autoFormulaCase(start.toLowerCase());
+    if (reading != null) {
+      return reading[0].toUpperCase() +
+          reading.substring(1) +
+          rest.substring(end);
+    }
+  }
+  return rest;
+}
+
+/// [rest] in the case [labelCase] reads it in as a label, or null when it
+/// reads as none. An element symbol stays as typed.
+String? _labelReading(String rest, int charge) {
   if (placeholderSpellingIgnoringCase(rest) case final placeholder?) {
     return placeholder;
   }
@@ -175,7 +201,7 @@ String labelCase(String rest, int charge) {
     for (var i = 1; i < rest.length; i++)
       if (_isLetter(rest[i]) && _isLetter(rest[i - 1])) i,
   ];
-  if (choices.length > _maxSmallLetterChoices) return rest;
+  if (choices.length > _maxSmallLetterChoices) return null;
   String? best;
   (int, int, List<int>)? bestRank;
   for (var mask = 0; mask < 1 << choices.length; mask++) {
@@ -194,7 +220,7 @@ String labelCase(String rest, int charge) {
       (best, bestRank) = (candidate, rank);
     }
   }
-  return best ?? rest;
+  return best;
 }
 
 /// Elements whose symbols typed in lower case more likely mean letters of a

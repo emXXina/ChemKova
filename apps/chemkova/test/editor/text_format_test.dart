@@ -25,6 +25,22 @@ String marked(StyledText styled) => [
 ].join();
 
 void main() {
+  test('without auto-styling, typing is only bold where its text is', () {
+    var styled = StyledText.fromRuns(const [TextRun('1', bold: true)]);
+    for (final char in 'cu2+'.split('')) {
+      styled = styled.edited(styled.text + char, autoStyle: false);
+    }
+    expect(marked(styled), '1cu2+');
+    expect(styled.styles.every((style) => style.bold), isTrue);
+    expect(
+      StyledText.fromRuns(const [TextRun('3', bold: true)])
+          .edited('ch2', autoStyle: false)
+          .styles
+          .every((style) => style.bold),
+      isTrue,
+    );
+  });
+
   test('a bold number typed over stays bold', () {
     final number = StyledText.fromRuns(const [TextRun('3', bold: true)]);
 

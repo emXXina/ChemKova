@@ -32,6 +32,7 @@ final class TextItem {
     this.onBracket,
     this.numberOf,
     bool showsFormula = false,
+    this.autoFormat = true,
   }) : runs = List.unmodifiable(runs),
        showsFormula = showsFormula && captionOf != null;
 
@@ -65,6 +66,11 @@ final class TextItem {
   /// Only captions can.
   final bool showsFormula;
 
+  /// Whether typing in this text formats formulas as chemists write them,
+  /// with counts lowered and words such as ch3 in capitals. Each text can
+  /// turn it off, for text that isn't chemistry.
+  final bool autoFormat;
+
   String get text => runs.map((run) => run.text).join();
 
   TextItem movedTo(Point2 position) => TextItem(
@@ -75,11 +81,16 @@ final class TextItem {
     onBracket: onBracket,
     numberOf: numberOf,
     showsFormula: showsFormula,
+    autoFormat: autoFormat,
   );
 
   /// With [runs], showing the formula still unless [showsFormula] is
-  /// false, as for runs typed in its place.
-  TextItem withRuns(List<TextRun> runs, {bool? showsFormula}) => TextItem(
+  /// false, as for runs typed in its place, and with [autoFormat] if given.
+  TextItem withRuns(
+    List<TextRun> runs, {
+    bool? showsFormula,
+    bool? autoFormat,
+  }) => TextItem(
     runs,
     position: position,
     captionOf: captionOf,
@@ -87,6 +98,7 @@ final class TextItem {
     onBracket: onBracket,
     numberOf: numberOf,
     showsFormula: showsFormula ?? this.showsFormula,
+    autoFormat: autoFormat ?? this.autoFormat,
   );
 
   /// A caption of the structure of [atomId], off any arrow or bracket, or
@@ -96,19 +108,32 @@ final class TextItem {
     position: position,
     captionOf: atomId,
     showsFormula: showsFormula,
+    autoFormat: autoFormat,
   );
 
   /// Written on arrow [arrowId], no caption, or free for null.
-  TextItem writtenOn(int? arrowId) =>
-      TextItem(runs, position: position, onArrow: arrowId);
+  TextItem writtenOn(int? arrowId) => TextItem(
+    runs,
+    position: position,
+    onArrow: arrowId,
+    autoFormat: autoFormat,
+  );
 
   /// At a corner of bracket [bracketId], no caption, or free for null.
-  TextItem atBracket(int? bracketId) =>
-      TextItem(runs, position: position, onBracket: bracketId);
+  TextItem atBracket(int? bracketId) => TextItem(
+    runs,
+    position: position,
+    onBracket: bracketId,
+    autoFormat: autoFormat,
+  );
 
   /// The compound number of text [textId], or free for null.
-  TextItem numbering(int? textId) =>
-      TextItem(runs, position: position, numberOf: textId);
+  TextItem numbering(int? textId) => TextItem(
+    runs,
+    position: position,
+    numberOf: textId,
+    autoFormat: autoFormat,
+  );
 }
 
 /// The kinds of arrows in reaction schemes and mechanisms.

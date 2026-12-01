@@ -35,15 +35,24 @@ const _ligands = {'dba', 'cod', 'acac', 'dppf', 'dppe', 'dppp', 'bpy', 'phen'};
 /// have, and reads completely as one without rare elements; or it's one of
 /// [reagentWords], such as thf or n-buli. Parts joined by a hyphen or
 /// slash, as in h2o-thf, are read on their own, and a charge or brackets
-/// around the word stay as they are.
+/// around the word stay as they are. A part that reads as no formula but
+/// starts with one keeps that start's case, with the rest as typed, so a
+/// word doesn't fall back to lower case while it's typed, as "co2m" on the
+/// way to "co2me" is CO2m.
 String? autoFormulaCase(String word) {
   if (word.isEmpty || word != word.toLowerCase()) return null;
-  final result = _cased(
-    word,
-    (part) => _digitAfterFormula.hasMatch(part)
-        ? _formulaCase(part, onlyCommon: true)
-        : null,
-  );
+  String? cased(String part) => _digitAfterFormula.hasMatch(part)
+      ? _formulaCase(part, onlyCommon: true)
+      : null;
+  final result = _cased(word, (part) {
+    if (cased(part) case final whole?) return whole;
+    for (var end = part.length - 1; end >= 2; end--) {
+      if (cased(part.substring(0, end)) case final start?) {
+        return start + part.substring(end);
+      }
+    }
+    return null;
+  });
   return result == word ? null : result;
 }
 

@@ -622,9 +622,15 @@ final class Editor {
   /// Applies a typed text in one undo step: changes text [textId] to [runs],
   /// or, for a null [textId] or one that's gone, adds a text centred on
   /// [anchor] on the page. Text without letters deletes the text, or adds
-  /// nothing, as there would be nothing to see or click. Returns the text's
-  /// id, or null when there's none.
-  int? setText(int? textId, Point2 anchor, List<TextRun> runs) {
+  /// nothing, as there would be nothing to see or click. [autoFormat] is
+  /// whether typing in it formats formulas, as its popup sets. Returns the
+  /// text's id, or null when there's none.
+  int? setText(
+    int? textId,
+    Point2 anchor,
+    List<TextRun> runs, {
+    bool autoFormat = true,
+  }) {
     final before = _document;
     final existing = _document.texts[textId];
     if (isBlankText(runs)) {
@@ -635,7 +641,7 @@ final class Editor {
     }
     if (existing == null) {
       final (document, id) = _document.addText(
-        TextItem(runs, position: pageToModel(anchor)),
+        TextItem(runs, position: pageToModel(anchor), autoFormat: autoFormat),
       );
       _document = withTextsAttachedWhereDropped(
         document,
@@ -646,12 +652,17 @@ final class Editor {
       _recordChangeFrom(before);
       return id;
     }
-    if (!sameRuns(existing.runs, runs)) {
+    final retyped = !sameRuns(existing.runs, runs);
+    if (retyped || existing.autoFormat != autoFormat) {
       // A formula retyped is the user's text from then on, so it isn't
       // worked out again over it.
       _document = _document.replaceText(
         textId!,
-        existing.withRuns(runs, showsFormula: false),
+        existing.withRuns(
+          runs,
+          showsFormula: retyped ? false : null,
+          autoFormat: autoFormat,
+        ),
       );
       _recordChangeFrom(before);
     }

@@ -50,6 +50,7 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'onBracket': ?text.onBracket,
           'numberOf': ?text.numberOf,
           if (text.showsFormula) 'formula': true,
+          if (!text.autoFormat) 'autoFormat': false,
           'runs': [
             for (final run in text.runs)
               {
@@ -212,6 +213,7 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
   onBracket: _field<int?>(text, 'onBracket', where),
   numberOf: _field<int?>(text, 'numberOf', where),
   showsFormula: _field<bool?>(text, 'formula', where) ?? false,
+  autoFormat: _field<bool?>(text, 'autoFormat', where) ?? true,
 );
 
 TextRun _readRun(Map<String, Object?> run, String where) {

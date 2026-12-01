@@ -85,8 +85,14 @@ final class StyledText {
   /// selected, and otherwise [autoStyled]'s chemistry formatting. Typing
   /// over a selection at the start, with nothing before it to carry bold
   /// on from, takes it from what it replaces, so a bold compound number
-  /// typed over stays bold.
-  StyledText edited(String newText, {CharStyle? typingStyle}) {
+  /// typed over stays bold. Without [autoStyle], new characters are only
+  /// bold where the text around them is, as in a word processor, and on
+  /// the line.
+  StyledText edited(
+    String newText, {
+    CharStyle? typingStyle,
+    bool autoStyle = true,
+  }) {
     var prefix = 0;
     final shorter = newText.length < text.length ? newText.length : text.length;
     while (prefix < shorter && newText[prefix] == text[prefix]) {
@@ -106,11 +112,16 @@ final class StyledText {
     final replacedBold = prefix == 0 && text.length - suffix > 0
         ? styles.first.bold
         : null;
+    final style =
+        typingStyle ??
+        (autoStyle
+            ? null
+            : CharStyle(bold: replacedBold ?? result.styleAt(prefix).bold));
     for (var i = 0; i < inserted.length; i++) {
-      result = typingStyle == null
+      result = style == null
           ? result.autoStyled(prefix + i, inserted[i])
-          : result._inserted(prefix + i, inserted[i], typingStyle);
-      if (i == 0 && typingStyle == null && replacedBold != null) {
+          : result._inserted(prefix + i, inserted[i], style);
+      if (i == 0 && style == null && replacedBold != null) {
         result = result._restyled({
           prefix: result.styles[prefix].copyWith(bold: replacedBold),
         });

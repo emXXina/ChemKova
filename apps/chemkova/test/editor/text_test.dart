@@ -198,6 +198,18 @@ void main() {
       },
     );
 
+    test('keeps auto-formatting off, and turning it off alone is a step', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, k2co3, autoFormat: false);
+      expect(editor.document.texts[id]!.autoFormat, isFalse);
+
+      editor.setText(id, page, k2co3);
+      expect(editor.document.texts[id]!.autoFormat, isTrue);
+      expect(editor.document.texts[id]!.text, 'K2CO3');
+      editor.undo();
+      expect(editor.document.texts[id]!.autoFormat, isFalse);
+    });
+
     test('the text being typed replaces the drawn one, on a highlight', () {
       final editor = Editor();
       final id = editor.setText(null, page, k2co3);

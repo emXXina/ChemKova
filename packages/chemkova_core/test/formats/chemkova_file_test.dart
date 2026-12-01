@@ -284,6 +284,29 @@ void main() {
     expect(read.texts[0]!.captioning(3).showsFormula, isTrue);
   });
 
+  test('round-trips texts with auto-formatting off, and only writes off', () {
+    final document = Document(
+      texts: {
+        0: TextItem(
+          const [TextRun('ch2')],
+          position: const Point2(0, 0),
+          autoFormat: false,
+        ),
+        1: TextItem(const [TextRun('CH2')], position: const Point2(0, -2)),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.texts[0]!.autoFormat, isFalse);
+    expect(read.texts[1]!.autoFormat, isTrue);
+    expect(written.split('autoFormat'), hasLength(2));
+    expect(read.texts[0]!.movedTo(const Point2(1, 1)).autoFormat, isFalse);
+    expect(read.texts[0]!.writtenOn(3).autoFormat, isFalse);
+    expect(read.texts[0]!.captioning(3).autoFormat, isFalse);
+  });
+
   test('round-trips arrows with their kinds and ids', () {
     final document = Document(
       arrows: {

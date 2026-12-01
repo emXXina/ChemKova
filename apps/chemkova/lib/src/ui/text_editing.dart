@@ -34,11 +34,17 @@ class StyledTextController extends TextEditingController {
   /// this text is edited.
   final _kept = <String>{};
 
+  /// Whether typing formats formulas, as the text's Turn Off
+  /// Auto-Formatting button sets.
+  bool get autoFormat => _autoFormat;
+  var _autoFormat = true;
+
   /// Starts editing [styled], all of it selected, so typing replaces it.
-  void load(StyledText styled) {
+  void load(StyledText styled, {bool autoFormat = true}) {
     _typingStyle = null;
     _recased = null;
     _kept.clear();
+    _autoFormat = autoFormat;
     _styled = styled;
     super.value = TextEditingValue(
       text: styled.text,
@@ -46,9 +52,21 @@ class StyledTextController extends TextEditingController {
     );
   }
 
+  /// [styled] as it's shown while it's typed: with the word at the caret
+  /// in the capitals it gets once it ends, as soon as it reads as a
+  /// formula, as labels show theirs. It's only shown, so the word is
+  /// still as typed until it ends, and Backspace can put it back then.
+  StyledText get shown {
+    final styled = this.styled;
+    final range = selection;
+    if (!_autoFormat || !range.isValid || !range.isCollapsed) return styled;
+    final (_, end) = styled.wordAround(range.start);
+    return styled.withFormulaCaseBefore(end, kept: _kept) ?? styled;
+  }
+
   /// A word typed in lower case that reads as a formula, such as ch3 or
-  /// thf, is written as one once it ends, and Backspace right after puts it
-  /// back as typed.
+  /// thf, is written as one once it ends, or once the caret leaves it, and
+  /// Backspace right after a word end puts it back as typed.
   @override
   set value(TextEditingValue newValue) {
     final recased = _recased;
@@ -65,8 +83,13 @@ class StyledTextController extends TextEditingController {
         super.value = newValue.copyWith(text: restored);
         return;
       }
-      var edited = _styled.edited(newValue.text, typingStyle: _typingStyle);
-      if (newValue.text.length == _styled.text.length + 1 &&
+      var edited = _styled.edited(
+        newValue.text,
+        typingStyle: _typingStyle,
+        autoStyle: _autoFormat,
+      );
+      if (_autoFormat &&
+          newValue.text.length == _styled.text.length + 1 &&
           caret > 0 &&
           caret <= newValue.text.length &&
           StyledText.endsWord(newValue.text[caret - 1])) {
@@ -87,8 +110,27 @@ class StyledTextController extends TextEditingController {
     } else if (newValue.selection != value.selection) {
       _typingStyle = null;
       _recased = null;
+      if (_casedOnLeaving(newValue.selection) case final cased?) {
+        _styled = cased;
+        newValue = newValue.copyWith(text: cased.text);
+      }
     }
     super.value = newValue;
+  }
+
+  /// The text with the word the caret was in written as a formula, when
+  /// [selection] leaves it, as the word was shown so while the caret was
+  /// in it; or null.
+  StyledText? _casedOnLeaving(TextSelection selection) {
+    final old = value.selection;
+    if (!_autoFormat || !old.isValid || !old.isCollapsed) return null;
+    final (start, end) = _styled.wordAround(old.start);
+    if (selection.isCollapsed &&
+        selection.start >= start &&
+        selection.start <= end) {
+      return null;
+    }
+    return _styled.withFormulaCaseBefore(end, kept: _kept);
   }
 
   /// Whether [newValue] is Backspace on the word end typed before [caret].
@@ -103,7 +145,7 @@ class StyledTextController extends TextEditingController {
   /// when the text is applied right after it.
   void finishWord() {
     final range = selection;
-    if (!range.isValid || !range.isCollapsed) return;
+    if (!_autoFormat || !range.isValid || !range.isCollapsed) return;
     final (_, end) = styled.wordAround(range.start);
     if (styled.withFormulaCaseBefore(end, kept: _kept) case final cased?) {
       _styled = cased;
@@ -123,6 +165,14 @@ class StyledTextController extends TextEditingController {
     _typingStyle = null;
     _styled = formatted;
     super.value = value.copyWith(text: formatted.text);
+  }
+
+  /// Turns formatting formulas while typing off, so what's typed stays as
+  /// it is, or on again. What's formatted already stays.
+  void toggleAutoFormat() {
+    _autoFormat = !_autoFormat;
+    _recased = null;
+    notifyListeners();
   }
 
   static final _endsWord = RegExp(r'\s');
@@ -185,7 +235,7 @@ class StyledTextController extends TextEditingController {
     return TextSpan(
       style: style,
       children: [
-        for (final run in styled.toRuns())
+        for (final run in shown.toRuns())
           if (run.script == TextScript.superscript)
             for (final part in signParts(run.text))
               TextSpan(

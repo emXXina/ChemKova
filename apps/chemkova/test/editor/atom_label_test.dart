@@ -125,6 +125,20 @@ void main() {
     expect(typedInDrawnCase(''), '');
   });
 
+  test('reads free text as a formula in a text would be', () {
+    expect(typedInDrawnCase('et3n'), 'Et3N');
+    expect(typedInDrawnCase('h2'), 'H2');
+    expect(typedInDrawnCase('thf'), 'THF');
+  });
+
+  test('keeps the case of the longest start with a reading', () {
+    expect(typedInDrawnCase('co2m'), 'CO2m');
+    expect(typedInDrawnCase('sim'), 'Sim');
+    expect(typedInDrawnCase('om'), 'om');
+    expect(typedInDrawnCase('rt'), 'rt');
+    expect(readLabel('co2m').rest, 'CO2m');
+  });
+
   test('keeps element symbols and text without a reading as typed', () {
     for (final (typed, rest, charge) in [
       ('cl', 'cl', 0),

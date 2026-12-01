@@ -77,6 +77,60 @@ void main() {
     expect(controller.text, 'CO');
   });
 
+  test('shows a formula in capitals as soon as it reads as one', () {
+    final controller = empty();
+    type(controller, 'in ch');
+    expect(controller.shown.text, 'in ch');
+    type(controller, '2o');
+    expect(controller.text, 'in ch2o');
+    expect(controller.shown.text, 'in CH2O');
+    expect(controller.shown.styles[5].script, TextScript.subscript);
+  });
+
+  test('a word put back as typed is shown as typed', () {
+    final controller = empty();
+    type(controller, 'ch3 ');
+    backspace(controller);
+    expect(controller.shown.text, 'ch3');
+  });
+
+  test('a formula is written in capitals once the caret leaves it', () {
+    final controller = empty();
+    type(controller, 'in ch3');
+    controller.selection = const TextSelection.collapsed(offset: 4);
+    expect(controller.text, 'in ch3');
+    controller.selection = const TextSelection.collapsed(offset: 1);
+    expect(controller.text, 'in CH3');
+  });
+
+  test('with auto-formatting off, typing stays as it is', () {
+    final controller = empty();
+    controller.toggleAutoFormat();
+    type(controller, 'ch3 r1 ');
+    expect(controller.text, 'ch3 r1 ');
+    expect(controller.styled.styles.map((style) => style.script).toSet(), {
+      TextScript.normal,
+    });
+    type(controller, 'ch2');
+    expect(controller.shown.text, 'ch3 r1 ch2');
+    controller.finishWord();
+    expect(controller.text, 'ch3 r1 ch2');
+    controller.toggleScript(TextScript.subscript);
+    type(controller, '4');
+    expect(controller.styled.styles.last.script, TextScript.subscript);
+    controller.formatAsFormula();
+    expect(controller.text, 'ch3 r1 CH24');
+    controller.toggleAutoFormat();
+    expect(controller.autoFormat, isTrue);
+  });
+
+  test('loads a text with auto-formatting off', () {
+    final controller = StyledTextController()
+      ..load(StyledText.empty, autoFormat: false);
+    type(controller, 'ch3 ');
+    expect(controller.text, 'ch3 ');
+  });
+
   testWidgets('keeps the caret on the drawn text around superscript signs', (
     tester,
   ) async {
