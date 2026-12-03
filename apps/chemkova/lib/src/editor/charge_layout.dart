@@ -221,9 +221,11 @@ double _distanceToBox(_Box box, Point2 centre, double countReach) {
   return math.sqrt(dx * dx + dy * dy);
 }
 
-/// The direction closest to the upper right, after the label's capitals,
-/// over the subscript as in NH₄⁺, where the charge keeps clear of the atom's bonds. If there's no
-/// such direction, the one with the most room.
+/// Straight out between the two bonds of an unlabelled atom, on their open
+/// side, as above a chain's upper vertex or below its lower one. Otherwise
+/// the direction closest to the upper right, after the label's capitals,
+/// over the subscript as in NH₄⁺, where the charge keeps clear of the atom's
+/// bonds. If there's no such direction, the one with the most room.
 double _clearDirection(
   ChargeOp op,
   _Box box,
@@ -231,6 +233,18 @@ double _clearDirection(
   double countReach,
   Point2 Function(double direction) centreAt,
 ) {
+  if (op.label == null && op.bonds.length == 2) {
+    final between =
+        unitAt(op.bonds.first.direction) + unitAt(op.bonds.last.direction);
+    // A straight chain has no open side, so the charge goes above it.
+    final outward = between.length < 1e-6
+        ? -math.pi / 2
+        : math.atan2(-between.y, -between.x);
+    if (_roomFromBonds(op, centreAt(outward), extent, countReach) >=
+        ChargeLayout.bondGap) {
+      return outward;
+    }
+  }
   final preferred = op.label == null
       ? ChargeLayout.preferredDirection
       : (Point2(box.right + extent, box.top - extent) - op.anchor).angle;

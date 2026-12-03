@@ -92,10 +92,26 @@ void main() {
         shape.centre.distanceTo(modelToPage(origin)),
         closeTo(ChargeLayout.unlabelledRadius, 1e-6),
       );
-      // Up and to the right, as ACS style puts it, since no bond is there.
-      expect(shape.centre.x, greaterThan(0));
+      // Straight above, on the open side of the chain's bonds.
+      expect(shape.centre.x, closeTo(0, 1e-6));
       expect(shape.centre.y, lessThan(0));
       expect(shape.ops.whereType<LineOp>(), hasLength(2));
+    });
+
+    test('puts a charge below a chain vertex whose bonds go up', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-1.3, 0.75)),
+          1: Atom(carbon, position: origin, charge: 1),
+          2: Atom(carbon, position: const Point2(1.3, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+
+      final shape = shapeOf(renderMolecule(molecule));
+
+      expect(shape.centre.x, closeTo(0, 1e-6));
+      expect(shape.centre.y, greaterThan(0));
     });
 
     test('draws a minus as one line and a count beside the sign', () {
