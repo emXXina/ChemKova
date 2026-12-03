@@ -131,6 +131,37 @@ void main() {
     expect(controller.text, 'ΔG, α-helix, 5 μL');
   });
 
+  test('^ stays until its word ends, then raises what follows it', () {
+    final controller = empty();
+    type(controller, 'c^2');
+    expect(controller.text, 'c^2');
+    type(controller, ' ');
+    expect(controller.text, 'c2 ');
+    expect(controller.selection, const TextSelection.collapsed(offset: 3));
+    expect(controller.styled.styles[1].script, TextScript.superscript);
+    expect(controller.styled.styles[2].script, TextScript.normal);
+    backspace(controller);
+    expect(controller.text, 'c^2');
+    type(controller, ' ');
+    expect(controller.text, 'c^2 ');
+  });
+
+  test('^ raises what follows it when the text is applied', () {
+    final controller = empty();
+    type(controller, 'c^2');
+    controller.finishWord();
+    expect(controller.text, 'c2');
+    expect(controller.selection, const TextSelection.collapsed(offset: 2));
+    expect(controller.styled.styles.last.script, TextScript.superscript);
+  });
+
+  test('with auto-formatting off, ^ and _ stay as typed', () {
+    final controller = empty()..toggleAutoFormat();
+    type(controller, 'c^2 H_2O');
+    controller.finishWord();
+    expect(controller.text, 'c^2 H_2O');
+  });
+
   test('with auto-formatting off, LaTeX commands stay as typed', () {
     final controller = empty();
     controller.toggleAutoFormat();

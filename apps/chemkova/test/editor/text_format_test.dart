@@ -249,6 +249,41 @@ void main() {
     });
   });
 
+  group('^ and _ once their word ends', () {
+    String finished(String text) {
+      final styled = typed(text);
+      return marked(
+        styled.withWordFinishedBefore(styled.text.length) ?? styled,
+      );
+    }
+
+    test('raise or lower what comes after them, as in LaTeX', () {
+      expect(finished('c^2'), 'c^2');
+      expect(finished('Cu^2+'), 'Cu^2^+');
+      expect(finished('10^-3'), '10^−^3');
+      expect(finished('H_2O'), 'H_2O');
+      expect(finished('x_i'), 'x_i');
+      expect(finished('x^{ab}c'), 'x^a^bc');
+      expect(finished('CH_3^+'), 'CH_3^+');
+    });
+
+    test('write the rest of the word as it would be otherwise', () {
+      expect(finished('ch_3'), 'CH_3');
+      expect(finished('R^1-R^2'), 'R^1-R^2');
+    });
+
+    test('stay with nothing to raise or lower after them', () {
+      for (final text in ['c^', 'a_ ', 'x^{}', 'x^{a', 'a^(b)']) {
+        final styled = typed(text);
+        expect(styled.withScriptMarkersBefore(styled.text.length), isNull);
+      }
+    });
+
+    test('stay in words put back as typed', () {
+      expect(typed('c^2').withWordFinishedBefore(3, kept: {'c^2'}), isNull);
+    });
+  });
+
   group('Greek letters from LaTeX commands', () {
     test('write the letter in place of the command', () {
       final styled = StyledText.plain(r'5 \mu').withStyle(2, 5, bold: true);

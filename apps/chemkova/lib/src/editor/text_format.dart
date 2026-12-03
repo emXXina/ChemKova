@@ -333,9 +333,73 @@ final class StyledText {
   StyledText? withWordFinishedBefore(int end, {Set<String> kept = const {}}) {
     final (start, _) = wordAround(end);
     if (kept.contains(text.substring(start, end))) return null;
-    final cased = withFormulaCaseBefore(end) ?? this;
-    final dashed = cased.withDashesBefore(end) ?? cased;
+    final raised = withScriptMarkersBefore(end) ?? this;
+    final raisedEnd = end - text.length + raised.text.length;
+    final cased = raised.withFormulaCaseBefore(raisedEnd) ?? raised;
+    final dashed = cased.withDashesBefore(raisedEnd) ?? cased;
     return identical(dashed, this) ? null : dashed;
+  }
+
+  /// This text with each ^ and _ in the word that ends at [end] raising or
+  /// lowering what comes after it, as LaTeX writes superscripts and
+  /// subscripts: one letter, as in x_i, digits and signs, as in Cu^2+ or
+  /// 10^-3, without signs that a letter follows, as in R^1-R^2, which are
+  /// hyphens, or what's in braces, as in x^{ab}. The markers and braces go,
+  /// so the text gets shorter; or null when there are none. A marker with
+  /// nothing of these after it stays.
+  StyledText? withScriptMarkersBefore(int end) {
+    final (start, _) = wordAround(end);
+    var result = this;
+    var stop = end;
+    for (var i = start; i < stop; i++) {
+      final script = switch (result.text[i]) {
+        '^' => TextScript.superscript,
+        '_' => TextScript.subscript,
+        _ => null,
+      };
+      if (script == null) continue;
+      final scripted = result._scriptedAfter(i + 1, stop);
+      if (scripted == null) continue;
+      final (from, until, after) = scripted;
+      result = StyledText(
+        result.text.substring(0, i) +
+            result.text.substring(from, until) +
+            result.text.substring(after),
+        [
+          ...result.styles.take(i),
+          for (var j = from; j < until; j++)
+            result.styles[j].copyWith(script: script),
+          ...result.styles.skip(after),
+        ],
+      );
+      stop -= after - i - (until - from);
+      i += until - from - 1;
+    }
+    return identical(result, this) ? null : result;
+  }
+
+  /// Where what a ^ or _ right before [at] raises or lowers starts and
+  /// ends, and where the text after it, past a closing brace, goes on,
+  /// within a word that ends at [end]; or null when nothing is.
+  (int, int, int)? _scriptedAfter(int at, int end) {
+    if (at >= end) return null;
+    final first = text[at];
+    if (first == '{') {
+      final close = text.indexOf('}', at);
+      if (close < 0 || close >= end || close == at + 1) return null;
+      return (at + 1, close, close + 1);
+    }
+    if (_isLetter(first)) return (at, at + 1, at + 1);
+    var until = at;
+    while (until < end && (_isDigit(text[until]) || _isSign(text[until]))) {
+      until++;
+    }
+    if (until < end && _isLetter(text[until])) {
+      while (until > at && _isSign(text[until - 1])) {
+        until--;
+      }
+    }
+    return until == at ? null : (at, until, until);
   }
 
   /// This text with the hyphens of the word that ends at [end] written as

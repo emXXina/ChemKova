@@ -145,6 +145,10 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Thursday, 3 December 2026
+
+- [x] ^ and _ in texts raise or lower what comes after them once the word ends, as in LaTeX, so c^2 becomes c²
+
 ### Tuesday, 1 December 2026
 
 - [x] LaTeX commands for Greek letters, such as \alpha or \Delta, become the letters in texts and labels as soon as they're typed

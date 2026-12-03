@@ -273,6 +273,11 @@ const List<HelpSection> helpSections = [
             'the word ends.',
       ),
       (
+        '^ or _ in a text, such as c^2 or H_2O',
+        'Raises or lowers what comes after it once the word ends, as LaTeX '
+            'writes them, as c² or H₂O, and the ^ or _ goes.',
+      ),
+      (
         '\\alpha, \\beta, \\Delta, … in a text or label',
         'Types the Greek letter, such as α, β or Δ, as LaTeX writes them.',
       ),
