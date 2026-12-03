@@ -84,22 +84,29 @@ Box structureBox(Molecule molecule, Iterable<int> atoms) {
   var top = double.infinity;
   var right = double.negativeInfinity;
   var bottom = double.negativeInfinity;
-  const half = Point2(
-    HighlightLayout.unlabelledHalfSize,
-    HighlightLayout.unlabelledHalfSize,
-  );
   for (final id in atoms) {
-    final position = modelToPage(molecule.atoms[id]!.position);
-    final (topLeft, bottomRight) = switch (atomLabel(molecule, id)) {
-      null => (position - half, position + half),
-      final label => estimateLabelBounds(label),
-    };
+    final (:topLeft, :bottomRight) = atomBox(molecule, id);
     left = math.min(left, topLeft.x);
     top = math.min(top, topLeft.y);
     right = math.max(right, bottomRight.x);
     bottom = math.max(bottom, bottomRight.y);
   }
   return (topLeft: Point2(left, top), bottomRight: Point2(right, bottom));
+}
+
+/// The box of atom [id] on the page, its label's or, without one, as large
+/// as the highlight of an unlabelled atom.
+Box atomBox(Molecule molecule, int id) {
+  const half = Point2(
+    HighlightLayout.unlabelledHalfSize,
+    HighlightLayout.unlabelledHalfSize,
+  );
+  final position = modelToPage(molecule.atoms[id]!.position);
+  final (topLeft, bottomRight) = switch (atomLabel(molecule, id)) {
+    null => (position - half, position + half),
+    final label => estimateLabelBounds(label),
+  };
+  return (topLeft: topLeft, bottomRight: bottomRight);
 }
 
 /// The structures with captions, each with its atoms, its box and its

@@ -14,9 +14,14 @@ import 'geometry.dart';
 import 'renderer.dart';
 
 abstract final class JoinedArrowLayout {
-  /// From the box of a structure, with its labels, to the end of an arrow
-  /// joining it, along the arrow.
+  /// From the atoms, labels and bonds of a structure to the end of an
+  /// arrow joining it.
   static const gap = AcsStyle.bondLength;
+
+  /// How far beside an arrow's line parts of a structure count for [gap],
+  /// so a slanted arrow isn't kept off by a corner of the structure's box
+  /// that nothing is drawn in.
+  static const corridor = AcsStyle.bondLength;
 
   /// From a caption whose line the arrow crosses to the arrow's end, less
   /// than [gap] as a text's box already has room around its letters.
@@ -49,21 +54,85 @@ Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
 /// The middle of [structure]'s box and how far from there in direction
-/// [d], a unit vector, an arrow's end goes: [JoinedArrowLayout.gap] past
-/// the box, or [JoinedArrowLayout.captionGap] past every caption its line
-/// crosses if that's further, so an arrow down from a structure starts
-/// below its captions, while one beside it isn't kept off by captions
-/// underneath.
-(Point2, double) _middleAndEnd(_Structure structure, Point2 d) {
+/// [d], a unit vector, an arrow's end goes: [JoinedArrowLayout.gap] clear
+/// of its atoms, labels and bonds, or [JoinedArrowLayout.captionGap] past
+/// every caption its line crosses if that's further, so an arrow down from
+/// a structure starts below its captions, while one beside it isn't kept
+/// off by captions underneath.
+(Point2, double) _middleAndEnd(
+  Molecule molecule,
+  _Structure structure,
+  Point2 d,
+) {
   final box = structure.box;
   final middle = (box.topLeft + box.bottomRight) * 0.5;
-  var end = _farExit(box, middle, d)! + JoinedArrowLayout.gap;
+  var end =
+      _clearOf(molecule, structure.atoms, middle, d) ??
+      _farExit(box, middle, d)! + JoinedArrowLayout.gap;
   for (final caption in structure.captions) {
     if (_farExit(caption, middle, d) case final far?) {
       end = math.max(end, far + JoinedArrowLayout.captionGap);
     }
   }
   return (middle, end);
+}
+
+/// How far a line from [from] in direction [d], a unit vector, runs until
+/// it's [JoinedArrowLayout.gap] past the furthest part of [atoms]' boxes,
+/// with labels, and their bonds within [JoinedArrowLayout.corridor] of it,
+/// or null when nothing ahead is that near. Measured from the drawing
+/// rather than its box, as a slanted line leaves a large structure's box
+/// at a corner far from any of it.
+double? _clearOf(Molecule molecule, Set<int> atoms, Point2 from, Point2 d) {
+  var last = double.negativeInfinity;
+  void take(List<Point2> shape) {
+    final t = _furthestNear(shape, from, d, JoinedArrowLayout.corridor);
+    if (t != null) last = math.max(last, t);
+  }
+
+  for (final id in atoms) {
+    final (:topLeft, :bottomRight) = atomBox(molecule, id);
+    take([
+      topLeft,
+      Point2(bottomRight.x, topLeft.y),
+      bottomRight,
+      Point2(topLeft.x, bottomRight.y),
+    ]);
+    for (final bondId in molecule.bondIdsOf(id)) {
+      final bond = molecule.bonds[bondId]!;
+      if (bond.begin != id) continue;
+      take([
+        modelToPage(molecule.atoms[bond.begin]!.position),
+        modelToPage(molecule.atoms[bond.end]!.position),
+      ]);
+    }
+  }
+  return last > 0 ? last + JoinedArrowLayout.gap : null;
+}
+
+/// How far along a line from [from] in direction [d], a unit vector, the
+/// furthest point of [shape], a convex polygon or a segment, within
+/// [width] of the line lies, or null when none is. That's one of its
+/// corners within [width], or where a side crosses the edge of that band.
+double? _furthestNear(
+  List<Point2> shape,
+  Point2 from,
+  Point2 d,
+  double width,
+) {
+  final n = d.perpendicular;
+  var furthest = double.negativeInfinity;
+  for (var i = 0; i < shape.length; i++) {
+    final (a, b) = (shape[i] - from, shape[(i + 1) % shape.length] - from);
+    final (acrossA, acrossB) = (a.dot(n), b.dot(n));
+    if (acrossA.abs() <= width) furthest = math.max(furthest, a.dot(d));
+    for (final edge in [width, -width]) {
+      if ((acrossA - edge) * (acrossB - edge) >= 0) continue;
+      final t = (edge - acrossA) / (acrossB - acrossA);
+      furthest = math.max(furthest, (a + (b - a) * t).dot(d));
+    }
+  }
+  return furthest.isFinite ? furthest : null;
 }
 
 /// How far a line from [from] in direction [d] runs until it leaves [box],
@@ -97,11 +166,13 @@ Point2? structureMiddle(Molecule molecule, int atomId) {
 /// [document] with every arrow that joins structures between them: on the
 /// line through the middles of their boxes, with labels but without
 /// captions, so it sits at their middle height when they stand side by
-/// side, with its ends [JoinedArrowLayout.gap] from them. An arrow joining
-/// a structure at one end only keeps its direction and length, its line
-/// through that structure's middle. Ends clear the captions their line
-/// crosses. The document itself when everything is in place already.
+/// side, with its ends [JoinedArrowLayout.gap] clear of them. An arrow
+/// joining a structure at one end only keeps its direction and length,
+/// its line through that structure's middle. Ends clear the captions
+/// their line crosses. The document itself when everything is in place
+/// already.
 Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
+  final molecule = document.molecule;
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     final from = _structure(document, arrow.fromAtom, widthOf);
@@ -122,8 +193,8 @@ Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
           (to.box.topLeft + to.box.bottomRight) * 0.5 -
           (from.box.topLeft + from.box.bottomRight) * 0.5;
       if (between.length > 1e-9) d = between * (1 / between.length);
-      final (fromMiddle, fromEnd) = _middleAndEnd(from, d);
-      final (toMiddle, toEnd) = _middleAndEnd(to, d * -1);
+      final (fromMiddle, fromEnd) = _middleAndEnd(molecule, from, d);
+      final (toMiddle, toEnd) = _middleAndEnd(molecule, to, d * -1);
       final start = fromMiddle + d * fromEnd;
       final end = toMiddle - d * toEnd;
       // Structures too close for the gaps still get an arrow that can be
@@ -137,11 +208,11 @@ Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
         (placedTail, placedHead) = (centre - half, centre + half);
       }
     } else if (from != null) {
-      final (middle, end) = _middleAndEnd(from, d);
+      final (middle, end) = _middleAndEnd(molecule, from, d);
       placedTail = middle + d * end;
       placedHead = placedTail + d * length;
     } else {
-      final (middle, end) = _middleAndEnd(to!, d * -1);
+      final (middle, end) = _middleAndEnd(molecule, to!, d * -1);
       placedHead = middle - d * end;
       placedTail = placedHead - d * length;
     }

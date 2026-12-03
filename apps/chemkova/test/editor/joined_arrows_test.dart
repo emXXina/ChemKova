@@ -77,6 +77,34 @@ void main() {
     expectPage(headOf(editor, id), joinedHead);
   });
 
+  test('an arrow keeps its gap from what is drawn near its line, not from '
+      'a corner of the box', () {
+    // A chain from (0, 0) up to (100, -100), its box reaching x = 105 far
+    // above the arrow's line at y = -50, which crosses its last bond.
+    final editor = editorWith(
+      chain(
+        const [Point2(200, -50), Point2(214.4, -50)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0), Point2(100, -100)]),
+      ),
+    );
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(150, -47));
+
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 0);
+    expect(arrow.toAtom, 3);
+    // Where the last bond leaves the band a gap either side of the line.
+    const furthest = 14.4 + 85.6 * (64.4 / 100);
+    expectPage(
+      tailOf(editor, id),
+      const Point2(furthest + JoinedArrowLayout.gap, -50),
+    );
+    expectPage(
+      headOf(editor, id),
+      const Point2(195 - JoinedArrowLayout.gap, -50),
+    );
+  });
+
   test('a structure moved joins its arrow level with the other end', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
