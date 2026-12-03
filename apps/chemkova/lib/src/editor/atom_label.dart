@@ -96,14 +96,13 @@ final _symbolPattern = RegExp(r'^[A-Za-z][a-z]?$');
 }
 
 /// A typed label split as [splitCharge] does, with [rest] in the case it's
-/// meant in when it was typed in lower case but perhaps its first letter,
-/// such as "CH4" for "ch4" or "Ch4", or "OMe" for "ome". There a count before the sign belongs to the label when
-/// that gives it a reading, as in "nh4+" or "co2-", although "nh" and "co"
-/// alone are element symbols.
+/// meant in, as [labelCase] reads it, such as "CH4" for "ch4" or "Ch4",
+/// "OMe" for "ome" or "CH2OH" for "CH2oh". There a count before the sign
+/// belongs to the label when that gives it a reading, as in "nh4+" or
+/// "co2-", although "nh" and "co" alone are element symbols.
 ({String rest, int charge}) readLabel(String text) {
   final typed = splitCharge(text);
   final trimmed = text.trim();
-  if (!_smallAfterFirst(trimmed)) return typed;
   if (_countBeforeSign.firstMatch(trimmed) case final match?
       when typed.rest.length == match.start) {
     final rest = trimmed.substring(0, match.end - 1);
@@ -164,10 +163,33 @@ String typedInDrawnCase(String text) {
 /// reading's case, with the rest as typed, so a label doesn't fall back to
 /// lower case while it's typed, as "co2m" on the way to "co2me" shows
 /// CO2m. Text with neither, such as rt, stays as typed.
+///
+/// Capitals after the first letter are kept, and a label that has a reading
+/// with them stays as typed, so "CH2Ph" keeps its Ph. Otherwise its small
+/// letters are read as above, so "CH2oh", typed after the CH of the CH4 a
+/// label field opened with, is CH2OH, except those that make an element
+/// symbol with the capital before them, so "CoCl" keeps its cobalt, unless
+/// only raising them names a group in ChemKova's table, so "OTbs" is OTBS
+/// while "CoCl" doesn't become the formula COCl. Such labels skip the
+/// longest start's reading, so free text such as "pKa" stays as typed.
 String labelCase(String rest, int charge) {
-  if (!_smallAfterFirst(rest) || !_isLetter(rest[0])) return rest;
-  if (_labelReading(rest, charge) case final reading?) return reading;
-  if (autoFormulaCase(rest.toLowerCase()) case final formula?) return formula;
+  if (rest.isEmpty || !_isLetter(rest[0])) return rest;
+  final mixed = !_smallAfterFirst(rest);
+  if (mixed && _hasReading(rest, charge)) return rest;
+  String? keeping(String? reading) =>
+      reading != null && _keepsTyped(rest, reading) ? reading : null;
+  if (keeping(_labelReading(rest, charge)) case final reading?) {
+    return reading;
+  }
+  if (keeping(autoFormulaCase(rest.toLowerCase())) case final formula?) {
+    return formula;
+  }
+  if (mixed) {
+    final known = tableSpellingIgnoringCase(rest, charge: charge);
+    return known != null && _keepsTyped(rest, known, symbols: false)
+        ? known
+        : rest;
+  }
   for (var end = rest.length - 1; end >= 2; end--) {
     final start = rest.substring(0, end);
     final reading =
@@ -197,9 +219,13 @@ String? _labelReading(String rest, int charge) {
   if (tableSpellingIgnoringCase(rest, charge: charge) case final known?) {
     return known;
   }
+  final onPurpose = _typedOnPurpose(rest);
   final choices = [
     for (var i = 1; i < rest.length; i++)
-      if (_isLetter(rest[i]) && _isLetter(rest[i - 1])) i,
+      if (_isSmall(rest[i]) &&
+          _isLetter(rest[i - 1]) &&
+          !onPurpose.contains(i))
+        i,
   ];
   if (choices.length > _maxSmallLetterChoices) return null;
   String? best;
@@ -245,6 +271,43 @@ bool _smallAfterFirst(String text) =>
     text.isNotEmpty && text.substring(1) == text.substring(1).toLowerCase();
 
 bool _isLetter(String char) => char.toLowerCase() != char.toUpperCase();
+
+bool _isSmall(String char) => _isLetter(char) && char == char.toLowerCase();
+
+bool _hasReading(String rest, int charge) =>
+    parseAtomLabel(rest) != null ||
+    ambiguousLabels.containsKey(rest) ||
+    placeholderSpellingIgnoringCase(rest) == rest ||
+    findAbbreviation(rest, charge: charge) != null;
+
+/// Whether [reading] keeps the letters of [typed] that [_typedOnPurpose]
+/// finds.
+bool _keepsTyped(String typed, String reading, {bool symbols = true}) =>
+    reading.length == typed.length &&
+    _typedOnPurpose(
+      typed,
+      symbols: symbols,
+    ).every((i) => reading[i] == typed[i]);
+
+/// The places of the capitals after the first letter, and with [symbols],
+/// in text with such capitals, of small letters that make an element symbol
+/// with the capital before them, as the o of CoCl.
+Set<int> _typedOnPurpose(String typed, {bool symbols = true}) {
+  final capitals = {
+    for (var i = 1; i < typed.length; i++)
+      if (_isLetter(typed[i]) && !_isSmall(typed[i])) i,
+  };
+  if (capitals.isEmpty || !symbols) return capitals;
+  return {
+    ...capitals,
+    for (var i = 1; i < typed.length; i++)
+      if (_isSmall(typed[i]) &&
+          (i == 1 || capitals.contains(i - 1)) &&
+          !_isSmall(typed[i - 1]) &&
+          ChemicalElement.tryParse(typed.substring(i - 1, i + 1)) != null)
+        i,
+  };
+}
 
 /// The small letters outside common elements, the capitals, and the small
 /// letters' places from last to first.

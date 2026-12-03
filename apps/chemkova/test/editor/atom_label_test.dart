@@ -139,6 +139,30 @@ void main() {
     expect(readLabel('co2m').rest, 'CO2m');
   });
 
+  test('reads the small letters of labels typed with capitals', () {
+    for (final (typed, rest) in [
+      ('CH2oh', 'CH2OH'),
+      ('CH2o', 'CH2O'),
+      ('CH2Oh', 'CH2OH'),
+      ('chO', 'CHO'),
+      ('cOOH', 'COOH'),
+      ('CO2me', 'CO2Me'),
+      ('NHboc', 'NHBoc'),
+      ('Et3n', 'Et3N'),
+      ('OTbs', 'OTBS'),
+    ]) {
+      expect(readLabel(typed).rest, rest, reason: typed);
+    }
+    expect(readLabel('CH3o-'), (rest: 'CH3O', charge: -1));
+    expect(typedInDrawnCase('CH2oh'), 'CH2OH');
+  });
+
+  test('keeps labels typed with capitals that read as typed', () {
+    for (final typed in ['CH2Ph', 'SiMe3', 'NH4', 'CoCl', 'pKa', 'CO2m']) {
+      expect(readLabel(typed).rest, typed, reason: typed);
+    }
+  });
+
   test('keeps element symbols and text without a reading as typed', () {
     for (final (typed, rest, charge) in [
       ('cl', 'cl', 0),
