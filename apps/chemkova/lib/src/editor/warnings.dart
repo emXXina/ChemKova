@@ -72,15 +72,33 @@ List<AtomWarning> findWarnings(Molecule molecule) {
   final expanded = expandAbbreviations(molecule);
   final stereo = analyzeStereo(expanded);
   final depthOnly = _depthOnlyAtCentres(expanded, stereo);
+  final chargeNeeded = chargesMissing(molecule);
   return [
     for (final atomId in molecule.atoms.keys) ...[
-      if (_message(molecule, atomId) case (final message, :final aboutExports)?)
-        AtomWarning(atomId, message, aboutExports: aboutExports),
+      // It's a bond short until it has the charge, which its ring's warning
+      // asks for already.
+      if (!chargeNeeded.containsKey(atomId))
+        if (_message(molecule, atomId)
+            case (final message, :final aboutExports)?)
+          AtomWarning(atomId, message, aboutExports: aboutExports),
       if (stereo.ignoredCentres[atomId] case final problem?)
         _stereoWarning(resolveDrawnBonds(expanded), atomId, problem),
       if (depthOnly[atomId] case final bondIds?)
         _depthOnlyWarning(expanded, atomId, bondIds),
     ],
+    // On the whole ring, as its charge can go on any of its carbons.
+    for (final ring in circledRings(molecule, missingCharges: true))
+      if ([
+            for (final id in ring)
+              if (chargeNeeded.containsKey(id)) id,
+          ]
+          case [final first, ...final others])
+        AtomWarning(
+          first,
+          _missingChargeMessage(others.isEmpty ? chargeNeeded[first]! : 0),
+          bondIds: ringBonds(molecule, ring),
+          aboutExports: true,
+        ),
   ];
 }
 
@@ -351,6 +369,19 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
     );
   }
   return null;
+}
+
+/// For a circled ring that Hückel's rule only makes aromatic with [charge]
+/// on one of its carbons, or with charges on several, for 0.
+String _missingChargeMessage(int charge) {
+  const kekule = 'Until then, SMILES writes it in Kekulé form.';
+  if (charge == 0) {
+    return 'The ring is drawn aromatic, but needs charges on its carbons '
+        'for 4n + 2 π electrons by Hückel\'s rule. $kekule';
+  }
+  final sign = charge < 0 ? '−' : '+';
+  return 'The ring is drawn aromatic, but needs a $sign on one of its '
+      'carbons for 4n + 2 π electrons by Hückel\'s rule. $kekule';
 }
 
 /// As drawn, such as R¹ or R′, for messages.

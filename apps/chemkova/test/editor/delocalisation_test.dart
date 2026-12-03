@@ -11,6 +11,7 @@ import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova/src/editor/ring_template.dart';
+import 'package:chemkova/src/editor/warnings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -310,20 +311,103 @@ void main() {
     });
 
     test('Aromatise does nothing where no arrangement is aromatic', () {
-      final cyclopentane = addRing(
+      final cyclooctane = addRing(
         Molecule(),
-        const RingTemplate(5),
+        const RingTemplate(8),
         const RingTarget.space(Point2(0, 0)),
       );
-      editor.load(Document(molecule: cyclopentane));
-      final five = ringOf(cyclopentane);
-      expect(editor.canAromatiseRing(five), isFalse);
-      editor.aromatiseRing(five);
+      editor.load(Document(molecule: cyclooctane));
+      final eight = ringOf(cyclooctane);
+      expect(editor.canAromatiseRing(eight), isFalse);
+      editor.aromatiseRing(eight);
       expect(editor.canUndo, isFalse);
       expect(
         editor.molecule.bonds.values.any((bond) => bond.delocalised),
         isFalse,
       );
+    });
+
+    group('a ring only aromatic as an ion', () {
+      late List<int> five;
+
+      int hydrogens() => editor.molecule.atoms.keys.fold(
+        0,
+        (sum, id) => sum + editor.molecule.hydrogenCount(id),
+      );
+
+      setUp(() {
+        final cyclopentane = addRing(
+          Molecule(),
+          const RingTemplate(5),
+          const RingTarget.space(Point2(0, 0)),
+        );
+        editor.load(Document(molecule: cyclopentane));
+        five = ringOf(cyclopentane);
+      });
+
+      test('is aromatised as C₅H₅, with a warning asking for the −', () {
+        expect(editor.canAromatiseRing(five), isTrue);
+        editor.aromatiseRing(five);
+        expect(editor.isRingCircled(five), isTrue);
+        expect(hydrogens(), 5);
+        expect(editor.drawing.whereType<CircleOp>(), hasLength(1));
+        final warning = findWarnings(editor.molecule).single;
+        expect(warning.message, contains('needs a − on one of its carbons'));
+        expect(warning.bondIds.toSet(), editor.molecule.bonds.keys.toSet());
+        expect(warning.aboutExports, isTrue);
+        expect(writeSmiles(editor.molecule), isNot(contains('c')));
+      });
+
+      test('draws the carbon as a plain corner, with or without its −', () {
+        editor.aromatiseRing(five);
+        expect(editor.exportDrawing.whereType<LabelOp>(), isEmpty);
+        final carbon = findWarnings(editor.molecule).single.atomId!;
+        editor.setCharge(carbon, -1);
+        expect(editor.exportDrawing.whereType<LabelOp>(), isEmpty);
+      });
+
+      test('gets no warning once it has the charge', () {
+        editor.aromatiseRing(five);
+        final carbon = findWarnings(editor.molecule).single.atomId!;
+        editor.setCharge(carbon, -1);
+        expect(editor.isRingCircled(five), isTrue);
+        expect(findWarnings(editor.molecule), isEmpty);
+        expect(writeSmiles(editor.molecule), contains('[cH-]'));
+      });
+
+      test('gets its hydrogen back when Unsaturate shows its double bonds', () {
+        editor.aromatiseRing(five);
+        editor.setRingSaturated(five, false);
+        expect(editor.isRingCircled(five), isFalse);
+        expect(hydrogens(), 6);
+        expect(findWarnings(editor.molecule), isEmpty);
+      });
+
+      test('cycloheptane asks for a +, as in tropylium', () {
+        final cycloheptane = addRing(
+          Molecule(),
+          const RingTemplate(7),
+          const RingTarget.space(Point2(0, 0)),
+        );
+        editor.load(Document(molecule: cycloheptane));
+        editor.aromatiseRing(ringOf(cycloheptane));
+        expect(
+          findWarnings(editor.molecule).single.message,
+          contains('needs a + on one of its carbons'),
+        );
+      });
+
+      test('takes the charge on any of its carbons', () {
+        editor.aromatiseRing(five);
+        final lacking = findWarnings(editor.molecule).single.atomId!;
+        final other = five.firstWhere((id) => id != lacking);
+        editor.setCharge(other, -1);
+        expect(findWarnings(editor.molecule), isEmpty);
+        expect(editor.isRingCircled(five), isTrue);
+        expect(hydrogens(), 5);
+        expect(editor.exportDrawing.whereType<LabelOp>(), isEmpty);
+        expect(writeSmiles(editor.molecule), contains('[cH-]'));
+      });
     });
 
     test('Saturate takes the circle away with the double bonds', () {

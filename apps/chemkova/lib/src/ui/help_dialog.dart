@@ -154,7 +154,9 @@ const List<HelpSection> helpSections = [
         'Aromatise in the ring\'s popup',
         'Makes the ring aromatic, with alternating double bonds if needed, '
             'and draws it with a circle; SMILES then writes it in lower case. '
-            'Unsaturate shows the double bonds again.',
+            'A ring only aromatic as an ion, such as ferrocene\'s C₅H₅, gets a '
+            'warning asking for its charge. Unsaturate shows the double bonds '
+            'again.',
       ),
       ('Drag from inside a ring', 'Moves its whole structure.'),
       (

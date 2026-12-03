@@ -19,6 +19,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ### Drawing
 
+- [ ] Ferrocene and other sandwich and half-sandwich complexes, such as (η⁶-C₆H₆)Cr(CO)₃, drawn as usual: a line from the middle of each ring to the metal, with the rings circled and no charges. The line can be drawn by dragging from the ring's middle, as a bond from an atom, while the rest of the ring's inside still moves the structure, and Shift frees its length and angle. It holds the complex together when moved, copied and saved, and exports that can't hold it say so. A ring joined to a metal this way gets no warning about its missing charge, as the metal makes up for it
 - [ ] Isotopes and radicals in labels
 - [ ] Show the width and height of an A4 page on the canvas, so structures and reactions can be laid out to fit
 - [ ] Save PDF on an A4 page, placed as it sits in the A4 page shown on the canvas; it only makes sense together with that page
@@ -155,6 +156,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Italic and small capitals (Kapitälchen) in texts, as in *in vivo* or ᴅ-glucose: Italic and Small Caps in the text's popup, after Bold, or Ctrl+I and Ctrl+Shift+Q, carried on while typing as bold is, drawn the same on screen and in every export, and saved in `.chemkova` files without a new version
 - [x] Turn Off Auto-Formatting in the text's popup is a co2 picture, marked while off, and Format as Formula is gone, as the style buttons and the formatting as typed do everything it did
 - [x] T and A over an atom start two-letter labels such as Ti, Ts or Al; elsewhere T starts a text and A places a reaction arrow. W, A, S and D no longer move the view
+- [x] Aromatise also works on rings that are only aromatic as ions, such as the C₅H₅ ring of ferrocene or tropylium's, drawing the circle with a warning that asks for the missing charge
 
 ### Tuesday, 1 December 2026
 

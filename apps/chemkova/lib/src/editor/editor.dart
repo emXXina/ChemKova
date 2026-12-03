@@ -227,7 +227,7 @@ final class Editor {
 
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
-    _molecule = withValidDelocalisation(_molecule);
+    _molecule = withValidDelocalisation(withRingChargesPlaced(_molecule));
     _document = laidOutAttachedTexts(
       _withLiveGroups(
         withLiveJoinedArrows(
@@ -1193,7 +1193,10 @@ final class Editor {
   /// Whether [ring] is drawn with a circle instead of its double bonds.
   bool isRingCircled(List<int> ring) =>
       isRing(_molecule, ring) &&
-      circledRings(_molecule).any((other) => _sameRing(other, ring));
+      circledRings(
+        _molecule,
+        missingCharges: true,
+      ).any((other) => _sameRing(other, ring));
 
   /// Makes [ring] aromatic, with alternating double bonds if it needs them,
   /// and draws it with a circle (see [aromatisedRing]). Rings fused with it
@@ -2823,6 +2826,27 @@ final class Editor {
     if (!isRing(_molecule, ring)) return;
     final before = _document;
     if (isRingCircled(ring)) {
+      // A carbon Aromatise left a hydrogen short for the charge it lacks
+      // gets it back, as in cyclopentadiene.
+      final missing = chargesMissing(_molecule);
+      for (final id in ring) {
+        final atom = _molecule.atoms[id]!;
+        if (!missing.containsKey(id) ||
+            atom.explicitHydrogens == null ||
+            atom.radical != Radical.none) {
+          continue;
+        }
+        _molecule = _molecule.replaceAtom(
+          id,
+          Atom(
+            atom.element,
+            position: atom.position,
+            isotope: atom.isotope,
+            alias: atom.alias,
+            chargeAngle: atom.chargeAngle,
+          ),
+        );
+      }
       _molecule = localise(_molecule, ringBonds(_molecule, ring));
       if (!saturated) {
         _recordChangeFrom(before);

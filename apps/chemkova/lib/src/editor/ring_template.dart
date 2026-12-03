@@ -860,38 +860,136 @@ Molecule unsaturateRing(Molecule molecule, List<int> ring) =>
 /// bonds as they are if that makes it aromatic, or else the first of the
 /// ways alternating double bonds fit, with the ones it has or from none,
 /// that does, as for cyclohexane, which becomes benzene. Only [ring]'s own
-/// bonds are drawn delocalised. Null if no arrangement is aromatic, as for
-/// cyclopentane, which can only become cyclopentadiene.
-Molecule? aromatisedRing(Molecule molecule, List<int> ring) {
+/// bonds are drawn delocalised.
+///
+/// Where no arrangement is aromatic as drawn, as for cyclopentane, one that
+/// would be with a charge on the carbon left out of its double bonds is
+/// taken, that carbon keeping only the hydrogens it would have as the ion,
+/// so cyclopentane becomes the C₅H₅ ring of ferrocene, and a warning asks
+/// for the charge ([chargesMissing]), unless [allowMissingCharge] is
+/// false. Null if neither is found, as for cyclooctane.
+Molecule? aromatisedRing(
+  Molecule molecule,
+  List<int> ring, {
+  bool allowMissingCharge = true,
+}) {
   final edges = _ringEdges(molecule, ring);
   final key = _ringKey(ring);
-  bool isAromatic(Molecule candidate) =>
-      aromaticRings(candidate).any((other) => _ringKey(other) == key);
-  Molecule? aromatic;
-  if (isAromatic(molecule)) {
-    aromatic = molecule;
-  } else {
-    for (final base in [molecule, saturateRing(molecule, ring)]) {
-      for (final arrangement in _arrangements(base, edges)) {
-        var candidate = base;
-        for (final id in arrangement) {
-          final bond = candidate.bonds[id]!;
-          if (bond.order == BondOrder.double) continue;
-          candidate = candidate.replaceBond(
-            id,
-            Bond(bond.begin, bond.end, order: BondOrder.double),
-          );
-        }
-        if (isAromatic(candidate)) {
-          aromatic = candidate;
-          break;
-        }
-      }
-      if (aromatic != null) break;
+  bool isAromatic(Molecule candidate, {bool missingCharges = false}) =>
+      aromaticRings(
+        candidate,
+        missingCharges: missingCharges,
+      ).any((other) => _ringKey(other) == key);
+  if (isAromatic(molecule)) return delocalise(molecule, edges);
+  final candidates = [
+    for (final base in [molecule, saturateRing(molecule, ring)])
+      for (final arrangement in _arrangements(base, edges))
+        _withDoubleBonds(base, arrangement),
+  ];
+  for (final candidate in candidates) {
+    if (isAromatic(candidate)) return delocalise(candidate, edges);
+  }
+  if (!allowMissingCharge) return null;
+  for (final candidate in candidates) {
+    final shortened = _shortOfOneHydrogen(candidate, ring);
+    if (shortened != null && isAromatic(shortened, missingCharges: true)) {
+      return delocalise(shortened, edges);
     }
   }
-  if (aromatic == null) return null;
-  return delocalise(aromatic, edges);
+  return null;
+}
+
+/// [molecule] with the double bonds of each circled ring that lacks a
+/// charge moved round, where one of its other carbons has been given the
+/// charge, so that carbon is the one left out of them, and the carbon that
+/// lacked it gets its hydrogen back. A charge spread over the ring can be
+/// put on any of its carbons, so it then counts wherever it was put.
+Molecule withRingChargesPlaced(Molecule molecule) {
+  final missing = chargesMissing(molecule);
+  if (missing.isEmpty) return molecule;
+  var result = molecule;
+  for (final ring in circledRings(molecule, missingCharges: true)) {
+    final lacking = [
+      for (final id in ring)
+        if (missing.containsKey(id)) id,
+    ];
+    if (lacking.isEmpty ||
+        !ring.any(
+          (id) => !lacking.contains(id) && result.atoms[id]!.charge != 0,
+        )) {
+      continue;
+    }
+    var candidate = result;
+    for (final id in lacking) {
+      final atom = candidate.atoms[id]!;
+      if (atom.explicitHydrogens == null || atom.radical != Radical.none) {
+        continue;
+      }
+      candidate = candidate.replaceAtom(
+        id,
+        Atom(
+          atom.element,
+          position: atom.position,
+          isotope: atom.isotope,
+          chargeAngle: atom.chargeAngle,
+        ),
+      );
+    }
+    if (aromatisedRing(candidate, ring, allowMissingCharge: false)
+        case final placed?) {
+      result = placed;
+    }
+  }
+  return result;
+}
+
+Molecule _withDoubleBonds(Molecule molecule, List<int> bondIds) {
+  var result = molecule;
+  for (final id in bondIds) {
+    final bond = result.bonds[id]!;
+    if (bond.order == BondOrder.double) continue;
+    result = result.replaceBond(
+      id,
+      Bond(bond.begin, bond.end, order: BondOrder.double),
+    );
+  }
+  return result;
+}
+
+/// [molecule] with the one uncharged carbon of [ring] that has no double
+/// bond and implicit hydrogens given one hydrogen fewer, fixed, as the
+/// carbon of a ring ion that carries the charge has. Null unless there's
+/// exactly one.
+Molecule? _shortOfOneHydrogen(Molecule molecule, List<int> ring) {
+  var result = molecule;
+  var count = 0;
+  for (final id in ring) {
+    final atom = result.atoms[id]!;
+    final hydrogens = result.hydrogenCount(id);
+    if (atom.element.symbol != 'C' ||
+        atom.charge != 0 ||
+        atom.alias != null ||
+        atom.explicitHydrogens != null ||
+        atom.radical != Radical.none ||
+        hydrogens == 0 ||
+        result.bondIdsOf(id).any(
+          (bondId) => result.bonds[bondId]!.order != BondOrder.single,
+        )) {
+      continue;
+    }
+    result = result.replaceAtom(
+      id,
+      Atom(
+        atom.element,
+        position: atom.position,
+        isotope: atom.isotope,
+        explicitHydrogens: hydrogens - 1,
+        chargeAngle: atom.chargeAngle,
+      ),
+    );
+    count++;
+  }
+  return count == 1 ? result : null;
 }
 
 String _ringKey(List<int> ring) => ([...ring]..sort()).join(',');

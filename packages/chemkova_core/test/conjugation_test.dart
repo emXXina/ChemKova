@@ -221,6 +221,41 @@ void main() {
     });
   });
 
+  group('rings missing a charge', () {
+    /// Cyclopentadiene with its CH₂ a hydrogen short, as in ferrocene.
+    Molecule cp() {
+      final molecule = ring(['C', 'C', 'C', 'C', 'C'], doubles: {0, 2});
+      return molecule.replaceAtom(
+        4,
+        Atom(ChemicalElement.parse('C'), explicitHydrogens: 1),
+      );
+    }
+
+    test('are aromatic only when asked for', () {
+      expect(aromaticRings(cp()), isEmpty);
+      expect(aromaticRings(cp(), missingCharges: true), hasLength(1));
+      expect(
+        aromaticRings(
+          ring(['C', 'C', 'C', 'C', 'C'], doubles: {0, 2}),
+          missingCharges: true,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('name the carbon and the charge it needs once circled', () {
+      final circled = delocalise(cp(), cp().bonds.keys);
+      expect(circledRings(circled), isEmpty);
+      expect(circledRings(circled, missingCharges: true), hasLength(1));
+      expect(chargesMissing(circled), {4: -1});
+      expect(chargesMissing(cp()), isEmpty);
+    });
+
+    test('a short carbon has a p orbital', () {
+      expect(conjugatedBonds(cp()), hasLength(5));
+    });
+  });
+
   group('conjugatedSystems', () {
     test('finds the allyl cation and butadiene', () {
       final allyl = chain(['C', 'C', 'C'], doubles: {0}, charges: {2: 1});

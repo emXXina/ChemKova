@@ -86,7 +86,17 @@ int? _bondBetween(Molecule molecule, int a, int b) {
 /// that aren't aromatic alone are both aromatic if their outline is, as in
 /// azulene. Rings with triple or partial bonds, aliases or R groups aren't
 /// aromatic.
-List<List<int>> aromaticRings(Molecule molecule) {
+///
+/// With [missingCharges], a ring is aromatic too if it would be with a +
+/// or − on its uncharged carbons that have one π electron, carbon radicals
+/// and carbons whose fixed hydrogens leave them a bond short, as the C₅H₅
+/// ring of ferrocene, which is drawn without the charge of C₅H₅⁻. Drawings
+/// use this, so such a ring keeps its circle while a warning asks for the
+/// charge ([chargesMissing]); SMILES doesn't, and writes it in Kekulé form.
+List<List<int>> aromaticRings(
+  Molecule molecule, {
+  bool missingCharges = false,
+}) {
   var candidates = [
     for (final ring in findRings(molecule))
       if (_mayBeAromatic(molecule, ring)) ring,
@@ -101,7 +111,13 @@ List<List<int>> aromaticRings(Molecule molecule) {
     };
     electrons = {
       for (final ring in candidates)
-        for (final id in ring) id: _piElectrons(molecule, id, systemBonds),
+        for (final id in ring)
+          id: _piElectrons(
+            molecule,
+            id,
+            systemBonds,
+            missingCharges: missingCharges,
+          ),
     };
     final kept = [
       for (final ring in candidates)
@@ -111,9 +127,17 @@ List<List<int>> aromaticRings(Molecule molecule) {
     candidates = kept;
   }
 
+  // Each atom missing a charge gives 0 or 2 instead of its 1.
   bool huckel(Iterable<int> atoms) {
     final count = atoms.fold(0, (sum, id) => sum + electrons[id]!);
-    return count >= 2 && (count - 2) % 4 == 0;
+    final open = missingCharges
+        ? atoms.where((id) => _missesCharge(molecule, id)).length
+        : 0;
+    for (var k = 0; k <= open; k++) {
+      final total = count - open + 2 * k;
+      if (total >= 2 && (total - 2) % 4 == 0) return true;
+    }
+    return false;
   }
 
   final aromatic = <int>{
@@ -158,8 +182,14 @@ const _aromaticElements = {'B', 'C', 'N', 'O', 'P', 'S', 'As', 'Se'};
 const _electronegative = {'N', 'O', 'S', 'Se'};
 
 /// The π electrons [atomId] gives a ring whose system has [systemBonds], or
-/// null if it can't be part of an aromatic ring.
-int? _piElectrons(Molecule molecule, int atomId, Set<int> systemBonds) {
+/// null if it can't be part of an aromatic ring. With [missingCharges], 1
+/// for a carbon a bond short, as [aromaticRings] counts it.
+int? _piElectrons(
+  Molecule molecule,
+  int atomId,
+  Set<int> systemBonds, {
+  bool missingCharges = false,
+}) {
   final atom = molecule.atoms[atomId]!;
   final symbol = atom.element.symbol;
   if (!_aromaticElements.contains(symbol)) return null;
@@ -183,7 +213,65 @@ int? _piElectrons(Molecule molecule, int atomId, Set<int> systemBonds) {
         .symbol;
     return _electronegative.contains(partner) ? 0 : null;
   }
+  if (missingCharges && _isShortCarbon(atom, connections)) return 1;
   return _lonePairOrEmpty(atom, connections);
+}
+
+/// Whether [atomId] is an uncharged carbon with one π electron and no
+/// double bond, a radical or a bond short, which a + or − would give an
+/// empty p orbital or a lone pair.
+bool _missesCharge(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  if (atom.element.symbol != 'C' || atom.charge != 0) return false;
+  var connections = molecule.hydrogenCount(atomId);
+  for (final id in molecule.bondIdsOf(atomId)) {
+    final order = molecule.bonds[id]!.order;
+    if (order == BondOrder.partial) continue;
+    if (order != BondOrder.single) return false;
+    connections++;
+  }
+  return connections == 3 &&
+      (atom.radical == Radical.doublet || _isShortCarbon(atom, connections));
+}
+
+/// An uncharged carbon without a radical whose fixed hydrogens leave it
+/// three connections, a bond short: a radical in all but name.
+bool _isShortCarbon(Atom atom, int connections) =>
+    atom.element.symbol == 'C' &&
+    atom.charge == 0 &&
+    atom.radical == Radical.none &&
+    connections == 3;
+
+/// The atoms of rings drawn with a circle that are aromatic only with a
+/// charge on them (see [aromaticRings]), each with the charge its ring
+/// needs there: 1 or −1, or 0 where the ring has several such atoms, which
+/// could share it out in more than one way.
+Map<int, int> chargesMissing(Molecule molecule) {
+  final strict = {for (final ring in aromaticRings(molecule)) _ringKey(ring)};
+  final result = <int, int>{};
+  for (final ring in circledRings(molecule, missingCharges: true)) {
+    if (strict.contains(_ringKey(ring))) continue;
+    final open = [
+      for (final id in ring)
+        if (_missesCharge(molecule, id)) id,
+    ];
+    if (open.length != 1) {
+      for (final id in open) {
+        result[id] = 0;
+      }
+      continue;
+    }
+    final systemBonds = ringBonds(molecule, ring).toSet();
+    final others = ring
+        .where((id) => id != open.single)
+        .fold(
+          0,
+          (sum, id) => sum + (_piElectrons(molecule, id, systemBonds) ?? 0),
+        );
+    // A lone pair's 2 electrons make 4n + 2 when the others make 4n.
+    result[open.single] = others % 4 == 0 ? -1 : 1;
+  }
+  return result;
 }
 
 /// For an atom without double bonds: 2 for a lone pair it can share with a
@@ -222,7 +310,8 @@ int? _lonePairOrEmpty(Atom atom, int connections) {
 /// A bond belongs to one if it's single or double and joins two atoms with
 /// a p orbital, at least one of them in a double bond. Atoms with a p
 /// orbital are those in a double bond, carbocations, carbanions and carbon
-/// radicals with three neighbours, boron with three, and atoms with a lone
+/// radicals with three neighbours, marked or a bond short with fixed
+/// hydrogens, boron with three, and atoms with a lone
 /// pair that can share it: N, P, O and S, neutral or negative, and not
 /// already filled up, as the N of an ammonium ion is. Triple bonds are left
 /// out, as their delocalisation is rarely drawn.
@@ -245,7 +334,8 @@ List<Set<int>> conjugatedSystems(Molecule molecule) {
     if (doubles > 0) {
       hasDouble.add(id);
       hasP.add(id);
-    } else if (_lonePairOrEmpty(atom, connections) != null) {
+    } else if (_lonePairOrEmpty(atom, connections) != null ||
+        _isShortCarbon(atom, connections)) {
       hasP.add(id);
     }
   }
@@ -291,9 +381,12 @@ List<Set<int>> conjugatedSystems(Molecule molecule) {
 }
 
 /// The aromatic rings drawn with a circle: those of [aromaticRings] whose
-/// bonds are all [Bond.delocalised].
-List<List<int>> circledRings(Molecule molecule) => [
-  for (final ring in aromaticRings(molecule))
+/// bonds are all [Bond.delocalised], with [missingCharges] as there.
+List<List<int>> circledRings(
+  Molecule molecule, {
+  bool missingCharges = false,
+}) => [
+  for (final ring in aromaticRings(molecule, missingCharges: missingCharges))
     if (ringBonds(
       molecule,
       ring,

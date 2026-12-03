@@ -665,11 +665,32 @@ bool _needsLabel(Molecule molecule, int atomId) {
   return atom.alias != null ||
       atom.element.symbol != 'C' ||
       molecule.bondIdsOf(atomId).isEmpty ||
-      atom.explicitHydrogens != null ||
+      (atom.explicitHydrogens != null &&
+          !_isCircledRingCh(molecule, atomId)) ||
       atom.isotope != null ||
       atom.radical != Radical.none ||
       _labelledEnd(molecule, atomId);
 }
+
+/// Whether [atomId] is a CH between two single bonds of a ring drawn with
+/// a circle, its hydrogen fixed, as Aromatise leaves the carbon of a ring
+/// only aromatic as an ion, such as ferrocene's C₅H₅. It's drawn as a plain
+/// corner like the ring's other CHs, with or without its charge.
+bool _isCircledRingCh(Molecule molecule, int atomId) {
+  final bondIds = molecule.bondIdsOf(atomId);
+  return molecule.atoms[atomId]!.explicitHydrogens == 1 &&
+      bondIds.length == 2 &&
+      bondIds.every((id) => molecule.bonds[id]!.order == BondOrder.single) &&
+      _circledAtoms(molecule).contains(atomId);
+}
+
+/// The atoms of [circledRings], kept for each molecule, as labels are
+/// looked up many times while drawing it.
+Set<int> _circledAtoms(Molecule molecule) => _circledAtomsOf[molecule] ??= {
+  for (final ring in circledRings(molecule, missingCharges: true)) ...ring,
+};
+
+final _circledAtomsOf = Expando<Set<int>>();
 
 /// Whether [bondEndLabels] labels [atomId] as the free end of a chain: a
 /// plain carbon with one bond. Me labels them all too, writing the ends
@@ -1443,7 +1464,7 @@ _Delocalisation _delocalisation(
   final ops = <DrawOp>[];
   final spots = <(Iterable<int>, Point2)>[];
   final covered = <int>{};
-  for (final ring in circledRings(molecule)) {
+  for (final ring in circledRings(molecule, missingCharges: true)) {
     final bonds = ringBonds(molecule, ring);
     if (!bonds.every(delocalised.contains)) continue;
     covered.addAll(bonds);
