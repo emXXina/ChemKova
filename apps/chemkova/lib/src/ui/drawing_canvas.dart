@@ -1602,9 +1602,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Below the text being typed. Its buttons belong with the field, so
   /// clicking them doesn't count as clicking away, and each style shows
-  /// whether the selection, or what's typed next, has it. Turn Off
-  /// Auto-Formatting, after Format as Formula, turns formatting formulas
-  /// while typing off for this text, and on again. Add Number is
+  /// whether the selection, or what's typed next, has it. co2 turns
+  /// formatting formulas while typing off for this text, and on again. Add Number is
   /// greyed out for a new text, a number, a caption, a text at a bracket
   /// and a text that has a number already.
   Widget _textActions(Point2 anchor) {
@@ -1644,6 +1643,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           controller.toggleBold,
         ),
         styleAction(
+          const TextStylePicture('I', italic: true, serif: true),
+          'Italic (Ctrl+I)',
+          controller.isItalic,
+          controller.toggleItalic,
+        ),
+        styleAction(
+          const TextStylePicture('Kk', smallCaps: true),
+          'Small caps (Ctrl+Shift+Q)',
+          controller.isSmallCaps,
+          controller.toggleSmallCaps,
+        ),
+        TapRegion(groupId: _labelTapGroup, child: _actionDivider),
+        styleAction(
           const TextStylePicture('X', script: '2'),
           'Subscript (Ctrl+#)',
           controller.hasScript(TextScript.subscript),
@@ -1656,30 +1668,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           () => controller.toggleScript(TextScript.superscript),
         ),
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
+        // co2 left as typed, marked while auto-formatting is off, as Bold
+        // is while bold.
         styleAction(
-          const TextStylePicture('CO', script: '2'),
-          'Format as formula: co2 → CO₂',
-          false,
-          controller.formatAsFormula,
+          const TextStylePicture('co2'),
+          controller.autoFormat
+              ? 'Turn off auto-formatting: co2 stays co2'
+              : 'Turn on auto-formatting: co2 → CO₂',
+          !controller.autoFormat,
+          controller.toggleAutoFormat,
         ),
-        TapRegion(
-          groupId: _labelTapGroup,
-          child: _action(
-            controller.autoFormat
-                ? 'Turn Off Auto-Formatting'
-                : 'Turn On Auto-Formatting',
-            () {
-              controller.toggleAutoFormat();
-              _textFocus.requestFocus();
-            },
-            tooltip: controller.autoFormat
-                ? 'Type this text as it is, without formatting formulas'
-                : 'Format formulas while typing, such as ch2 → CH₂',
-          ),
-        ),
-        // Sets Format as Formula apart from the trash can too, so it reads
-        // as a style rather than as a way back to a formula caption. Inside
-        // the field's group, so a click on it isn't a click away.
+        // Inside the field's group, so a click on it isn't a click away.
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         TapRegion(
           groupId: _labelTapGroup,

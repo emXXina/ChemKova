@@ -295,6 +295,7 @@ class DrawingPainter extends CustomPainter {
         fontFamilyFallback: AcsStyle.fontFamilyFallback,
         fontSize: spanFontSize(span),
         fontWeight: span.bold ? FontWeight.bold : FontWeight.normal,
+        fontStyle: span.italic ? FontStyle.italic : FontStyle.normal,
       ),
     ),
     textDirection: TextDirection.ltr,
@@ -308,7 +309,7 @@ class DrawingPainter extends CustomPainter {
   /// rounds up to a whole point, which adds up over a text's runs and puts
   /// them apart from the text field's caret.
   static double spanWidth(LabelSpan span) {
-    final key = (span.text, spanFontSize(span), span.bold);
+    final key = (span.text, spanFontSize(span), span.bold, span.italic);
     if (_widths[key] case final width?) return width;
     if (_widths.length >= _maxRememberedWidths) _widths.clear();
     final painter = _spanPainter(span, Colors.black);
@@ -319,7 +320,7 @@ class DrawingPainter extends CustomPainter {
     return _widths[key] = width;
   }
 
-  static final _widths = <(String, double, bool), double>{};
+  static final _widths = <(String, double, bool, bool), double>{};
   static const _maxRememberedWidths = 4096;
 
   static void _paintLabel(Canvas canvas, LabelOp label, Color color) {

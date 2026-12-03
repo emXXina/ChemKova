@@ -131,7 +131,8 @@ List<DrawOp> renderDocument(
       renderText(id, text, circledCharges: circledCharges),
 ];
 
-/// [text]'s runs split into lines at their line breaks, as [TextOp] spans.
+/// [text]'s runs split into lines at their line breaks, as [TextOp] spans,
+/// and small capitals into [smallCapParts].
 /// Windows line breaks count as one, as text fields show them.
 /// [circledCharges] draws superscript signs in circles.
 TextOp renderText(int? id, TextItem text, {bool circledCharges = false}) {
@@ -140,14 +141,19 @@ TextOp renderText(int? id, TextItem text, {bool circledCharges = false}) {
     for (final (i, part) in run.text.split(_lineBreak).indexed) {
       if (i > 0) lines.add([]);
       if (part.isEmpty) continue;
-      lines.last.add(
-        LabelSpan(
-          part,
-          subscript: run.script == TextScript.subscript,
-          raised: run.script == TextScript.superscript,
-          bold: run.bold,
-        ),
-      );
+      for (final (text, smallCap)
+          in run.smallCaps ? smallCapParts(part) : [(part, false)]) {
+        lines.last.add(
+          LabelSpan(
+            text,
+            subscript: run.script == TextScript.subscript,
+            raised: run.script == TextScript.superscript,
+            bold: run.bold,
+            italic: run.italic,
+            smallCap: smallCap,
+          ),
+        );
+      }
     }
   }
   return TextOp(

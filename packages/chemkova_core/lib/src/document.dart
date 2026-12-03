@@ -10,15 +10,25 @@ final class TextRun {
   const TextRun(
     this.text, {
     this.bold = false,
+    this.italic = false,
+    this.smallCaps = false,
     this.script = TextScript.normal,
   });
 
   final String text;
   final bool bold;
+  final bool italic;
+
+  /// Small letters drawn as small capitals (Kapitälchen), as in ᴅ-glucose.
+  final bool smallCaps;
+
   final TextScript script;
 
   bool hasStyleOf(TextRun other) =>
-      bold == other.bold && script == other.script;
+      bold == other.bold &&
+      italic == other.italic &&
+      smallCaps == other.smallCaps &&
+      script == other.script;
 }
 
 /// What a reaction plus stands between: a structure, by any of its atoms,

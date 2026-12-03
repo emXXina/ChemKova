@@ -15,10 +15,11 @@ import '../molecule.dart';
 /// version 4 arrows, version 5 partial bonds, as order 0, and unwedged
 /// hashes, which earlier readers don't know, version 6 brackets, and
 /// version 7 bent arrows and fishhooks.
-/// Groups, captions, texts on arrows and delocalised bonds came without a
-/// new version, as earlier readers ignore them and only lose the
-/// grouping, what a text belongs to, or the circle or curve, showing the
-/// Kekulé structure kept underneath.
+/// Groups, captions, texts on arrows, delocalised bonds, and italic and
+/// small capitals in texts came without a new version, as earlier readers
+/// ignore them and only lose the grouping, what a text belongs to, the
+/// circle or curve, showing the Kekulé structure kept underneath, or the
+/// style.
 const chemKovaFormatVersion = 7;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
@@ -60,6 +61,8 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
               {
                 'text': run.text,
                 if (run.bold) 'bold': true,
+                if (run.italic) 'italic': true,
+                if (run.smallCaps) 'smallCaps': true,
                 if (run.script != TextScript.normal) 'script': run.script.name,
               },
           ],
@@ -244,6 +247,8 @@ TextRun _readRun(Map<String, Object?> run, String where) {
   return TextRun(
     _field<String>(run, 'text', where),
     bold: _field<bool?>(run, 'bold', where) ?? false,
+    italic: _field<bool?>(run, 'italic', where) ?? false,
+    smallCaps: _field<bool?>(run, 'smallCaps', where) ?? false,
     script: script == null
         ? TextScript.normal
         : _byName(TextScript.values, script, where, 'script'),

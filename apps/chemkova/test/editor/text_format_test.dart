@@ -117,6 +117,48 @@ void main() {
     expect(marked(subscript.edited('SNu')), 'S_N_u');
   });
 
+  test('italic and small capitals carry on, as bold does', () {
+    final styled = StyledText.plain('in')
+        .withStyle(0, 2, italic: true, smallCaps: true)
+        .edited('in v')
+        .edited('in v2');
+    expect(styled.styles.every((s) => s.italic && s.smallCaps), isTrue);
+    expect(marked(styled), 'in v_2');
+    expect(
+      StyledText.fromRuns(const [TextRun('d', smallCaps: true)])
+          .edited('l')
+          .styles
+          .single
+          .smallCaps,
+      isTrue,
+    );
+    expect(
+      StyledText.fromRuns(const [TextRun('a', italic: true)])
+          .edited('ab', autoStyle: false)
+          .styles
+          .last
+          .italic,
+      isTrue,
+    );
+  });
+
+  test('runs keep italic and small capitals', () {
+    const runs = [
+      TextRun('d', smallCaps: true),
+      TextRun('-glucose '),
+      TextRun('vivo', bold: true, italic: true),
+    ];
+    final back = StyledText.fromRuns(runs).toRuns();
+    expect(
+      [for (final run in back) (run.text, run.bold, run.italic, run.smallCaps)],
+      [
+        ('d', false, false, true),
+        ('-glucose ', false, false, false),
+        ('vivo', true, true, false),
+      ],
+    );
+  });
+
   test('line breaks never become subscripts or superscripts', () {
     final styled = StyledText.plain('a\nb')
         .withStyle(0, 3, script: TextScript.superscript);
@@ -337,31 +379,6 @@ void main() {
       expect(StyledText.plain('alpha').withGreekLetterBefore(5), isNull);
       expect(StyledText.plain(r'\Alpha').withGreekLetterBefore(6), isNull);
       expect(StyledText.plain(r'\').withGreekLetterBefore(1), isNull);
-    });
-  });
-
-  group('the Format as Formula button', () {
-    test('writes the word at the caret as a formula', () {
-      final styled = StyledText.plain('in co, rt');
-      expect(styled.withFormulas(4, 4).text, 'in CO, rt');
-    });
-
-    test('sets subscripts, and keeps bold', () {
-      final styled = StyledText.plain('K2CO3').withStyle(0, 5, bold: true);
-      final formatted = styled.withFormulas(0, 0);
-      expect(marked(formatted), 'K_2CO_3');
-      expect(formatted.styles.every((style) => style.bold), isTrue);
-    });
-
-    test('writes bonds between element symbols as em dashes', () {
-      final styled = StyledText.plain('a c-h, rt');
-      expect(styled.withFormulas(2, 2).text, 'a C—H, rt');
-      expect(styled.withFormulas(0, 9).text, 'a C—H, rt');
-    });
-
-    test('formats every selected word', () {
-      final styled = StyledText.plain('pph3 and thf');
-      expect(marked(styled.withFormulas(0, 12)), 'PPh_3 and THF');
     });
   });
 

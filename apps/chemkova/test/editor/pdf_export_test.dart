@@ -25,12 +25,12 @@ void main() {
     expect(text, startsWith('%PDF-1.4\n'));
     expect(text, endsWith('%%EOF\n'));
     final xref = int.parse(RegExp(r'startxref\n(\d+)\n').firstMatch(text)![1]!);
-    expect(text.substring(xref), startsWith('xref\n0 7\n'));
+    expect(text.substring(xref), startsWith('xref\n0 9\n'));
     final offsets = RegExp(r'(\d{10}) 00000 n \n')
         .allMatches(text)
         .map((match) => int.parse(match[1]!))
         .toList();
-    expect(offsets, hasLength(6));
+    expect(offsets, hasLength(8));
     for (final (i, offset) in offsets.indexed) {
       expect(text.substring(offset), startsWith('${i + 1} 0 obj\n'));
     }
@@ -85,6 +85,23 @@ void main() {
     final heights = [for (final span in spans) double.parse(span[3]!)];
     expect(heights[0], heights[2]);
     expect(heights[1], closeTo(heights[0] - 2.5, 0.01)); // The subscript drop.
+  });
+
+  test('writes italic text in Helvetica-Oblique', () {
+    final text = textOf(
+      writePdf([
+        const LabelOp(Point2(0, 0), [
+          LabelSpan('a', italic: true),
+          LabelSpan('b', bold: true, italic: true),
+        ]),
+      ], widthOf),
+    );
+
+    expect(text, contains('/F3 7 0 R /F4 8 0 R'));
+    expect(text, contains('/BaseFont /Helvetica-Oblique'));
+    expect(text, contains('/BaseFont /Helvetica-BoldOblique'));
+    expect(text, contains('/F3 10 Tf'));
+    expect(text, contains('/F4 10 Tf'));
   });
 
   test('escapes free text and replaces what Helvetica lacks', () {

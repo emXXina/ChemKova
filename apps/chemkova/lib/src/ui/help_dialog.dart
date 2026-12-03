@@ -258,6 +258,8 @@ const List<HelpSection> helpSections = [
       ('Enter, or click elsewhere', 'Applies the text.'),
       ('Esc', 'Leaves the text as it was.'),
       ('Ctrl+B', 'Bold.'),
+      ('Ctrl+I', 'Italic, as in in vivo.'),
+      ('Ctrl+Shift+Q', 'Small capitals, as in ᴅ-glucose.'),
       ('Ctrl+#', 'Subscript.'),
       ('Ctrl++', 'Superscript.'),
       (
@@ -301,9 +303,10 @@ const List<HelpSection> helpSections = [
             'instead of C—H.',
       ),
       (
-        'Turn Off Auto-Formatting in a text\'s popup',
-        'Types this text as it is, without formatting formulas. Turn On '
-            'Auto-Formatting turns it back on.',
+        'co2 in a text\'s popup',
+        'Turns auto-formatting off: types this text as it is, without '
+            'formatting formulas. It stays marked while off, and turns it '
+            'back on.',
       ),
       (
         'Drop a text under a structure',

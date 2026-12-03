@@ -141,6 +141,28 @@ void main() {
     expect(read.addText(text).$2, 5);
   });
 
+  test('round-trips italic and small capitals, written only when set', () {
+    final document = Document(
+      texts: {
+        0: TextItem(const [
+          TextRun('d', smallCaps: true),
+          TextRun('-glucose in '),
+          TextRun('vivo', italic: true, bold: true),
+        ], position: const Point2(0, 0)),
+      },
+    );
+
+    final json = writeChemKovaFile(document);
+    final runs = readChemKovaFile(json).texts[0]!.runs;
+
+    expect(
+      [for (final run in runs) (run.bold, run.italic, run.smallCaps)],
+      [(false, false, true), (false, false, false), (true, true, false)],
+    );
+    final written = ((jsonDecode(json) as Map)['texts'] as List).single as Map;
+    expect((written['runs'] as List)[1], {'text': '-glucose in '});
+  });
+
   test('round-trips groups, leaving them out when there are none', () {
     final document = Document(
       texts: {

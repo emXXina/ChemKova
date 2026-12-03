@@ -330,7 +330,7 @@ int _groupEnd(List<LabelSpan> spans, int at) {
       }
     }
   }
-  final fontSize = spanFontSize(style ?? const LabelSpan(''));
+  final fontSize = lineFontSize(style ?? const LabelSpan(''));
   if (charge) {
     final middle = lineY - _textSignAbove(circled: text.circledCharges);
     final half = fontSize * (LabelLayout.ascent + LabelLayout.descent) / 2;
@@ -373,7 +373,7 @@ int _groupEnd(List<LabelSpan> spans, int at) {
   double groupEnd(int to) => layout.lefts[to - 1] + widthOf(spans[to - 1]);
   double middle(LabelSpan span) =>
       spanBaseline(LabelOp(Point2(0, lineY), [span]), span) -
-      spanFontSize(span) * LabelLayout.capHeight / 2;
+      lineFontSize(span) * LabelLayout.capHeight / 2;
   for (final pair in _stackedPairs(spans, layout, widthOf)) {
     final pairLeft = left + layout.lefts[pair.first];
     final pairRight =
@@ -483,7 +483,12 @@ List<DrawOp> _withSigns(
         if (count) {
           flush();
           // Centred on the sign, as an atom's count is.
-          final digits = LabelSpan(part, superscript: true, bold: span.bold);
+          final digits = LabelSpan(
+            part,
+            superscript: true,
+            bold: span.bold,
+            italic: span.italic,
+          );
           ops.add(LabelOp(Point2(left + widthOf(digits) / 2, signY), [digits]));
           continue;
         }
@@ -828,6 +833,8 @@ final class LabelSpan {
     this.superscript = false,
     this.raised = false,
     this.bold = false,
+    this.italic = false,
+    this.smallCap = false,
   });
 
   final String text;
@@ -844,6 +851,12 @@ final class LabelSpan {
   /// For compound numbers in text objects; labels are never bold.
   final bool bold;
 
+  final bool italic;
+
+  /// Capitals standing for small letters in small capitals, drawn smaller,
+  /// as Arial has no small capitals of its own (see [smallCapParts]).
+  final bool smallCap;
+
   bool get small => subscript || superscript || raised;
 
   /// [text] in this span's style, such as for measuring one character.
@@ -853,7 +866,30 @@ final class LabelSpan {
     superscript: superscript,
     raised: raised,
     bold: bold,
+    italic: italic,
+    smallCap: smallCap,
   );
+}
+
+/// [text] in small capitals, as Arial has none: its small letters as
+/// capitals, [LabelLayout.smallCapScale] as large, as word processors make
+/// them up, and the rest as it is, each part with whether it's such a
+/// capital. Letters whose capital is more than one character, such as ß,
+/// stay small, so each character still has one, which carets count on.
+Iterable<(String, bool)> smallCapParts(String text) sync* {
+  final buffer = StringBuffer();
+  var small = false;
+  for (final char in text.split('')) {
+    final upper = char.toUpperCase();
+    final isSmall = upper.length == 1 && upper != char;
+    if (buffer.isNotEmpty && isSmall != small) {
+      yield (buffer.toString(), small);
+      buffer.clear();
+    }
+    small = isSmall;
+    buffer.write(isSmall ? upper : char);
+  }
+  if (buffer.isNotEmpty) yield (buffer.toString(), small);
 }
 
 /// Measures a label span in points. Only the UI knows the font, so it passes
@@ -866,6 +902,10 @@ abstract final class LabelLayout {
   /// Arial's capitals are about this tall.
   static const capHeight = 0.72;
   static const subscriptScale = 0.7;
+
+  /// Small capitals' size, as LibreOffice makes them up for fonts without
+  /// them.
+  static const smallCapScale = 0.8;
   static const subscriptDrop = 0.25;
 
   /// How far a raised superscript's baseline sits above the line's.
@@ -910,7 +950,12 @@ double spanBaseline(LabelOp label, LabelSpan span) {
   return line;
 }
 
-double spanFontSize(LabelSpan span) => span.small
+double spanFontSize(LabelSpan span) =>
+    lineFontSize(span) * (span.smallCap ? LabelLayout.smallCapScale : 1);
+
+/// [spanFontSize] without small capitals' scale, as high as the caret
+/// stands in such a span, as in the rest of its line.
+double lineFontSize(LabelSpan span) => span.small
     ? AcsStyle.fontSize * LabelLayout.subscriptScale
     : AcsStyle.fontSize;
 

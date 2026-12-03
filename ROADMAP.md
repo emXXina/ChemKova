@@ -152,6 +152,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Braces after ^ or _ keep punctuation in the word, so e-_{solv.} gives e⁻ with solv. under it (Natrtium)
 - [x] A subscript and a superscript right after each other are stacked, in either order, as in e⁻ with solv. below it or SO₄²⁻, and the caret in texts is drawn small and raised or lowered in them, centred on charges, stepping from the end of the first to the start of the second with the arrow keys
 - [x] A click on a subscript and a superscript stacked in a text puts the caret in the one clicked, above or below
+- [x] Italic and small capitals (Kapitälchen) in texts, as in *in vivo* or ᴅ-glucose: Italic and Small Caps in the text's popup, after Bold, or Ctrl+I and Ctrl+Shift+Q, carried on while typing as bold is, drawn the same on screen and in every export, and saved in `.chemkova` files without a new version
+- [x] Turn Off Auto-Formatting in the text's popup is a co2 picture, marked while off, and Format as Formula is gone, as the style buttons and the formatting as typed do everything it did
 - [x] T and A over an atom start two-letter labels such as Ti, Ts or Al; elsewhere T starts a text and A places a reaction arrow. W, A, S and D no longer move the view
 
 ### Tuesday, 1 December 2026

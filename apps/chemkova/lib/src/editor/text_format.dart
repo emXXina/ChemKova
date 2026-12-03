@@ -8,22 +8,47 @@ import 'text_formula.dart';
 
 /// How one character of a text object is drawn.
 final class CharStyle {
-  const CharStyle({this.bold = false, this.script = TextScript.normal});
+  const CharStyle({
+    this.bold = false,
+    this.italic = false,
+    this.smallCaps = false,
+    this.script = TextScript.normal,
+  });
 
   final bool bold;
+  final bool italic;
+  final bool smallCaps;
   final TextScript script;
 
   static const plain = CharStyle();
 
-  CharStyle copyWith({bool? bold, TextScript? script}) =>
-      CharStyle(bold: bold ?? this.bold, script: script ?? this.script);
+  CharStyle copyWith({
+    bool? bold,
+    bool? italic,
+    bool? smallCaps,
+    TextScript? script,
+  }) => CharStyle(
+    bold: bold ?? this.bold,
+    italic: italic ?? this.italic,
+    smallCaps: smallCaps ?? this.smallCaps,
+    script: script ?? this.script,
+  );
+
+  /// This style's bold, italic and small capitals, which carry on to what's
+  /// typed after it, on the line.
+  CharStyle get face =>
+      CharStyle(bold: bold, italic: italic, smallCaps: smallCaps);
 
   @override
   bool operator ==(Object other) =>
-      other is CharStyle && other.bold == bold && other.script == script;
+      other is CharStyle &&
+      other.bold == bold &&
+      other.italic == italic &&
+      other.smallCaps == smallCaps &&
+      other.script == script;
 
   @override
-  int get hashCode => Object.hash(bold, script);
+  int get hashCode => Object.hash(bold, italic, smallCaps, script);
 }
 
 /// A text object's text with a style for each UTF-16 code unit, as text
@@ -43,7 +68,12 @@ final class StyledText {
       StyledText(runs.map((run) => run.text).join(), [
         for (final run in runs)
           for (var i = 0; i < run.text.length; i++)
-            CharStyle(bold: run.bold, script: run.script),
+            CharStyle(
+              bold: run.bold,
+              italic: run.italic,
+              smallCaps: run.smallCaps,
+              script: run.script,
+            ),
       ]);
 
   static final empty = StyledText('', const []);
@@ -63,6 +93,8 @@ final class StyledText {
           TextRun(
             text.substring(start, end),
             bold: style.bold,
+            italic: style.italic,
+            smallCaps: style.smallCaps,
             script: style.script,
           ),
         );
@@ -84,11 +116,11 @@ final class StyledText {
   /// deleting and pasting. What stays keeps its style; what's new gets
   /// [typingStyle] if given, as after the Subscript button with nothing
   /// selected, and otherwise [autoStyled]'s chemistry formatting. Typing
-  /// over a selection at the start, with nothing before it to carry bold
-  /// on from, takes it from what it replaces, so a bold compound number
-  /// typed over stays bold. Without [autoStyle], new characters are only
-  /// bold where the text around them is, as in a word processor, and on
-  /// the line.
+  /// over a selection at the start, with nothing before it to carry bold,
+  /// italic or small capitals on from, takes them from what it replaces, so
+  /// a bold compound number typed over stays bold. Without [autoStyle], new
+  /// characters are only bold, italic or in small capitals where the text
+  /// around them is, as in a word processor, and on the line.
   StyledText edited(
     String newText, {
     CharStyle? typingStyle,
@@ -110,21 +142,19 @@ final class StyledText {
       text.substring(0, prefix) + text.substring(text.length - suffix),
       [...styles.take(prefix), ...styles.skip(text.length - suffix)],
     );
-    final replacedBold = prefix == 0 && text.length - suffix > 0
-        ? styles.first.bold
+    final replacedFace = prefix == 0 && text.length - suffix > 0
+        ? styles.first.face
         : null;
     final style =
         typingStyle ??
-        (autoStyle
-            ? null
-            : CharStyle(bold: replacedBold ?? result.styleAt(prefix).bold));
+        (autoStyle ? null : replacedFace ?? result.styleAt(prefix).face);
     for (var i = 0; i < inserted.length; i++) {
       result = style == null
           ? result.autoStyled(prefix + i, inserted[i])
           : result._inserted(prefix + i, inserted[i], style);
-      if (i == 0 && style == null && replacedBold != null) {
+      if (i == 0 && style == null && replacedFace != null) {
         result = result._restyled({
-          prefix: result.styles[prefix].copyWith(bold: replacedBold),
+          prefix: replacedFace.copyWith(script: result.styles[prefix].script),
         });
       }
     }
@@ -148,19 +178,21 @@ final class StyledText {
   /// or E-2-butene, as a charge's count comes before its sign, as in O²⁻.
   /// It takes the minuses right before it along, so two hyphens between
   /// words stay on the line, for [withDashesBefore] to join into an em
-  /// dash. Bold carries on from the character before, as in word
-  /// processors, and so do subscripts and superscripts set by hand on
+  /// dash. Bold, italic and small capitals carry on from the character
+  /// before, as in word processors, and so do subscripts and superscripts set by hand on
   /// letters, as in S_N. Digits after an R on its own are superscripts, as
   /// in R¹ = Me, since R groups come up far more often in texts than
   /// formulas such as R₂NH.
   StyledText autoStyled(int at, String char) {
     final previous = at > 0 ? text[at - 1] : null;
     final before = at > 0 ? styles[at - 1] : null;
-    final bold = before?.bold ?? (at < text.length && styles[at].bold);
+    final face =
+        before?.face ??
+        (at < text.length ? styles[at].face : CharStyle.plain);
     final script = _isDigit(char) && _afterLoneR(at)
         ? TextScript.superscript
         : _scriptAfter(previous, before, char);
-    var result = _inserted(at, char, CharStyle(bold: bold, script: script));
+    var result = _inserted(at, char, face.copyWith(script: script));
     if (script == TextScript.superscript && _isSign(char)) {
       result = result._restyled({
         for (final i in result._digitsBefore(at, TextScript.subscript))
@@ -241,16 +273,25 @@ final class StyledText {
     return [for (var i = start; i < end; i++) i];
   }
 
-  /// [start] to [end] with [bold] or [script] set, such as from the buttons
-  /// while that part is selected. Line breaks stay normal.
-  StyledText withStyle(int start, int end, {bool? bold, TextScript? script}) =>
-      _restyled({
-        for (var i = start; i < end; i++)
-          i: styles[i].copyWith(
-            bold: bold,
-            script: _isLineBreak(text[i]) ? TextScript.normal : script,
-          ),
-      });
+  /// [start] to [end] with [bold], [italic], [smallCaps] or [script] set,
+  /// such as from the buttons while that part is selected. Line breaks stay
+  /// normal.
+  StyledText withStyle(
+    int start,
+    int end, {
+    bool? bold,
+    bool? italic,
+    bool? smallCaps,
+    TextScript? script,
+  }) => _restyled({
+    for (var i = start; i < end; i++)
+      i: styles[i].copyWith(
+        bold: bold,
+        italic: italic,
+        smallCaps: smallCaps,
+        script: _isLineBreak(text[i]) ? TextScript.normal : script,
+      ),
+  });
 
   /// Whether every character from [start] to [end] has [test], ignoring line
   /// breaks; false when there are none.
@@ -685,47 +726,6 @@ final class StyledText {
 
   static bool _isUpper(String char) =>
       _isLetter(char) && char == char.toUpperCase();
-
-  /// This text with every word from [start] to [end] written as a formula,
-  /// as the Format as Formula button asks: in capitals where it reads as
-  /// one, as [formulaWordCase] says, with subscripts and superscripts
-  /// where typing it would put them, and with dashes, as
-  /// [withDashesBefore] says, as in C—H for c-h. Bold stays.
-  StyledText withFormulas(int start, int end) {
-    var result = this;
-    var at = start;
-    while (true) {
-      final (wordStart, typedEnd) = result.wordAround(at);
-      var wordEnd = typedEnd;
-      if (wordEnd > wordStart) {
-        final word = result.text.substring(wordStart, wordEnd);
-        final cased = formulaWordCase(word) ?? word;
-        if (cased.length == word.length) {
-          final fresh = _typedAlone(cased);
-          result = StyledText(
-            result.text.substring(0, wordStart) +
-                cased +
-                result.text.substring(wordEnd),
-            [
-              ...result.styles.take(wordStart),
-              for (var i = 0; i < cased.length; i++)
-                result.styles[wordStart + i].copyWith(
-                  script: fresh.styles[i].script,
-                ),
-              ...result.styles.skip(wordEnd),
-            ],
-          );
-        }
-        final dashed = result._withDashes(wordStart, wordEnd);
-        final shortened = result.text.length - dashed.text.length;
-        wordEnd -= shortened;
-        end -= shortened;
-        result = dashed;
-      }
-      at = wordEnd + 1;
-      if (at > end || at > result.text.length) return result;
-    }
-  }
 
   /// [word] typed on its own, styled as typing it would.
   static StyledText _typedAlone(String word) {

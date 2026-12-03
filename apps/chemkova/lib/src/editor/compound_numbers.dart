@@ -311,10 +311,17 @@ Document renumbered(
     }
     if (number == item.number) continue;
     final text = result.texts[item.captionId]!;
-    final bold = text.runs.isNotEmpty && text.runs.first.bold;
+    final first = text.runs.firstOrNull;
     result = result.replaceText(
       item.captionId,
-      text.withRuns([TextRun('$number', bold: bold)]),
+      text.withRuns([
+        TextRun(
+          '$number',
+          bold: first?.bold ?? false,
+          italic: first?.italic ?? false,
+          smallCaps: first?.smallCaps ?? false,
+        ),
+      ]),
     );
   }
   return result;

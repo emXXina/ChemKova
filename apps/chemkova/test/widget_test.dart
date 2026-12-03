@@ -2847,17 +2847,25 @@ void main() {
 
       for (final tooltip in [
         'Bold (Ctrl+B)',
+        'Italic (Ctrl+I)',
+        'Small caps (Ctrl+Shift+Q)',
         'Subscript (Ctrl+#)',
         'Superscript (Ctrl++)',
         'Delete',
       ]) {
         expect(find.byTooltip(tooltip), findsOneWidget);
       }
-      expect(find.byType(TextStylePicture), findsNWidgets(4));
-      await tester.tap(find.byTooltip('Format as formula: co2 → CO₂'));
+      expect(find.byType(TextStylePicture), findsNWidgets(6));
+      await tester.tap(
+        find.byTooltip('Turn off auto-formatting: co2 stays co2'),
+      );
       await tester.pump();
 
-      expect(fieldController(tester).text, 'CO2');
+      expect(fieldController(tester).autoFormat, isFalse);
+      expect(
+        find.byTooltip('Turn on auto-formatting: co2 → CO₂'),
+        findsOneWidget,
+      );
       expect(find.byType(TextField), findsOneWidget);
     });
 

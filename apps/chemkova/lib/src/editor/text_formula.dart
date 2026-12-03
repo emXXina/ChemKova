@@ -56,15 +56,6 @@ String? autoFormulaCase(String word) {
   return result == word ? null : result;
 }
 
-/// [word] written as a formula, whatever its case, as the Format as
-/// Formula button in a text's popup asks: such as "CO" for "co", "PPh3"
-/// for "pph3" or "THF" for "thf". Parts that read as no formula stay as they are, and
-/// null means none did.
-String? formulaWordCase(String word) {
-  final result = _cased(word.toLowerCase(), _formulaCase);
-  return result == word.toLowerCase() ? null : result;
-}
-
 /// [word], in lower case, with [cased] applied to each part that isn't one
 /// of [reagentWords].
 String _cased(String word, String? Function(String part) cased) {

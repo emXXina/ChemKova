@@ -114,6 +114,40 @@ void main() {
       expect(layout.ops.single, isA<LabelOp>());
     });
 
+    test('draws small capitals as capitals made smaller', () {
+      final op = renderText(
+        0,
+        TextItem(const [
+          TextRun('d-Glc', smallCaps: true),
+          TextRun('ß', smallCaps: true),
+        ], position: pageToModel(page)),
+      );
+
+      final spans = op.lines.single;
+      expect(
+        [for (final span in spans) (span.text, span.smallCap)],
+        [('D', true), ('-G', false), ('LC', true), ('ß', false)],
+      );
+      expect(spanFontSize(spans[0]), 8);
+      expect(spanFontSize(spans[1]), 10);
+      final (top, bottom) = textCaret(op, widthOf, 0, 1);
+      final (fullTop, fullBottom) = textCaret(op, widthOf, 0, 2);
+      expect(bottom.y - top.y, closeTo(fullBottom.y - fullTop.y, 1e-9));
+    });
+
+    test('exports draw italic texts in italic', () {
+      final svg = writeSvg([
+        renderText(
+          0,
+          TextItem(const [
+            TextRun('in vivo', italic: true),
+          ], position: pageToModel(page)),
+        ),
+      ], widthOf);
+
+      expect(svg, contains('font-style="italic">in vivo</tspan>'));
+    });
+
     test('superscript signs are drawn like atom charges, circled or not', () {
       final text = TextItem(const [
         TextRun('+ Cu'),

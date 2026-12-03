@@ -13,8 +13,8 @@ import '../editor/text_format.dart';
 
 /// Holds a text object's styles beside the text being typed, so typing,
 /// deleting and pasting keep them, and new characters are formatted as
-/// [StyledText.edited] says. It draws bold and small characters as the
-/// painter does, so the caret sits where the drawn text is; a text field
+/// [StyledText.edited] says. It draws bold, italic, small capitals and
+/// small characters as the painter does, so the caret sits where the drawn text is; a text field
 /// can't lower or raise them, so they stay on the line.
 class StyledTextController extends TextEditingController {
   StyledText get styled =>
@@ -185,23 +185,6 @@ class StyledTextController extends TextEditingController {
     }
   }
 
-  /// Writes the selected words, or the word at the caret, as formulas, in
-  /// capitals, with subscripts and superscripts and with dashes, for the
-  /// Format as Formula button.
-  void formatAsFormula() {
-    final range = selection;
-    if (!range.isValid) return;
-    final formatted = styled.withFormulas(range.start, range.end);
-    final (start, end) = formatted.wordAround(range.start);
-    _kept.remove(text.substring(start, end));
-    _typingStyle = null;
-    _styled = formatted;
-    super.value = value.copyWith(
-      text: formatted.text,
-      selection: _shortenedBy(range, text.length - formatted.text.length),
-    );
-  }
-
   /// [range] in the text after two hyphens in it became an em dash
   /// [shortened] times.
   static TextSelection _shortenedBy(TextSelection range, int shortened) {
@@ -269,6 +252,10 @@ class StyledTextController extends TextEditingController {
 
   bool get isBold => _has((style) => style.bold);
 
+  bool get isItalic => _has((style) => style.italic);
+
+  bool get isSmallCaps => _has((style) => style.smallCaps);
+
   bool hasScript(TextScript script) => _has((style) => style.script == script);
 
   /// With text selected, whether all of it has [test]; otherwise whether
@@ -284,17 +271,28 @@ class StyledTextController extends TextEditingController {
 
   void toggleBold() => _apply(bold: !isBold);
 
+  void toggleItalic() => _apply(italic: !isItalic);
+
+  void toggleSmallCaps() => _apply(smallCaps: !isSmallCaps);
+
   /// Makes the selection, or what's typed next, [script], or normal again
   /// when it's that already.
   void toggleScript(TextScript script) =>
       _apply(script: hasScript(script) ? TextScript.normal : script);
 
-  void _apply({bool? bold, TextScript? script}) {
+  void _apply({
+    bool? bold,
+    bool? italic,
+    bool? smallCaps,
+    TextScript? script,
+  }) {
     final range = selection;
     if (!range.isValid) return;
     if (range.isCollapsed) {
       _typingStyle = (_typingStyle ?? styled.styleAt(range.start)).copyWith(
         bold: bold,
+        italic: italic,
+        smallCaps: smallCaps,
         script: script,
       );
     } else {
@@ -302,6 +300,8 @@ class StyledTextController extends TextEditingController {
         range.start,
         range.end,
         bold: bold,
+        italic: italic,
+        smallCaps: smallCaps,
         script: script,
       );
     }
@@ -315,34 +315,46 @@ class StyledTextController extends TextEditingController {
     required bool withComposing,
   }) {
     final fontSize = style?.fontSize ?? 14;
-    TextStyle styleOf(TextRun run, {double? letterSpacing}) => TextStyle(
+    TextStyle styleOf(
+      TextRun run, {
+      bool smallCap = false,
+      double? letterSpacing,
+    }) => TextStyle(
       fontWeight: run.bold ? FontWeight.bold : FontWeight.normal,
-      fontSize: run.script == TextScript.normal
-          ? fontSize
-          : fontSize * LabelLayout.subscriptScale,
+      fontStyle: run.italic ? FontStyle.italic : FontStyle.normal,
+      fontSize:
+          (run.script == TextScript.normal
+              ? fontSize
+              : fontSize * LabelLayout.subscriptScale) *
+          (smallCap ? LabelLayout.smallCapScale : 1),
       letterSpacing: letterSpacing,
     );
+    // Small capitals as the drawing makes them up (`smallCapParts`): a
+    // character each, so offsets stay the field's.
     final pieces = <_Piece>[
       for (final run in shown.toRuns())
-        if (run.script == TextScript.superscript)
-          for (final (part, before) in _partsAfter(run.text))
-            _Piece(
-              part,
-              run.script,
-              styleOf(
-                run,
-                letterSpacing: textSigns.contains(part)
-                    ? _signSpacing(
-                        part,
-                        textSignRoom(before),
-                        styleOf(run),
-                        style,
-                      )
-                    : null,
-              ),
-            )
-        else
-          _Piece(run.text, run.script, styleOf(run)),
+        for (final (text, smallCap)
+            in run.smallCaps ? smallCapParts(run.text) : [(run.text, false)])
+          if (run.script == TextScript.superscript)
+            for (final (part, before) in _partsAfter(text))
+              _Piece(
+                part,
+                run.script,
+                styleOf(
+                  run,
+                  smallCap: smallCap,
+                  letterSpacing: textSigns.contains(part)
+                      ? _signSpacing(
+                          part,
+                          textSignRoom(before),
+                          styleOf(run),
+                          style,
+                        )
+                      : null,
+                ),
+              )
+          else
+            _Piece(text, run.script, styleOf(run, smallCap: smallCap)),
     ];
     return TextSpan(style: style, children: _stacked(pieces, style));
   }
@@ -447,7 +459,13 @@ class StyledTextController extends TextEditingController {
   ) {
     final style = (field ?? const TextStyle()).merge(run);
     final fontSize = style.fontSize!;
-    final key = (sign, fontSize, style.fontWeight, style.fontFamily);
+    final key = (
+      sign,
+      fontSize,
+      style.fontWeight,
+      style.fontStyle,
+      style.fontFamily,
+    );
     final room =
         signRoom *
         fontSize /
@@ -474,11 +492,12 @@ class StyledTextController extends TextEditingController {
     }
   }
 
-  static final _signWidths = <(String, double, FontWeight?, String?), double>{};
+  static final _signWidths =
+      <(String, double, FontWeight?, FontStyle?, String?), double>{};
 
-  /// Ctrl+B for bold, and Ctrl+# and Ctrl++ for subscript and superscript,
-  /// as in the German Word on Windows. Returns whether [event] was one of
-  /// them.
+  /// Ctrl+B for bold, Ctrl+I for italic, Ctrl+Shift+Q for small capitals,
+  /// and Ctrl+# and Ctrl++ for subscript and superscript, as in the German
+  /// Word on Windows. Returns whether [event] was one of them.
   ///
   /// With Ctrl held, Windows reports some keys by their place on an
   /// English keyboard rather than what they type, such as + as =, so # and
@@ -491,6 +510,10 @@ class StyledTextController extends TextEditingController {
     final place = event.physicalKey;
     if (key == LogicalKeyboardKey.keyB) {
       toggleBold();
+    } else if (key == LogicalKeyboardKey.keyI) {
+      toggleItalic();
+    } else if (key == LogicalKeyboardKey.keyQ && keyboard.isShiftPressed) {
+      toggleSmallCaps();
     } else if (key == LogicalKeyboardKey.numberSign ||
         place == PhysicalKeyboardKey.backslash) {
       toggleScript(TextScript.subscript);

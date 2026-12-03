@@ -89,13 +89,6 @@ void main() {
     expect(controller.text, 'in THF');
   });
 
-  test('the Format as Formula button formats the word at the caret', () {
-    final controller = empty();
-    type(controller, 'co');
-    controller.formatAsFormula();
-    expect(controller.text, 'CO');
-  });
-
   test('shows a formula in capitals as soon as it reads as one', () {
     final controller = empty();
     type(controller, 'in ch');
@@ -184,8 +177,6 @@ void main() {
     controller.toggleScript(TextScript.subscript);
     type(controller, '4');
     expect(controller.styled.styles.last.script, TextScript.subscript);
-    controller.formatAsFormula();
-    expect(controller.text, 'ch3 r1 CH24');
     controller.toggleAutoFormat();
     expect(controller.autoFormat, isTrue);
   });

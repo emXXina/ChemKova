@@ -62,13 +62,4 @@ void main() {
       expect(autoFormulaCase(word), isNull, reason: word);
     }
   });
-
-  test('the Format as Formula button reads words without counts too', () {
-    expect(formulaWordCase('co'), 'CO');
-    expect(formulaWordCase('Co'), 'CO');
-    expect(formulaWordCase('no'), 'NO');
-    expect(formulaWordCase('thf'), 'THF');
-    expect(formulaWordCase('sime3'), 'SiMe3');
-    expect(formulaWordCase('rt'), isNull);
-  });
 }
