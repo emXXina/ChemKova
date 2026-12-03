@@ -695,30 +695,19 @@ void main() {
   });
 
   group('Editor', () {
-    test('a conformation is placed, dragged and turned like a ring', () {
+    test('a conformation is placed and dragged like a ring', () {
       const chair = RingTemplate.conformation(RingConformation.chair);
       final editor = Editor()..addRingAt(chair, modelToPage(origin));
       expect(editor.molecule.atoms, hasLength(6));
       expect(editor.ringInsideAt(modelToPage(origin)), hasLength(6));
 
       final dragged = Editor()..dragRing(chair, modelToPage(origin));
-      expect(dragged.turnDraggedRing(1), isTrue);
-      dragged.dragRing(chair, modelToPage(origin));
       expect(dragged.dropRing(), isTrue);
       expect(dragged.molecule.atoms, hasLength(6));
-      final unturned = chair.radius;
-      final turned = dragged.molecule.atoms.values
+      final reach = dragged.molecule.atoms.values
           .map((atom) => atom.position.distanceTo(origin))
           .reduce(math.max);
-      expect(turned, closeTo(unturned, 1e-9));
-      expect(
-        dragged.molecule.atoms.values.any(
-          (atom) =>
-              atom.position.distanceTo(RingConformation.chair.corners.first) <
-              1e-9,
-        ),
-        isFalse,
-      );
+      expect(reach, closeTo(chair.radius, 1e-9));
     });
 
     test('a conformation dropped on a bond isn\'t fused onto it', () {
@@ -839,21 +828,6 @@ void main() {
       editor.hover(modelToPage(const Point2(10, 0)));
 
       expect(identical(editor.molecule, placed), isTrue);
-    });
-
-    test('the wheel turns a placed ring as it turns the selection', () {
-      final editor = Editor()..hover(modelToPage(origin));
-      editor.placeRingAtPointer(5);
-      final placed = editor.molecule;
-      expect(editor.turnSelectionAt(modelToPage(origin), 1), isTrue);
-      expect(editor.molecule.atoms, hasLength(5));
-      expect(
-        editor.molecule.atoms.values.first.position.distanceTo(
-          placed.atoms.values.first.position,
-        ),
-        greaterThan(0.1),
-      );
-      expect(editor.selectedAtomIds, hasLength(5));
     });
 
     test('a click on a placed ring draws on from it at once', () {
@@ -1161,79 +1135,6 @@ void main() {
 
       editor.undo();
       expect(editor.molecule.atoms, isEmpty);
-    });
-
-    test('the wheel turns a dragged ring, or shifts its bonds on a bond', () {
-      final editor = Editor()
-        ..dragRing(const RingTemplate(5), modelToPage(origin));
-      expect(editor.turnDraggedRing(1), isTrue);
-      editor.dragRing(const RingTemplate(5), modelToPage(origin));
-      expect(editor.dropRing(), isTrue);
-      final ys = [for (final a in editor.molecule.atoms.values) a.position.y];
-      final lowest = ys.reduce((a, b) => a < b ? a : b);
-      // Unturned, the ring stands on a flat bottom edge of two atoms.
-      expect(ys.where((y) => (y - lowest).abs() < 1e-6), hasLength(1));
-      expect(editor.turnDraggedRing(1), isFalse);
-
-      Set<int> doubles(Molecule molecule) => {
-        for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-          if (bond.order == BondOrder.double) id,
-      };
-      final onBond = Editor()
-        ..addRingAt(const RingTemplate(6), modelToPage(origin));
-      final bond = onBond.molecule.bonds.values.first;
-      final middle = modelToPage(
-        (onBond.molecule.atoms[bond.begin]!.position +
-                onBond.molecule.atoms[bond.end]!.position) *
-            0.5,
-      );
-      onBond.dragRing(const RingTemplate(6), middle);
-      expect(onBond.turnDraggedRing(1), isFalse);
-      onBond
-        ..dragRing(const RingTemplate(6), null)
-        ..dragRing(RingTemplate.benzene, middle)
-        ..dropRing();
-      final unshifted = doubles(onBond.molecule);
-      onBond
-        ..undo()
-        ..dragRing(RingTemplate.benzene, middle);
-      expect(onBond.turnDraggedRing(1), isTrue);
-      onBond.dropRing();
-      expect(doubles(onBond.molecule), isNot(unshifted));
-    });
-
-    test('a dragged ring stays turned after leaving the canvas', () {
-      final page = modelToPage(origin);
-      Molecule dropped(void Function(Editor) drag) {
-        final editor = Editor()..startRingDrag();
-        drag(editor);
-        editor.dropRing();
-        return editor.molecule;
-      }
-
-      List<double> positions(Molecule m) => [
-        for (final a in m.atoms.values) ...[a.position.x, a.position.y],
-      ];
-      final turned = dropped(
-        (editor) => editor
-          ..dragRing(const RingTemplate(5), page)
-          ..turnDraggedRing(1)
-          ..dragRing(const RingTemplate(5), null)
-          ..dragRing(const RingTemplate(5), page),
-      );
-      final unturned = dropped(
-        (editor) => editor.dragRing(const RingTemplate(5), page),
-      );
-      expect(positions(turned), isNot(positions(unturned)));
-
-      final again = Editor()
-        ..dragRing(const RingTemplate(5), page)
-        ..turnDraggedRing(1)
-        ..dragRing(const RingTemplate(5), null)
-        ..startRingDrag()
-        ..dragRing(const RingTemplate(5), page)
-        ..dropRing();
-      expect(positions(again.molecule), positions(unturned));
     });
 
     test('Delete over the inside of a ring deletes it', () {

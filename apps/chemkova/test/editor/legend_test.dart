@@ -583,7 +583,6 @@ void main() {
       editor
         ..press(text)
         ..move(near);
-      expect(editor.turnSelectionAt(near, 1), isFalse);
       editor.release(near);
       expectAt(editor, 10, const Point2(1.5, -0.1));
       expect(editor.document.molecule.atoms, hasLength(5));

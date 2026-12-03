@@ -24,7 +24,6 @@ class TemplatePanel extends StatelessWidget {
     required this.closedSections,
     required this.onSectionToggled,
     required this.onPressed,
-    required this.onRingDragStarted,
     required this.overCanvas,
     required this.onMoveStarted,
     required this.onMoveEnded,
@@ -49,7 +48,6 @@ class TemplatePanel extends StatelessWidget {
   final Set<String> closedSections;
   final ValueChanged<String> onSectionToggled;
   final ValueChanged<RingTemplate> onPressed;
-  final VoidCallback onRingDragStarted;
 
   /// While true, the dragged ring is drawn in the canvas, so the
   /// picture under the pointer hides.
@@ -253,7 +251,6 @@ class TemplatePanel extends StatelessWidget {
   Widget _button(RingTemplate template) => Draggable<RingTemplate>(
     data: template,
     dragAnchorStrategy: pointerDragAnchorStrategy,
-    onDragStarted: onRingDragStarted,
     feedback: ValueListenableBuilder(
       valueListenable: overCanvas,
       builder: (context, over, child) =>

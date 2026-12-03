@@ -83,35 +83,24 @@ final class Editor {
   /// The ring being dragged onto the drawing, shown where it would go.
   ({RingTemplate template, Point2 pagePosition})? _ringDrag;
 
-  /// How the mouse wheel turned the ring being dragged, kept while the drag
-  /// leaves the canvas and comes back, until [startRingDrag].
-  double _ringDragRotation = 0;
-  int _ringDragShift = 0;
-
   /// The selected atoms. A bond counts as selected when both its atoms are.
   var _selection = <int>{};
   var _selectedTexts = <int>{};
   var _selectedArrows = <int>{};
 
-  /// What the last wheel turn or arrow key nudge of the selection made, and
-  /// the point a turn turned around, so further ones join its undo step and
-  /// turns keep that point. [unmerged] is what it made before atoms that
+  /// What the last arrow key nudge of the selection made, so further ones
+  /// join its undo step. [unmerged] is what it made before atoms that
   /// landed on others merged with them, with the selection then, which
-  /// further ones go on from, so turning on past an atom or back again
+  /// further ones go on from, so nudging on past an atom or back again
   /// parts them.
-  ({
-    Document after,
-    Point2? centre,
-    Document unmerged,
-    Set<int> unmergedSelection,
-  })?
+  ({Document after, Document unmerged, Set<int> unmergedSelection})?
   _selectionStep;
 
   SelectionPart _hoveredSelectionPart = SelectionPart.none;
 
   /// Whether what's drawn or placed snaps: bonds being drawn to 15° steps
   /// and onto atoms where they end, templates and dragged selections onto
-  /// atoms and bonds, and the rotation handle to steps of [ringTurnStep].
+  /// atoms and bonds, and the rotation handle to steps of [turnStep].
   /// The UI turns this off while Shift is held. Changing it updates a bond
   /// being drawn and a selection being dragged at once.
   bool get snaps => _snaps;
@@ -873,39 +862,6 @@ final class Editor {
     }
     return Arrow(pageToModel(tail), pageToModel(head), kind: kind);
   }
-
-  /// Turns the arrow at [pagePosition] around its middle by [steps] of
-  /// [ringTurnStep], counterclockwise on the page for positive ones, as the
-  /// wheel turns a selection. Turns of one arrow in a row are one undo step.
-  /// Returns whether there was an arrow.
-  bool turnArrowAt(Point2 pagePosition, int steps) {
-    if (steps == 0 || _gesture != null) return false;
-    final id = arrowAt(pagePosition);
-    final arrow = _document.arrows[id];
-    if (id == null || arrow == null) return false;
-    final middle = (arrow.tail + arrow.head) * 0.5;
-    // Molfile y points up, so counterclockwise on the page is too.
-    final turn = steps * ringTurnStep;
-    final last = _arrowStep;
-    final continues =
-        last != null && last.id == id && identical(last.after, _document);
-    final before = _document;
-    _document = _document.replaceArrow(
-      id,
-      arrow.copyWith(
-        tail: _turned(arrow.tail, middle, turn),
-        head: _turned(arrow.head, middle, turn),
-      ),
-    );
-    _document = _withArrowsJoined(_document, [id]);
-    if (!continues) _recordChangeFrom(before);
-    _arrowStep = (id: id, after: _document);
-    return true;
-  }
-
-  /// The arrow the last wheel turn turned and what it made, so further
-  /// turns of it join its undo step.
-  ({int id, Document after})? _arrowStep;
 
   void setArrowKind(int arrowId, ArrowKind kind) {
     final arrow = _document.arrows[arrowId];
@@ -2611,8 +2567,8 @@ final class Editor {
   static bool _sameIds(Set<int> a, Set<int> b) =>
       a.length == b.length && a.containsAll(b);
 
-  /// Steps of the mouse wheel turn a ring by this much.
-  static const ringTurnStep = math.pi / 12;
+  /// The rotation handle turns in steps of this much while it snaps.
+  static const turnStep = math.pi / 12;
 
   /// Places [template] on its own for a ring chosen without saying where:
   /// around [pagePosition], such as the middle of the page in view, or the
@@ -2710,21 +2666,10 @@ final class Editor {
   /// atoms it shares included, as a light selection. A regular ring
   /// becomes [_placedRing], so its number key can step through its
   /// variants.
-  void _placeRing(
-    RingTemplate template,
-    RingTarget target, {
-    double rotation = 0,
-    int doubleBondShift = 0,
-  }) {
+  void _placeRing(RingTemplate template, RingTarget target) {
     final previous = _document;
     final before = _molecule;
-    _molecule = addRing(
-      before,
-      template,
-      target,
-      rotation: rotation,
-      doubleBondShift: doubleBondShift,
-    );
+    _molecule = addRing(before, template, target);
     final atoms = _placedAtoms(before, _molecule, target);
     _clearHoverIds();
     _recordChangeFrom(previous);
@@ -2776,12 +2721,6 @@ final class Editor {
     _hoverPosition = position;
   }
 
-  /// Forgets how the last dragged ring was turned, when a new drag begins.
-  void startRingDrag() {
-    _ringDragRotation = 0;
-    _ringDragShift = 0;
-  }
-
   /// Shows [template] where dropping it at [pagePosition] would put it, or
   /// nothing for null, such as when the drag leaves the canvas.
   void dragRing(RingTemplate template, Point2? pagePosition) {
@@ -2791,46 +2730,13 @@ final class Editor {
     _clearHover();
   }
 
-  /// Turns the ring being dragged by [steps] of [ringTurnStep],
-  /// counterclockwise on the page for positive ones. A ring fused onto a
-  /// bond can't turn, so its double bonds move round instead. Returns
-  /// whether anything changed.
-  bool turnDraggedRing(int steps) {
-    final drag = _ringDrag;
-    if (drag == null || steps == 0) return false;
-    final target = _ringTargetAt(
-      drag.pagePosition,
-      drag.template,
-      rotation: _ringDragRotation,
-    );
-    if (target.bondId != null) {
-      if (!drag.template.unsaturated) return false;
-      _ringDragShift += steps;
-    } else {
-      // Page y points down, so turning counterclockwise there is clockwise
-      // in molfile coordinates.
-      _ringDragRotation -= steps * ringTurnStep;
-    }
-    return true;
-  }
-
   /// Adds the ring being dragged, selected as a light selection. Returns
   /// whether there was one.
   bool dropRing() {
     final drag = _ringDrag;
     if (drag == null) return false;
     _ringDrag = null;
-    _placeRing(
-      drag.template,
-      _ringTargetAt(
-        drag.pagePosition,
-        drag.template,
-        rotation: _ringDragRotation,
-      ),
-      rotation: _ringDragRotation,
-      doubleBondShift: _ringDragShift,
-    );
-    startRingDrag();
+    _placeRing(drag.template, _ringTargetAt(drag.pagePosition, drag.template));
     return true;
   }
 
@@ -2840,13 +2746,7 @@ final class Editor {
   ) => addRing(
     molecule,
     drag.template,
-    _ringTargetAt(
-      drag.pagePosition,
-      drag.template,
-      rotation: _ringDragRotation,
-    ),
-    rotation: _ringDragRotation,
-    doubleBondShift: _ringDragShift,
+    _ringTargetAt(drag.pagePosition, drag.template),
   );
 
   /// The atom or bond under the pointer, or else what [template] around it
@@ -4262,9 +4162,8 @@ final class Editor {
 
   /// How [gesture] moves the selected atoms, in molfile coordinates, and
   /// how far it turns them, counterclockwise in radians. The rotation handle
-  /// turns in steps of [ringTurnStep], like the wheel. A dragged selection
-  /// turns by the wheel around what was grabbed, so that stays under the
-  /// pointer, and snaps as ring templates do, keeping bond lengths and
+  /// turns in steps of [turnStep]. A dragged selection snaps as ring
+  /// templates do, keeping bond lengths and
   /// angles: onto a bond outside it that one of its bonds comes near, or
   /// else so that its atom nearest to an atom outside it lands on it, or
   /// else so that a bond joining it to the rest gets the usual length and
@@ -4283,25 +4182,20 @@ final class Editor {
       final angle =
           (current - centre).angle - (gesture.pressedAt - centre).angle;
       final turn = snaps
-          ? (angle / ringTurnStep).round() * ringTurnStep
+          ? (angle / turnStep).round() * turnStep
           : angle;
       return _keptInView((
         move: (point) => _turned(point, centre, turn),
         turn: turn,
       ));
     }
-    final turn = gesture.wheelTurn;
-    final grabbed = _molecule.atoms[gesture.atomId]?.position;
-    final pivot = grabbed ?? gesture.pressedAt;
     final offset = current - gesture.pressedAt;
-    Point2 placed(Point2 point) => _turned(point, pivot, turn) + offset;
-    if (!snaps) return _keptInView((move: placed, turn: turn));
+    Point2 placed(Point2 point) => point + offset;
+    if (!snaps) return _keptInView((move: placed, turn: 0));
     if (_legendShift(gesture, placed) case final shift?) {
-      return _keptInView((move: (point) => placed(point) + shift, turn: turn));
+      return _keptInView((move: (point) => placed(point) + shift, turn: 0));
     }
-    if (_bondSnap(placed) case (:final move, turn: final extra)?) {
-      return _keptInView((move: move, turn: turn + extra));
-    }
+    if (_bondSnap(placed) case final snap?) return _keptInView(snap);
     final selected = selectedAtomIds;
     final snap =
         snapShift(_molecule, [
@@ -4310,7 +4204,7 @@ final class Editor {
         _attachmentShift(placed, selected) ??
         _joinedShift(placed, selected) ??
         const Point2(0, 0);
-    return _keptInView((move: (point) => placed(point) + snap, turn: turn));
+    return _keptInView((move: (point) => placed(point) + snap, turn: 0));
   }
 
   /// How far to shift the selection, once [placed], in molfile
@@ -4438,7 +4332,7 @@ final class Editor {
 
   /// Where the selection, once [placed], goes to lay one of its bonds onto
   /// a bond outside it whose atoms its ends both come near, as a ring
-  /// template fuses onto a bond, and how much further that turns it: the
+  /// template fuses onto a bond, and how much that turns it: the
   /// nearest such pair, or null when there's none.
   ({Point2 Function(Point2) move, double turn})? _bondSnap(
     Point2 Function(Point2) placed,
@@ -4586,39 +4480,6 @@ final class Editor {
   static double _degrees(double degrees, double turn) {
     final turned = (degrees + turn * 180 / math.pi) % 360;
     return (turned > 180 ? turned - 360 : turned).roundToDouble();
-  }
-
-  /// Turns the selection by [steps] of [ringTurnStep], as the wheel turns a
-  /// ring, while [pagePosition] is on it. Turns in a row are one undo step
-  /// and keep the point they turn around, so turning back restores the
-  /// drawing. Returns whether it turned.
-  /// While the selection is dragged, it turns around what was grabbed, in
-  /// the same step as the drag, wherever the pointer is.
-  bool turnSelectionAt(Point2 pagePosition, int steps) {
-    if (steps == 0) return false;
-    if (_gesture case final gesture?) {
-      if (gesture.kind != _PressKind.selection ||
-          gesture.carriesDefinition) {
-        return false;
-      }
-      gesture
-        ..wheelTurn -= steps * ringTurnStep
-        ..current ??= gesture.pressedAt;
-      return true;
-    }
-    // An arrow's handles only matter to drags, so the wheel over one turns
-    // the selection as over the rest of the arrow.
-    var item = _itemAt(pagePosition);
-    if (item.arrowEnd != null) item = _Item(arrowId: item.arrowId);
-    final part = _selectionPartAt(pagePosition, item);
-    if (part == SelectionPart.none) return false;
-    final last = _selectionStep;
-    final centre = last != null && identical(last.after, _document)
-        ? last.centre ?? _selectionCentre()!
-        : _selectionCentre()!;
-    final turn = -steps * ringTurnStep;
-    _stepSelection((point) => _turned(point, centre, turn), turn, centre);
-    return true;
   }
 
   /// Whether Reflect in the selection's popup can reflect it: only
@@ -4941,18 +4802,14 @@ final class Editor {
   bool nudgeSelection(Point2 pageOffset) {
     if (_gesture != null || !hasSelection) return false;
     final offset = pageToModel(pageOffset) - pageToModel(const Point2(0, 0));
-    _stepSelection((point) => point + offset, 0, null);
+    _stepSelection((point) => point + offset);
     return true;
   }
 
-  /// Applies a wheel turn or nudge of the selection, kept on the page in
-  /// view, joining the undo step of the one before it. Selected atoms that
-  /// land on others merge with them, as when the selection is dropped.
-  void _stepSelection(
-    Point2 Function(Point2) move,
-    double turn,
-    Point2? centre,
-  ) {
+  /// Applies a nudge of the selection, kept on the page in view, joining
+  /// the undo step of the one before it. Selected atoms that land on others
+  /// merge with them, as when the selection is dropped.
+  void _stepSelection(Point2 Function(Point2) move) {
     final last = _selectionStep;
     final continues = last != null && identical(last.after, _document);
     final before = _document;
@@ -4960,7 +4817,7 @@ final class Editor {
       _document = last.unmerged;
       _selection = last.unmergedSelection;
     }
-    final placement = _keptInView((move: move, turn: turn));
+    final placement = _keptInView((move: move, turn: 0));
     final moved = _transformed(
       _document,
       _selectedParts,
@@ -4981,7 +4838,6 @@ final class Editor {
     }
     _selectionStep = (
       after: _document,
-      centre: centre,
       unmerged: moved,
       unmergedSelection: selected,
     );
@@ -5399,8 +5255,7 @@ final class _Gesture {
 
   /// Whether a drag moves a definition's text with its fragments, which
   /// neither snap nor merge with atoms they come near, so a legend dropped
-  /// beside the structure stays apart from it, and don't turn by the wheel,
-  /// which would take them off the text's line.
+  /// beside the structure stays apart from it.
   final bool carriesDefinition;
 
   /// Where the pointer is, once a drag selects, moves or turns.
@@ -5409,10 +5264,6 @@ final class _Gesture {
   /// Where the pointer last moved to, on the page, so the gesture can be
   /// updated when [Editor.snaps] changes.
   Point2? lastPosition;
-
-  /// How far the wheel turned the selection while it's dragged,
-  /// counterclockwise in radians.
-  double wheelTurn = 0;
 
   bool get pressesNothing =>
       atomId == null &&

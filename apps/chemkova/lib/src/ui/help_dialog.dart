@@ -136,7 +136,6 @@ const List<HelpSection> helpSections = [
             'when near one.',
       ),
       ('Click a template', 'Places it where there\'s room.'),
-      ('Mouse wheel while dragging a template', 'Turns it in 15° steps.'),
       (
         'Shift while placing',
         'Places it around the pointer, without snapping onto the drawing.',
@@ -201,7 +200,6 @@ const List<HelpSection> helpSections = [
       ),
       ('Shift while dragging', 'Puts it down where it\'s dropped.'),
       ('Arrow keys', 'Nudge it by a point.'),
-      ('Mouse wheel over it, or while dragging it', 'Turns it in 15° steps.'),
       (
         'Drag the curved arrow above it',
         'Turns it in 15° steps, or freely with Shift.',
@@ -398,7 +396,6 @@ const List<HelpSection> helpSections = [
         'Moves one electron in a mechanism; bend it, as any arrow, by its '
             'middle handle. Bent arrows join no structures.',
       ),
-      ('Mouse wheel over an arrow', 'Turns it in 15° steps.'),
       (
         'Click, right-click or hold an arrow',
         'Opens its popup, to change its kind or delete it.',

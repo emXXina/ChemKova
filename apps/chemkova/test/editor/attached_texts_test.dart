@@ -457,8 +457,18 @@ void main() {
       final above = editor.setText(null, const Point2(21.6, -8), thf)!;
 
       editor
-        ..hover(const Point2(10, 0))
-        ..turnArrowAt(const Point2(10, 0), 6);
+        ..press(const Point2(-10, -3))
+        ..move(const Point2(60, 3))
+        ..release(const Point2(60, 3));
+      final bounds = editor.selectionBounds!;
+      final centre = (bounds.topLeft + bounds.bottomRight) * 0.5;
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      // A quarter turn anticlockwise takes the handle from above to the left.
+      final left = centre - Point2(handle.centre.distanceTo(centre), 0);
+      editor
+        ..press(handle.centre)
+        ..move(left)
+        ..release(left);
 
       final arrow = editor.document.arrows[0]!;
       final along = modelToPage(arrow.head) - modelToPage(arrow.tail);

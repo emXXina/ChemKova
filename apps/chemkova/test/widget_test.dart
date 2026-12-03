@@ -1964,34 +1964,6 @@ void main() {
       expect(find.byTooltip(unsaturate), findsNothing);
     });
 
-    testWidgets('the wheel turns a ring dragged from the panel', (
-      tester,
-    ) async {
-      await tester.pumpWidget(const ChemKovaApp());
-      final centre = tester.getCenter(find.byType(DrawingCanvas));
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.byTooltip('Cyclopentane (5)')),
-        kind: PointerDeviceKind.mouse,
-      );
-      await gesture.moveBy(const Offset(-40, 0));
-      await gesture.moveTo(centre);
-      await tester.pump();
-      await tester.sendEventToBinding(
-        PointerScrollEvent(position: centre, scrollDelta: const Offset(0, 20)),
-      );
-      await tester.pump();
-      await gesture.up();
-      await tester.pump();
-
-      // Unturned, the ring stands on a flat bottom edge of two atoms.
-      final ys = [
-        for (final atom in moleculeOf(tester).atoms.values) atom.position.y,
-      ];
-      final lowest = ys.reduce((a, b) => a < b ? a : b);
-      expect(ys, hasLength(5));
-      expect(ys.where((y) => (y - lowest).abs() < 1e-6), hasLength(1));
-    });
-
     testWidgets('a double click inside a ring leaves its popup open', (
       tester,
     ) async {
@@ -2006,30 +1978,6 @@ void main() {
 
       expect(find.byTooltip(unsaturate), findsOneWidget);
       expect(moleculeOf(tester).atoms, hasLength(6));
-    });
-
-    testWidgets('the wheel turns a ring its key placed', (tester) async {
-      await tester.pumpWidget(const ChemKovaApp());
-      final centre = tester.getCenter(find.byType(DrawingCanvas));
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer(location: centre);
-      await mouse.moveTo(centre + const Offset(1, 1));
-      await tester.pump();
-
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.digit5);
-      await tester.pump();
-      final placed = moleculeOf(tester).atoms.values.first.position;
-      await tester.sendEventToBinding(
-        PointerScrollEvent(
-          position: centre + const Offset(1, 1),
-          scrollDelta: const Offset(0, 20),
-        ),
-      );
-      await tester.pump();
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.digit5);
-      final turned = moleculeOf(tester).atoms.values.first.position;
-      expect(moleculeOf(tester).atoms, hasLength(5));
-      expect(turned.x != placed.x || turned.y != placed.y, isTrue);
     });
 
     testWidgets('a ring its key placed stays, and is dragged as selected', (

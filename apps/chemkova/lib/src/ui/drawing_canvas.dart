@@ -594,10 +594,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  /// With Ctrl, the wheel zooms around the pointer. While a ring or arrow
-  /// is dragged from the Templates panel, it turns that, and over the
-  /// selection or an arrow it turns that. Otherwise it scrolls the view,
-  /// sideways with Shift.
+  /// With Ctrl, the wheel zooms around the pointer. Otherwise it scrolls
+  /// the view, sideways with Shift.
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
@@ -612,17 +610,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         final factor = math.pow(_wheelZoomStep, -delta.dy / 100).toDouble();
         _setView(_editor.view.zoomedTo(_editor.view.zoom * factor, at));
         return;
-      }
-      if (delta.dy != 0) {
-        // Down turns clockwise, like a dial under the finger.
-        final steps = delta.dy > 0 ? -1 : 1;
-        final at = _toPage(scroll.localPosition);
-        if (_editor.turnDraggedRing(steps) ||
-            _editor.turnSelectionAt(at, steps) ||
-            _editor.turnArrowAt(at, steps)) {
-          widget.onChanged();
-          return;
-        }
       }
       final sideways = keyboard.isShiftPressed && delta.dx == 0;
       _setView(
@@ -1396,7 +1383,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       height: 2 * reach,
       child: const _PointerThrough(
         child: Tooltip(
-          message: 'Rotate (Wheel Up or Wheel Down)',
+          message: 'Rotate',
           waitDuration: Duration(milliseconds: 500),
           preferBelow: false,
           child: ColoredBox(

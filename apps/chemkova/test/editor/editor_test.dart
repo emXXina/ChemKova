@@ -1883,6 +1883,23 @@ void main() {
       return (bounds.topLeft + bounds.bottomRight) * 0.5;
     }
 
+    /// Turns the selection by [degrees], anticlockwise, by dragging its
+    /// rotation handle around its middle.
+    void turnByHandle(Editor editor, Point2 centre, double degrees) {
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      final from = pageToModel(handle.centre) - pageToModel(centre);
+      final angle = degrees * math.pi / 180;
+      final to = Point2(
+        from.x * math.cos(angle) - from.y * math.sin(angle),
+        from.x * math.sin(angle) + from.y * math.cos(angle),
+      );
+      final target = modelToPage(pageToModel(centre) + to);
+      editor
+        ..press(handle.centre)
+        ..move(target)
+        ..release(target);
+    }
+
     test('a drag from empty space selects the atoms inside', () {
       final editor = ethaneAndMethane();
       final before = editor.molecule;
@@ -2053,62 +2070,6 @@ void main() {
       expect(editor.selectedAtomIds, {0, 1});
     });
 
-    test('wheel turns in a row are one step, and turning back undoes them', () {
-      final editor = ethaneAndMethane();
-      selectEthane(editor);
-      final before = editor.molecule;
-      final middle = pageCentreOfSelection(editor);
-
-      expect(editor.turnSelectionAt(middle, 1), isTrue);
-      expect(editor.turnSelectionAt(middle, 1), isTrue);
-      expect(editor.turnSelectionAt(middle, -2), isTrue);
-
-      expectPoint(positionOf(editor, 0), origin);
-      editor.undo();
-      expect(editor.molecule, same(before));
-      expect(
-        editor.turnSelectionAt(modelToPage(const Point2(20, 20)), 1),
-        isFalse,
-      );
-    });
-
-    test('a wheel turn merges atoms it lands on, and parts them again', () {
-      final carbon = ChemicalElement.parse('C');
-      final editor = Editor()
-        ..load(
-          Document(
-            molecule: Molecule(
-              atoms: {
-                0: Atom(carbon, position: const Point2(-1.5, 0)),
-                1: Atom(carbon, position: const Point2(1.5, 0)),
-                2: Atom(carbon, position: const Point2(0, 1.5)),
-              },
-              bonds: {0: const Bond(0, 1)},
-            ),
-          ),
-        );
-      drag(editor, const Point2(-2.5, -0.5), const Point2(2.5, 0.5));
-      expect(editor.selectedAtomIds, {0, 1});
-      final middle = pageCentreOfSelection(editor);
-
-      editor.turnSelectionAt(middle, 6);
-      expect(editor.molecule.atoms, hasLength(2));
-      final bond = editor.molecule.bonds.values.single;
-      expect([bond.begin, bond.end], contains(2));
-      expectPoint(positionOf(editor, 2), const Point2(0, 1.5));
-
-      editor.turnSelectionAt(middle, 2);
-      expect(editor.molecule.atoms, hasLength(3));
-      editor.turnSelectionAt(middle, -8);
-      expectPoint(positionOf(editor, 0), const Point2(-1.5, 0));
-      expectPoint(positionOf(editor, 1), const Point2(1.5, 0));
-      expect(editor.selectedAtomIds, {0, 1});
-
-      editor.undo();
-      expect(editor.molecule.atoms, hasLength(3));
-      expect(editor.canUndo, isFalse);
-    });
-
     test('turns charges dragged by hand with their atoms', () {
       final editor = Editor();
       click(editor, origin);
@@ -2128,7 +2089,7 @@ void main() {
       );
       editor.selectAll();
 
-      editor.turnSelectionAt(pageCentreOfSelection(editor), -2);
+      turnByHandle(editor, pageCentreOfSelection(editor), 30);
 
       expect(editor.molecule.atoms[0]!.chargeAngle, -160);
     });
@@ -2193,40 +2154,6 @@ void main() {
 
       expect(editor.molecule.atoms.keys, unorderedEquals([0, 1]));
       expectPoint(positionOf(editor, 0), origin);
-    });
-
-    test('the wheel turns a dragged selection around what was grabbed', () {
-      final editor = ethaneAndMethane();
-      selectEthane(editor);
-      final before = editor.molecule;
-
-      editor
-        ..press(modelToPage(origin))
-        ..move(modelToPage(const Point2(5, 0)));
-      expect(
-        editor.turnSelectionAt(modelToPage(const Point2(20, 20)), 2),
-        isTrue,
-      );
-      expect(editor.hoveredSelectionPart, SelectionPart.body);
-      editor.release(modelToPage(const Point2(5, 0)));
-
-      expectPoint(positionOf(editor, 0), const Point2(5, 0));
-      expectPoint(positionOf(editor, 1), const Point2(5 + modelBondLength, 0));
-      editor.undo();
-      expect(editor.molecule, same(before));
-    });
-
-    test('the wheel before the drag starts turns it in place', () {
-      final editor = ethaneAndMethane();
-      selectEthane(editor);
-
-      editor.press(modelToPage(origin));
-      editor.turnSelectionAt(modelToPage(origin), 2);
-      editor.release(modelToPage(origin));
-
-      expectPoint(positionOf(editor, 0), origin);
-      expectPoint(positionOf(editor, 1), const Point2(modelBondLength, 0));
-      expect(editor.selectedAtomIds, {0, 1});
     });
 
     test('without snapping, as with Shift, it lands where it is dropped', () {
@@ -2519,9 +2446,6 @@ void main() {
         editor.nudgeSelection(const Point2(0, -10));
       }
       expect(editor.selectionBounds!.topLeft.y, closeTo(0, 1e-9));
-
-      editor.turnSelectionAt(pageCentreOfSelection(editor), 6);
-      expect(editor.selectionBounds!.topLeft.y, greaterThanOrEqualTo(-1e-9));
 
       final handle = editor.drawing.whereType<RotationHandleOp>().single;
       final centre = pageToModel(pageCentreOfSelection(editor));

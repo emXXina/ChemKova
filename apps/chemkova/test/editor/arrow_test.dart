@@ -13,6 +13,23 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const page = Point2(100, 100);
+
+/// Turns the selection by [degrees], anticlockwise, by dragging its
+/// rotation handle around [centre], on the page.
+void turnByHandle(Editor editor, Point2 centre, double degrees) {
+  final handle = editor.drawing.whereType<RotationHandleOp>().single.centre;
+  final from = pageToModel(handle) - pageToModel(centre);
+  final angle = degrees * math.pi / 180;
+  final to = Point2(
+    from.x * math.cos(angle) - from.y * math.sin(angle),
+    from.x * math.sin(angle) + from.y * math.cos(angle),
+  );
+  final target = modelToPage(pageToModel(centre) + to);
+  editor
+    ..press(handle)
+    ..move(target)
+    ..release(target);
+}
 const half = Point2(ArrowLayout.defaultLength / 2, 0);
 
 Point2 tailOf(Editor editor, int id) =>
@@ -282,21 +299,6 @@ void main() {
       );
     });
 
-    test('the wheel turns one under the pointer around its middle', () {
-      final editor = Editor();
-      final id = editor.addArrow(ArrowKind.reaction, at: page);
-
-      expect(editor.turnArrowAt(page, 3), isTrue);
-      expect(editor.turnArrowAt(page, 3), isTrue);
-
-      expectPage(tailOf(editor, id), page + const Point2(0, 1) * half.x);
-      expectPage(headOf(editor, id), page - const Point2(0, 1) * half.x);
-      // Turns in a row are one step.
-      editor.undo();
-      expectPage(tailOf(editor, id), page - half);
-      expect(editor.turnArrowAt(const Point2(300, 300), 1), isFalse);
-    });
-
     test('changes kind and deletes, each one undo step', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
@@ -412,7 +414,7 @@ void main() {
       editor.nudgeSelection(const Point2(0, 1));
       expectPage(tailOf(editor, id), page - half + const Point2(0, 1));
 
-      editor.turnSelectionAt(page, 6);
+      turnByHandle(editor, page, 90);
       final pointing = headOf(editor, id) - tailOf(editor, id);
       expect(pointing.x, closeTo(0, 1e-9));
     });
