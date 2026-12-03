@@ -255,4 +255,146 @@ void main() {
     }
     expect(painter.width / pixelsPerPoint, closeTo(drawn, 0.05));
   });
+
+  /// The caret's place, with its row, after each step right from [start].
+  List<(int, TextScript?)> walk(
+    StyledTextController controller,
+    int start,
+    int steps,
+  ) {
+    controller.selection = TextSelection.collapsed(offset: start);
+    return [
+      for (var i = 0; i < steps; i++)
+        if (controller.stepCaret(forward: true))
+          (controller.selection.start, controller.caretScript)
+        else
+          (-1, null),
+    ];
+  }
+
+  test('walks a superscript, then the subscript under it, then on', () {
+    final controller = StyledTextController()
+      ..load(
+        StyledText.fromRuns(const [
+          TextRun('e'),
+          TextRun('−', script: TextScript.superscript),
+          TextRun('so', script: TextScript.subscript),
+        ]),
+      );
+    expect(walk(controller, 1, 7), [
+      (1, TextScript.superscript),
+      (2, TextScript.superscript),
+      (2, TextScript.subscript),
+      (3, TextScript.subscript),
+      (4, TextScript.subscript),
+      (4, TextScript.normal),
+      (-1, null),
+    ]);
+    expect(controller.stepCaret(forward: false), isTrue);
+    expect(controller.caretScript, TextScript.subscript);
+  });
+
+  test('walks the superscript first however they were typed', () {
+    final controller = StyledTextController()
+      ..load(
+        StyledText.fromRuns(const [
+          TextRun('t'),
+          TextRun('12', script: TextScript.subscript),
+          TextRun('34', script: TextScript.superscript),
+          TextRun('x'),
+        ]),
+      );
+    expect(walk(controller, 1, 9), [
+      (3, TextScript.superscript),
+      (4, TextScript.superscript),
+      (5, TextScript.superscript),
+      (1, TextScript.subscript),
+      (2, TextScript.subscript),
+      (3, TextScript.subscript),
+      (5, TextScript.normal),
+      (6, null),
+      (-1, null),
+    ]);
+    controller.placeCaret(5, script: TextScript.normal);
+    type(controller, 'y');
+    expect(controller.styled.styles[5].script, TextScript.normal);
+  });
+
+  test('types in the row the caret stands in', () {
+    final controller = StyledTextController()
+      ..load(
+        StyledText.fromRuns(const [
+          TextRun('e'),
+          TextRun('−', script: TextScript.superscript),
+          TextRun('solv.', script: TextScript.subscript),
+        ]),
+      );
+    controller.placeCaret(2, script: TextScript.subscript);
+    expect(controller.selection, const TextSelection.collapsed(offset: 2));
+    expect(controller.hasScript(TextScript.subscript), isTrue);
+    type(controller, 'x');
+    expect(controller.styled.styles[2].script, TextScript.subscript);
+    expect(controller.caretScript, isNull);
+  });
+
+  testWidgets('lays out subscripts under superscripts as the drawing does', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const SizedBox());
+    final context = tester.element(find.byType(SizedBox));
+    const runs = [
+      TextRun('e'),
+      TextRun('−', script: TextScript.superscript),
+      TextRun('solv.', script: TextScript.subscript),
+      TextRun(' +'),
+    ];
+    final controller = StyledTextController()
+      ..load(StyledText.fromRuns(runs));
+    final widthOf = withSignRoom(DrawingPainter.spanWidth);
+    final spans = renderText(
+      null,
+      TextItem(runs, position: const Point2(0, 0)),
+    ).lines.single;
+    final layout = textLineLayout(spans, widthOf);
+    const pixelsPerPoint = 2 * 96 / 72;
+    final painter = TextPainter(
+      text: controller.buildTextSpan(
+        context: context,
+        style: const TextStyle(
+          inherit: false,
+          fontFamily: AcsStyle.fontFamily,
+          fontFamilyFallback: AcsStyle.fontFamilyFallback,
+          fontSize: AcsStyle.fontSize * pixelsPerPoint,
+          height: 1,
+          letterSpacing: 0,
+          wordSpacing: 0,
+        ),
+        withComposing: false,
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(painter.dispose);
+
+    double caretAt(int offset) =>
+        painter
+            .getOffsetForCaret(TextPosition(offset: offset), Rect.zero)
+            .dx /
+        pixelsPerPoint;
+    // The sign's own room and the step back nearly cancel, and a field
+    // doesn't step back past a character's start, which may cost a tenth
+    // of a pixel.
+    const tolerance = 0.1;
+    for (var i = 1; i <= 5; i++) {
+      expect(
+        caretAt(2 + i),
+        closeTo(
+          layout.lefts[2] + widthOf(spans[2].withText('solv.'.substring(0, i))),
+          tolerance,
+        ),
+        reason: 'caret after ${2 + i} characters',
+      );
+    }
+    expect(caretAt(9), closeTo(layout.width, tolerance));
+    expect(painter.width / pixelsPerPoint, closeTo(layout.width, tolerance));
+  });
 }

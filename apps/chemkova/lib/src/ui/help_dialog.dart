@@ -37,14 +37,15 @@ const List<HelpSection> helpSections = [
             'can below. On a bond, opens its popup with every kind of bond.',
       ),
       (
-        'C, H, N, O, S, P, F, I or B',
+        'C, H, N, O, S, P, F, I, B or K',
         'Changes the atom under the pointer, or every selected atom, to that '
             'element.',
       ),
       ('L, R or X', 'Makes it Cl, an R group or a halogen X.'),
       (
-        'O then H, B then R, F then E',
-        'Makes OH, Br or Fe, when pressed quickly one after the other.',
+        'Two letters quickly, such as N then A',
+        'Makes the label they spell, as typed in its field: Na, Al, Ti, OH, '
+            'Br, Me or Ph.',
       ),
       ('R then 1 to 9, or R then \'', 'Makes R¹ to R⁹, or R′.'),
       ('+ or − over an atom', 'Adds a positive or negative charge.'),
@@ -248,7 +249,11 @@ const List<HelpSection> helpSections = [
   (
     title: 'Texts',
     entries: [
-      ('T', 'Starts a text at the pointer, or edits the one under it.'),
+      (
+        'T',
+        'Starts a text at the pointer, or edits the one under it, except '
+            'over an atom.',
+      ),
       ('Click, double-click, right-click or hold a text', 'Edits it.'),
       ('Drag a text', 'Moves it.'),
       ('Shift+Enter', 'Starts a new line.'),
@@ -275,7 +280,18 @@ const List<HelpSection> helpSections = [
       (
         '^ or _ in a text, such as c^2 or H_2O',
         'Raises or lowers what comes after it once the word ends, as LaTeX '
-            'writes them, as c² or H₂O, and the ^ or _ goes.',
+            'writes them, as c² or H₂O, and the ^ or _ goes. Braces take '
+            'more, punctuation included, as in e-_{solv.}',
+      ),
+      (
+        'A subscript right after a superscript',
+        'Goes under it, as the solv. of e⁻ in e-_{solv.}',
+      ),
+      (
+        'Left and Right arrow keys in a text',
+        'Move the caret, which is small and raised or lowered in '
+            'superscripts and subscripts. A stacked pair is walked as it\'s '
+            'seen: along the superscript, then the subscript, then on.',
       ),
       (
         '\\alpha, \\beta, \\Delta, … in a text or label',
@@ -362,6 +378,10 @@ const List<HelpSection> helpSections = [
             'snaps between them: pointing right, or down between structures '
             'above and below it.',
       ),
+      (
+        'A over empty canvas',
+        'Places a reaction arrow at the pointer the same way.',
+      ),
       ('Drag an arrow', 'Moves it.'),
       (
         'Drag an arrow\'s end',
@@ -432,7 +452,7 @@ const List<HelpSection> helpSections = [
       ('Drag with the middle mouse button', 'Moves the view.'),
       ('Two fingers on a touchpad', 'Move and zoom the view.'),
       (
-        'Arrow keys, or W, A, S and D',
+        'Arrow keys',
         'Move the view while nothing is selected.',
       ),
       (

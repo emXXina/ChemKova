@@ -67,6 +67,27 @@ int? writtenHydrogenCount(String text) {
   return digits == null || digits.isEmpty ? null : int.parse(digits);
 }
 
+/// The label two letter keys pressed quickly over an atom make, read as
+/// the label field reads them typed in lower case, such as Na for n and a,
+/// OH for o and h, or Ph for p and h; or null when that's no element, with
+/// or without hydrogens, and no group or placeholder ChemKova knows. So
+/// keys never make a condensed formula such as CC, and a key pressed twice
+/// keeps its element, where h and h would read as HH.
+String? keyedLabel(String first, String second) {
+  final letters = (first + second).toLowerCase();
+  if (letters.length != 2 || letters[0] == letters[1]) return null;
+  if (!_isLetter(letters[0]) || !_isLetter(letters[1])) return null;
+  final reading = _labelReading(letters, 0);
+  if (reading == null) return null;
+  final label = reading[0].toUpperCase() + reading.substring(1);
+  final known =
+      parseAtomLabel(label) != null ||
+      ambiguousLabels.containsKey(label) ||
+      tableSpellingIgnoringCase(letters) != null ||
+      placeholderSpellingIgnoringCase(letters) != null;
+  return known ? label : null;
+}
+
 /// A count before or after the sign, as in Fe2+ or Fe+2, or repeated signs,
 /// as in O--. "−" is the proper minus sign, which some keyboards type.
 final _chargeSuffix = RegExp(r'(?:(\d+)([+\-−])|([+\-−])(\d+)|(\++|[\-−]+))$');

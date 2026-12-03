@@ -177,7 +177,7 @@ void main() {
       var styled = StyledText.empty;
       for (final char in text.split('')) {
         styled = styled.edited(styled.text + char);
-        if (StyledText.endsWord(char)) {
+        if (styled.endsWordAt(styled.text.length - 1)) {
           final end = styled.text.length - 1;
           styled = styled.withWordFinishedBefore(end) ?? styled;
         }
@@ -281,6 +281,45 @@ void main() {
 
     test('stay in words put back as typed', () {
       expect(typed('c^2').withWordFinishedBefore(3, kept: {'c^2'}), isNull);
+    });
+
+    test('stack where a subscript and a superscript meet', () {
+      final styled = typed('SO4^{2-}_x');
+      final finished = styled.withWordFinishedBefore(styled.text.length)!;
+      expect(marked(finished), 'SO_4^2^−_x');
+      expect(finished.stacksAt(3), isTrue);
+      expect(finished.stacksAt(5), isFalse);
+      expect(finished.stacksAt(2), isFalse);
+    });
+
+    test('are walked as they\'re seen, the superscript first', () {
+      final styled = StyledText.fromRuns(const [
+        TextRun('S'),
+        TextRun('4', script: TextScript.subscript),
+        TextRun('2', script: TextScript.superscript),
+      ]);
+      expect(styled.caretStops(), [
+        (0, null),
+        (1, null),
+        (2, TextScript.superscript),
+        (3, TextScript.superscript),
+        (1, TextScript.subscript),
+        (2, TextScript.subscript),
+        (3, TextScript.normal),
+      ]);
+    });
+
+    test('keep punctuation in open braces in the word', () {
+      var styled = StyledText.empty;
+      for (final char in 'e-_{solv.} + Na^{+}, x'.split('')) {
+        styled = styled.edited(styled.text + char);
+        final end = styled.text.length - 1;
+        if (styled.endsWordAt(end)) {
+          styled = styled.withWordFinishedBefore(end) ?? styled;
+        }
+      }
+      expect(marked(styled), 'e^−_s_o_l_v_. + Na^+, x');
+      expect(styled.wordAround(0), (0, 7));
     });
   });
 

@@ -7,7 +7,9 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova/main.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/renderer.dart' show renderText;
 import 'package:chemkova/src/editor/session.dart';
 import 'package:chemkova/src/editor/view.dart';
 import 'package:chemkova/src/editor/settings.dart';
@@ -17,6 +19,7 @@ import 'package:chemkova/src/ui/settings_store.dart';
 import 'package:chemkova/src/ui/clipboard_image.dart';
 import 'package:chemkova/src/ui/copyable_area.dart';
 import 'package:chemkova/src/ui/drawing_canvas.dart';
+import 'package:chemkova/src/ui/drawing_painter.dart';
 import 'package:chemkova/src/ui/label_font.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
@@ -2354,7 +2357,7 @@ void main() {
       expect(find.text('150%'), findsOneWidget);
     });
 
-    testWidgets('the arrow keys, WASD and the arrows below the zoom move it', (
+    testWidgets('the arrow keys and the arrows below the zoom move it', (
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
@@ -2362,14 +2365,15 @@ void main() {
       final step = DrawingCanvasState.panStep / editor.view.pixelsPerPoint;
 
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
       await tester.pump();
       expect(editor.view.origin.x, closeTo(2 * step, 1e-9));
       expect(editor.view.origin.y, closeTo(step, 1e-9));
 
-      await tester.tap(find.byTooltip('Move View Up (Up Arrow or W)'));
-      await tester.tap(find.byTooltip('Move View Left (Left Arrow or A)'));
+      await tester.tap(find.byTooltip('Move View Up (Up Arrow)'));
+      await tester.tap(find.byTooltip('Move View Left (Left Arrow)'));
       await tester.pump();
       expect(editor.view.origin.x, closeTo(step, 1e-9));
       expect(editor.view.origin.y, closeTo(0, 1e-9));
@@ -2394,6 +2398,56 @@ void main() {
             ?.findAncestorWidgetOfExactType<InkWell>(),
         isNull,
       );
+    });
+
+    Future<Offset> atomUnderMouse(WidgetTester tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await click(tester, centre);
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(centre);
+      await tester.pump();
+      return centre;
+    }
+
+    testWidgets('two letters over an atom make the label they spell', (
+      tester,
+    ) async {
+      await atomUnderMouse(tester);
+      final editor = editorOf(tester);
+      for (final (first, second, label) in [
+        (LogicalKeyboardKey.keyN, LogicalKeyboardKey.keyA, 'Na'),
+        (LogicalKeyboardKey.keyA, LogicalKeyboardKey.keyL, 'Al'),
+        (LogicalKeyboardKey.keyT, LogicalKeyboardKey.keyI, 'Ti'),
+      ]) {
+        await tester.sendKeyEvent(first);
+        await tester.sendKeyEvent(second);
+        await tester.pump();
+        expect(editor.molecule.atoms.values.single.element.symbol, label);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(editor.document.texts, isEmpty);
+      expect(editor.document.arrows, isEmpty);
+      expect(editor.view.origin.x, closeTo(0, 1e-9));
+    });
+
+    testWidgets('A over empty canvas places a reaction arrow', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+
+      expect(editor.document.arrows.values.single.kind, ArrowKind.reaction);
+      expect(editor.view.origin.x, closeTo(0, 1e-9));
     });
 
     testWidgets('S over an atom makes it sulfur instead', (tester) async {
@@ -2720,6 +2774,54 @@ void main() {
       await tester.pump();
     }
 
+    testWidgets('a press on a stacked superscript puts the caret in it '
+        'at once', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final page = editor.view.toPage(
+        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
+      );
+      editor.setText(null, page, const [
+        TextRun('t'),
+        TextRun('111', script: TextScript.subscript),
+        TextRun('111', script: TextScript.superscript),
+      ]);
+      await tester.pump();
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+
+      final (top, bottom) = textCaret(
+        renderText(null, editor.document.texts.values.single),
+        DrawingPainter.spanWidth,
+        0,
+        5,
+        script: TextScript.superscript,
+      );
+      final screen = editor.view.toScreen(
+        Point2(top.x, (top.y + bottom.y) / 2),
+      );
+      final press = await tester.startGesture(
+        origin + Offset(screen.x, screen.y),
+        kind: PointerDeviceKind.mouse,
+      );
+      final controller = fieldController(tester);
+      for (final wait in [Duration.zero, const Duration(milliseconds: 300)]) {
+        await tester.pump(wait);
+        expect(
+          controller.selection,
+          const TextSelection.collapsed(offset: 5),
+        );
+        expect(controller.caretScript, TextScript.superscript);
+      }
+      await press.up();
+      await tester.pump();
+      expect(controller.selection, const TextSelection.collapsed(offset: 5));
+      expect(controller.caretScript, TextScript.superscript);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
     testWidgets('T starts a text at the pointer, and a click away keeps it', (
       tester,
     ) async {
@@ -3017,7 +3119,7 @@ void main() {
       await tester.pumpWidget(const ChemKovaApp());
       final centre = tester.getCenter(find.byType(DrawingCanvas));
 
-      await placeArrow(tester, centre, 'Reaction arrow');
+      await placeArrow(tester, centre, 'Reaction arrow (A)');
       final editor = editorOf(tester);
       expect(editor.document.arrows, hasLength(1));
 

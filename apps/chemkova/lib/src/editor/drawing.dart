@@ -128,6 +128,289 @@ SpanWidth withSignRoom(SpanWidth widthOf) => (span) {
   return width;
 };
 
+/// Where each span of a text's [line] starts, from the line's left, and
+/// how wide the line is, measured with [widthOf]: one after the other,
+/// except that a superscript and a subscript right after each other are
+/// stacked, the second starting where the first does, as in e⁻ with solv.
+/// below it or SO₄²⁻ with the 2⁻ above the 4, and what follows goes on
+/// after the wider of the two. Of more scripts in a row, they're stacked
+/// in pairs from the left.
+({List<double> lefts, double width}) textLineLayout(
+  List<LabelSpan> line,
+  SpanWidth widthOf,
+) {
+  final lefts = <double>[];
+  var x = 0.0;
+  var pairStart = 0.0;
+  double? firstEnd;
+  var groups = 0;
+  int? previous;
+  void endStack() {
+    if (firstEnd case final end?) x = math.max(x, end);
+    firstEnd = null;
+  }
+
+  for (final span in line) {
+    final script = _scriptOf(span);
+    if (script == 0) {
+      groups = 0;
+      endStack();
+    } else if (script != previous) {
+      groups++;
+      if (groups.isEven) {
+        firstEnd = x;
+        x = pairStart;
+      } else {
+        endStack();
+        pairStart = x;
+      }
+    }
+    lefts.add(x);
+    x += widthOf(span);
+    previous = script;
+  }
+  endStack();
+  return (lefts: lefts, width: x);
+}
+
+/// 0 for a span on the line, 1 for a subscript and 2 for a superscript.
+int _scriptOf(LabelSpan span) => span.subscript
+    ? 1
+    : span.raised
+    ? 2
+    : 0;
+
+/// Whether [line] stacks a subscript and a superscript, as
+/// [textLineLayout] lays it out.
+bool _stacks(List<LabelSpan> line) {
+  for (var i = 1; i < line.length; i++) {
+    final (before, after) = (_scriptOf(line[i - 1]), _scriptOf(line[i]));
+    if (before != 0 && after != 0 && before != after) return true;
+  }
+  return false;
+}
+
+/// Whether the character at [at] of the superscript [span] is drawn as a
+/// charge, as [textOps] draws it: a sign, or a count right before one.
+bool _isCharge(LabelSpan span, int at) {
+  final text = span.text;
+  if (textSigns.contains(text[at])) return true;
+  var end = at;
+  while (end < text.length && _isDigit(text[end])) {
+    end++;
+  }
+  return end > at && end < text.length && textSigns.contains(text[end]);
+}
+
+bool _isDigit(String char) =>
+    char.codeUnitAt(0) >= 0x30 && char.codeUnitAt(0) <= 0x39;
+
+/// The subscripts and superscripts of [spans] stacked on each other, as
+/// [layout] lays them out: for each pair, the span the first starts at,
+/// the span the second starts at and the span after the second.
+List<({int first, int second, int end})> _stackedPairs(
+  List<LabelSpan> spans,
+  ({List<double> lefts, double width}) layout,
+  SpanWidth widthOf,
+) => [
+  for (var i = 1; i < spans.length; i++)
+    if (layout.lefts[i] < layout.lefts[i - 1] + widthOf(spans[i - 1]) - 1e-9)
+      (
+        first: _groupStart(spans, i - 1),
+        second: i,
+        end: _groupEnd(spans, i),
+      ),
+];
+
+int _groupStart(List<LabelSpan> spans, int at) {
+  var start = at;
+  while (start > 0 && _scriptOf(spans[start - 1]) == _scriptOf(spans[at])) {
+    start--;
+  }
+  return start;
+}
+
+int _groupEnd(List<LabelSpan> spans, int at) {
+  var end = at + 1;
+  while (end < spans.length && _scriptOf(spans[end]) == _scriptOf(spans[at])) {
+    end++;
+  }
+  return end;
+}
+
+/// The top and bottom of the caret before the character at [column] of
+/// line [line] of [text], as [textOps] draws it with [glyphWidth]: as
+/// high as the character before it, so it's small and raised after a
+/// superscript, centred on a charge's sign after one, and small and
+/// lowered after a subscript, or as the one after it at the start of a
+/// line.
+///
+/// Where a subscript and a superscript are stacked, [script] says which
+/// row the caret stands in, as the same column can be in both: in the
+/// superscript or the subscript, from its start to its end, or with
+/// [TextScript.normal] on the line, after the wider of the two at the
+/// pair's end. Without it, or where it has no such row, the character
+/// before the caret decides.
+(Point2, Point2) textCaret(
+  TextOp text,
+  SpanWidth glyphWidth,
+  int line,
+  int column, {
+  TextScript? script,
+}) {
+  final widthOf = withSignRoom(glyphWidth);
+  final spans = line < text.lines.length ? text.lines[line] : <LabelSpan>[];
+  final layout = textLineLayout(spans, widthOf);
+  final left = text.anchor.x - layout.width / 2;
+  final lineY = text.anchor.y + line * TextLayout.lineHeight;
+  final starts = <int>[0];
+  for (final span in spans) {
+    starts.add(starts.last + span.text.length);
+  }
+  double xAt(int span, int column) =>
+      left +
+      layout.lefts[span] +
+      widthOf(
+        spans[span].withText(
+          spans[span].text.substring(0, column - starts[span]),
+        ),
+      );
+
+  var x = left;
+  LabelSpan? style = spans.isEmpty ? null : spans.first;
+  var charge = style != null && style.raised && _isCharge(style, 0);
+  var placed = false;
+  if (script != null) {
+    for (final pair in _stackedPairs(spans, layout, widthOf)) {
+      if (script == TextScript.normal) {
+        if (column != starts[pair.end]) continue;
+        final firstEnd =
+            layout.lefts[pair.second - 1] + widthOf(spans[pair.second - 1]);
+        final secondEnd =
+            layout.lefts[pair.end - 1] + widthOf(spans[pair.end - 1]);
+        x = left + math.max(firstEnd, secondEnd);
+        style = const LabelSpan('');
+        charge = false;
+        placed = true;
+        break;
+      }
+      final wanted = script == TextScript.superscript ? 2 : 1;
+      final (from, to) = _scriptOf(spans[pair.first]) == wanted
+          ? (pair.first, pair.second)
+          : (pair.second, pair.end);
+      if (column < starts[from] || column > starts[to]) continue;
+      if (column == starts[from]) {
+        x = left + layout.lefts[from];
+        style = spans[from];
+        charge = style.raised && _isCharge(style, 0);
+      } else {
+        var j = from;
+        while (starts[j + 1] < column) {
+          j++;
+        }
+        x = xAt(j, column);
+        style = spans[j];
+        charge = style.raised && _isCharge(style, column - starts[j] - 1);
+      }
+      placed = true;
+      break;
+    }
+  }
+  if (!placed) {
+    for (final (i, span) in spans.indexed) {
+      if (column > starts[i] && column <= starts[i + 1]) {
+        x = xAt(i, column);
+        style = span;
+        charge = span.raised && _isCharge(span, column - starts[i] - 1);
+        if (script == TextScript.normal) {
+          style = const LabelSpan('');
+          charge = false;
+        }
+        break;
+      }
+    }
+  }
+  final fontSize = spanFontSize(style ?? const LabelSpan(''));
+  if (charge) {
+    final middle = lineY - _textSignAbove(circled: text.circledCharges);
+    final half = fontSize * (LabelLayout.ascent + LabelLayout.descent) / 2;
+    return (Point2(x, middle - half), Point2(x, middle + half));
+  }
+  final baseline = style == null
+      ? lineY + AcsStyle.fontSize * LabelLayout.capHeight / 2
+      : spanBaseline(LabelOp(Point2(x, lineY), [style]), style);
+  return (
+    Point2(x, baseline - fontSize * LabelLayout.ascent),
+    Point2(x, baseline + fontSize * LabelLayout.descent),
+  );
+}
+
+/// Where a click at [point] puts the caret in [text], as [textOps] draws it
+/// with [glyphWidth], when it's on a subscript and a superscript stacked
+/// on each other: in the row above or below, by which is nearer, at the
+/// place between its characters nearest across, with the row as
+/// [textCaret] takes it. Null for a click anywhere else, which the text
+/// field places itself, as it lays the text out on one line and can't
+/// tell above from below.
+({int line, int column, TextScript script})? textCaretAt(
+  TextOp text,
+  SpanWidth glyphWidth,
+  Point2 point,
+) {
+  if (text.lines.isEmpty) return null;
+  final widthOf = withSignRoom(glyphWidth);
+  final line = ((point.y - text.anchor.y) / TextLayout.lineHeight)
+      .round()
+      .clamp(0, text.lines.length - 1);
+  final spans = text.lines[line];
+  final layout = textLineLayout(spans, widthOf);
+  final left = text.anchor.x - layout.width / 2;
+  final lineY = text.anchor.y + line * TextLayout.lineHeight;
+  final starts = <int>[0];
+  for (final span in spans) {
+    starts.add(starts.last + span.text.length);
+  }
+  double groupEnd(int to) => layout.lefts[to - 1] + widthOf(spans[to - 1]);
+  double middle(LabelSpan span) =>
+      spanBaseline(LabelOp(Point2(0, lineY), [span]), span) -
+      spanFontSize(span) * LabelLayout.capHeight / 2;
+  for (final pair in _stackedPairs(spans, layout, widthOf)) {
+    final pairLeft = left + layout.lefts[pair.first];
+    final pairRight =
+        left + math.max(groupEnd(pair.second), groupEnd(pair.end));
+    if (point.x < pairLeft || point.x > pairRight) continue;
+    final inSecond =
+        (point.y - middle(spans[pair.second])).abs() <
+        (point.y - middle(spans[pair.first])).abs();
+    final (from, to) = inSecond
+        ? (pair.second, pair.end)
+        : (pair.first, pair.second);
+    var bestColumn = starts[from];
+    var bestDistance = double.infinity;
+    for (var j = from; j < to; j++) {
+      final span = spans[j];
+      for (var k = j == from ? 0 : 1; k <= span.text.length; k++) {
+        final x =
+            left +
+            layout.lefts[j] +
+            widthOf(span.withText(span.text.substring(0, k)));
+        final distance = (point.x - x).abs();
+        if (distance < bestDistance) {
+          (bestColumn, bestDistance) = (starts[j] + k, distance);
+        }
+      }
+    }
+    return (
+      line: line,
+      column: bestColumn,
+      script: spans[from].raised
+          ? TextScript.superscript
+          : TextScript.subscript,
+    );
+  }
+  return null;
+}
+
 /// What [text] draws: [textLines], with superscript signs drawn as atoms'
 /// charges are, the same size and in circles where it has
 /// [TextOp.circledCharges], so a charge looks the same in a text as on an
@@ -143,12 +426,14 @@ List<DrawOp> _withSigns(
   SpanWidth widthOf, {
   required bool circled,
 }) {
-  if (!line.spans.any((span) => span.raised && span.text.contains(_anySign))) {
+  if (!line.spans.any((span) => span.raised && span.text.contains(_anySign)) &&
+      !_stacks(line.spans)) {
     return [line];
   }
   final ops = <DrawOp>[];
   var segment = <LabelSpan>[];
   var segmentLeft = 0.0;
+  var segmentEnd = 0.0;
   void flush() {
     if (segment.isEmpty) return;
     ops.add(
@@ -160,12 +445,19 @@ List<DrawOp> _withSigns(
     segment = [];
   }
 
-  final widths = [for (final span in line.spans) widthOf(span)];
-  final lefts = spanLefts(line, widths);
+  final lineLeft = line.anchor.x - widthOf(line.spans.first) / 2;
+  final lefts = [
+    for (final left in textLineLayout(line.spans, widthOf).lefts)
+      lineLeft + left,
+  ];
   for (final (i, span) in line.spans.indexed) {
     if (!span.raised) {
+      // A script stacked on another, or what follows it, starts elsewhere
+      // than where the segment ends.
+      if (segment.isNotEmpty && (lefts[i] - segmentEnd).abs() > 1e-9) flush();
       if (segment.isEmpty) segmentLeft = lefts[i];
       segment.add(span);
+      segmentEnd = lefts[i] + widthOf(span);
       continue;
     }
     final signY = line.anchor.y - _textSignAbove(circled: circled);
@@ -195,8 +487,10 @@ List<DrawOp> _withSigns(
           ops.add(LabelOp(Point2(left + widthOf(digits) / 2, signY), [digits]));
           continue;
         }
+        if (segment.isNotEmpty && (left - segmentEnd).abs() > 1e-9) flush();
         if (segment.isEmpty) segmentLeft = left;
         segment.add(span.withText(part));
+        segmentEnd = left + widthOf(span.withText(part));
         continue;
       }
       flush();
@@ -245,12 +539,11 @@ LabelOp _lineLabel(
   List<LabelSpan> line,
   SpanWidth widthOf,
 ) {
-  final widths = [for (final span in line) widthOf(span)];
-  final width = widths.fold(0.0, (sum, width) => sum + width);
+  final width = textLineLayout(line, widthOf).width;
   final left = text.anchor.x - width / 2;
   return LabelOp(
     Point2(
-      left + widths.first / 2,
+      left + widthOf(line.first) / 2,
       text.anchor.y + index * TextLayout.lineHeight,
     ),
     line,
@@ -265,7 +558,7 @@ LabelOp _lineLabel(
   final widthOf = withSignRoom(glyphWidth);
   var width = 0.0;
   for (final line in text.lines) {
-    width = math.max(width, line.fold(0.0, (sum, span) => sum + widthOf(span)));
+    width = math.max(width, textLineLayout(line, widthOf).width);
   }
   width = math.max(width, AcsStyle.fontSize / 2);
   final last = text.lines.isEmpty ? const <LabelSpan>[] : text.lines.last;
@@ -577,6 +870,10 @@ abstract final class LabelLayout {
 
   /// How far a raised superscript's baseline sits above the line's.
   static const superscriptRise = 0.33;
+
+  /// Arial's ascent and descent, which a text's caret spans.
+  static const ascent = 0.905;
+  static const descent = 0.212;
 
   /// Arial's capitals and digits are about this wide on average.
   static const averageWidth = 0.68;

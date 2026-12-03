@@ -115,6 +115,29 @@ void main() {
     expect(chargeStart('CH3'), isNull);
   });
 
+  test('reads two letter keys as the label field reads them', () {
+    expect(keyedLabel('n', 'a'), 'Na');
+    expect(keyedLabel('N', 'A'), 'Na');
+    expect(keyedLabel('o', 'h'), 'OH');
+    expect(keyedLabel('n', 'h'), 'NH');
+    expect(keyedLabel('b', 'r'), 'Br');
+    expect(keyedLabel('c', 'o'), 'Co');
+    expect(keyedLabel('a', 'l'), 'Al');
+    expect(keyedLabel('z', 'n'), 'Zn');
+    expect(keyedLabel('m', 'e'), 'Me');
+    expect(keyedLabel('p', 'h'), 'Ph');
+    expect(keyedLabel('a', 'c'), 'Ac');
+  });
+
+  test('makes no condensed formula of two letter keys', () {
+    expect(keyedLabel('c', 'c'), isNull);
+    expect(keyedLabel('h', 'h'), isNull);
+    expect(keyedLabel('o', 'o'), isNull);
+    expect(keyedLabel('n', 'o'), isNull);
+    expect(keyedLabel('c', 'x'), isNull);
+    expect(keyedLabel('c', '3'), isNull);
+  });
+
   test('gives typed text in the case its label is drawn in', () {
     expect(typedInDrawnCase('ch2o'), 'CH2O');
     expect(typedInDrawnCase('cl'), 'Cl');

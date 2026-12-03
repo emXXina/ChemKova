@@ -277,15 +277,112 @@ final class StyledText {
 
   static const _wordEnds = {'\n', '\r', '\t', ',', ';', ':', '.', '!', '?'};
 
+  /// Whether a subscript and a superscript meet at [at], so the drawing
+  /// stacks the one after it on the one before (`textLineLayout`): of more
+  /// scripts in a row, the second of each pair from the left.
+  bool stacksAt(int at) {
+    if (at <= 0 || at >= text.length) return false;
+    final before = styles[at - 1].script;
+    final after = styles[at].script;
+    if (before == TextScript.normal ||
+        after == TextScript.normal ||
+        before == after) {
+      return false;
+    }
+    var groups = 1;
+    for (var i = at - 1; i > 0; i--) {
+      final script = styles[i - 1].script;
+      if (script == TextScript.normal) break;
+      if (script != styles[i].script) groups++;
+    }
+    return groups.isOdd;
+  }
+
+  /// The places the caret stops at, as the arrow keys walk it from the
+  /// start to the end, each an offset with the row it stands in where a
+  /// subscript and a superscript are stacked ([stacksAt]), or null where
+  /// the character before it decides. Such a pair is walked as it's seen,
+  /// whichever was typed first: from before it into the superscript, along
+  /// it, down to the subscript's start, along it, and on to the line after
+  /// the pair ([TextScript.normal]), so the same offset can come up in
+  /// more than one row.
+  List<(int, TextScript?)> caretStops() {
+    final stops = <(int, TextScript?)>[];
+    void add(int offset, TextScript? script) {
+      if (stops.isNotEmpty && stops.last.$1 == offset && script == null) {
+        return;
+      }
+      stops.add((offset, script));
+    }
+
+    var at = 0;
+    while (at <= text.length) {
+      final script = at < text.length ? styles[at].script : TextScript.normal;
+      final startsGroup =
+          script != TextScript.normal &&
+          (at == 0 || styles[at - 1].script != script);
+      var second = at;
+      while (second < text.length && styles[second].script == script) {
+        second++;
+      }
+      if (!startsGroup || !stacksAt(second)) {
+        add(at, null);
+        at++;
+        continue;
+      }
+      final secondScript = styles[second].script;
+      var end = second;
+      while (end < text.length && styles[end].script == secondScript) {
+        end++;
+      }
+      final (upper, lower) = script == TextScript.superscript
+          ? ((at, second), (second, end))
+          : ((second, end), (at, second));
+      add(at, null);
+      for (var i = upper.$1; i <= upper.$2; i++) {
+        stops.add((i, TextScript.superscript));
+      }
+      for (var i = lower.$1; i <= lower.$2; i++) {
+        stops.add((i, TextScript.subscript));
+      }
+      stops.add((end, TextScript.normal));
+      at = end;
+    }
+    return stops;
+  }
+
+  /// Whether the character at [at] ends a word, as [endsWord] says, unless
+  /// it's in braces after a ^ or _ that aren't closed yet, as the period of
+  /// e_{solv.}, or punctuation in a subscript or superscript, which the
+  /// braces leave once their word has ended.
+  bool endsWordAt(int at) {
+    final char = text[at];
+    if (!endsWord(char)) return false;
+    if (_isLineBreak(char) || char == ' ' || char == '\t') return true;
+    return styles[at].script == TextScript.normal && !_inOpenBraces(at);
+  }
+
+  /// Whether [at] comes after a { right after a ^ or _ on its line, with no
+  /// } between them.
+  bool _inOpenBraces(int at) {
+    for (var i = at - 1; i > 0 && !_isLineBreak(text[i]); i--) {
+      if (text[i] == '}') return false;
+      if (text[i] == '{' && (text[i - 1] == '^' || text[i - 1] == '_')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// The start and end of the word around [at], which is empty between
   /// two word ends.
   (int, int) wordAround(int at) {
     var start = at;
-    while (start > 0 && !endsWord(text[start - 1])) {
+    while (start > 0 && !endsWordAt(start - 1)) {
       start--;
     }
     var end = at;
-    while (end < text.length && !endsWord(text[end])) {
+    while (end < text.length && !endsWordAt(end)) {
       end++;
     }
     return (start, end);

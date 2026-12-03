@@ -714,6 +714,19 @@ final class Editor {
     return true;
   }
 
+  /// Places a reaction arrow at the pointer, as the popup of empty canvas
+  /// does, for the A key. Returns whether there was empty canvas under it.
+  bool placeArrowAtPointer() {
+    final pagePosition = _hoverPosition;
+    if (pagePosition == null ||
+        _gesture != null ||
+        !_itemAt(pagePosition).isNothing) {
+      return false;
+    }
+    addArrow(ArrowKind.reaction, at: pagePosition);
+    return true;
+  }
+
   /// Makes formula caption [textId] ordinary text, kept as it is now and no
   /// longer worked out, so it can be typed in, in one undo step.
   void keepFormulaAsText(int textId) {
@@ -1403,6 +1416,15 @@ final class Editor {
     _setElement(ids, symbol);
     return true;
   }
+
+  /// Whether the pointer is over an atom or its charge.
+  bool get isOverAtom => (_hoveredAtomId ?? _hoveredChargeAtomId) != null;
+
+  /// Whether [setSelectedElement] or [setHoveredElement] would change any
+  /// atom now.
+  bool get hasElementTarget =>
+      (!_pointerWinsOverSelection && selectedAtomIds.isNotEmpty) ||
+      (_hoveredAtomId ?? _hoveredChargeAtomId) != null;
 
   /// Replaces the last element key's change with the label [label], such as
   /// Br after B, in its undo step, if nothing else has changed since and it

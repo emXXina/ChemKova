@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:chemkova_core/chemkova_core.dart' show TextRun, TextScript;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,6 +73,10 @@ class StyledTextController extends TextEditingController {
   /// such as \alpha, becomes the letter as soon as its name is typed.
   @override
   set value(TextEditingValue newValue) {
+    // The field sets the value again unchanged, which keeps the row.
+    if (newValue.text != value.text || newValue.selection != value.selection) {
+      _caretScript = null;
+    }
     final recased = _recased;
     if (newValue.text != _styled.text) {
       _recased = null;
@@ -111,7 +117,7 @@ class StyledTextController extends TextEditingController {
           ),
         );
         edited = greek;
-      } else if (typedOne && StyledText.endsWord(newValue.text[caret - 1])) {
+      } else if (typedOne && edited.endsWordAt(caret - 1)) {
         if (edited.withWordFinishedBefore(caret - 1, kept: _kept)
             case final finished?) {
           final shown = caret - edited.text.length + finished.text.length;
@@ -207,6 +213,50 @@ class StyledTextController extends TextEditingController {
     );
   }
 
+  /// The row the caret stands in where a subscript and a superscript are
+  /// stacked, as the same offset can be in both (`textCaret`), or null
+  /// where the character before it decides. The arrow keys and clicks on
+  /// such a pair set it, and what's typed there takes the row's style. Any
+  /// other change of the text or caret clears it.
+  TextScript? get caretScript => _caretScript;
+  TextScript? _caretScript;
+
+  /// Steps the caret right, or left when [forward] is false, to the next
+  /// of [StyledText.caretStops], so a subscript and a superscript stacked
+  /// on each other are walked as they're seen: the superscript first, then
+  /// the subscript, then on after them. Returns whether it did, leaving
+  /// steps that don't touch such a pair to the field.
+  bool stepCaret({required bool forward}) {
+    final range = selection;
+    if (!range.isValid || !range.isCollapsed) return false;
+    final at = range.start;
+    final styled = this.styled;
+    final stops = styled.caretStops();
+    var index = stops.indexOf((at, _caretScript));
+    if (index < 0) {
+      final before = at > 0 ? styled.styles[at - 1].script : null;
+      index = stops.indexOf((at, before));
+    }
+    if (index < 0) index = stops.indexWhere((stop) => stop.$1 == at);
+    final target = index + (forward ? 1 : -1);
+    if (index < 0 || target < 0 || target >= stops.length) return false;
+    final (offset, script) = stops[target];
+    if (script == null && stops[index].$2 == null) return false;
+    placeCaret(offset, script: script);
+    return true;
+  }
+
+  /// Puts the caret at [offset], in the row [script] where a subscript and
+  /// a superscript are stacked, as a click on one does.
+  void placeCaret(int offset, {TextScript? script}) {
+    value = value.copyWith(selection: TextSelection.collapsed(offset: offset));
+    if (script != null) {
+      _caretScript = script;
+      _typingStyle = styled.styleAt(offset).copyWith(script: script);
+    }
+    notifyListeners();
+  }
+
   /// Turns formatting formulas while typing off, so what's typed stays as
   /// it is, or on again. What's formatted already stays.
   void toggleAutoFormat() {
@@ -272,30 +322,116 @@ class StyledTextController extends TextEditingController {
           : fontSize * LabelLayout.subscriptScale,
       letterSpacing: letterSpacing,
     );
-    return TextSpan(
-      style: style,
-      children: [
-        for (final run in shown.toRuns())
-          if (run.script == TextScript.superscript)
-            for (final (part, before) in _partsAfter(run.text))
-              TextSpan(
-                text: part,
-                style: styleOf(
-                  run,
-                  letterSpacing: textSigns.contains(part)
-                      ? _signSpacing(
-                          part,
-                          textSignRoom(before),
-                          styleOf(run),
-                          style,
-                        )
-                      : null,
-                ),
-              )
-          else
-            TextSpan(text: run.text, style: styleOf(run)),
-      ],
+    final pieces = <_Piece>[
+      for (final run in shown.toRuns())
+        if (run.script == TextScript.superscript)
+          for (final (part, before) in _partsAfter(run.text))
+            _Piece(
+              part,
+              run.script,
+              styleOf(
+                run,
+                letterSpacing: textSigns.contains(part)
+                    ? _signSpacing(
+                        part,
+                        textSignRoom(before),
+                        styleOf(run),
+                        style,
+                      )
+                    : null,
+              ),
+            )
+        else
+          _Piece(run.text, run.script, styleOf(run)),
+    ];
+    return TextSpan(style: style, children: _stacked(pieces, style));
+  }
+
+  /// [pieces] as spans, with a subscript and a superscript right after
+  /// each other stacked as the drawing stacks them (`textLineLayout`): the
+  /// first one's last character steps back by its width, and the second
+  /// one's last on to the end of the wider of the two, so clicks and
+  /// selections land on the drawn text.
+  static List<TextSpan> _stacked(List<_Piece> pieces, TextStyle? field) {
+    final spans = <TextSpan>[];
+    var i = 0;
+    while (i < pieces.length) {
+      final script = pieces[i].script;
+      if (script == TextScript.normal) {
+        spans.add(pieces[i].span);
+        i++;
+        continue;
+      }
+      var firstEnd = i;
+      while (firstEnd < pieces.length && pieces[firstEnd].script == script) {
+        firstEnd++;
+      }
+      var secondEnd = firstEnd;
+      while (secondEnd < pieces.length &&
+          pieces[secondEnd].script != script &&
+          pieces[secondEnd].script != TextScript.normal) {
+        secondEnd++;
+      }
+      final first = pieces.sublist(i, firstEnd);
+      final second = pieces.sublist(firstEnd, secondEnd);
+      if (second.isEmpty) {
+        spans.addAll(first.map((piece) => piece.span));
+      } else {
+        final firstWidth = _width(first, field);
+        final secondWidth = _width(second, field);
+        spans
+          ..addAll(_withLastSpaced(first, -firstWidth))
+          ..addAll(
+            _withLastSpaced(second, math.max(0, firstWidth - secondWidth)),
+          );
+      }
+      i = secondEnd;
+    }
+    return spans;
+  }
+
+  /// [pieces] as spans, with [extra] room after the last character.
+  static Iterable<TextSpan> _withLastSpaced(
+    List<_Piece> pieces,
+    double extra,
+  ) sync* {
+    for (final piece in pieces.take(pieces.length - 1)) {
+      yield piece.span;
+    }
+    final last = pieces.last;
+    final text = last.text;
+    if (text.length > 1) {
+      yield TextSpan(
+        text: text.substring(0, text.length - 1),
+        style: last.style,
+      );
+    }
+    yield TextSpan(
+      text: text.substring(text.length - 1),
+      style: last.style.copyWith(
+        letterSpacing: (last.style.letterSpacing ?? 0) + extra,
+      ),
     );
+  }
+
+  static double _width(List<_Piece> pieces, TextStyle? field) {
+    final painter = TextPainter(
+      text: TextSpan(
+        style: field,
+        children: [for (final piece in pieces) piece.span],
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final width = painter
+        .getOffsetForCaret(
+          TextPosition(
+            offset: pieces.fold(0, (sum, piece) => sum + piece.text.length),
+          ),
+          Rect.zero,
+        )
+        .dx;
+    painter.dispose();
+    return width;
   }
 
   /// Widens a superscript sign to the room the painter draws it in, as an
@@ -378,4 +514,15 @@ class StyledTextController extends TextEditingController {
       selection: TextSelection.collapsed(offset: range.start + 1),
     );
   }
+}
+
+/// Part of a text as the field shows it, with its script.
+class _Piece {
+  const _Piece(this.text, this.script, this.style);
+
+  final String text;
+  final TextScript script;
+  final TextStyle style;
+
+  TextSpan get span => TextSpan(text: text, style: style);
 }

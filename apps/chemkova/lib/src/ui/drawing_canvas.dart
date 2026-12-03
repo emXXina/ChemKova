@@ -199,6 +199,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editor.spanWidth = DrawingPainter.spanWidth;
     // The popup's buttons show the style of what's selected.
     _textController.addListener(() {
+      if (_textAnchor == null) return;
+      _placeCaretOnStack();
+      setState(() {});
+    });
+    // The caret shows only while the field has focus.
+    _textFocus.addListener(() {
       if (_textAnchor != null) setState(() {});
     });
     _lifecycle = AppLifecycleListener(
@@ -257,7 +263,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _setView(_editor.view.zoomedTo(percent / 100, _canvasMiddle));
 
   /// Moves the view a step the way [direction] points, such as left for
-  /// (-1, 0), as the arrow keys, WASD and the arrows below the zoom do.
+  /// (-1, 0), as the arrow keys and the arrows below the zoom do.
   void panView(Point2 direction) =>
       _setView(_editor.view.pannedBy(direction * -panStep));
 
@@ -1250,6 +1256,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ],
         if (_textAnchor case final anchor?) ...[
           _textField(anchor),
+          ?_textCaret(anchor),
           _textActions(anchor),
         ],
         if (editedBondId != null) _bondActions(editedBondId),
@@ -1356,10 +1363,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       dimension: size,
       child: Stack(
         children: [
-          arrow('Up', 'Up Arrow or W', const Point2(0, -1)),
-          arrow('Left', 'Left Arrow or A', const Point2(-1, 0)),
-          arrow('Right', 'Right Arrow or D', const Point2(1, 0)),
-          arrow('Down', 'Down Arrow or S', const Point2(0, 1)),
+          arrow('Up', 'Up Arrow', const Point2(0, -1)),
+          arrow('Left', 'Left Arrow', const Point2(-1, 0)),
+          arrow('Right', 'Right Arrow', const Point2(1, 0)),
+          arrow('Down', 'Down Arrow', const Point2(0, 1)),
         ],
       ),
     );
@@ -1568,7 +1575,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// clipboard holds no drawing, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
   /// shortcut. The plus and the arrows are pictures of what they place
-  /// there, joined to what's beside it.
+  /// there, joined to what's beside it, with the keys that place the plus
+  /// and the reaction arrow at the pointer in their tooltips.
   Widget _pasteActions(Point2 position) =>
       _actionBar(_toScreen(position), _popupGap(0), [
         _action(
@@ -1594,7 +1602,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         for (final kind in ArrowKind.values)
           _pictureAction(
             ArrowPicture(kind, width: BondPicture.size.width),
-            arrowName(kind),
+            kind == ArrowKind.reaction
+                ? '${arrowName(kind)} (A)'
+                : arrowName(kind),
             () {
               _stopEditing();
               _editor.addArrow(kind, at: position);
@@ -1827,36 +1837,135 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             widget.onChanged();
             return KeyEventResult.handled;
           }
+          final keyboard = HardwareKeyboard.instance;
+          if (event is! KeyUpEvent &&
+              (key == LogicalKeyboardKey.arrowRight ||
+                  key == LogicalKeyboardKey.arrowLeft) &&
+              !keyboard.isShiftPressed &&
+              !keyboard.isControlPressed &&
+              !keyboard.isAltPressed &&
+              _textController.stepCaret(
+                forward: key == LogicalKeyboardKey.arrowRight,
+              )) {
+            return KeyEventResult.handled;
+          }
           return _textController.handleShortcut(event)
               ? KeyEventResult.handled
               : KeyEventResult.ignored;
         },
-        child: TextField(
-          key: ValueKey(('text', _editedTextId)),
-          controller: _textController,
-          focusNode: _textFocus,
-          autofocus: true,
-          maxLines: null,
-          keyboardType: TextInputType.multiline,
-          textAlign: TextAlign.center,
-          style: style,
-          strutStyle: strut,
-          cursorWidth: cursorWidth,
-          // Green would vanish on the green highlight.
-          cursorColor: Colors.black,
-          decoration: const InputDecoration(
-            isCollapsed: true,
-            border: InputBorder.none,
-          ),
-          groupId: _labelTapGroup,
-          onTapOutside: (event) {
-            _clickedAwayPointer = event.pointer;
-            _applyText();
+        child: Listener(
+          onPointerDown: (event) {
+            final box = context.findRenderObject()! as RenderBox;
+            _textClick = _toPage(box.globalToLocal(event.position));
+            // The field may have placed the caret already, before this
+            // listener above it hears of the click.
+            _placeCaretOnStack();
           },
+          onPointerUp: (event) => scheduleMicrotask(() {
+            _placeCaretOnStack();
+            _textClick = null;
+          }),
+          onPointerCancel: (event) => _textClick = null,
+          child: TextField(
+            key: ValueKey(('text', _editedTextId)),
+            controller: _textController,
+            focusNode: _textFocus,
+            autofocus: true,
+            maxLines: null,
+            keyboardType: TextInputType.multiline,
+            textAlign: TextAlign.center,
+            style: style,
+            strutStyle: strut,
+            cursorWidth: cursorWidth,
+            // _textCaret draws it, raised or lowered with the text.
+            showCursor: false,
+            decoration: const InputDecoration(
+              isCollapsed: true,
+              border: InputBorder.none,
+            ),
+            groupId: _labelTapGroup,
+            onTapOutside: (event) {
+              _clickedAwayPointer = event.pointer;
+              _applyText();
+            },
+          ),
         ),
       ),
     );
   }
+
+  /// Where the text field was clicked, on the page, while the button is
+  /// down.
+  Point2? _textClick;
+
+  /// While the text field is clicked on a subscript and a superscript
+  /// stacked on each other, puts the caret in the one above or below,
+  /// whichever was clicked (`textCaretAt`), as soon as the field places it,
+  /// before it's drawn, as the field lays the text out on one line and only
+  /// goes by where across the click was. The field places it as the button
+  /// goes down, and again on the release, after which this runs once more.
+  /// Drags and double-clicks select, which this leaves to the field.
+  void _placeCaretOnStack() {
+    final (click, anchor) = (_textClick, _textAnchor);
+    if (click == null || anchor == null || !mounted) return;
+    // Shift+click extends the selection from where the caret was.
+    if (HardwareKeyboard.instance.isShiftPressed) return;
+    final range = _textController.selection;
+    if (!range.isValid || !range.isCollapsed) return;
+    final caret = textCaretAt(
+      _typedText(anchor),
+      DrawingPainter.spanWidth,
+      click,
+    );
+    if (caret == null) return;
+    final breaks = _textLineBreak.allMatches(_textController.text).toList();
+    final lineStart = caret.line == 0 ? 0 : breaks[caret.line - 1].end;
+    final offset = lineStart + caret.column;
+    if (range.start == offset &&
+        _textController.caretScript == caret.script) {
+      return;
+    }
+    _textController.placeCaret(offset, script: caret.script);
+  }
+
+  /// The text field's caret, drawn where the painter draws the text, as
+  /// the field can't raise or lower it: small and raised after a
+  /// superscript, centred on a charge's sign after one, small and lowered
+  /// after a subscript, and in the row of a stacked subscript and
+  /// superscript that the arrow keys or a click put it in
+  /// (`StyledTextController.caretScript`). It blinks as the field's
+  /// would, and only while the field has focus and nothing is selected.
+  Widget? _textCaret(Point2 anchor) {
+    final range = _textController.selection;
+    if (!range.isValid || !range.isCollapsed || !_textFocus.hasFocus) {
+      return null;
+    }
+    final before = _textController.text.substring(0, range.start);
+    final breaks = _textLineBreak.allMatches(before).toList();
+    final (top, bottom) = textCaret(
+      _typedText(anchor),
+      DrawingPainter.spanWidth,
+      breaks.length,
+      breaks.isEmpty ? range.start : range.start - breaks.last.end,
+      script: _textController.caretScript,
+    );
+    const width = 1.5;
+    final screenTop = _toScreen(top);
+    final screenBottom = _toScreen(bottom);
+    return Positioned(
+      left: screenTop.dx - width / 2,
+      top: screenTop.dy,
+      width: width,
+      height: screenBottom.dy - screenTop.dy,
+      child: IgnorePointer(
+        child: _BlinkingCaret(
+          key: ValueKey((range, _textController.caretScript)),
+        ),
+      ),
+    );
+  }
+
+  static final _textLineBreak = RegExp('\r\n|\r|\n');
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
@@ -2632,6 +2741,41 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 /// A line with arrowheads at both ends and a bar across its middle.
 /// Acts once when pressed, and again and again while held, as scroll
 /// arrows do, with a mouse or a finger.
+/// Black, as green would vanish on the green highlight, and shown again
+/// whenever it's rebuilt with another key, so it doesn't blink out while
+/// it moves.
+class _BlinkingCaret extends StatefulWidget {
+  const _BlinkingCaret({super.key});
+
+  @override
+  State<_BlinkingCaret> createState() => _BlinkingCaretState();
+}
+
+class _BlinkingCaretState extends State<_BlinkingCaret> {
+  var _shown = true;
+  late final Timer _timer;
+
+  static const _halfPeriod = Duration(milliseconds: 500);
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(_halfPeriod, (_) {
+      setState(() => _shown = !_shown);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _shown ? const ColoredBox(color: Colors.black) : const SizedBox.expand();
+}
+
 class _RepeatingButton extends StatefulWidget {
   const _RepeatingButton({
     required this.onPressed,

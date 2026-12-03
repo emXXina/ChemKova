@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../editor/atom_label.dart' show keyedLabel;
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
@@ -510,13 +511,6 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
-    if (event is KeyUpEvent && event.physicalKey == _panKey) {
-      _panKey = null;
-    }
-    if (_panKeys[event.physicalKey] case final direction?
-        when event is! KeyUpEvent && _isDrawingKey) {
-      return _onPanKey(event, direction);
-    }
     if (event is KeyUpEvent &&
         (event.logicalKey == LogicalKeyboardKey.delete ||
             event.logicalKey == LogicalKeyboardKey.backspace)) {
@@ -583,6 +577,12 @@ class _EditorScreenState extends State<EditorScreen> {
         (_canvasKey.currentState?.startTextAtPointer() ?? false)) {
       return true;
     }
+    // A places a reaction arrow, as the popup of empty canvas does.
+    if (event.logicalKey == LogicalKeyboardKey.keyA &&
+        _editor.placeArrowAtPointer()) {
+      setState(() {});
+      return true;
+    }
     return false;
   }
 
@@ -598,63 +598,76 @@ class _EditorScreenState extends State<EditorScreen> {
         ModalRoute.of(context)?.isCurrent != false;
   }
 
-  /// W, A, S and D move the view, repeating while held. S is also sulfur,
-  /// which wins while there's a selection or an atom under the pointer. A
-  /// key keeps doing what it did when pressed until it's let go, so an atom
-  /// moving under the pointer doesn't stop the view, and holding S on an
-  /// atom doesn't start moving it.
-  bool _onPanKey(KeyEvent event, Point2 direction) {
-    if (event is KeyDownEvent) {
-      _panKey = null;
-      if (_onElementKey(event)) return true;
-      _panKey = event.physicalKey;
-    } else if (event.physicalKey != _panKey) {
-      return true;
-    }
-    _canvasKey.currentState?.panView(direction);
-    return true;
-  }
-
   /// Changes the selected atoms, or else the atom under the pointer, to the
-  /// element of the event's key. A key typed right after another on the
-  /// same atoms makes one label of both instead, such as Br from B and R,
-  /// in the same undo step.
+  /// element of the event's key. A letter typed right after another on the
+  /// same atoms makes one label of both instead, as the label field reads
+  /// them, such as Br from B and R or Na from N and A, in the same undo
+  /// step ([keyedLabel]). Other letters, such as the A of Al, change
+  /// nothing until the second. T and A, which start a text and place an
+  /// arrow, wait only over an atom, as in Ti or Al.
   bool _onElementKey(KeyEvent event) {
     final previous = _elementLabel;
-    _elementLabel = null;
-    _elementKeyTimer?.cancel();
-    if (_combinedLabel(previous, event) case final label?
-        when _editor.combineElement(label)) {
-      _rememberElementLabel(label);
+    final typed = _typedLetter;
+    _forgetElementKey();
+    if (_combinedLabel(previous, typed, event) case final label?
+        when previous != null
+            ? _editor.combineElement(label)
+            : _editor.setSelectedElement(label) ||
+                  _editor.setHoveredElement(label)) {
+      _rememberElementKey(label, null);
       setState(() {});
       return true;
     }
+    final letter = _letter(event);
     final symbol = _elementKeys[event.logicalKey];
-    if (symbol == null) return false;
+    if (symbol == null) {
+      final placesItem =
+          event.logicalKey == LogicalKeyboardKey.keyT ||
+          event.logicalKey == LogicalKeyboardKey.keyA;
+      if (letter == null ||
+          !(placesItem ? _editor.isOverAtom : _editor.hasElementTarget)) {
+        return false;
+      }
+      _rememberElementKey(null, letter);
+      return true;
+    }
     // A selection wins over the atom under the pointer, which may be
     // outside it.
     if (!_editor.setSelectedElement(symbol) &&
         !_editor.setHoveredElement(symbol)) {
       return false;
     }
-    _rememberElementLabel(symbol);
+    _rememberElementKey(symbol, letter);
     setState(() {});
     return true;
   }
 
-  void _rememberElementLabel(String label) {
+  void _rememberElementKey(String? label, String? letter) {
     _elementLabel = label;
-    _elementKeyTimer = Timer(_elementKeyPause, () => _elementLabel = null);
+    _typedLetter = letter;
+    _elementKeyTimer = Timer(_elementKeyPause, _forgetElementKey);
   }
 
-  /// The label [previous], set by an element key just before, makes with
-  /// the key of [event], if any: a pair of [_elementKeyPairs], or for R a
-  /// digit from 1 to 9 for R¹ to R⁹, which wins over the ring that digit
-  /// places, or an apostrophe for R′, and another for R″.
-  static String? _combinedLabel(String? previous, KeyEvent event) {
-    if (previous == null) return null;
-    if (_elementKeyPairs[(previous, event.logicalKey)] case final label?) {
-      return label;
+  void _forgetElementKey() {
+    _elementLabel = null;
+    _typedLetter = null;
+    _elementKeyTimer?.cancel();
+  }
+
+  /// The label that the key of [event] makes after the label [previous]
+  /// and the letter [typed], typed just before, if any: the two letters as
+  /// [keyedLabel] reads them, or for R a digit from 1 to 9 for R¹ to R⁹,
+  /// which wins over the ring that digit places, or an apostrophe for R′,
+  /// and another for R″.
+  static String? _combinedLabel(
+    String? previous,
+    String? typed,
+    KeyEvent event,
+  ) {
+    if (typed != null) {
+      if (_letter(event) case final letter?) {
+        if (keyedLabel(typed, letter) case final label?) return label;
+      }
     }
     if (previous == 'R') {
       if (_digit(event) case final digit? when digit > 0) return 'R$digit';
@@ -665,25 +678,27 @@ class _EditorScreenState extends State<EditorScreen> {
     return null;
   }
 
-  /// The label the element key pressed last made, until [_elementKeyPause]
-  /// has passed.
+  /// The letter the key of [event] types, in lower case, or null for any
+  /// other key.
+  static String? _letter(KeyEvent event) {
+    final character = event.character;
+    if (character == null || !_letterPattern.hasMatch(character)) return null;
+    return character.toLowerCase();
+  }
+
+  static final _letterPattern = RegExp(r'^[A-Za-z]$');
+
+  /// The label the element key pressed last made, or null when it was a
+  /// letter that changed nothing, until [_elementKeyPause] has passed.
   String? _elementLabel;
+
+  /// The letter the key pressed last typed, until [_elementKeyPause] has
+  /// passed, or null after a combined label, which doesn't combine again.
+  String? _typedLetter;
   Timer? _elementKeyTimer;
 
-  /// How long after an element key a second one still joins it.
+  /// How long after a letter key a second one still joins it.
   static const _elementKeyPause = Duration(milliseconds: 500);
-
-  /// The W, A, S or D key held to move the view, if any.
-  PhysicalKeyboardKey? _panKey;
-
-  /// By where they are, as games do, so on French keyboards they're Z, Q, S
-  /// and D.
-  static final _panKeys = {
-    PhysicalKeyboardKey.keyW: const Point2(0, -1),
-    PhysicalKeyboardKey.keyA: const Point2(-1, 0),
-    PhysicalKeyboardKey.keyS: const Point2(0, 1),
-    PhysicalKeyboardKey.keyD: const Point2(1, 0),
-  };
 
   /// The arrow keys move the selection by a point on the page, or the view
   /// while nothing is selected, and repeat while held.
@@ -1407,8 +1422,8 @@ const _redoAlternativeShortcut = SingleActivator(
 
 /// Pressed over an atom, with or without Shift, these change its element.
 /// Only elements with an obvious key are here. L is chlorine, as C is
-/// carbon; bromine and iron are two keys in [_elementKeyPairs]. R and X
-/// aren't elements, but placeholders for an R group and a halogen.
+/// carbon; bromine and iron are two keys, as [keyedLabel] reads them. R
+/// and X aren't elements, but placeholders for an R group and a halogen.
 final _elementKeys = {
   LogicalKeyboardKey.keyC: 'C',
   LogicalKeyboardKey.keyH: 'H',
@@ -1418,19 +1433,11 @@ final _elementKeys = {
   LogicalKeyboardKey.keyP: 'P',
   LogicalKeyboardKey.keyF: 'F',
   LogicalKeyboardKey.keyI: 'I',
+  LogicalKeyboardKey.keyK: 'K',
   LogicalKeyboardKey.keyB: 'B',
   LogicalKeyboardKey.keyL: 'Cl',
   LogicalKeyboardKey.keyR: 'R',
   LogicalKeyboardKey.keyX: 'X',
-};
-
-/// The second key, typed right after the first of [_elementKeys], makes
-/// the label these name instead. OH is typed as a label would be, so it
-/// keeps its hydrogen however many bonds the oxygen has.
-final _elementKeyPairs = <(String, LogicalKeyboardKey), String>{
-  ('O', LogicalKeyboardKey.keyH): 'OH',
-  ('B', LogicalKeyboardKey.keyR): 'Br',
-  ('F', LogicalKeyboardKey.keyE): 'Fe',
 };
 
 enum _UnsavedChoice { save, discard, cancel }

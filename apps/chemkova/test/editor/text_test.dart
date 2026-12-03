@@ -204,6 +204,219 @@ void main() {
     });
   });
 
+  group('subscripts after superscripts', () {
+    final solvated = TextItem(const [
+      TextRun('e'),
+      TextRun('−', script: TextScript.superscript),
+      TextRun('solv.', script: TextScript.subscript),
+      TextRun(' +'),
+    ], position: pageToModel(page));
+    const e = LabelSpan('e');
+    const solv = LabelSpan('solv.', subscript: true);
+    const plus = LabelSpan(' +');
+
+    test('stack under them, and the line goes on after the wider', () {
+      final ops = textOps(renderText(0, solvated), widthOf);
+      final labels = ops.whereType<LabelOp>().toList();
+      final width =
+          widthOf(e) +
+          math.max(ChargeLayout.textSignWidth, widthOf(solv)) +
+          widthOf(plus);
+      final left = 100 - width / 2;
+      final lowered = labels.singleWhere(
+        (label) => label.spans.first.text == solv.text,
+      );
+      final lefts = spanLefts(lowered, [
+        for (final span in lowered.spans) widthOf(span),
+      ]);
+      expect(lefts.first, closeTo(left + widthOf(e), 1e-9));
+      expect(
+        [for (final span in lowered.spans) span.text],
+        [solv.text, plus.text],
+      );
+      expect(lefts.last, closeTo(left + width - widthOf(plus), 1e-9));
+      final (topLeft, bottomRight) = textBounds(
+        renderText(0, solvated),
+        widthOf,
+      );
+      expect(bottomRight.x - topLeft.x, closeTo(width, 1e-9));
+    });
+
+    test('narrower than the superscript, go on after it', () {
+      final text = TextItem(const [
+        TextRun('e'),
+        TextRun('−', script: TextScript.superscript),
+        TextRun('i', script: TextScript.subscript),
+        TextRun('x'),
+      ], position: pageToModel(page));
+      const i = LabelSpan('i', subscript: true);
+      expect(widthOf(i), lessThan(ChargeLayout.textSignWidth));
+      final width = widthOf(e) + ChargeLayout.textSignWidth + 6;
+      final left = 100 - width / 2;
+      final labels = textOps(
+        renderText(0, text),
+        widthOf,
+      ).whereType<LabelOp>().toList();
+      final x = labels.singleWhere((label) => label.spans.first.text == 'x');
+      expect(spanLefts(x, [6]).single, closeTo(left + width - 6, 1e-9));
+      final lowered = labels.singleWhere(
+        (label) => label.spans.first.text == 'i',
+      );
+      expect(lowered.spans, hasLength(1));
+    });
+
+    test('and superscripts after subscripts stack over them', () {
+      const spans = [
+        LabelSpan('SO'),
+        LabelSpan('4', subscript: true),
+        LabelSpan('2−', raised: true),
+        LabelSpan('x'),
+      ];
+      final layout = textLineLayout(spans, widthOf);
+      expect(layout.lefts.take(3), [0, 12, 12]);
+      expect(layout.lefts[3], closeTo(12 + widthOf(spans[2]), 1e-9));
+    });
+
+    test('stack in pairs from the left', () {
+      const spans = [
+        LabelSpan('a', subscript: true),
+        LabelSpan('b', raised: true),
+        LabelSpan('c', subscript: true),
+        LabelSpan('d', raised: true),
+      ];
+      expect(textLineLayout(spans, widthOf).lefts, [0, 0, 4.2, 4.2]);
+    });
+
+    test('take a click above or below by which is nearer', () {
+      final op = renderText(0, solvated);
+      final width =
+          widthOf(e) +
+          math.max(ChargeLayout.textSignWidth, widthOf(solv)) +
+          widthOf(plus);
+      final stackLeft = 100 - width / 2 + widthOf(e);
+      const above = 100 - AcsStyle.fontSize * 0.4;
+      const below = 100 + AcsStyle.fontSize * 0.3;
+      final perLetter = widthOf(const LabelSpan('s', subscript: true));
+
+      expect(
+        textCaretAt(op, widthOf, Point2(stackLeft + 0.4, below)),
+        (line: 0, column: 2, script: TextScript.subscript),
+      );
+      expect(
+        textCaretAt(op, widthOf, Point2(stackLeft + 2.1 * perLetter, below)),
+        (line: 0, column: 4, script: TextScript.subscript),
+      );
+      expect(
+        textCaretAt(op, widthOf, Point2(stackLeft + 0.4, above)),
+        (line: 0, column: 1, script: TextScript.superscript),
+      );
+      expect(
+        textCaretAt(op, widthOf, Point2(stackLeft + 4.5 * perLetter, above)),
+        (line: 0, column: 2, script: TextScript.superscript),
+      );
+      expect(textCaretAt(op, widthOf, Point2(stackLeft - 3, below)), isNull);
+    });
+
+    test('put the caret in the row asked for, either order', () {
+      final op = renderText(
+        0,
+        TextItem(const [
+          TextRun('t'),
+          TextRun('11', script: TextScript.subscript),
+          TextRun('1', script: TextScript.superscript),
+          TextRun('x'),
+        ], position: pageToModel(page)),
+      );
+      const t = LabelSpan('t');
+      const sub = LabelSpan('11', subscript: true);
+      final width = widthOf(t) + widthOf(sub) + 6;
+      final left = 100 - width / 2;
+      final (upTop, _) = textCaret(
+        op,
+        widthOf,
+        0,
+        3,
+        script: TextScript.superscript,
+      );
+      expect(upTop.x, closeTo(left + widthOf(t), 1e-9));
+      final (lowTop, _) = textCaret(
+        op,
+        widthOf,
+        0,
+        3,
+        script: TextScript.subscript,
+      );
+      expect(lowTop.x, closeTo(left + widthOf(t) + widthOf(sub), 1e-9));
+      expect(lowTop.y, greaterThan(upTop.y));
+      final (afterTop, afterBottom) = textCaret(
+        op,
+        widthOf,
+        0,
+        4,
+        script: TextScript.normal,
+      );
+      expect(afterTop.x, closeTo(left + widthOf(t) + widthOf(sub), 1e-9));
+      expect(
+        afterBottom.y - afterTop.y,
+        closeTo(
+          AcsStyle.fontSize * (LabelLayout.ascent + LabelLayout.descent),
+          1e-9,
+        ),
+      );
+    });
+
+    test('put the caret on the superscript, then under it', () {
+      final op = renderText(0, solvated);
+      final signWidth = withSignRoom(widthOf);
+      final width =
+          widthOf(e) +
+          math.max(ChargeLayout.textSignWidth, widthOf(solv)) +
+          widthOf(plus);
+      final left = 100 - width / 2;
+      final (raisedTop, raisedBottom) = textCaret(op, widthOf, 0, 2);
+      expect(
+        raisedTop.x,
+        closeTo(
+          left + widthOf(e) + signWidth(const LabelSpan('−', raised: true)),
+          1e-9,
+        ),
+      );
+      final (lowTop, lowBottom) = textCaret(
+        op,
+        widthOf,
+        0,
+        2,
+        script: TextScript.subscript,
+      );
+      expect(lowTop.x, closeTo(left + widthOf(e), 1e-9));
+      expect(lowTop.y, greaterThan(raisedTop.y));
+      expect(
+        lowBottom.y - lowTop.y,
+        closeTo(raisedBottom.y - raisedTop.y, 1e-9),
+      );
+      final (lineTop, lineBottom) = textCaret(op, widthOf, 0, 1);
+      expect(lineTop.x, closeTo(left + widthOf(e), 1e-9));
+      expect(lineBottom.y - lineTop.y, greaterThan(lowBottom.y - lowTop.y));
+      final signs = textOps(op, widthOf).whereType<LineOp>().toList();
+      final signMiddle =
+          signs.map((line) => line.from.y).reduce(math.min) / 2 +
+          signs.map((line) => line.from.y).reduce(math.max) / 2;
+      expect(
+        (raisedTop.y + raisedBottom.y) / 2,
+        closeTo(signMiddle, 1e-9),
+        reason: 'centred on the charge',
+      );
+      final (afterTop, _) = textCaret(op, widthOf, 0, 4);
+      expect(
+        afterTop.x,
+        closeTo(
+          left + widthOf(e) + widthOf(const LabelSpan('so', subscript: true)),
+          1e-9,
+        ),
+      );
+    });
+  });
+
   group('editing', () {
     test('adds a text where it was started, in one undo step', () {
       final editor = Editor();
