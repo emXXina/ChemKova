@@ -182,6 +182,38 @@ void main() {
     });
   });
 
+  test('a structure snaps onto an arrow from the left and one down from it '
+      'at once', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(100, 100), Point2(114.4, 100)],
+        onto: twoEthanes,
+      ),
+    );
+    final down = editor.addArrow(
+      ArrowKind.reaction,
+      at: const Point2(107.2, 50),
+    );
+    editor.snaps = false;
+    final fromLeft = editor.addArrow(
+      ArrowKind.reaction,
+      at: const Point2(50, 0),
+    );
+    editor
+      ..snaps = true
+      ..clearSelection();
+    expect(editor.document.arrows[down]!.fromAtom, 2);
+
+    drag(editor, const Point2(107.2, 0), const Point2(110.2, 4));
+
+    expectPage(
+      modelToPage(editor.molecule.atoms[2]!.position),
+      const Point2(100, 0),
+    );
+    expect(editor.document.arrows[fromLeft]!.toAtom, 2);
+    expect(headOf(editor, down).x, closeTo(107.2, 1e-9));
+  });
+
   test('an arrow dragged away is free, and with Shift joins nothing', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));

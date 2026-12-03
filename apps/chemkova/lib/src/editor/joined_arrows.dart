@@ -297,14 +297,17 @@ Document withLiveJoinedArrows(Document before, Document document) {
 }
 
 /// How far to shift [middle] so the line to it from [anchor] is in a 15°
-/// step, such as level, keeping its distance along that step, or null
-/// when they're the same point.
-Point2? angleStepShift(Point2 anchor, Point2 middle) {
+/// step, such as level, keeping its distance along that step, with that
+/// step's direction, or null when they're the same point.
+LineSnap? angleStepShift(Point2 anchor, Point2 middle) {
   final pointing = middle - anchor;
   if (pointing.length == 0) return null;
   const step = math.pi / 12;
-  final angle = (pointing.angle / step).round() * step;
-  return anchor + unitAt(angle) * pointing.dot(unitAt(angle)) - middle;
+  final along = unitAt((pointing.angle / step).round() * step);
+  return (
+    shift: anchor + along * pointing.dot(along) - middle,
+    along: along,
+  );
 }
 
 /// How far to shift the atoms [moving], once [placed], in molfile
@@ -312,8 +315,8 @@ Point2? angleStepShift(Point2 anchor, Point2 middle) {
 /// at the other end of an arrow joining both, which stays: the line
 /// between their middles in a 15° step, such as level, so the arrow is
 /// too. Only whole structures moved count, as a structure partly moved
-/// changes shape. The nearest such shift within [distance], or null.
-Point2? joinedArrowShift(
+/// changes shape. Every such shift within [distance].
+List<LineSnap> joinedArrowShift(
   Document document,
   Point2 Function(Point2) placed,
   Set<int> moving,
@@ -324,8 +327,7 @@ Point2? joinedArrowShift(
     final middle? => pageToModel(middle),
     null => null,
   };
-  Point2? best;
-  var nearest = distance;
+  final snaps = <LineSnap>[];
   for (final arrow in document.arrows.values) {
     final from = arrow.fromAtom;
     final to = arrow.toAtom;
@@ -337,14 +339,11 @@ Point2? joinedArrowShift(
           structureOf(molecule, fixed).any(moving.contains)) {
         continue;
       }
-      final shift = angleStepShift(middleOf(fixed)!, placed(middleOf(moved)!));
-      if (shift != null && shift.length < nearest) {
-        nearest = shift.length;
-        best = shift;
-      }
+      final snap = angleStepShift(middleOf(fixed)!, placed(middleOf(moved)!));
+      if (snap != null && snap.shift.length < distance) snaps.add(snap);
     }
   }
-  return best;
+  return snaps;
 }
 
 /// The free ends of [arrow], if it's straight: where each is on the page,
@@ -410,10 +409,10 @@ Document withArrowsJoiningMoved(
 /// How far to shift the atoms [moving], once [placed], in molfile
 /// coordinates, so that a structure among them, moved whole, that would
 /// join a free end of a straight arrow other than [movedArrows] lies on
-/// the arrow's line, which then points at its middle. The nearest such
-/// shift within [distance], or null. [excluded] atoms, such as the
-/// legend's fragments, join none, so they don't snap.
-Point2? freeArrowEndShift(
+/// the arrow's line, which then points at its middle. Every such shift
+/// within [distance]. [excluded] atoms, such as the legend's fragments,
+/// join none, so they don't snap.
+List<LineSnap> freeArrowEndShift(
   Document document,
   Point2 Function(Point2) placed,
   Set<int> moving,
@@ -425,11 +424,11 @@ Point2? freeArrowEndShift(
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
       if (!movedArrows.contains(id)) ..._freeEnds(arrow),
   ];
-  if (ends.isEmpty) return null;
+  if (ends.isEmpty) return const [];
   final molecule = document.molecule;
   final seen = <int>{...excluded};
-  Point2? best;
-  var nearest = distance;
+  final origin = pageToModel(const Point2(0, 0));
+  final snaps = <LineSnap>[];
   for (final atomId in moving) {
     if (seen.contains(atomId)) continue;
     final atoms = structureOf(molecule, atomId);
@@ -447,14 +446,11 @@ Point2? freeArrowEndShift(
       final beyond = along - (d.x.abs() * half.x + d.y.abs() * half.y);
       if (beyond > JoinedArrowLayout.reach) continue;
       final n = Point2(d.y, -d.x);
-      final shift =
-          pageToModel(n * -(middle - end).dot(n)) -
-          pageToModel(const Point2(0, 0));
-      if (shift.length < nearest) {
-        nearest = shift.length;
-        best = shift;
+      final shift = pageToModel(n * -(middle - end).dot(n)) - origin;
+      if (shift.length < distance) {
+        snaps.add((shift: shift, along: (pageToModel(d) - origin).unit));
       }
     }
   }
-  return best;
+  return snaps;
 }

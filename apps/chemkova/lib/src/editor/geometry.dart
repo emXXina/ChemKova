@@ -24,6 +24,35 @@ extension Point2Math on Point2 {
 
 Point2 unitAt(double angle) => Point2(math.cos(angle), math.sin(angle));
 
+/// A shift that puts something on a line, with the line's direction
+/// [along], so snaps onto lines that cross can be combined.
+typedef LineSnap = ({Point2 shift, Point2 along});
+
+/// The nearest of [snaps], carried along its line onto the line of the
+/// other snap that crosses it nearest, no further than [distance] along
+/// it, so a structure lies on both, as one with an arrow down from it and
+/// another coming from the left does. Null when there are none.
+Point2? combinedSnap(Iterable<LineSnap> snaps, double distance) {
+  LineSnap? first;
+  for (final snap in snaps) {
+    if (first == null || snap.shift.length < first.shift.length) first = snap;
+  }
+  if (first == null) return null;
+  Point2? best;
+  var nearest = distance;
+  for (final (:shift, :along) in snaps) {
+    final crossing = first.along.cross(along);
+    if (crossing.abs() < 1e-6) continue;
+    // How far along the first line its shifted point is from the other.
+    final t = (shift - first.shift).cross(along) / crossing;
+    if (t.abs() <= nearest) {
+      nearest = t.abs();
+      best = first.shift + first.along * t;
+    }
+  }
+  return best ?? first.shift;
+}
+
 double distanceToSegment(Point2 point, Point2 a, Point2 b) {
   final ab = b - a;
   final t = math.max(0.0, math.min(1.0, (point - a).dot(ab) / ab.dot(ab)));

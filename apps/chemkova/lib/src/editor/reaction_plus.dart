@@ -231,9 +231,9 @@ Document withLivePluses(Document before, Document document) {
 /// coordinates, so that a structure among [movingAtoms] or a text among
 /// [movingTexts] lines up with the item a plus joins it to, which stays:
 /// the line between their middles in a 15° step, such as level, as for
-/// arrows ([joinedArrowShift]). Only whole structures moved count. The
-/// nearest such shift within [distance], or null.
-Point2? joinedPlusShift(
+/// arrows ([joinedArrowShift]). Only whole structures moved count. Every
+/// such shift within [distance].
+List<LineSnap> joinedPlusShift(
   Document document,
   Point2 Function(Point2) placed,
   Set<int> movingAtoms,
@@ -249,8 +249,7 @@ Point2? joinedPlusShift(
     return atoms.any(movingAtoms.contains) ? null : false;
   }
 
-  Point2? best;
-  var nearest = distance;
+  final snaps = <LineSnap>[];
   for (final text in document.texts.values) {
     if (!isReactionPlus(text)) continue;
     final after = _neighbour(document, text.plusAfter, widthOf);
@@ -258,17 +257,14 @@ Point2? joinedPlusShift(
     if (after == null || before == null) continue;
     for (final (moved, fixed) in [(after, before), (before, after)]) {
       if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
-      final shift = angleStepShift(
+      final snap = angleStepShift(
         pageToModel(fixed.middle),
         placed(pageToModel(moved.middle)),
       );
-      if (shift != null && shift.length < nearest) {
-        nearest = shift.length;
-        best = shift;
-      }
+      if (snap != null && snap.shift.length < distance) snaps.add(snap);
     }
   }
-  return best;
+  return snaps;
 }
 
 /// Whether [ref] is among the items moved: a structure moved whole, of
@@ -335,9 +331,9 @@ Document withPlusesJoiningMoved(
 /// free text among [movingTexts] that comes beside a plus on a side where
 /// it stands beside nothing, no further than [ReactionPlusLayout.reach]
 /// from it, goes level with it, its middle at the plus's height, as it
-/// then joins it. The nearest such shift within [distance], or null.
-/// Fragments of the legend [skippedAtoms] don't snap, as they join none.
-Point2? freePlusSideShift(
+/// then joins it. Every such shift within [distance]. Fragments of the
+/// legend [skippedAtoms] don't snap, as they join none.
+List<LineSnap> freePlusSideShift(
   Document document,
   Point2 Function(Point2) placed,
   Set<int> movingAtoms,
@@ -353,7 +349,7 @@ Point2? freePlusSideShift(
           (text.plusAfter == null || text.plusBefore == null))
         text,
   ];
-  if (pluses.isEmpty) return null;
+  if (pluses.isEmpty) return const [];
   final molecule = document.molecule;
   final moving = <_Neighbour>[];
   final seen = <int>{...skippedAtoms};
@@ -370,8 +366,7 @@ Point2? freePlusSideShift(
       moving.add(_text(id, text, widthOf));
     }
   }
-  Point2? best;
-  var nearest = distance;
+  final snaps = <LineSnap>[];
   for (final item in moving) {
     final middle = modelToPage(placed(pageToModel(item.middle)));
     final offset = middle - item.middle;
@@ -395,11 +390,10 @@ Point2? freePlusSideShift(
       final shift =
           pageToModel(Point2(0, at.y - middle.y)) -
           pageToModel(const Point2(0, 0));
-      if (shift.length < nearest) {
-        nearest = shift.length;
-        best = shift;
+      if (shift.length < distance) {
+        snaps.add((shift: shift, along: const Point2(1, 0)));
       }
     }
   }
-  return best;
+  return snaps;
 }

@@ -4184,8 +4184,8 @@ final class Editor {
     var position = text.position + offset;
     if (snaps) {
       Point2 placed(Point2 point) => point + offset;
-      if (_nearest([
-            joinedPlusShift(
+      if (combinedSnap([
+            ...joinedPlusShift(
               document,
               placed,
               const {},
@@ -4193,7 +4193,7 @@ final class Editor {
               snapDistance,
               spanWidth,
             ),
-            freePlusSideShift(
+            ...freePlusSideShift(
               document,
               placed,
               const {},
@@ -4201,7 +4201,7 @@ final class Editor {
               snapDistance,
               spanWidth,
             ),
-          ])
+          ], snapDistance)
           case final shift?) {
         position = position + shift;
       }
@@ -4286,15 +4286,16 @@ final class Editor {
   /// How far to shift the selection, once [placed], in molfile
   /// coordinates, so a structure or text lines up with what an arrow or
   /// plus joins it to, or with an arrow or plus it comes beside and would
-  /// join, whichever is nearest, or null.
+  /// join, whichever is nearest, carried onto the line of another snap
+  /// that crosses it, so it lines up with both, or null.
   Point2? _joinedShift(Point2 Function(Point2) placed, Set<int> atoms) {
     final texts = selectedTextIds;
     final fragments = _document.arrows.isEmpty && _document.texts.isEmpty
         ? const <int>{}
         : readLegend(_document, spanWidth).fragmentAtomIds;
-    return _nearest([
-      joinedArrowShift(_document, placed, atoms, snapDistance),
-      joinedPlusShift(
+    return combinedSnap([
+      ...joinedArrowShift(_document, placed, atoms, snapDistance),
+      ...joinedPlusShift(
         _document,
         placed,
         atoms,
@@ -4302,7 +4303,7 @@ final class Editor {
         snapDistance,
         spanWidth,
       ),
-      freeArrowEndShift(
+      ...freeArrowEndShift(
         _document,
         placed,
         atoms,
@@ -4310,7 +4311,7 @@ final class Editor {
         movedArrows: selectedArrowIds,
         excluded: fragments,
       ),
-      freePlusSideShift(
+      ...freePlusSideShift(
         _document,
         placed,
         atoms,
@@ -4319,15 +4320,7 @@ final class Editor {
         spanWidth,
         skippedAtoms: fragments,
       ),
-    ]);
-  }
-
-  static Point2? _nearest(List<Point2?> shifts) {
-    Point2? best;
-    for (final shift in shifts.nonNulls) {
-      if (best == null || shift.length < best.length) best = shift;
-    }
-    return best;
+    ], snapDistance);
   }
 
   /// How far to shift the selection, once [placed], in molfile
