@@ -12,6 +12,7 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
   - [ ] Mechanism arrows that start at a bond or lone pair and end at an atom or bond, and follow the structure as it moves
   - [ ] Reaction cycles: Arrange in Cycle places the selected items evenly around a circle in their order and joins them with arcs of it that stop short of each item; an item dragged near the circle snaps onto it, and dragging the circle's edge resizes it. Side arrows attach to an arc and curl in or out, with a substrate or product at their end (Katalysezyklus, Katalysecyclus5, Mechanismus7). Entry branches outside the cycle, such as I → II → III above it, use ordinary arrows with their attached text. Intermediates in a cycle can take Roman numerals (I, II, III), and Renumber counts round a cycle from the top
 - [ ] Popups on the canvas get a clearer border: their top edge is almost invisible, as the shadow falls downwards
+- [ ] Number keys linked to any template, so each key places the template the user chose for it, not only the unsaturated ring of its size
 - [ ] Electron pairs on atoms, added like charges, in two styles: a pair of dots or a line. They can be moved around their atom
 - [x] Telling compounds apart for compound numbers (`sameStructure`) takes every aromatic ring of `aromaticRings` as aromatic, fused ones too, so naphthalene in any Kekulé form is one compound
 
@@ -156,6 +157,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Italic and small capitals (Kapitälchen) in texts, as in *in vivo* or ᴅ-glucose: Italic and Small Caps in the text's popup, after Bold, or Ctrl+I and Ctrl+Shift+Q, carried on while typing as bold is, drawn the same on screen and in every export, and saved in `.chemkova` files without a new version
 - [x] Turn Off Auto-Formatting in the text's popup is a co2 picture, marked while off, and Format as Formula is gone, as the style buttons and the formatting as typed do everything it did
 - [x] T and A over an atom start two-letter labels such as Ti, Ts or Al; elsewhere T starts a text and A places a reaction arrow. W, A, S and D no longer move the view
+- [x] Keys 3 to 8 place the unsaturated ring of their size, such as benzene for 6, and the same key again places another ring instead of stepping through the ring's double bonds, which the ring's popup still does
 - [x] Aromatise also works on rings that are only aromatic as ions, such as the C₅H₅ ring of ferrocene or tropylium's, drawing the circle with a warning that asks for the missing charge
 
 ### Tuesday, 1 December 2026

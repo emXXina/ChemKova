@@ -755,44 +755,38 @@ void main() {
       expect(editor.placeRingAtPointer(6), isTrue);
       expect(editor.molecule.atoms, hasLength(12));
     });
-    test('a key places the ring, again steps through its double bonds', () {
+    test('a key places the unsaturated ring in one undo step', () {
       final editor = Editor()..hover(modelToPage(origin));
 
       expect(editor.placeRingAtPointer(6), isTrue);
       expect(editor.molecule.atoms, hasLength(6));
-      expect(doubleBonds(editor.molecule), 0);
-
-      editor.placeRingAtPointer(6);
-      expect(editor.molecule.atoms, hasLength(6));
       expect(doubleBonds(editor.molecule), 3);
-      final first = doubleBondIds(editor.molecule);
 
-      editor.placeRingAtPointer(6);
-      expect(doubleBonds(editor.molecule), 3);
-      expect(doubleBondIds(editor.molecule), isNot(first));
-
-      editor.placeRingAtPointer(6);
-      expect(doubleBonds(editor.molecule), 0);
-
-      editor.undo();
-      expect(doubleBonds(editor.molecule), 3);
-      editor.undo();
-      expect(doubleBondIds(editor.molecule), first);
-      editor.undo();
-      expect(doubleBonds(editor.molecule), 0);
       editor.undo();
       expect(editor.molecule.atoms, isEmpty);
     });
 
-    test('odd rings come back to saturated after at most four presses', () {
+    test('an odd ring\'s key places it with as many double bonds as fit', () {
       final editor = Editor()..hover(modelToPage(origin));
       editor.placeRingAtPointer(5);
-      for (var press = 1; press <= Editor.maxDoubleBondVariants; press++) {
-        editor.placeRingAtPointer(5);
-        expect(doubleBonds(editor.molecule), 2, reason: 'press $press');
-      }
-      editor.placeRingAtPointer(5);
-      expect(doubleBonds(editor.molecule), 0);
+      expect(doubleBonds(editor.molecule), 2);
+    });
+
+    test('a key on a bond of benzene fuses naphthalene', () {
+      final editor = Editor()
+        ..addRingAt(RingTemplate.benzene, modelToPage(origin))
+        ..clearSelection();
+      final bond = editor.molecule.bonds.values.first;
+      final middle =
+          (editor.molecule.atoms[bond.begin]!.position +
+              editor.molecule.atoms[bond.end]!.position) *
+          0.5;
+      editor
+        ..hover(modelToPage(middle))
+        ..placeRingAtPointer(6);
+      expect(editor.molecule.atoms, hasLength(10));
+      expect(doubleBonds(editor.molecule), 5);
+      expectNoAllenes(editor.molecule);
     });
 
     test('a ring near an atom or a bond snaps onto it', () {
@@ -883,22 +877,6 @@ void main() {
         ..press(moved)
         ..release(moved);
       expect(editor.molecule.atoms, hasLength(7));
-    });
-
-    test('its key steps through variants after it was moved', () {
-      final editor = Editor()..hover(modelToPage(origin));
-      editor.placeRingAtPointer(6);
-      final to = modelToPage(const Point2(10, 0));
-      editor
-        ..press(modelToPage(origin))
-        ..move(to)
-        ..release(to)
-        ..hover(to);
-
-      editor.placeRingAtPointer(6);
-
-      expect(editor.molecule.atoms, hasLength(6));
-      expect(doubleBonds(editor.molecule), 3);
     });
 
     test('an element key over one of its atoms changes only that atom', () {

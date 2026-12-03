@@ -124,11 +124,10 @@ const List<HelpSection> helpSections = [
   (
     title: 'Rings and templates',
     entries: [
-      ('3 to 8', 'Places a ring of that size at the pointer.'),
       (
-        'The same number again',
-        'Makes the ring unsaturated, then moves its double bonds, and at last '
-            'makes it saturated again.',
+        '3 to 8',
+        'Places an unsaturated ring of that size at the pointer, such as '
+            'benzene for 6.',
       ),
       (
         'Drag a template from the Templates panel',

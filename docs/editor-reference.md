@@ -411,7 +411,7 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 
 - `lib/src/ui/template_panel.dart`, docked to the right of the canvas by default.
 - A Templates heading, then sections, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come. The sections are Rings and Conformations. Arrows were a section too, until they moved to the popup of empty canvas.
-- The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips, with the number key that places a ring, as in Cyclohexane (6) or Benzene (6 twice), as the key places the saturated ring and pressing it again the unsaturated one.
+- The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips, with the number key that places a ring, as in Benzene (6). Keys place only the unsaturated rings, so saturated ones such as Cyclohexane show no key.
 - Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where. Dropping it in the middle leaves it where it was. Settings → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows.
 
 ### Ring templates
@@ -424,9 +424,9 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 
 ### Number keys
 
-- Pressing 3 to 8 places that ring at the pointer, saturated, snapping onto atoms and bonds as a dragged one does. It's then a light selection, atoms it shares included (see "What clears it" under "Selection"), so it's dragged, turned by the rotation handle, nudged and mirrored as any selection is, and bonds to atoms outside it stretch.
+- Pressing 3 to 8 places that ring at the pointer, unsaturated, as the Templates panel's unsaturated ring of that size (benzene for 6), snapping onto atoms and bonds as a dragged one does. It's then a light selection, atoms it shares included (see "What clears it" under "Selection"), so it's dragged, turned by the rotation handle, nudged and mirrored as any selection is, and bonds to atoms outside it stretch.
 - Holding the key does nothing more: the ring used to follow the pointer while the key was held, which felt like a mode, as nothing on screen showed it.
-- The same key again over the ring, while it's still the selection, steps through its variants, each press an undo step, also after the ring was moved: the unsaturated ring, then the other ways its double bonds fit, such as benzene's other Kekulé structure, at most three of them (`Editor.maxDoubleBondVariants`, `_stepRingVariant`). So at most four presses come back to the saturated ring. Elsewhere, the key places another ring, so 6, a move and 6 again draw two rings.
+- The same key again is no different from the first press: it places another ring at the pointer. Pressing it again used to step through the ring's variants (saturated, unsaturated, its other Kekulé structures), which was dropped so that number keys can later be linked to any template. The ring's popup still saturates it and moves its double bonds round.
 - Number keys only place regular rings, not conformations.
 
 ### Where a ring goes

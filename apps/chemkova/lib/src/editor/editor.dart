@@ -68,11 +68,9 @@ final class Editor {
   /// Where the pointer is, for keys that place something there.
   Point2? _hoverPosition;
 
-  /// The ring placed last, in order around it, so its number key pressed
-  /// over it steps through its variants: [step] of them so far, [first]
-  /// being the double bonds of the first, which the steps come back round
-  /// to.
-  ({List<int> ring, int step, Set<int> first})? _placedRing;
+  /// The ring placed last, in order around it, which Delete deletes as a
+  /// ring while it's still the selection.
+  List<int>? _placedRing;
 
   /// Whether the selection is what a template just placed. Pressing on it
   /// or outside it clears it and does what it would do anyway, such as
@@ -2491,88 +2489,17 @@ final class Editor {
     _redoStack.addAll(history.skip(index + 1).toList().reversed);
   }
 
-  /// Places a ring of [size] at the pointer, saturated: sharing the atom or
-  /// bond under it, or around it in empty space. It's selected, as a light
-  /// selection, so it's moved, turned and mirrored as any selection is.
-  /// The same key pressed again over it, while it's still the selection,
-  /// steps through its variants instead, each a step of its own: the
-  /// unsaturated ring, the other ways its double bonds fit, at most
-  /// [maxDoubleBondVariants] of them, and back to saturated. Returns
-  /// whether the pointer is over the drawing.
+  /// Places an unsaturated ring of [size] at the pointer: sharing the atom
+  /// or bond under it, or around it in empty space. It's selected, as a
+  /// light selection, so it's moved, turned and mirrored as any selection
+  /// is. Returns whether the pointer is over the drawing.
   bool placeRingAtPointer(int size) {
     final pagePosition = _hoverPosition;
     if (pagePosition == null || _gesture != null) return false;
-    if (_placedRingAt(pagePosition, size) case final placed?) {
-      _stepRingVariant(placed);
-      return true;
-    }
-    final template = RingTemplate(size);
+    final template = RingTemplate(size, unsaturated: true);
     _placeRing(template, _ringTargetAt(pagePosition, template));
     return true;
   }
-
-  /// A few presses are enough to come back round to the saturated ring. Odd
-  /// rings such as cyclopentadiene have more ways, which the ring's popup
-  /// reaches.
-  static const maxDoubleBondVariants = 3;
-
-  /// [_placedRing] when it's of [size], still the light selection, and
-  /// under the pointer at [pagePosition].
-  ({List<int> ring, int step, Set<int> first})? _placedRingAt(
-    Point2 pagePosition,
-    int size,
-  ) {
-    final placed = _placedRing;
-    if (placed == null ||
-        placed.ring.length != size ||
-        _placedRingSelected == null ||
-        _selectionPartAt(pagePosition, _itemAt(pagePosition)) ==
-            SelectionPart.none) {
-      return null;
-    }
-    return placed;
-  }
-
-  void _stepRingVariant(({List<int> ring, int step, Set<int> first}) placed) {
-    final ring = placed.ring;
-    final before = _document;
-    if (isSaturatedRing(_molecule, ring)) {
-      _molecule = unsaturateRing(_molecule, ring);
-      _placedRing = (
-        ring: ring,
-        step: 1,
-        first: _doubleBondsIn(_molecule, ring),
-      );
-    } else {
-      final rotated = placed.step < maxDoubleBondVariants
-          ? rotateDoubleBonds(_molecule, ring)
-          : null;
-      if (rotated == null ||
-          _sameIds(_doubleBondsIn(rotated, ring), placed.first)) {
-        _molecule = saturateRing(_molecule, ring);
-        _placedRing = (ring: ring, step: 0, first: const {});
-      } else {
-        _molecule = rotated;
-        _placedRing = (ring: ring, step: placed.step + 1, first: placed.first);
-      }
-    }
-    _clearHoverIds();
-    _recordChangeFrom(before);
-  }
-
-  static Set<int> _doubleBondsIn(Molecule molecule, List<int> ring) {
-    final atoms = ring.toSet();
-    return {
-      for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-        if (bond.order == BondOrder.double &&
-            atoms.contains(bond.begin) &&
-            atoms.contains(bond.end))
-          id,
-    };
-  }
-
-  static bool _sameIds(Set<int> a, Set<int> b) =>
-      a.length == b.length && a.containsAll(b);
 
   /// The rotation handle turns in steps of this much while it snaps.
   static const turnStep = math.pi / 12;
@@ -2671,8 +2598,7 @@ final class Editor {
 
   /// Adds [template] at [target] in one undo step and selects all of it,
   /// atoms it shares included, as a light selection. A regular ring
-  /// becomes [_placedRing], so its number key can step through its
-  /// variants.
+  /// becomes [_placedRing].
   void _placeRing(RingTemplate template, RingTarget target) {
     final previous = _document;
     final before = _molecule;
@@ -2684,15 +2610,7 @@ final class Editor {
     final ring = template.conformation != null || atoms.isEmpty
         ? null
         : ringAt(_molecule, _centroid(_molecule, atoms));
-    _placedRing = ring == null || ring.length != template.size
-        ? null
-        : (
-            ring: ring,
-            step: template.unsaturated ? 1 : 0,
-            first: template.unsaturated
-                ? _doubleBondsIn(_molecule, ring)
-                : const {},
-          );
+    _placedRing = ring == null || ring.length != template.size ? null : ring;
   }
 
   /// The atoms of a ring [after] gained over [before] at [target]: its new
@@ -2935,7 +2853,7 @@ final class Editor {
 
   /// The ring [_placedRing] while it's still exactly the light selection.
   List<int>? get _placedRingSelected {
-    final ring = _placedRing?.ring;
+    final ring = _placedRing;
     if (ring == null ||
         !_lightSelection ||
         !isRing(_molecule, ring) ||
