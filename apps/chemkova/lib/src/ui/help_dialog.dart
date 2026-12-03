@@ -50,7 +50,8 @@ const List<HelpSection> helpSections = [
       ('+ or − over an atom', 'Adds a positive or negative charge.'),
       ('Drag a charge', 'Moves it around its atom.'),
       (
-        'Drag a charge back near where it first sat',
+        'Drag a charge back near where it first sat, or towards it from '
+            'further out',
         'Snaps it there, so it\'s placed by itself again, such as inside '
             'the curve or circle of a delocalised charge.',
       ),

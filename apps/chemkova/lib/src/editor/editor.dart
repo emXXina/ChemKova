@@ -2344,10 +2344,18 @@ final class Editor {
       return;
     }
     if (gesture.chargeAtomId case final atomId?) {
+      final atomPosition = _molecule.atoms[atomId]!.position;
+      final automatic = pageToModel(_automaticChargeCentre(atomId));
+      final offset = position - atomPosition;
+      // The charge keeps its distance from the atom, so a pointer swung
+      // around in a wider circle snaps by its direction alone.
+      final turn =
+          (offset.angle - (automatic - atomPosition).angle).abs() %
+          (2 * math.pi);
       gesture.chargeAutomatic =
-          pageToModel(_automaticChargeCentre(atomId)).distanceTo(position) <=
-          _chargeSnapDistance;
-      final offset = position - _molecule.atoms[atomId]!.position;
+          automatic.distanceTo(position) <= _chargeSnapDistance ||
+          (offset.length > _chargeSnapDistance &&
+              math.min(turn, 2 * math.pi - turn) <= _chargeSnapTurn);
       if (offset.length > 0) {
         // Whole degrees keep files tidy, and finer steps can't be seen.
         gesture.chargeAngle = (offset.angle * 180 / math.pi).roundToDouble();
@@ -5004,6 +5012,11 @@ final class Editor {
   /// a bond, so it's easy to hit but still lets the charge sit close beside
   /// it.
   static const _chargeSnapDistance = 0.35 * modelBondLength;
+
+  /// How near in direction from its atom the pointer brings a dragged charge
+  /// to where it's placed automatically for it to snap there, when the
+  /// pointer is further out than the charge.
+  static const _chargeSnapTurn = 20 * math.pi / 180;
 
   /// The page centre of [atomId]'s charge where ChemKova places it by
   /// itself: at the upper right clear of the bonds, or inside the curve or

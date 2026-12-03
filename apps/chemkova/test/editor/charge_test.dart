@@ -331,6 +331,26 @@ void main() {
       expect(chargeCentre().distanceTo(suggested), closeTo(0, 1e-9));
     });
 
+    test('a charge swung around far out snaps back by its direction', () {
+      editor.setCharge(1, 1);
+      final suggested = chargeCentre();
+      final atom = modelToPage(middle().position);
+      final below = modelToPage(const Point2(0, -1));
+      editor
+        ..press(suggested)
+        ..move(below)
+        ..release(below);
+      expect(middle().chargeAngle, isNotNull);
+
+      final farOut = atom + (suggested - atom) * 6 + const Point2(2, 0);
+      editor
+        ..press(chargeCentre())
+        ..move(farOut)
+        ..release(farOut);
+      expect(middle().chargeAngle, isNull);
+      expect(chargeCentre().distanceTo(suggested), closeTo(0, 1e-9));
+    });
+
     test('clicking a charge changes nothing', () {
       editor.setCharge(1, 1);
       final before = editor.molecule;
