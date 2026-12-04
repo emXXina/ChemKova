@@ -2559,6 +2559,27 @@ void main() {
       expectPoint(positionOf(editor, 4), const Point2(5, -2));
     });
 
+    test('Distribute keeps rows apart, each spaced on its own', () {
+      final editor = Editor();
+      for (final at in const [
+        Point2(0, 0),
+        Point2(10, 0),
+        Point2(100, 0),
+        Point2(0, 50),
+        Point2(80, 50),
+        Point2(100, 50),
+      ]) {
+        editor.setText(null, at, const [TextRun('A')]);
+      }
+      editor.selectAll();
+
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+      expect(editor.pageAnchorOf(1).x, closeTo(50, 1e-9));
+      expect(editor.pageAnchorOf(1).y, closeTo(0, 1e-9));
+      expect(editor.pageAnchorOf(4).x, closeTo(50, 1e-9));
+      expect(editor.pageAnchorOf(4).y, closeTo(50, 1e-9));
+    });
+
     test('a group is one item and moves as one', () {
       final editor = ethanes(
         [origin, const Point2(3, -3), const Point2(6, -6)],

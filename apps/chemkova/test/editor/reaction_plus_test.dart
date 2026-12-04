@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
@@ -324,6 +325,54 @@ void main() {
         editor.pageAnchorOf(plusIn(editor)),
         Point2((box.bottomRight.x + eLeft.x) / 2, 0),
       );
+    });
+
+    test('Distribute counts a joined arrow and a plus as blocks in the '
+        'row', () {
+      final sodium = ChemicalElement.parse('Na');
+      var molecule = Molecule();
+      (molecule, _) = molecule.addAtom(
+        Atom(sodium, position: pageToModel(const Point2(0, 0))),
+      );
+      (molecule, _) = molecule.addAtom(
+        Atom(sodium, position: pageToModel(const Point2(70, 0)), charge: 1),
+      );
+      final editor = editorWith(molecule);
+      final e = editor.setText(null, const Point2(150, 0), const [
+        TextRun('e'),
+        TextRun('−', script: TextScript.superscript),
+      ])!;
+      final arrow = editor.addArrow(
+        ArrowKind.reaction,
+        at: const Point2(35, 0),
+      );
+      editor.placePlus(const Point2(110, 1));
+      final plus = plusIn(editor);
+      expect(editor.document.arrows[arrow]!.to, const ItemRef.atom(1));
+      expect(editor.document.texts[plus]!.plusBefore, ItemRef.text(e));
+      final (arrowLeft, arrowRight) = arrowBounds(
+        editor.document.arrows[arrow]!,
+      );
+      final length = arrowRight.x - arrowLeft.x;
+
+      editor.selectAll();
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+
+      final na = structureBox(editor.molecule, {0}, editor.metrics);
+      final ion = structureBox(editor.molecule, {1}, editor.metrics);
+      final (plusLeft, plusRight) = editor.metrics.textBox(
+        plus,
+        editor.document.texts[plus]!,
+      );
+      final (eLeft, _) = editor.metrics.textBox(e, editor.document.texts[e]!);
+      final gap = plusLeft.x - ion.bottomRight.x;
+      expect(eLeft.x - plusRight.x, closeTo(gap, 1e-9));
+      expect(
+        ion.topLeft.x - na.bottomRight.x,
+        closeTo(length + 2 * gap, 1e-9),
+      );
+      expect(modelToPage(editor.molecule.atoms[0]!.position).x, 0);
+      expect(editor.pageAnchorOf(e).x, closeTo(150, 1e-9));
     });
 
     test('circling charges lays the drawing out again', () {

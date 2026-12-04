@@ -4766,36 +4766,145 @@ final class Editor {
   }
 
   /// Spaces the items the selection has a share in evenly across or down
-  /// the page, in their order there by their middles: the first and last
-  /// stay, and the others move so the gaps between their boxes are equal,
-  /// in one undo step. Returns whether anything moved.
+  /// the page, in one undo step, row by row (or column by column): items
+  /// whose boxes overlap across by at least half the smaller one's are in
+  /// one row, as captions share a line, so the rows of a rectangle of
+  /// reactions don't mix. When no two items share a row, as in a staircase,
+  /// they're all one row. In each row of two items or more, in their order
+  /// by their middles, the first and last stay and the others move so every
+  /// gap is equal, with the pluses and arrows joining the row's items, and
+  /// arrows joined at one end, counted as blocks of their own width and
+  /// length between them, so both sides of a plus count as gaps. Those
+  /// follow what they join, and arrows across the row are left out.
+  /// Returns whether anything moved.
   bool distributeSelection({required bool horizontally}) {
     if (!canDistributeSelection) return false;
     double start(PageBox box) =>
         horizontally ? box.topLeft.x : box.topLeft.y;
     double end(PageBox box) =>
         horizontally ? box.bottomRight.x : box.bottomRight.y;
-    double middle(PageBox box) => start(box) + end(box);
-    final items = [
-      for (final parts in _selectionItems())
-        (parts, _boundsOf(_document, parts)!),
-    ]..sort((a, b) => middle(a.$2).compareTo(middle(b.$2)));
-    final sizes = items.fold(
-      0.0,
-      (sum, item) => sum + end(item.$2) - start(item.$2),
-    );
-    final gap =
-        (end(items.last.$2) - start(items.first.$2) - sizes) /
-        (items.length - 1);
-    var cursor = end(items.first.$2) + gap;
+    double middle(PageBox box) => (start(box) + end(box)) / 2;
+    bool level(PageBox a, PageBox b) => horizontally
+        ? inOneRow(a, b)
+        : inOneRow(_transposed(a), _transposed(b));
+    const padding = Point2(HighlightLayout.padding, HighlightLayout.padding);
+
+    bool joined(Arrow arrow) => arrow.from != null || arrow.to != null;
+    final items = <({_Parts parts, PageBox box})>[];
+    for (final parts in _selectionItems()) {
+      // An arrow joined at one end follows what it joins.
+      if (parts.atoms.isEmpty &&
+          parts.texts.isEmpty &&
+          parts.arrows.length == 1 &&
+          joined(_document.arrows[parts.arrows.single]!)) {
+        continue;
+      }
+      final (:topLeft, :bottomRight) = _boundsOf(_document, parts)!;
+      items.add((
+        parts: parts,
+        box: (topLeft: topLeft + padding, bottomRight: bottomRight - padding),
+      ));
+    }
+    final row = List.generate(items.length, (i) => i);
+    int rowOf(int i) => row[i] == i ? i : row[i] = rowOf(row[i]);
+    for (var i = 0; i < items.length; i++) {
+      for (var j = i + 1; j < items.length; j++) {
+        if (level(items[i].box, items[j].box)) row[rowOf(j)] = rowOf(i);
+      }
+    }
+    final staircase =
+        List.generate(items.length, rowOf).toSet().length == items.length;
+    int rowOfItem(int i) => staircase ? 0 : rowOf(i);
+
+    int? itemOf(ItemRef ref) {
+      for (final (i, item) in items.indexed) {
+        if (item.parts.atoms.contains(ref.atomId) ||
+            item.parts.texts.contains(ref.textId)) {
+          return i;
+        }
+      }
+      return null;
+    }
+
+    // The row the pluses and arrows joining [refs] belong to, if all they
+    // join is in one.
+    int? rowJoining(List<ItemRef> refs) {
+      final rows = {
+        for (final ref in refs)
+          if (itemOf(ref) case final i?) rowOfItem(i) else -1,
+      };
+      return rows.length == 1 && !rows.contains(-1) ? rows.single : null;
+    }
+
+    final followers = <({int row, PageBox box})>[];
+    for (final MapEntry(key: id, value: text) in _document.texts.entries) {
+      if (!isReactionPlus(text)) continue;
+      final refs = [?text.plusAfter, ?text.plusBefore];
+      if (refs.isEmpty) continue;
+      if (rowJoining(refs) case final row?) {
+        final (topLeft, bottomRight) = metrics.textBox(id, text);
+        followers.add((
+          row: row,
+          box: (topLeft: topLeft, bottomRight: bottomRight),
+        ));
+      }
+    }
+    for (final arrow in _document.arrows.values) {
+      if (!joined(arrow)) continue;
+      final along = modelToPage(arrow.head) - modelToPage(arrow.tail);
+      final (forward, sideways) = horizontally
+          ? (along.x.abs(), along.y.abs())
+          : (along.y.abs(), along.x.abs());
+      if (forward < sideways) continue;
+      if (rowJoining([?arrow.from, ?arrow.to]) case final row?) {
+        final (topLeft, bottomRight) = arrowBounds(arrow);
+        followers.add((
+          row: row,
+          box: (topLeft: topLeft, bottomRight: bottomRight),
+        ));
+      }
+    }
+
     final moves = <(_Parts, Point2)>[];
-    for (final (parts, box) in items.sublist(1, items.length - 1)) {
-      final shift = cursor - start(box);
-      moves.add((parts, horizontally ? Point2(shift, 0) : Point2(0, shift)));
-      cursor += end(box) - start(box) + gap;
+    for (final rowId in {for (var i = 0; i < items.length; i++) rowOfItem(i)}) {
+      final blocks = <({_Parts? parts, PageBox box})>[
+        for (final (i, item) in items.indexed)
+          if (rowOfItem(i) == rowId) (parts: item.parts, box: item.box),
+        for (final follower in followers)
+          if (follower.row == rowId) (parts: null, box: follower.box),
+      ]..sort((a, b) => middle(a.box).compareTo(middle(b.box)));
+      final first = blocks.indexWhere((block) => block.parts != null);
+      final last = blocks.lastIndexWhere((block) => block.parts != null);
+      if (last - first < 2) continue;
+      final spaced = blocks.sublist(first, last + 1);
+      final sizes = spaced.fold(
+        0.0,
+        (sum, block) => sum + end(block.box) - start(block.box),
+      );
+      final gap =
+          (end(spaced.last.box) - start(spaced.first.box) - sizes) /
+          (spaced.length - 1);
+      var cursor = end(spaced.first.box) + gap;
+      for (final (:parts, :box) in spaced.sublist(1, spaced.length - 1)) {
+        if (parts != null) {
+          final shift = cursor - start(box);
+          moves.add((
+            parts,
+            horizontally ? Point2(shift, 0) : Point2(0, shift),
+          ));
+        }
+        cursor += end(box) - start(box) + gap;
+      }
     }
     return _moveItems(moves);
   }
+
+  /// [box] with x and y swapped, so a test across rows tests across
+  /// columns.
+  static Box _transposed(PageBox box) => (
+    topLeft: Point2(box.topLeft.y, box.topLeft.x),
+    bottomRight: Point2(box.bottomRight.y, box.bottomRight.x),
+  );
 
   /// Moves each item by its shift on the page, in one undo step. Returns
   /// whether anything moved.
