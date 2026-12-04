@@ -555,17 +555,50 @@ LabelOp _lineLabel(
   );
 }
 
+/// How much of [span]'s room is left after the sign it ends with, if it's
+/// a superscript ending in one, drawn [extent] either side of its centre:
+/// [textSignRoom] makes room for a circled sign and [ChargeLayout.labelGap]
+/// after it, circled or not.
+double _roomAfterSign(LabelSpan span, double extent) {
+  if (!span.raised) return 0;
+  final parts = signParts(span.text).toList();
+  if (parts.isEmpty || !textSigns.contains(parts.last)) return 0;
+  final before = parts.take(parts.length - 1).join();
+  final drawn = signAfterCount(before)
+      ? ChargeLayout.countGap + 2 * extent
+      : ChargeLayout.aboveCaps(extent) + extent;
+  return textSignRoom(before) - drawn;
+}
+
 /// The box around [text], one font size high per line like a label's
-/// frame, and lower where the last line has subscripts. A text without
-/// letters, such as a new one, is a narrow box around its anchor, so it can
-/// still be shown and clicked.
+/// frame, and lower where the last line has subscripts. It ends on the
+/// right where the last sign is drawn, without the room left after it. A
+/// text without letters, such as a new one, is a narrow box around its
+/// anchor, so it can still be shown and clicked.
 (Point2, Point2) textBounds(TextOp text, SpanWidth glyphWidth) {
   final widthOf = withSignRoom(glyphWidth);
+  final circled = text.circledCharges;
+  final extent = circled
+      ? ChargeLayout.circleRadius
+      : ChargeLayout.signHalfSize;
   var width = 0.0;
+  var right = double.negativeInfinity;
   for (final line in text.lines) {
-    width = math.max(width, textLineLayout(line, widthOf).width);
+    final layout = textLineLayout(line, widthOf);
+    width = math.max(width, layout.width);
+    var drawn = 0.0;
+    for (final (i, span) in line.indexed) {
+      drawn = math.max(
+        drawn,
+        layout.lefts[i] + widthOf(span) - _roomAfterSign(span, extent),
+      );
+    }
+    right = math.max(right, drawn - layout.width / 2);
   }
-  width = math.max(width, AcsStyle.fontSize / 2);
+  if (width < AcsStyle.fontSize / 2) {
+    width = AcsStyle.fontSize / 2;
+    right = width / 2;
+  }
   final last = text.lines.isEmpty ? const <LabelSpan>[] : text.lines.last;
   final drop = last.any((span) => span.subscript)
       ? AcsStyle.fontSize * LabelLayout.subscriptDrop
@@ -574,7 +607,6 @@ LabelOp _lineLabel(
   final charged = first.any(
     (span) => span.raised && span.text.contains(_anySign),
   );
-  final circled = text.circledCharges;
   final above = charged
       ? _textSignAbove(circled: circled) +
             math.max(
@@ -591,7 +623,7 @@ LabelOp _lineLabel(
       text.anchor.y - math.max(AcsStyle.fontSize / 2, above),
     ),
     Point2(
-      text.anchor.x + width / 2,
+      text.anchor.x + right,
       text.anchor.y +
           (lineCount - 1) * TextLayout.lineHeight +
           AcsStyle.fontSize / 2 +
@@ -975,8 +1007,12 @@ double estimateSpanWidth(LabelSpan span) =>
 /// The top-left and bottom-right corners of [label], estimated from average
 /// character widths because only the UI has font metrics. Close enough for hit
 /// testing.
-(Point2, Point2) estimateLabelBounds(LabelOp label) {
-  const widthOf = estimateSpanWidth;
+(Point2, Point2) estimateLabelBounds(LabelOp label) =>
+    labelBounds(label, estimateSpanWidth);
+
+/// The top-left and bottom-right corners of [label], its spans measured with
+/// [widthOf].
+(Point2, Point2) labelBounds(LabelOp label, SpanWidth widthOf) {
   final left =
       label.anchor.x -
       label.beforeLead.fold(0.0, (sum, span) => sum + widthOf(span)) -

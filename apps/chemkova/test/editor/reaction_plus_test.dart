@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -271,6 +272,71 @@ void main() {
 
     expect(editor.isPlus(withWater), isFalse);
     expect(editor.isPlus(charge), isFalse);
+  });
+
+  group('charges', () {
+    /// Na⁺ at the origin, its charge placed automatically.
+    final sodiumIon = Molecule()
+        .addAtom(
+          Atom(
+            ChemicalElement.parse('Na'),
+            position: pageToModel(const Point2(0, 0)),
+            charge: 1,
+          ),
+        )
+        .$1;
+
+    test('a structure\'s box takes in its charge, its middle leaves it '
+        'out', () {
+      final editor = editorWith(sodiumIon);
+      final (labelTopLeft, labelBottomRight) = labelBounds(
+        atomLabel(editor.molecule, 0)!,
+        editor.spanWidth,
+      );
+
+      final box = structureBox(editor.molecule, {0}, editor.metrics);
+      final plain = structureBox(
+        editor.molecule,
+        {0},
+        editor.metrics,
+        withCharges: false,
+      );
+
+      expect(box.bottomRight.x, greaterThan(labelBottomRight.x));
+      expect(box.topLeft.y, lessThan(labelTopLeft.y));
+      expect(plain.bottomRight.x, closeTo(labelBottomRight.x, 1e-9));
+      expect(plain.topLeft.y, closeTo(labelTopLeft.y, 1e-9));
+    });
+
+    test('a plus after Na⁺ stands halfway from its charge, level with its '
+        'label', () {
+      final editor = editorWith(sodiumIon);
+      final e = editor.setText(null, const Point2(60, 0), const [
+        TextRun('e'),
+        TextRun('−', script: TextScript.superscript),
+      ])!;
+
+      editor.placePlus(const Point2(32, 1));
+
+      final box = structureBox(editor.molecule, {0}, editor.metrics);
+      final (eLeft, _) = editor.metrics.textBox(e, editor.document.texts[e]!);
+      expectPage(
+        editor.pageAnchorOf(plusIn(editor)),
+        Point2((box.bottomRight.x + eLeft.x) / 2, 0),
+      );
+    });
+
+    test('circling charges lays the drawing out again', () {
+      final editor = editorWith(sodiumIon)
+        ..setText(null, const Point2(60, 0), const [TextRun('e')])
+        ..placePlus(const Point2(32, 1));
+      final id = plusIn(editor);
+      final plain = editor.pageAnchorOf(id).x;
+
+      editor.circledCharges = true;
+
+      expect(editor.pageAnchorOf(id).x, greaterThan(plain));
+    });
   });
 }
 

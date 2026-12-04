@@ -73,7 +73,8 @@ BracketItems bracketItems(Document document, int bracketId) {
 Box? bracketedBox(Document document, int bracketId, LabelMetrics metrics) {
   final items = bracketItems(document, bracketId);
   final boxes = [
-    if (items.atoms.isNotEmpty) structureBox(document.molecule, items.atoms),
+    if (items.atoms.isNotEmpty)
+      structureBox(document.molecule, items.atoms, metrics),
     for (final id in items.texts)
       _boxOf(metrics.textBox(id, document.texts[id]!)),
     for (final id in items.arrows) _boxOf(arrowBounds(document.arrows[id]!)),

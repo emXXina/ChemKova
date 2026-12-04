@@ -251,8 +251,16 @@ final class Editor {
   /// When false, [drawing] leaves out the orange warning highlights.
   bool showWarnings = true;
 
-  /// Draws charges in circles, on screen and in [exportDrawing].
-  bool circledCharges = false;
+  /// Draws charges in circles, on screen and in [exportDrawing]. Circles
+  /// are larger than plain signs, so changing it lays the drawing out again
+  /// around them, without an undo step, as nothing was edited.
+  bool get circledCharges => _circledCharges;
+  bool _circledCharges = false;
+  set circledCharges(bool circled) {
+    if (circled == _circledCharges) return;
+    _circledCharges = circled;
+    _document = laidOutAttachedTexts(_document, metrics);
+  }
 
   /// Draws delocalised bonds' curves dashed, on screen and in
   /// [exportDrawing].
@@ -3564,14 +3572,17 @@ final class Editor {
   }
 
   /// The box around the selection on the page, with the atoms' labels and
-  /// the brackets around what it holds, or null when nothing is selected.
+  /// charges and the brackets around what it holds, or null when nothing is selected.
   ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
       _boundsOf(_document, _selectedParts);
 
+  /// [parts]' box on the page, with charges unless [withCharges] is false,
+  /// and the highlight's padding.
   ({Point2 topLeft, Point2 bottomRight})? _boundsOf(
     Document document,
-    _Parts parts,
-  ) {
+    _Parts parts, {
+    bool withCharges = true,
+  }) {
     if (_isEmpty(parts)) return null;
     var left = double.infinity;
     var top = double.infinity;
@@ -3585,17 +3596,14 @@ final class Editor {
       bottom = math.max(bottom, bottomRight.y);
     }
 
-    const half = Point2(
-      HighlightLayout.unlabelledHalfSize,
-      HighlightLayout.unlabelledHalfSize,
-    );
-    final molecule = document.molecule;
     for (final id in parts.atoms) {
-      final position = modelToPage(molecule.atoms[id]!.position);
-      include(switch (atomLabel(molecule, id)) {
-        null => (position - half, position + half),
-        final label => estimateLabelBounds(label),
-      });
+      final (:topLeft, :bottomRight) = atomBox(
+        document.molecule,
+        id,
+        metrics,
+        withCharges: withCharges,
+      );
+      include((topLeft, bottomRight));
     }
     for (final id in parts.texts) {
       include(metrics.textBox(id, document.texts[id]!));
@@ -4714,14 +4722,18 @@ final class Editor {
       _gesture == null && _selectionItems().length >= 3;
 
   /// Lines up the items the selection has a share in, by their boxes, a
-  /// structure's with its labels but without its captions, along an edge
-  /// or the middle of the box around them all, in one undo step. What
-  /// belongs to an item follows it. Returns whether anything moved.
+  /// structure's with its labels and charges but without its captions,
+  /// along an edge or the middle of the box around them all, in one undo
+  /// step. Middles leave charges out, as joined arrows and pluses do, so Na
+  /// and Na⁺ stand level. What belongs to an item follows it. Returns
+  /// whether anything moved.
   bool alignSelection(ItemAlignment alignment) {
     if (!canAlignSelection) return false;
+    final centred =
+        alignment == ItemAlignment.centre || alignment == ItemAlignment.middle;
     final items = [
       for (final parts in _selectionItems())
-        (parts, _boundsOf(_document, parts)!),
+        (parts, _boundsOf(_document, parts, withCharges: !centred)!),
     ];
     final left = items.map((item) => item.$2.topLeft.x).reduce(math.min);
     final top = items.map((item) => item.$2.topLeft.y).reduce(math.min);

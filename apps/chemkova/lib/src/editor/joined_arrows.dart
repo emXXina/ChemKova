@@ -64,10 +64,15 @@ Box _boxOf((Point2, Point2) bounds) =>
 /// crosses if that's further, so an arrow down from a structure starts
 /// below its captions, while one beside it isn't kept off by captions
 /// underneath.
-(Point2, double) _middleAndEnd(Molecule molecule, _End end, Point2 d) {
+(Point2, double) _middleAndEnd(
+  Molecule molecule,
+  _End end,
+  Point2 d,
+  LabelMetrics metrics,
+) {
   final (:box, :middle, ref: _) = end.item;
   var distance =
-      _clearOf(molecule, end.atoms, middle, d) ??
+      _clearOf(molecule, end.atoms, middle, d, metrics) ??
       (_farExit(box, middle, d) ?? 0) + JoinedArrowLayout.gap;
   for (final caption in end.captions) {
     if (_farExit(caption, middle, d) case final far?) {
@@ -83,7 +88,13 @@ Box _boxOf((Point2, Point2) bounds) =>
 /// or null when nothing ahead is that near. Measured from the drawing
 /// rather than its box, as a slanted line leaves a large structure's box
 /// at a corner far from any of it.
-double? _clearOf(Molecule molecule, Set<int> atoms, Point2 from, Point2 d) {
+double? _clearOf(
+  Molecule molecule,
+  Set<int> atoms,
+  Point2 from,
+  Point2 d,
+  LabelMetrics metrics,
+) {
   var last = double.negativeInfinity;
   void take(List<Point2> shape) {
     final t = _furthestNear(shape, from, d, JoinedArrowLayout.corridor);
@@ -91,7 +102,7 @@ double? _clearOf(Molecule molecule, Set<int> atoms, Point2 from, Point2 d) {
   }
 
   for (final id in atoms) {
-    final (:topLeft, :bottomRight) = atomBox(molecule, id);
+    final (:topLeft, :bottomRight) = atomBox(molecule, id, metrics);
     take([
       topLeft,
       Point2(bottomRight.x, topLeft.y),
@@ -181,8 +192,8 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     if (from != null && to != null) {
       final between = to.item.middle - from.item.middle;
       if (between.length > 1e-9) d = between * (1 / between.length);
-      final (fromMiddle, fromEnd) = _middleAndEnd(molecule, from, d);
-      final (toMiddle, toEnd) = _middleAndEnd(molecule, to, d * -1);
+      final (fromMiddle, fromEnd) = _middleAndEnd(molecule, from, d, metrics);
+      final (toMiddle, toEnd) = _middleAndEnd(molecule, to, d * -1, metrics);
       final start = fromMiddle + d * fromEnd;
       final end = toMiddle - d * toEnd;
       // Structures too close for the gaps still get an arrow that can be
@@ -196,11 +207,11 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         (placedTail, placedHead) = (centre - half, centre + half);
       }
     } else if (from != null) {
-      final (middle, end) = _middleAndEnd(molecule, from, d);
+      final (middle, end) = _middleAndEnd(molecule, from, d, metrics);
       placedTail = middle + d * end;
       placedHead = placedTail + d * length;
     } else {
-      final (middle, end) = _middleAndEnd(molecule, to!, d * -1);
+      final (middle, end) = _middleAndEnd(molecule, to!, d * -1, metrics);
       placedHead = middle - d * end;
       placedTail = placedHead - d * length;
     }

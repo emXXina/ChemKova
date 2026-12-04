@@ -22,18 +22,27 @@ bool canJoin(int id, TextItem text) =>
     text.numberOf == null;
 
 /// An item a plus may stand beside or an arrow join, with its box on the
-/// page and its middle: a structure's box's, by its box with labels, or a
-/// text's first line's, as an atom label's, so Na⁺ and e⁻ with solv. below
-/// it stand level.
+/// page, with charges, and its middle: a structure's box's with labels but
+/// without charges, or a text's first line's, as an atom label's, so Na,
+/// Na⁺ and e⁻ with solv. below it stand level.
 typedef JoinedItem = ({ItemRef ref, Box box, Point2 middle});
 
-JoinedItem structureItem(Molecule molecule, int atomId) {
+JoinedItem structureItem(
+  Molecule molecule,
+  int atomId,
+  LabelMetrics metrics,
+) {
   final atoms = structureOf(molecule, atomId);
-  final box = structureBox(molecule, atoms);
+  final (:topLeft, :bottomRight) = structureBox(
+    molecule,
+    atoms,
+    metrics,
+    withCharges: false,
+  );
   return (
     ref: ItemRef.atom(atoms.reduce(math.min)),
-    box: box,
-    middle: (box.topLeft + box.bottomRight) * 0.5,
+    box: structureBox(molecule, atoms, metrics),
+    middle: (topLeft + bottomRight) * 0.5,
   );
 }
 
@@ -55,7 +64,7 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
     return document.molecule.atoms.containsKey(atomId)
-        ? structureItem(document.molecule, atomId)
+        ? structureItem(document.molecule, atomId, metrics)
         : null;
   }
   final id = ref.textId!;
@@ -79,7 +88,7 @@ List<JoinedItem> joinableItems(
   for (final atomId in molecule.atoms.keys) {
     if (seen.contains(atomId)) continue;
     seen.addAll(structureOf(molecule, atomId));
-    items.add(structureItem(molecule, atomId));
+    items.add(structureItem(molecule, atomId, metrics));
   }
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!skippedTexts.contains(id) && canJoin(id, text)) {
@@ -107,7 +116,7 @@ List<JoinedItem> movingItems(
     final atoms = structureOf(molecule, atomId);
     seen.addAll(atoms);
     if (atoms.every(movingAtoms.contains)) {
-      items.add(structureItem(molecule, atomId));
+      items.add(structureItem(molecule, atomId, metrics));
     }
   }
   for (final id in movingTexts) {

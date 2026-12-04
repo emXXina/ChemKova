@@ -252,7 +252,7 @@ Document renumbered(
       if (item.textId case final textId?)
         _textBox(textId, document.texts[textId]!, metrics)
       else
-        structureBox(molecule, item.atoms),
+        structureBox(molecule, item.atoms, metrics),
   ];
 
   final row = List.generate(items.length, (i) => i);

@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'brackets.dart';
+import 'charge_layout.dart';
 import 'compound_numbers.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
@@ -78,15 +79,27 @@ Set<int> structureOf(Molecule molecule, int atomId) {
   return found;
 }
 
-/// The box around [atoms] on the page, with their labels, without the
-/// highlight's padding.
-Box structureBox(Molecule molecule, Iterable<int> atoms) {
+/// The box around [atoms] on the page, with their labels and, unless
+/// [withCharges] is false, their charges, as [metrics] measures them,
+/// without the highlight's padding. Without charges, its middle is where
+/// arrows and pluses line up, so Na and Na⁺ stand level.
+Box structureBox(
+  Molecule molecule,
+  Iterable<int> atoms,
+  LabelMetrics metrics, {
+  bool withCharges = true,
+}) {
   var left = double.infinity;
   var top = double.infinity;
   var right = double.negativeInfinity;
   var bottom = double.negativeInfinity;
   for (final id in atoms) {
-    final (:topLeft, :bottomRight) = atomBox(molecule, id);
+    final (:topLeft, :bottomRight) = atomBox(
+      molecule,
+      id,
+      metrics,
+      withCharges: withCharges,
+    );
     left = math.min(left, topLeft.x);
     top = math.min(top, topLeft.y);
     right = math.max(right, bottomRight.x);
@@ -96,28 +109,52 @@ Box structureBox(Molecule molecule, Iterable<int> atoms) {
 }
 
 /// The box of atom [id] on the page, its label's or, without one, as large
-/// as the highlight of an unlabelled atom.
-Box atomBox(Molecule molecule, int id) {
+/// as the highlight of an unlabelled atom, taking in its charge unless
+/// [withCharges] is false, as [metrics] measures and draws them.
+Box atomBox(
+  Molecule molecule,
+  int id,
+  LabelMetrics metrics, {
+  bool withCharges = true,
+}) {
   const half = Point2(
     HighlightLayout.unlabelledHalfSize,
     HighlightLayout.unlabelledHalfSize,
   );
   final position = modelToPage(molecule.atoms[id]!.position);
-  final (topLeft, bottomRight) = switch (atomLabel(molecule, id)) {
-    null => (position - half, position + half),
-    final label => estimateLabelBounds(label),
-  };
+  final label = atomLabel(molecule, id);
+  var (topLeft, bottomRight) = label == null
+      ? (position - half, position + half)
+      : labelBounds(label, metrics.widthOf);
+  final charge = withCharges
+      ? chargeOf(molecule, id, label, circled: metrics.circledCharges)
+      : null;
+  if (charge != null) {
+    final shape = chargeShape(charge, metrics.widthOf);
+    topLeft = Point2(
+      math.min(topLeft.x, shape.topLeft.x),
+      math.min(topLeft.y, shape.topLeft.y),
+    );
+    bottomRight = Point2(
+      math.max(bottomRight.x, shape.bottomRight.x),
+      math.max(bottomRight.y, shape.bottomRight.y),
+    );
+  }
   return (topLeft: topLeft, bottomRight: bottomRight);
 }
 
-/// The structures with captions, each with its atoms, its box and its
+/// The structures with captions, each with its atoms, its box, the middle
+/// of its box without charges, which captions are centred on, and its
 /// captions' ids.
-List<({Set<int> atoms, Box box, List<int> captions})> _captioned(
+List<({Set<int> atoms, Box box, double middle, List<int> captions})>
+_captioned(
   Document document,
+  LabelMetrics metrics,
 ) {
   final molecule = document.molecule;
   final byAtom = <int, int>{};
-  final found = <({Set<int> atoms, Box box, List<int> captions})>[];
+  final found =
+      <({Set<int> atoms, Box box, double middle, List<int> captions})>[];
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     final atomId = text.captionOf;
     if (atomId == null || !molecule.atoms.containsKey(atomId)) continue;
@@ -125,9 +162,16 @@ List<({Set<int> atoms, Box box, List<int> captions})> _captioned(
     if (index == null) {
       final atoms = structureOf(molecule, atomId);
       index = found.length;
+      final (:topLeft, :bottomRight) = structureBox(
+        molecule,
+        atoms,
+        metrics,
+        withCharges: false,
+      );
       found.add((
         atoms: atoms,
-        box: structureBox(molecule, atoms),
+        box: structureBox(molecule, atoms, metrics),
+        middle: (topLeft.x + bottomRight.x) / 2,
         captions: [],
       ));
       for (final atom in atoms) {
@@ -182,7 +226,7 @@ Document laidOutAttachedTexts(Document document, LabelMetrics metrics) {
 /// structures side by side share a line below the lowest of them, so
 /// compound numbers line up under structures of different heights.
 Document _laidOutCaptions(Document document, LabelMetrics metrics) {
-  final structures = _captioned(document);
+  final structures = _captioned(document, metrics);
   if (structures.isEmpty) return document;
 
   final row = List.generate(structures.length, (i) => i);
@@ -225,7 +269,7 @@ Document _laidOutCaptions(Document document, LabelMetrics metrics) {
         );
         return byHeight != 0 ? -byHeight : a.compareTo(b);
       });
-    final middle = (structure.box.topLeft.x + structure.box.bottomRight.x) / 2;
+    final middle = structure.middle;
     var top = rowBottom[rowOf(i)]! + CaptionLayout.gap;
     for (final id in captions) {
       final text = withFormulas.texts[id]!;
@@ -349,7 +393,7 @@ String _listed(List<String> items) =>
     if (seen.contains(atomId) || excluded.contains(atomId)) continue;
     final atoms = structureOf(molecule, atomId);
     seen.addAll(atoms);
-    final box = structureBox(molecule, atoms);
+    final box = structureBox(molecule, atoms, metrics);
     final middle = (box.topLeft.x + box.bottomRight.x) / 2;
     final halfWidth = math.max(
       (box.bottomRight.x - box.topLeft.x) / 2,

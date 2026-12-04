@@ -83,7 +83,11 @@ void main() {
       ..press(const Point2(64.4, 0))
       ..move(const Point2(100, 20))
       ..release(const Point2(100, 20));
-    final box = structureBox(editor.molecule, editor.molecule.atoms.keys);
+    final box = structureBox(
+      editor.molecule,
+      editor.molecule.atoms.keys,
+      editor.metrics,
+    );
     expect(editor.molecule.atoms, hasLength(3));
     expectPage(
       editor.pageAnchorOf(id),

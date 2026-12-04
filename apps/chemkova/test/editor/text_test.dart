@@ -10,6 +10,7 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/export_layout.dart';
 import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/label_metrics.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova/src/editor/svg_export.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -208,7 +209,10 @@ void main() {
       final (topLeft, bottomRight) = textBounds(renderText(0, text), widthOf);
       expect(
         bottomRight.x - topLeft.x,
-        closeTo(24 + 4.2 + ChargeLayout.textSignAfterCountWidth, 1e-9),
+        closeTo(
+          24 + 4.2 + ChargeLayout.countGap + 2 * ChargeLayout.signHalfSize,
+          1e-9,
+        ),
       );
       final signTop = textOps(renderText(0, text), widthOf)
           .whereType<LineOp>()
@@ -644,6 +648,33 @@ void main() {
       expect(editor.selectedTextIds, hasLength(1));
       expect(editor.selectedTextIds.single, isNot(part.texts.keys.single));
     });
+  });
+
+  test('a text\'s box ends where its last sign is drawn', () {
+    for (final circled in [false, true]) {
+      final metrics = LabelMetrics(
+        estimateSpanWidth,
+        circledCharges: circled,
+      );
+      (Point2, Point2) boxOf(List<TextRun> runs) =>
+          metrics.textBox(null, TextItem(runs, position: const Point2(0, 0)));
+      final (plainLeft, plainRight) = boxOf(const [TextRun('Na')]);
+      final (ionLeft, ionRight) = boxOf(const [
+        TextRun('Na'),
+        TextRun('+', script: TextScript.superscript),
+      ]);
+
+      final extent = circled
+          ? ChargeLayout.circleRadius
+          : ChargeLayout.signHalfSize;
+      expect(
+        ionRight.x - ionLeft.x,
+        closeTo(
+          plainRight.x - plainLeft.x + ChargeLayout.aboveCaps(extent) + extent,
+          1e-9,
+        ),
+      );
+    }
   });
 }
 
