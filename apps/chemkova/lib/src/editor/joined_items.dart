@@ -7,10 +7,9 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'attached_texts.dart';
 import 'coordinates.dart';
-import 'drawing.dart';
 import 'geometry.dart';
+import 'label_metrics.dart';
 import 'reaction_plus.dart';
-import 'renderer.dart';
 
 /// Whether text [id] can be joined by a reaction plus or an arrow: free
 /// text, not a caption, a text on an arrow or a number, which belong to
@@ -38,8 +37,8 @@ JoinedItem structureItem(Molecule molecule, int atomId) {
   );
 }
 
-JoinedItem textItem(int id, TextItem text, SpanWidth widthOf) {
-  final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+JoinedItem textItem(int id, TextItem text, LabelMetrics metrics) {
+  final (topLeft, bottomRight) = metrics.textBox(id, text);
   return (
     ref: ItemRef.text(id),
     box: (topLeft: topLeft, bottomRight: bottomRight),
@@ -52,7 +51,7 @@ JoinedItem textItem(int id, TextItem text, SpanWidth widthOf) {
 
 /// The item [ref] stands for in [document], or null when it's gone or is
 /// a text that can't be joined.
-JoinedItem? joinedItem(Document document, ItemRef? ref, SpanWidth widthOf) {
+JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
     return document.molecule.atoms.containsKey(atomId)
@@ -61,7 +60,7 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, SpanWidth widthOf) {
   }
   final id = ref.textId!;
   return switch (document.texts[id]) {
-    final text? when canJoin(id, text) => textItem(id, text, widthOf),
+    final text? when canJoin(id, text) => textItem(id, text, metrics),
     _ => null,
   };
 }
@@ -70,7 +69,7 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, SpanWidth widthOf) {
 /// for structures of [skippedAtoms] and texts [skippedTexts].
 List<JoinedItem> joinableItems(
   Document document,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
   Set<int> skippedTexts = const {},
 }) {
@@ -84,7 +83,7 @@ List<JoinedItem> joinableItems(
   }
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!skippedTexts.contains(id) && canJoin(id, text)) {
-      items.add(textItem(id, text, widthOf));
+      items.add(textItem(id, text, metrics));
     }
   }
   return items;
@@ -97,7 +96,7 @@ List<JoinedItem> movingItems(
   Document document,
   Set<int> movingAtoms,
   Set<int> movingTexts,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
 }) {
   final molecule = document.molecule;
@@ -113,7 +112,7 @@ List<JoinedItem> movingItems(
   }
   for (final id in movingTexts) {
     if (document.texts[id] case final text? when canJoin(id, text)) {
-      items.add(textItem(id, text, widthOf));
+      items.add(textItem(id, text, metrics));
     }
   }
   return items;

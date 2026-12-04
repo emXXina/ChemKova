@@ -9,10 +9,9 @@ import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'attached_texts.dart';
 import 'coordinates.dart';
-import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_items.dart';
-import 'renderer.dart';
+import 'label_metrics.dart';
 
 abstract final class JoinedArrowLayout {
   /// From the atoms, labels and bonds of a structure, or a text's box, to
@@ -36,8 +35,8 @@ typedef _End = ({JoinedItem item, Set<int> atoms, List<Box> captions});
 
 /// The item [ref] stands for in [document], with a structure's atoms, and
 /// the boxes of its captions or a text's number, or null when it's gone.
-_End? _end(Document document, ItemRef? ref, SpanWidth widthOf) {
-  final item = joinedItem(document, ref, widthOf);
+_End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
+  final item = joinedItem(document, ref, metrics);
   if (item == null) return null;
   final atoms = switch (ref!.atomId) {
     final atomId? => structureOf(document.molecule, atomId),
@@ -50,7 +49,7 @@ _End? _end(Document document, ItemRef? ref, SpanWidth widthOf) {
       for (final MapEntry(key: id, value: text) in document.texts.entries)
         if (atoms.contains(text.captionOf) ||
             (ref.textId != null && text.numberOf == ref.textId))
-          _boxOf(textBounds(renderText(id, text), widthOf)),
+          _boxOf(metrics.textBox(id, text)),
     ],
   );
 }
@@ -164,12 +163,12 @@ double? _farExit(Box box, Point2 from, Point2 d) {
 /// end only keeps its direction and length, its line through that item's
 /// middle. Ends clear the captions their line crosses. The document itself
 /// when everything is in place already.
-Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
+Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-    final from = _end(document, arrow.from, widthOf);
-    var to = _end(document, arrow.to, widthOf);
+    final from = _end(document, arrow.from, metrics);
+    var to = _end(document, arrow.to, metrics);
     if (sameItem(molecule, arrow.from, arrow.to)) to = null;
     if (from == null && to == null) continue;
     final tail = modelToPage(arrow.tail);
@@ -227,14 +226,14 @@ Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
 Document withJoinedArrowsFacing(
   Document document,
   Iterable<int> arrowIds,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) {
   var result = document;
   for (final id in arrowIds) {
     final arrow = document.arrows[id];
     if (arrow == null) continue;
-    final from = joinedItem(document, arrow.from, widthOf);
-    final to = joinedItem(document, arrow.to, widthOf);
+    final from = joinedItem(document, arrow.from, metrics);
+    final to = joinedItem(document, arrow.to, metrics);
     if (from == null || to == null) continue;
     if (sameItem(document.molecule, arrow.from, arrow.to)) continue;
     final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
@@ -287,7 +286,7 @@ JoinedItem? _joinedAt(
 Document withArrowsJoinedWhereDropped(
   Document document,
   Iterable<int> arrowIds,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   bool joins = true,
   Set<int> excluded = const {},
 }) {
@@ -305,7 +304,7 @@ Document withArrowsJoinedWhereDropped(
     // A bent arrow, such as one pushing electrons in a mechanism, joins
     // nothing.
     if (joins && length > 0 && arrow.bend == 0) {
-      items ??= joinableItems(document, widthOf, skippedAtoms: excluded);
+      items ??= joinableItems(document, metrics, skippedAtoms: excluded);
       final d = (head - tail) * (1 / length);
       from = _joinedAt(molecule, items, tail, d * -1)?.ref;
       to = _joinedAt(molecule, items, head, d, not: from)?.ref;
@@ -364,14 +363,14 @@ List<LineSnap> joinedArrowShift(
   Set<int> movingAtoms,
   Set<int> movingTexts,
   double distance,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) {
   bool? moves(ItemRef ref) =>
       movesWith(document.molecule, ref, movingAtoms, movingTexts);
   final snaps = <LineSnap>[];
   for (final arrow in document.arrows.values) {
-    final from = joinedItem(document, arrow.from, widthOf);
-    final to = joinedItem(document, arrow.to, widthOf);
+    final from = joinedItem(document, arrow.from, metrics);
+    final to = joinedItem(document, arrow.to, metrics);
     if (from == null || to == null) continue;
     for (final (moved, fixed) in [(from, to), (to, from)]) {
       if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
@@ -412,7 +411,7 @@ Document withArrowsJoiningMoved(
   Document document,
   Set<int> movedAtoms,
   Set<int> movedTexts,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> movedArrows = const {},
   Set<int> excluded = const {},
 }) {
@@ -424,7 +423,7 @@ Document withArrowsJoiningMoved(
     if (movedArrows.contains(id)) continue;
     var (from, to) = (arrow.from, arrow.to);
     for (final (:end, :d, :isHead, :other) in _freeEnds(arrow)) {
-      items ??= joinableItems(document, widthOf, skippedAtoms: excluded);
+      items ??= joinableItems(document, metrics, skippedAtoms: excluded);
       final found = _joinedAt(
         molecule,
         items,
@@ -460,7 +459,7 @@ List<LineSnap> freeArrowEndShift(
   Set<int> movingAtoms,
   Set<int> movingTexts,
   double distance,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> movedArrows = const {},
   Set<int> excluded = const {},
 }) {
@@ -476,7 +475,7 @@ List<LineSnap> freeArrowEndShift(
     document,
     movingAtoms,
     movingTexts,
-    widthOf,
+    metrics,
     skippedAtoms: excluded,
   )) {
     final box = item.box;

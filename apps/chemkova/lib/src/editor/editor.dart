@@ -16,6 +16,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
+import 'label_metrics.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
 import 'renderer.dart';
@@ -125,6 +126,11 @@ final class Editor {
   /// Measures spans for the boxes of texts, which are hit and selected
   /// anywhere inside. The UI passes the widths the screen draws with.
   SpanWidth spanWidth = estimateSpanWidth;
+
+  /// [spanWidth] with [circledCharges], for layouts that place items by
+  /// their boxes.
+  LabelMetrics get metrics =>
+      LabelMetrics(spanWidth, circledCharges: circledCharges);
 
   /// The box around the whole drawing, labels and texts included, or null
   /// when it's empty, for showing all of it.
@@ -236,7 +242,7 @@ final class Editor {
           ),
         ),
       ),
-      spanWidth,
+      metrics,
     );
     _undoStack.add(before);
     _redoStack.clear();
@@ -344,10 +350,10 @@ final class Editor {
       if (atomId != null && previewLabel == null)
         atomHighlight(_molecule, atomId),
       if (bondId != null) bondHighlight(_molecule, bondId, widthOf: spanWidth),
-      if (text != null) TextHighlightOp(renderText(textId, text)),
+      if (text != null) TextHighlightOp(metrics.text(textId, text)),
       if (arrow != null) ...arrowHighlight(arrow),
       if (bracketId != null && pending.brackets.containsKey(bracketId)) ...[
-        ...bracketHighlight(pending, bracketId, spanWidth),
+        ...bracketHighlight(pending, bracketId, metrics),
         ..._bracketContent(pending, bracketId),
       ],
       for (final op in ops)
@@ -462,7 +468,7 @@ final class Editor {
       withTyped = withTextsAttachedWhereDropped(
         withTyped,
         [typedId],
-        spanWidth,
+        metrics,
         attaches: snaps,
       );
     }
@@ -529,7 +535,10 @@ final class Editor {
       for (final definition in linked)
         if (!textIds.contains(definition.textId))
           TextHighlightOp(
-            renderText(definition.textId, document.texts[definition.textId]!),
+            metrics.text(
+              definition.textId,
+              document.texts[definition.textId]!,
+            ),
           ),
       for (final point in points)
         if (!atomIds.contains(point)) atomHighlight(molecule, point),
@@ -569,7 +578,7 @@ final class Editor {
         if (document.texts[id]?.numberOf case final namedId?
             when !textIds.contains(namedId))
           if (document.texts[namedId] case final named?)
-            TextHighlightOp(renderText(namedId, named)),
+            TextHighlightOp(metrics.text(namedId, named)),
       for (final neighbour in {
         for (final id in textIds) ...[
           ?document.texts[id]?.plusAfter?.textId,
@@ -582,7 +591,7 @@ final class Editor {
       })
         if (!textIds.contains(neighbour))
           if (document.texts[neighbour] case final named?)
-            TextHighlightOp(renderText(neighbour, named)),
+            TextHighlightOp(metrics.text(neighbour, named)),
       for (final id in textIds)
         if (document.texts[id]?.onArrow case final arrowId?
             when !highlightedArrows.contains(arrowId))
@@ -611,7 +620,7 @@ final class Editor {
           bondHighlight(molecule, id, widthOf: spanWidth),
       for (final id in items.atoms) atomHighlight(molecule, id),
       for (final id in items.texts)
-        TextHighlightOp(renderText(id, document.texts[id]!)),
+        TextHighlightOp(metrics.text(id, document.texts[id]!)),
       for (final id in items.arrows)
         if (document.arrows[id] case final arrow?) ...arrowHighlight(arrow),
     ];
@@ -657,7 +666,7 @@ final class Editor {
         withTextsAttachedWhereDropped(
           document,
           [id],
-          spanWidth,
+          metrics,
           attaches: snaps,
         ),
         (atoms: const {}, texts: {id}, arrows: const {}),
@@ -754,10 +763,7 @@ final class Editor {
   int? textAt(Point2 pagePosition) {
     for (final MapEntry(key: id, value: text)
         in _document.texts.entries.toList().reversed) {
-      final (topLeft, bottomRight) = textBounds(
-        renderText(id, text),
-        spanWidth,
-      );
+      final (topLeft, bottomRight) = metrics.textBox(id, text);
       const margin = HighlightLayout.padding;
       if (pagePosition.x >= topLeft.x - margin &&
           pagePosition.x <= bottomRight.x + margin &&
@@ -893,7 +899,7 @@ final class Editor {
 
   /// The bracket whose lines are at a point on the page, or null.
   int? bracketAt(Point2 pagePosition) =>
-      bracketUnder(_document, pagePosition, spanWidth);
+      bracketUnder(_document, pagePosition, metrics);
 
   /// The bracket under the current press, until the press turns into a
   /// drag, which moves what it encloses.
@@ -904,7 +910,7 @@ final class Editor {
 
   /// The box around bracket [bracketId] on the page, for placing its popup.
   PageBox bracketBoundsOf(int bracketId) =>
-      bracketFrame(_document, bracketId, spanWidth)!;
+      bracketFrame(_document, bracketId, metrics)!;
 
   /// Whether Add Brackets would add brackets: there's a selection with
   /// something to enclose besides texts at brackets.
@@ -1033,9 +1039,9 @@ final class Editor {
           if (warning.textId == textId) warning,
       ];
       if (warnings.isEmpty) return null;
-      final (topLeft, bottomRight) = textBounds(
-        renderText(textId, _document.texts[textId]!),
-        spanWidth,
+      final (topLeft, bottomRight) = metrics.textBox(
+        textId,
+        _document.texts[textId]!,
       );
       return (
         warnings: warnings,
@@ -1252,7 +1258,7 @@ final class Editor {
     if (_arrowAt(pagePosition) case (:final id, :final end)?) {
       return _Item(arrowId: id, arrowEnd: end);
     }
-    if (bracketUnder(_document, pagePosition, spanWidth) case final id?) {
+    if (bracketUnder(_document, pagePosition, metrics) case final id?) {
       return _Item(bracketId: id);
     }
     if (_chargeAt(pagePosition, _chargeGrabMargin) case final id?) {
@@ -1974,10 +1980,10 @@ final class Editor {
     } else {
       left = [
         for (final definition in definitions)
-          textBounds(
-            renderText(definition.textId, _document.texts[definition.textId]!),
-            spanWidth,
-          ).$1.x,
+          metrics
+              .textBox(definition.textId, _document.texts[definition.textId]!)
+              .$1
+              .x,
       ].reduce(math.min);
       line =
           legendBox.bottomRight.y + _betweenDefinitions + AcsStyle.fontSize / 2;
@@ -3191,7 +3197,7 @@ final class Editor {
       _document,
       atomIds: selected.atoms,
       textIds: selected.texts,
-      widthOf: spanWidth,
+      metrics: metrics,
     );
     _renumbering = (document: _document, selected: selected, result: result);
     return result;
@@ -3592,14 +3598,14 @@ final class Editor {
       });
     }
     for (final id in parts.texts) {
-      include(textBounds(renderText(id, document.texts[id]!), spanWidth));
+      include(metrics.textBox(id, document.texts[id]!));
     }
     for (final id in parts.arrows) {
       include(arrowBounds(document.arrows[id]!));
     }
     for (final id in document.brackets.keys) {
       if (!_encloses(parts, bracketItems(document, id))) continue;
-      final frame = bracketFrame(document, id, spanWidth)!;
+      final frame = bracketFrame(document, id, metrics)!;
       include((frame.topLeft, frame.bottomRight));
     }
     const padding = HighlightLayout.padding;
@@ -3711,7 +3717,7 @@ final class Editor {
   /// [b], in molfile coordinates, as atoms count by their centre.
   Set<int> _textsIn(Document document, Point2 a, Point2 b) => {
     for (final MapEntry(key: id, value: text) in document.texts.entries)
-      if (textBounds(renderText(id, text), spanWidth) case (
+      if (metrics.textBox(id, text) case (
         final topLeft,
         final bottomRight,
       ))
@@ -3800,7 +3806,7 @@ final class Editor {
         if (selected.contains(bond.begin) && selected.contains(bond.end))
           _selectedBond(molecule, id),
       for (final id in parts.texts)
-        SelectedTextOp(renderText(id, document.texts[id]!)),
+        SelectedTextOp(metrics.text(id, document.texts[id]!)),
       for (final id in parts.arrows)
         if (document.arrows[id] case final arrow?)
           for (final (from, to) in arrowPieces(arrow))
@@ -3944,7 +3950,7 @@ final class Editor {
         : withTextsAttachedWhereDropped(
             moved,
             parts.texts,
-            spanWidth,
+            metrics,
             attaches: snaps,
           );
     return _withJoiningMoved(attached, parts);
@@ -3963,13 +3969,13 @@ final class Editor {
         document,
         parts.atoms,
         parts.texts,
-        spanWidth,
+        metrics,
         movedArrows: parts.arrows,
         excluded: fragments,
       ),
       parts.atoms,
       parts.texts,
-      spanWidth,
+      metrics,
       skippedAtoms: fragments,
     );
   }
@@ -3981,7 +3987,7 @@ final class Editor {
       withArrowsJoinedWhereDropped(
         document,
         arrowIds,
-        spanWidth,
+        metrics,
         joins: snaps,
         excluded: readLegend(document, spanWidth).fragmentAtomIds,
       );
@@ -4092,7 +4098,7 @@ final class Editor {
               const {},
               {id},
               snapDistance,
-              spanWidth,
+              metrics,
             ),
             ...joinedPlusShift(
               document,
@@ -4100,7 +4106,7 @@ final class Editor {
               const {},
               {id},
               snapDistance,
-              spanWidth,
+              metrics,
             ),
             ...freeArrowEndShift(
               document,
@@ -4108,7 +4114,7 @@ final class Editor {
               const {},
               {id},
               snapDistance,
-              spanWidth,
+              metrics,
             ),
             ...freePlusSideShift(
               document,
@@ -4116,7 +4122,7 @@ final class Editor {
               const {},
               {id},
               snapDistance,
-              spanWidth,
+              metrics,
             ),
           ], snapDistance)
           case final shift?) {
@@ -4124,9 +4130,9 @@ final class Editor {
       }
     }
     if (visiblePage case final area?) {
-      final (topLeft, bottomRight) = textBounds(
-        renderText(id, text.movedTo(position)),
-        spanWidth,
+      final (topLeft, bottomRight) = metrics.textBox(
+        id,
+        text.movedTo(position),
       );
       const padding = Point2(HighlightLayout.padding, HighlightLayout.padding);
       final shift = shiftIntoView((
@@ -4140,7 +4146,7 @@ final class Editor {
       withTextsAttachedWhereDropped(
         document.replaceText(id, text.movedTo(position)),
         [id],
-        spanWidth,
+        metrics,
         attaches: snaps,
       ),
       (atoms: const {}, texts: {id}, arrows: const {}),
@@ -4211,7 +4217,7 @@ final class Editor {
         atoms,
         texts,
         snapDistance,
-        spanWidth,
+        metrics,
       ),
       ...joinedPlusShift(
         _document,
@@ -4219,7 +4225,7 @@ final class Editor {
         atoms,
         texts,
         snapDistance,
-        spanWidth,
+        metrics,
       ),
       ...freeArrowEndShift(
         _document,
@@ -4227,7 +4233,7 @@ final class Editor {
         atoms,
         texts,
         snapDistance,
-        spanWidth,
+        metrics,
         movedArrows: selectedArrowIds,
         excluded: fragments,
       ),
@@ -4237,7 +4243,7 @@ final class Editor {
         atoms,
         texts,
         snapDistance,
-        spanWidth,
+        metrics,
         skippedAtoms: fragments,
       ),
     ], snapDistance);
@@ -4468,7 +4474,7 @@ final class Editor {
         ),
       );
     }
-    return withJoinedArrowsFacing(moved, parts.arrows, spanWidth);
+    return withJoinedArrowsFacing(moved, parts.arrows, metrics);
   }
 
   /// [degrees] turned by [turn] radians, between -180 and 180, in whole
@@ -4843,7 +4849,7 @@ final class Editor {
   /// captions it moves along under their structures.
   Document _pendingDocument() => laidOutAttachedTexts(
     withArrowTextsCarried(_document, _pendingWithoutCaptions()),
-    spanWidth,
+    metrics,
   );
 
   Document _pendingWithoutCaptions() {

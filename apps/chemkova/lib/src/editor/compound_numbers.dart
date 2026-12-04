@@ -6,8 +6,7 @@ import 'dart:math' as math;
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'attached_texts.dart';
-import 'drawing.dart';
-import 'renderer.dart';
+import 'label_metrics.dart';
 
 final _wholeNumber = RegExp(r'^[1-9][0-9]*$');
 
@@ -235,7 +234,7 @@ Document renumbered(
   Document document, {
   required Set<int> atomIds,
   required Set<int> textIds,
-  required SpanWidth widthOf,
+  required LabelMetrics metrics,
 }) {
   final items = <_Numbered>[];
   final fixed = <_Numbered>[];
@@ -251,7 +250,7 @@ Document renumbered(
   final boxes = <Box>[
     for (final item in items)
       if (item.textId case final textId?)
-        _textBox(textId, document.texts[textId]!, widthOf)
+        _textBox(textId, document.texts[textId]!, metrics)
       else
         structureBox(molecule, item.atoms),
   ];
@@ -327,7 +326,7 @@ Document renumbered(
   return result;
 }
 
-Box _textBox(int id, TextItem text, SpanWidth widthOf) {
-  final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+Box _textBox(int id, TextItem text, LabelMetrics metrics) {
+  final (topLeft, bottomRight) = metrics.textBox(id, text);
   return (topLeft: topLeft, bottomRight: bottomRight);
 }

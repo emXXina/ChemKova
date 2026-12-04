@@ -11,7 +11,7 @@ import 'attached_texts.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
-import 'renderer.dart';
+import 'label_metrics.dart';
 
 /// ACS settings don't size brackets, so these follow ChemDraw's look.
 abstract final class BracketLayout {
@@ -70,12 +70,12 @@ BracketItems bracketItems(Document document, int bracketId) {
 
 /// The box on the page around what bracket [bracketId] encloses, with
 /// labels, or null when nothing of it is left.
-Box? bracketedBox(Document document, int bracketId, SpanWidth widthOf) {
+Box? bracketedBox(Document document, int bracketId, LabelMetrics metrics) {
   final items = bracketItems(document, bracketId);
   final boxes = [
     if (items.atoms.isNotEmpty) structureBox(document.molecule, items.atoms),
     for (final id in items.texts)
-      _boxOf(textBounds(renderText(id, document.texts[id]!), widthOf)),
+      _boxOf(metrics.textBox(id, document.texts[id]!)),
     for (final id in items.arrows) _boxOf(arrowBounds(document.arrows[id]!)),
   ];
   if (boxes.isEmpty) return null;
@@ -99,8 +99,8 @@ Box _boxOf((Point2, Point2) bounds) =>
 /// The box on the page from the outside of bracket [bracketId]'s left
 /// bracket to the outside of its right one, or null when it encloses
 /// nothing.
-Box? bracketFrame(Document document, int bracketId, SpanWidth widthOf) {
-  final box = bracketedBox(document, bracketId, widthOf);
+Box? bracketFrame(Document document, int bracketId, LabelMetrics metrics) {
+  final box = bracketedBox(document, bracketId, metrics);
   if (box == null) return null;
   const across = BracketLayout.gap + BracketLayout.depth;
   return (
@@ -173,9 +173,9 @@ List<Point2> _leftBracket(BracketKind kind, Box frame) {
 }
 
 /// The lines of every bracket in [document].
-List<LineOp> renderBrackets(Document document, SpanWidth widthOf) => [
+List<LineOp> renderBrackets(Document document, LabelMetrics metrics) => [
   for (final MapEntry(key: id, value: bracket) in document.brackets.entries)
-    if (bracketFrame(document, id, widthOf) case final frame?)
+    if (bracketFrame(document, id, metrics) case final frame?)
       ...bracketOps(bracket.kind, frame),
 ];
 
@@ -183,19 +183,23 @@ List<LineOp> renderBrackets(Document document, SpanWidth widthOf) => [
 List<BondHighlightOp> bracketHighlight(
   Document document,
   int bracketId,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) => [
-  if (bracketFrame(document, bracketId, widthOf) case final frame?)
+  if (bracketFrame(document, bracketId, metrics) case final frame?)
     for (final line in bracketOps(document.brackets[bracketId]!.kind, frame))
       BondHighlightOp(line.from, line.to, BracketLayout.bandWidth),
 ];
 
 /// The bracket whose lines are under [pagePosition], or null. The one
 /// drawn last wins where brackets overlap.
-int? bracketUnder(Document document, Point2 pagePosition, SpanWidth widthOf) {
+int? bracketUnder(
+  Document document,
+  Point2 pagePosition,
+  LabelMetrics metrics,
+) {
   for (final MapEntry(key: id, value: bracket)
       in document.brackets.entries.toList().reversed) {
-    final frame = bracketFrame(document, id, widthOf);
+    final frame = bracketFrame(document, id, metrics);
     if (frame == null) continue;
     for (final line in bracketOps(bracket.kind, frame)) {
       if (distanceToSegment(pagePosition, line.from, line.to) <=
@@ -215,12 +219,12 @@ int? bracketTarget(
   Document document,
   Point2 centre,
   Point2 half,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) {
   int? nearest;
   var nearestDistance = double.infinity;
   for (final id in document.brackets.keys) {
-    final frame = bracketFrame(document, id, widthOf);
+    final frame = bracketFrame(document, id, metrics);
     if (frame == null) continue;
     final right = frame.bottomRight.x;
     final middle = (frame.topLeft.x + right) / 2;
@@ -243,7 +247,7 @@ int? bracketTarget(
 /// it and centred on that end's height, as a charge or the n of a
 /// repeating unit is written. Texts at one corner are stacked outwards,
 /// away from the bracket's middle.
-Document laidOutBracketTexts(Document document, SpanWidth widthOf) {
+Document laidOutBracketTexts(Document document, LabelMetrics metrics) {
   final byCorner = <(int, bool), List<int>>{};
   final frames = <int, Box>{};
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -254,9 +258,9 @@ Document laidOutBracketTexts(Document document, SpanWidth widthOf) {
     final frame = frames[bracketId] ??= bracketFrame(
       document,
       bracketId,
-      widthOf,
+      metrics,
     )!;
-    final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+    final (topLeft, bottomRight) = metrics.textBox(id, text);
     final centreY = (topLeft.y + bottomRight.y) / 2;
     final atTop = centreY < (frame.topLeft.y + frame.bottomRight.y) / 2;
     (byCorner[(bracketId, atTop)] ??= []).add(id);
@@ -266,10 +270,7 @@ Document laidOutBracketTexts(Document document, SpanWidth widthOf) {
       in byCorner.entries) {
     final frame = frames[bracketId]!;
     double centreYOf(int id) {
-      final (topLeft, bottomRight) = textBounds(
-        renderText(id, document.texts[id]!),
-        widthOf,
-      );
+      final (topLeft, bottomRight) = metrics.textBox(id, document.texts[id]!);
       return (topLeft.y + bottomRight.y) / 2;
     }
 
@@ -281,7 +282,7 @@ Document laidOutBracketTexts(Document document, SpanWidth widthOf) {
     var y = atTop ? frame.topLeft.y : frame.bottomRight.y;
     for (final (i, id) in ids.indexed) {
       final text = document.texts[id]!;
-      final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+      final (topLeft, bottomRight) = metrics.textBox(id, text);
       final height = bottomRight.y - topLeft.y;
       final centreY = i == 0 ? y : y + (atTop ? -1 : 1) * height / 2;
       final shift = Point2(

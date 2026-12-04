@@ -13,6 +13,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
+import 'label_metrics.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
 import 'renderer.dart';
@@ -155,24 +156,24 @@ bool inOneRow(Box a, Box b) {
 /// texts on arrows, texts at brackets and texts' numbers in their places,
 /// and arrows long enough for their texts. The document itself when
 /// everything is in place already.
-Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
+Document laidOutAttachedTexts(Document document, LabelMetrics metrics) {
   // Captions first, as arrows clear those their line crosses, and texts
   // go along with arrows the layout moves, so they keep their side.
   // Pluses stand between structures and free texts, which the rest leave
   // where they are. Brackets go around all of it, so their texts come
   // after, and texts' numbers stand under their texts wherever the rest
   // put them.
-  final captioned = _laidOutCaptions(document, widthOf);
+  final captioned = _laidOutCaptions(document, metrics);
   final joined = withArrowTextsCarried(
     captioned,
-    laidOutJoinedArrows(captioned, widthOf),
+    laidOutJoinedArrows(captioned, metrics),
   );
   return _laidOutTextNumbers(
     laidOutBracketTexts(
-      laidOutPluses(_laidOutArrowTexts(joined, widthOf), widthOf),
-      widthOf,
+      laidOutPluses(_laidOutArrowTexts(joined, metrics), metrics),
+      metrics,
     ),
-    widthOf,
+    metrics,
   );
 }
 
@@ -180,7 +181,7 @@ Document laidOutAttachedTexts(Document document, SpanWidth widthOf) {
 /// the order they're in from top to bottom. The first captions of
 /// structures side by side share a line below the lowest of them, so
 /// compound numbers line up under structures of different heights.
-Document _laidOutCaptions(Document document, SpanWidth widthOf) {
+Document _laidOutCaptions(Document document, LabelMetrics metrics) {
   final structures = _captioned(document);
   if (structures.isEmpty) return document;
 
@@ -230,7 +231,7 @@ Document _laidOutCaptions(Document document, SpanWidth widthOf) {
       final text = withFormulas.texts[id]!;
       final anchor = Point2(middle, top + AcsStyle.fontSize / 2);
       final placed = text.movedTo(pageToModel(anchor));
-      final (_, bottomRight) = textBounds(renderText(id, placed), widthOf);
+      final (_, bottomRight) = metrics.textBox(id, placed);
       top = bottomRight.y + CaptionLayout.spacing;
       if (modelToPage(text.position).distanceTo(anchor) > 1e-6) {
         result = result.replaceText(id, placed);
@@ -326,7 +327,7 @@ String _listed(List<String> items) =>
   int textId,
   Point2 at,
   Set<int> excluded,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) {
   final molecule = document.molecule;
   final lowestCaption = <int, double>{};
@@ -334,7 +335,7 @@ String _listed(List<String> items) =>
     final atomId = other.captionOf;
     if (id == textId || atomId == null) continue;
     if (!molecule.atoms.containsKey(atomId)) continue;
-    final (_, bottomRight) = textBounds(renderText(id, other), widthOf);
+    final (_, bottomRight) = metrics.textBox(id, other);
     lowestCaption.update(
       atomId,
       (bottom) => math.max(bottom, bottomRight.y),
@@ -404,8 +405,8 @@ _ArrowFrame? _frameOf(Arrow arrow) {
 }
 
 /// The middle of [text]'s box, and its half width and height.
-(Point2, Point2) _boxOf(int? id, TextItem text, SpanWidth widthOf) {
-  final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+(Point2, Point2) _boxOf(int? id, TextItem text, LabelMetrics metrics) {
+  final (topLeft, bottomRight) = metrics.textBox(id, text);
   return ((topLeft + bottomRight) * 0.5, (bottomRight - topLeft) * 0.5);
 }
 
@@ -418,8 +419,12 @@ double _extent(Point2 half, Point2 direction) =>
 /// box lies between the arrow's ends, on either side, no further than
 /// [ArrowTextLayout.reach] beyond the outermost other text on that side.
 /// The nearest arrow wins.
-(int, double)? _arrowTarget(Document document, int textId, SpanWidth widthOf) {
-  final (centre, _) = _boxOf(textId, document.texts[textId]!, widthOf);
+(int, double)? _arrowTarget(
+  Document document,
+  int textId,
+  LabelMetrics metrics,
+) {
+  final (centre, _) = _boxOf(textId, document.texts[textId]!, metrics);
   (int, double)? nearest;
   for (final MapEntry(key: arrowId, value: arrow) in document.arrows.entries) {
     final frame = _frameOf(arrow);
@@ -434,7 +439,7 @@ double _extent(Point2 half, Point2 direction) =>
         _bulgeOn(frame, across >= 0 ? 1 : -1);
     for (final MapEntry(key: id, value: other) in document.texts.entries) {
       if (id == textId || other.onArrow != arrowId) continue;
-      final (otherCentre, half) = _boxOf(id, other, widthOf);
+      final (otherCentre, half) = _boxOf(id, other, metrics);
       final out = (otherCentre - frame.middle).dot(side);
       if (out < 0) continue;
       outermost = math.max(outermost, out + _extent(half, side));
@@ -455,7 +460,7 @@ double _extent(Point2 half, Point2 direction) =>
 /// as one block centred on its middle, each [ArrowTextLayout.gap] from it.
 /// A text's compound number stands under it, in one block with it.
 /// Arrows don't shrink again, keeping the length they were drawn with.
-Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
+Document _laidOutArrowTexts(Document document, LabelMetrics metrics) {
   final byArrow = <int, List<int>>{};
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     final arrowId = text.onArrow;
@@ -473,7 +478,7 @@ Document _laidOutArrowTexts(Document document, SpanWidth widthOf) {
         ...textIds,
         for (final id in textIds) ?numbers[id]?.first,
       ])
-        id: _boxOf(id, document.texts[id]!, widthOf),
+        id: _boxOf(id, document.texts[id]!, metrics),
     };
     // A text's block, with its number under it: its middle and half size.
     (Point2, Point2) blockOf(int id) {
@@ -598,15 +603,15 @@ Map<int, List<int>> _textNumbers(Document document) {
 /// [document] with the compound numbers of texts centred under them,
 /// [ArrowTextLayout.spacing] apart, as the lines of one text are. On an
 /// arrow, its layout has made room for them.
-Document _laidOutTextNumbers(Document document, SpanWidth widthOf) {
+Document _laidOutTextNumbers(Document document, LabelMetrics metrics) {
   var result = document;
   for (final MapEntry(key: textId, value: numberIds)
       in _textNumbers(document).entries) {
-    final (centre, half) = _boxOf(textId, document.texts[textId]!, widthOf);
+    final (centre, half) = _boxOf(textId, document.texts[textId]!, metrics);
     var top = centre.y + half.y + ArrowTextLayout.spacing;
     for (final id in numberIds) {
       final text = document.texts[id]!;
-      final (numberCentre, numberHalf) = _boxOf(id, text, widthOf);
+      final (numberCentre, numberHalf) = _boxOf(id, text, metrics);
       final target = Point2(centre.x, top + numberHalf.y);
       final anchor = modelToPage(text.position);
       final placed = anchor + (target - numberCentre);
@@ -656,9 +661,9 @@ int? _numberTarget(
   Document document,
   int numberId,
   Set<int> definitions,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) {
-  final (centre, half) = _boxOf(numberId, document.texts[numberId]!, widthOf);
+  final (centre, half) = _boxOf(numberId, document.texts[numberId]!, metrics);
   final top = centre.y - half.y;
   (int, double)? nearest;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -667,7 +672,7 @@ int? _numberTarget(
         ? document.removeText(numberId)
         : document;
     if (!canTakeNumber(withoutNumber, id)) continue;
-    final (textCentre, textHalf) = _boxOf(id, text, widthOf);
+    final (textCentre, textHalf) = _boxOf(id, text, metrics);
     final halfWidth = math.max(textHalf.x, TextNumberLayout.minHalfWidth);
     if ((centre.x - textCentre.x).abs() > halfWidth) continue;
     if (centre.y <= textCentre.y) continue;
@@ -689,10 +694,12 @@ int? _numberTarget(
 Document withTextsAttachedWhereDropped(
   Document document,
   Iterable<int> textIds,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   bool attaches = true,
 }) {
-  final legend = attaches ? readLegend(document, widthOf) : Legend.empty;
+  final legend = attaches
+      ? readLegend(document, metrics.widthOf)
+      : Legend.empty;
   final definitions = {
     for (final definition in legend.definitions) definition.textId,
   };
@@ -704,8 +711,8 @@ Document withTextsAttachedWhereDropped(
     (int, double)? arrow;
     int? bracket;
     if (attaches && !definitions.contains(id)) {
-      final (centre, half) = _boxOf(id, text, widthOf);
-      bracket = bracketTarget(result, centre, half, widthOf);
+      final (centre, half) = _boxOf(id, text, metrics);
+      bracket = bracketTarget(result, centre, half, metrics);
     }
     if (bracket != null) {
       if (text.onBracket != bracket) {
@@ -718,7 +725,7 @@ Document withTextsAttachedWhereDropped(
           ? plusNeighboursAt(
               result,
               id,
-              widthOf,
+              metrics,
               skippedAtoms: legend.fragmentAtomIds,
             )
           : (null, null);
@@ -733,7 +740,7 @@ Document withTextsAttachedWhereDropped(
       continue;
     }
     if (attaches && !definitions.contains(id) && isWholeNumber(text)) {
-      if (_numberTarget(result, id, definitions, widthOf) case final named?) {
+      if (_numberTarget(result, id, definitions, metrics) case final named?) {
         if (text.numberOf != named) {
           result = result.replaceText(id, text.numbering(named));
         }
@@ -746,9 +753,9 @@ Document withTextsAttachedWhereDropped(
         id,
         modelToPage(text.position),
         legend.fragmentAtomIds,
-        widthOf,
+        metrics,
       );
-      arrow = _arrowTarget(result, id, widthOf);
+      arrow = _arrowTarget(result, id, metrics);
       if (caption != null && arrow != null) {
         if (caption.$2 <= arrow.$2) {
           arrow = null;

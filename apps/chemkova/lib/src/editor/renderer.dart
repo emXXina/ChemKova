@@ -13,6 +13,7 @@ import 'charge_layout.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'label_metrics.dart';
 import 'legend.dart';
 import 'ring_template.dart';
 import 'settings.dart';
@@ -125,7 +126,10 @@ List<DrawOp> renderDocument(
     widthOf: widthOf,
   ),
   for (final arrow in document.arrows.values) ...arrowOps(arrow),
-  ...renderBrackets(document, widthOf),
+  ...renderBrackets(
+    document,
+    LabelMetrics(widthOf, circledCharges: circledCharges),
+  ),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
     if (id != editedTextId)
       renderText(id, text, circledCharges: circledCharges),

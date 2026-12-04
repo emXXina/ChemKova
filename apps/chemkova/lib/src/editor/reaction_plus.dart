@@ -8,11 +8,10 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'attached_texts.dart';
 import 'coordinates.dart';
-import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'joined_items.dart';
-import 'renderer.dart';
+import 'label_metrics.dart';
 
 abstract final class ReactionPlusLayout {
   /// How far beside a plus a structure or text still joins it.
@@ -43,13 +42,13 @@ bool isReactionPlus(TextItem text) => isPlusSign(text) && text.onBracket == null
 (ItemRef?, ItemRef?) plusNeighboursAt(
   Document document,
   int plusId,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
 }) {
   final at = modelToPage(document.texts[plusId]!.position);
   final candidates = joinableItems(
     document,
-    widthOf,
+    metrics,
     skippedAtoms: skippedAtoms,
     skippedTexts: {plusId},
   );
@@ -94,12 +93,12 @@ double _exit(Box box, Point2 from, Point2 d) {
 /// their boxes, and one beside a single item level with its middle,
 /// [ReactionPlusLayout.gap] after it or before it. Pluses beside nothing
 /// stay where they are.
-Document laidOutPluses(Document document, SpanWidth widthOf) {
+Document laidOutPluses(Document document, LabelMetrics metrics) {
   var result = document;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!isReactionPlus(text)) continue;
-    final after = joinedItem(document, text.plusAfter, widthOf);
-    final before = joinedItem(document, text.plusBefore, widthOf);
+    final after = joinedItem(document, text.plusAfter, metrics);
+    final before = joinedItem(document, text.plusBefore, metrics);
     final Point2 at;
     if (after != null && before != null) {
       final between = before.middle - after.middle;
@@ -108,7 +107,7 @@ Document laidOutPluses(Document document, SpanWidth widthOf) {
       final end = before.middle - d * _exit(before.box, before.middle, d * -1);
       at = (start + end) * 0.5;
     } else if (after ?? before case final beside?) {
-      final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
+      final (topLeft, bottomRight) = metrics.textBox(id, text);
       final d = Point2(after != null ? 1 : -1, 0);
       at =
           beside.middle +
@@ -160,7 +159,7 @@ List<LineSnap> joinedPlusShift(
   Set<int> movingAtoms,
   Set<int> movingTexts,
   double distance,
-  SpanWidth widthOf,
+  LabelMetrics metrics,
 ) {
   bool? moves(ItemRef ref) =>
       movesWith(document.molecule, ref, movingAtoms, movingTexts);
@@ -168,8 +167,8 @@ List<LineSnap> joinedPlusShift(
   final snaps = <LineSnap>[];
   for (final text in document.texts.values) {
     if (!isReactionPlus(text)) continue;
-    final after = joinedItem(document, text.plusAfter, widthOf);
-    final before = joinedItem(document, text.plusBefore, widthOf);
+    final after = joinedItem(document, text.plusAfter, metrics);
+    final before = joinedItem(document, text.plusBefore, metrics);
     if (after == null || before == null) continue;
     for (final (moved, fixed) in [(after, before), (before, after)]) {
       if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
@@ -192,7 +191,7 @@ Document withPlusesJoiningMoved(
   Document document,
   Set<int> movedAtoms,
   Set<int> movedTexts,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
 }) {
   if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
@@ -208,7 +207,7 @@ Document withPlusesJoiningMoved(
     final (left, right) = plusNeighboursAt(
       document,
       id,
-      widthOf,
+      metrics,
       skippedAtoms: skippedAtoms,
     );
     var after = text.plusAfter;
@@ -234,7 +233,7 @@ List<LineSnap> freePlusSideShift(
   Set<int> movingAtoms,
   Set<int> movingTexts,
   double distance,
-  SpanWidth widthOf, {
+  LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
 }) {
   final pluses = [
@@ -250,7 +249,7 @@ List<LineSnap> freePlusSideShift(
     document,
     movingAtoms,
     movingTexts,
-    widthOf,
+    metrics,
     skippedAtoms: skippedAtoms,
   );
   final snaps = <LineSnap>[];

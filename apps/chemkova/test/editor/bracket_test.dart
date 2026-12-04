@@ -58,7 +58,7 @@ void drag(Editor editor, Point2 from, Point2 to) {
 Box frameOf(Editor editor) => bracketFrame(
   editor.document,
   editor.document.brackets.keys.single,
-  editor.spanWidth,
+  editor.metrics,
 )!;
 
 void main() {
