@@ -794,7 +794,8 @@ final class SelectionBoxOp extends SelectionOp {
 
 /// The handle that turns the selection: a round button at [centre] with a
 /// circular arrow, turned by [angle] radians on the page (clockwise, as y
-/// points down) while it turns the selection.
+/// points down) while it turns the selection. It's drawn last, on a white
+/// disc, so whatever lies under it can't hide it.
 final class RotationHandleOp extends SelectionOp {
   const RotationHandleOp(this.centre, {this.angle = 0});
 
@@ -802,6 +803,10 @@ final class RotationHandleOp extends SelectionOp {
   final double angle;
 
   static const radius = 5.0;
+
+  /// The arrow with its heads reaches about [radius] + 1 from [centre], and
+  /// the disc leaves a margin around it, as bonds leave one around labels.
+  static const discRadius = radius + 1 + AcsStyle.marginWidth;
 }
 
 /// A round handle on an end of the arrow under the pointer, which a drag

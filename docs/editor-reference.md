@@ -26,6 +26,7 @@ Each section describes one feature, with the code that implements it in brackets
 
 ## Hover and popups
 
+- Popups on the canvas, the hover cards and the view controls in the corner share one soft shadow, even on every side (`floatingShadows` in `theme.dart`, `DrawingCanvasState._floating`), as Material's elevation falls below them and left their top edge lost on the white canvas. The rotation handle's disc has the close part of it.
 - The atom or bond under the pointer gets a light green highlight, on screen only, so it's clear it can be clicked. It keeps the highlight while its popup or label field is open.
 - Hovering over an unlabelled carbon shows its label with implied hydrogens on that highlight.
 - **Atom:** holding it and letting go without moving, or double-clicking it, opens its label for typing (see "Labels"), with the atom's popup below: Select, a divider, Charge + and Charge −, a divider and the trash can, with the readings of Ac, Pr, Ts and Ar, a divider and Expand or Add Definition in a second row.
@@ -346,7 +347,7 @@ Selected atoms and texts, and already those a rectangle being dragged would sele
 
 ### Turning
 
-- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It's centred on the selection's middle. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), a tooltip, "Rotate" (`_rotationHandleTooltip`, on a box that lets the pointer through to the canvas), and moves aside when its place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
+- The handle above it (`RotationHandleOp`), a curved arrow of a third of a circle with heads at both ends, turns it around the box's middle in 15° steps. It's centred on the selection's middle. It sits on a white disc that leaves ACS's margin width (1.6 pt) around the arrow, as bonds leave around labels, with the close part of the popups' even shadow round it (`floatingEdgeShadow`), as wide on screen at any zoom, rather than an edge. Their wider glow made it stand out more than the drawing. It's drawn over everything else, and a press on the disc grabs it before any atom, bond, text, arrow or charge under it (`Editor._selectionPartAt`), so it can always be turned; clearing the selection reaches what's underneath. The handle turns with the selection, has a hand pointer over it (Windows has no grab pointer), a tooltip, "Rotate" (`_rotationHandleTooltip`, on a box that lets the pointer through to the canvas), and moves aside when its place is off the canvas: level with the selection's middle to its right or left, where the popup below can't cover them, or else below it.
 - The mouse wheel turns nothing: only the handle turns.
 - Selected atoms that arrow-key nudges move onto others merge with them, as when a selection is dropped. Nudging on parts them again, as each step goes on from the drawing before the merge (`Editor._stepSelection`).
 - Turning keeps it on the canvas, shifting it as little as needed.

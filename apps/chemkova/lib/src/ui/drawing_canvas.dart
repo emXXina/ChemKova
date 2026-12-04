@@ -1320,11 +1320,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   static const _panPadSize = 2 * _panButtonReach + _panButtonDiameter;
   static const _panPadPadding = 3.0;
 
-  static Widget _card(Widget child) => Material(
-    color: Colors.white,
-    elevation: 1,
-    borderRadius: BorderRadius.circular(4),
-    child: child,
+  static Widget _card(Widget child) => _floating(Colors.white, child);
+
+  /// A popup's surface, with [floatingShadows] all round it.
+  static Widget _floating(Color color, Widget child) => DecoratedBox(
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(4),
+      boxShadow: floatingShadows,
+    ),
+    child: Material(
+      color: color,
+      borderRadius: BorderRadius.circular(4),
+      child: child,
+    ),
   );
 
   /// Four arrows from the middle outwards, each a button that moves the
@@ -2476,11 +2484,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
-            child: Material(
-              color: color,
-              elevation: 2,
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
+            child: _floating(
+              color,
+              Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 6,
@@ -2552,11 +2558,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         canRequestFocus: takesFocus,
         skipTraversal: !takesFocus,
         onKeyEvent: _closeOnEscape,
-        child: Material(
-          color: Colors.white,
-          elevation: 2,
-          borderRadius: BorderRadius.circular(4),
-          child: Column(
+        child: _floating(
+          Colors.white,
+          Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

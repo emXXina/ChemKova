@@ -2300,6 +2300,34 @@ void main() {
       expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
     });
 
+    test('the rotation handle comes before an atom under it', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      // Up to just above ethane, leaving out the atom placed above it.
+      final corner = Point2(3, positionOf(editor, 1).y + 0.3);
+      drag(editor, const Point2(-1, -1), corner);
+      final place = editor.drawing.whereType<RotationHandleOp>().single.centre;
+      editor.clearSelection();
+      click(editor, pageToModel(place));
+      expect(editor.molecule.atoms, hasLength(3));
+      drag(editor, const Point2(-1, -1), corner);
+      expect(editor.selectedAtomIds, {0, 1});
+      final handle = editor.drawing.whereType<RotationHandleOp>().single;
+      expectPoint(handle.centre, place);
+      final outside = positionOf(editor, 2);
+
+      expect(editor.drawing.last, isA<RotationHandleOp>());
+      editor.hover(handle.centre);
+      expect(editor.hoveredSelectionPart, SelectionPart.rotationHandle);
+      final centre = pageCentreOfSelection(editor);
+      turnByHandle(editor, centre, 90);
+
+      expect(editor.molecule.atoms, hasLength(3));
+      expectPoint(positionOf(editor, 2), outside);
+      expect(editor.selectedAtomIds, {0, 1});
+    });
+
     test('the rotation handle is centred above the selection', () {
       final editor = ethaneAndMethane();
       selectEthane(editor);

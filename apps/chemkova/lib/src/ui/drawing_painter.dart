@@ -51,11 +51,15 @@ class DrawingPainter extends CustomPainter {
     canvas.save();
     canvas.scale(pixelsPerPoint);
     canvas.translate(-origin.x, -origin.y);
-    _paintOps(canvas, ops);
+    _paintOps(canvas, ops, pixelsPerPoint: pixelsPerPoint);
     canvas.restore();
   }
 
-  static void _paintOps(Canvas canvas, List<DrawOp> ops) {
+  static void _paintOps(
+    Canvas canvas,
+    List<DrawOp> ops, {
+    double pixelsPerPoint = 1,
+  }) {
     final stroke = Paint()
       ..color = Colors.black
       ..style = PaintingStyle.stroke
@@ -173,7 +177,12 @@ class DrawingPainter extends CustomPainter {
             ..drawRect(rect, _selectionBoxFill)
             ..drawRect(rect, _selectionEdge);
         case RotationHandleOp(:final centre, :final angle):
-          _paintRotationHandle(canvas, _offset(centre), angle);
+          _paintRotationHandle(
+            canvas,
+            _offset(centre),
+            angle,
+            pixelsPerPoint,
+          );
         case ArrowHandleOp(:final centre):
           canvas
             ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleFill)
@@ -185,12 +194,33 @@ class DrawingPainter extends CustomPainter {
   static Offset _offset(Point2 point) => Offset(point.x, point.y);
 
   /// A curved arrow, a third of a circle with a head at both ends, as it
-  /// turns either way. The arc's circle sits lower, so the arrow itself is
-  /// centred on [centre].
-  static void _paintRotationHandle(Canvas canvas, Offset centre, double angle) {
+  /// turns either way, on a white disc that sets it apart from what's
+  /// under it. Its edge has the close part of the popups' shadow, as wide
+  /// on screen as theirs at any zoom; the wider glow would make it stand out
+  /// more than the drawing. The arc's circle sits lower, so the arrow with
+  /// its heads is centred on [centre].
+  static void _paintRotationHandle(
+    Canvas canvas,
+    Offset centre,
+    double angle,
+    double pixelsPerPoint,
+  ) {
     const radius = RotationHandleOp.radius;
+    final sigma = Shadow.convertRadiusToSigma(floatingEdgeBlur);
+    canvas
+      ..drawCircle(
+        centre,
+        RotationHandleOp.discRadius,
+        Paint()
+          ..color = floatingEdgeShadow
+          ..maskFilter = MaskFilter.blur(
+            BlurStyle.normal,
+            sigma / pixelsPerPoint,
+          ),
+      )
+      ..drawCircle(centre, RotationHandleOp.discRadius, _handleFill);
     final down = Offset(-math.sin(angle), math.cos(angle));
-    final middle = centre + down * (0.75 * radius);
+    final middle = centre + down * (0.56 * radius);
     final start = angle - math.pi / 2 - math.pi / 3;
     final end = start + 2 * math.pi / 3;
     canvas.drawArc(

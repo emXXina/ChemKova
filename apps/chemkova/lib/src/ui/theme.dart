@@ -26,6 +26,18 @@ const warningText = Color(0xFFF07800);
 /// The light red behind errors, such as a session that can't be saved.
 const errorBackground = Color(0xFFF6D3D3);
 
+/// The shadow around popups on the canvas and the rotation handle: even on
+/// every side, as Material's elevation falls below and leaves the top edge
+/// lost on white. A faint close one marks the edge, a wider one lifts it.
+const floatingEdgeShadow = Color(0x33000000);
+const floatingEdgeBlur = 1.5;
+const floatingGlowShadow = Color(0x1F000000);
+const floatingGlowBlur = 6.0;
+const floatingShadows = [
+  BoxShadow(color: floatingEdgeShadow, blurRadius: floatingEdgeBlur),
+  BoxShadow(color: floatingGlowShadow, blurRadius: floatingGlowBlur),
+];
+
 final chemKovaTheme = ThemeData(
   colorScheme: ColorScheme.fromSeed(
     seedColor: chemKovaGreen,

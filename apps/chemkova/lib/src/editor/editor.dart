@@ -315,6 +315,7 @@ final class Editor {
         : _nothing;
     final text = pending.texts[textId];
     final arrow = pending.arrows[arrowId];
+    final selection = _selectionOps(pending);
     final ops = [
       // Selected items, and those a rectangle being dragged would select,
       // leave out their warnings' highlights, which would hide the
@@ -339,7 +340,7 @@ final class Editor {
         highlighted: {?atomId, ...draggedSelection.atoms},
         highlightedArrows: {?arrowId, ...draggedSelection.arrows},
       ),
-      ..._selectionOps(pending),
+      ...selection.where((op) => op is! RotationHandleOp),
       if (ring != null && isRing(_molecule, ring))
         ringHighlight(_molecule, ring),
       if (atomId != null && previewLabel == null)
@@ -361,6 +362,9 @@ final class Editor {
         ArrowHandleOp(modelToPage(arrow.head)),
         if (_bendable(arrow)) ArrowHandleOp(ArrowPath(arrow).middle),
       ],
+      // On top of everything, as a press on it turns the selection whatever
+      // lies underneath.
+      ...selection.whereType<RotationHandleOp>(),
     ];
   }
 
@@ -3643,9 +3647,10 @@ final class Editor {
   }
 
   /// How far above the selection its rotation handle sits, and how close to
-  /// it a press grabs it, in points.
-  static const _handleDistance = RotationHandleOp.radius + 4;
-  static const rotationHandleGrabRadius = RotationHandleOp.radius + 2;
+  /// it a press grabs it, in points: anywhere on its white disc and a little
+  /// around it, before anything else there.
+  static const _handleDistance = RotationHandleOp.discRadius + 1.5;
+  static const rotationHandleGrabRadius = RotationHandleOp.discRadius + 0.5;
 
   /// Where the selection's rotation handle is while nothing is pressed, in
   /// page coordinates, so the canvas can name it in a tooltip.
