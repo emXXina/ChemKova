@@ -51,9 +51,9 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'onBracket': ?text.onBracket,
           'numberOf': ?text.numberOf,
           if (text.plusAfter case final after?)
-            'plusAfter': _plusNeighbourToJson(after),
+            'plusAfter': _itemRefToJson(after),
           if (text.plusBefore case final before?)
-            'plusBefore': _plusNeighbourToJson(before),
+            'plusBefore': _itemRefToJson(before),
           if (text.showsFormula) 'formula': true,
           if (!text.autoFormat) 'autoFormat': false,
           'runs': [
@@ -79,7 +79,9 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           // In degrees, so files read as they're drawn.
           if (arrow.bend != 0) 'bend': arrow.bend * 180 / math.pi,
           'fromAtom': ?arrow.fromAtom,
+          'fromText': ?arrow.from?.textId,
           'toAtom': ?arrow.toAtom,
+          'toText': ?arrow.to?.textId,
         },
     ],
   if (document.groups.isNotEmpty)
@@ -193,9 +195,21 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
         ? ArrowKind.reaction
         : _byName(ArrowKind.values, kind, where, 'kind'),
     bend: bend * math.pi / 180,
-    fromAtom: _field<int?>(arrow, 'fromAtom', where),
-    toAtom: _field<int?>(arrow, 'toAtom', where),
+    from: _readArrowEnd(arrow, 'from', where),
+    to: _readArrowEnd(arrow, 'to', where),
   );
+}
+
+/// What an arrow joins at an end, written as `fromAtom` or `fromText` for
+/// [end] `from`, so files from before texts could be joined read the same.
+ItemRef? _readArrowEnd(Map<String, Object?> arrow, String end, String where) {
+  if (_field<int?>(arrow, '${end}Atom', where) case final atomId?) {
+    return ItemRef.atom(atomId);
+  }
+  return switch (_field<int?>(arrow, '${end}Text', where)) {
+    final textId? => ItemRef.text(textId),
+    null => null,
+  };
 }
 
 Point2 _readPoint(Map<String, Object?> object, String key, String where) {
@@ -219,18 +233,18 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
   onArrow: _field<int?>(text, 'onArrow', where),
   onBracket: _field<int?>(text, 'onBracket', where),
   numberOf: _field<int?>(text, 'numberOf', where),
-  plusAfter: _readPlusNeighbour(text, 'plusAfter', where),
-  plusBefore: _readPlusNeighbour(text, 'plusBefore', where),
+  plusAfter: _readItemRef(text, 'plusAfter', where),
+  plusBefore: _readItemRef(text, 'plusBefore', where),
   showsFormula: _field<bool?>(text, 'formula', where) ?? false,
   autoFormat: _field<bool?>(text, 'autoFormat', where) ?? true,
 );
 
-Map<String, Object?> _plusNeighbourToJson(PlusNeighbour neighbour) => {
+Map<String, Object?> _itemRefToJson(ItemRef neighbour) => {
   'atom': ?neighbour.atomId,
   'text': ?neighbour.textId,
 };
 
-PlusNeighbour? _readPlusNeighbour(
+ItemRef? _readItemRef(
   Map<String, Object?> text,
   String key,
   String where,
@@ -238,8 +252,8 @@ PlusNeighbour? _readPlusNeighbour(
   final neighbour = _field<Map<String, Object?>?>(text, key, where);
   if (neighbour == null) return null;
   final atomId = _field<int?>(neighbour, 'atom', '$where $key');
-  if (atomId != null) return PlusNeighbour.atom(atomId);
-  return PlusNeighbour.text(_field<int>(neighbour, 'text', '$where $key'));
+  if (atomId != null) return ItemRef.atom(atomId);
+  return ItemRef.text(_field<int>(neighbour, 'text', '$where $key'));
 }
 
 TextRun _readRun(Map<String, Object?> run, String where) {

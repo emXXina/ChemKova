@@ -11,11 +11,12 @@ import 'attached_texts.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'joined_items.dart';
 import 'renderer.dart';
 
 abstract final class JoinedArrowLayout {
-  /// From the atoms, labels and bonds of a structure to the end of an
-  /// arrow joining it.
+  /// From the atoms, labels and bonds of a structure, or a text's box, to
+  /// the end of an arrow joining it.
   static const gap = AcsStyle.bondLength;
 
   /// How far beside an arrow's line parts of a structure count for [gap],
@@ -31,20 +32,24 @@ abstract final class JoinedArrowLayout {
   static const reach = 2 * AcsStyle.bondLength;
 }
 
-typedef _Structure = ({Set<int> atoms, Box box, List<Box> captions});
+typedef _End = ({JoinedItem item, Set<int> atoms, List<Box> captions});
 
-/// The structure of [atomId] in [document], with its box with labels and
-/// its captions' boxes, or null when it's gone.
-_Structure? _structure(Document document, int? atomId, SpanWidth widthOf) {
-  final molecule = document.molecule;
-  if (atomId == null || !molecule.atoms.containsKey(atomId)) return null;
-  final atoms = structureOf(molecule, atomId);
+/// The item [ref] stands for in [document], with a structure's atoms, and
+/// the boxes of its captions or a text's number, or null when it's gone.
+_End? _end(Document document, ItemRef? ref, SpanWidth widthOf) {
+  final item = joinedItem(document, ref, widthOf);
+  if (item == null) return null;
+  final atoms = switch (ref!.atomId) {
+    final atomId? => structureOf(document.molecule, atomId),
+    null => const <int>{},
+  };
   return (
+    item: item,
     atoms: atoms,
-    box: structureBox(molecule, atoms),
     captions: [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
-        if (atoms.contains(text.captionOf))
+        if (atoms.contains(text.captionOf) ||
+            (ref.textId != null && text.numberOf == ref.textId))
           _boxOf(textBounds(renderText(id, text), widthOf)),
     ],
   );
@@ -53,28 +58,24 @@ _Structure? _structure(Document document, int? atomId, SpanWidth widthOf) {
 Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
-/// The middle of [structure]'s box and how far from there in direction
-/// [d], a unit vector, an arrow's end goes: [JoinedArrowLayout.gap] clear
-/// of its atoms, labels and bonds, or [JoinedArrowLayout.captionGap] past
-/// every caption its line crosses if that's further, so an arrow down from
-/// a structure starts below its captions, while one beside it isn't kept
-/// off by captions underneath.
-(Point2, double) _middleAndEnd(
-  Molecule molecule,
-  _Structure structure,
-  Point2 d,
-) {
-  final box = structure.box;
-  final middle = (box.topLeft + box.bottomRight) * 0.5;
-  var end =
-      _clearOf(molecule, structure.atoms, middle, d) ??
-      _farExit(box, middle, d)! + JoinedArrowLayout.gap;
-  for (final caption in structure.captions) {
+/// The middle of [end]'s item and how far from there in direction [d], a
+/// unit vector, an arrow's end goes: [JoinedArrowLayout.gap] clear of a
+/// structure's atoms, labels and bonds or of a text's box, or
+/// [JoinedArrowLayout.captionGap] past every caption or number its line
+/// crosses if that's further, so an arrow down from a structure starts
+/// below its captions, while one beside it isn't kept off by captions
+/// underneath.
+(Point2, double) _middleAndEnd(Molecule molecule, _End end, Point2 d) {
+  final (:box, :middle, ref: _) = end.item;
+  var distance =
+      _clearOf(molecule, end.atoms, middle, d) ??
+      (_farExit(box, middle, d) ?? 0) + JoinedArrowLayout.gap;
+  for (final caption in end.captions) {
     if (_farExit(caption, middle, d) case final far?) {
-      end = math.max(end, far + JoinedArrowLayout.captionGap);
+      distance = math.max(distance, far + JoinedArrowLayout.captionGap);
     }
   }
-  return (middle, end);
+  return (middle, distance);
 }
 
 /// How far a line from [from] in direction [d], a unit vector, runs until
@@ -155,31 +156,21 @@ double? _farExit(Box box, Point2 from, Point2 d) {
   return far >= near ? far : null;
 }
 
-/// The middle of the structure of [atomId] on the page, its box with
-/// labels, or null when it's gone.
-Point2? structureMiddle(Molecule molecule, int atomId) {
-  if (!molecule.atoms.containsKey(atomId)) return null;
-  final box = structureBox(molecule, structureOf(molecule, atomId));
-  return (box.topLeft + box.bottomRight) * 0.5;
-}
-
-/// [document] with every arrow that joins structures between them: on the
-/// line through the middles of their boxes, with labels but without
-/// captions, so it sits at their middle height when they stand side by
-/// side, with its ends [JoinedArrowLayout.gap] clear of them. An arrow
-/// joining a structure at one end only keeps its direction and length,
-/// its line through that structure's middle. Ends clear the captions
-/// their line crosses. The document itself when everything is in place
-/// already.
+/// [document] with every arrow that joins structures or texts between
+/// them: on the line through their middles ([JoinedItem]), a structure's
+/// by its box with labels but without captions, so it sits at their middle
+/// height when they stand side by side, with its ends
+/// [JoinedArrowLayout.gap] clear of them. An arrow joining an item at one
+/// end only keeps its direction and length, its line through that item's
+/// middle. Ends clear the captions their line crosses. The document itself
+/// when everything is in place already.
 Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
   final molecule = document.molecule;
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-    final from = _structure(document, arrow.fromAtom, widthOf);
-    var to = _structure(document, arrow.toAtom, widthOf);
-    if (to != null && from != null && from.atoms.contains(arrow.toAtom)) {
-      to = null;
-    }
+    final from = _end(document, arrow.from, widthOf);
+    var to = _end(document, arrow.to, widthOf);
+    if (sameItem(molecule, arrow.from, arrow.to)) to = null;
     if (from == null && to == null) continue;
     final tail = modelToPage(arrow.tail);
     final head = modelToPage(arrow.head);
@@ -189,9 +180,7 @@ Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
     final Point2 placedTail;
     final Point2 placedHead;
     if (from != null && to != null) {
-      final between =
-          (to.box.topLeft + to.box.bottomRight) * 0.5 -
-          (from.box.topLeft + from.box.bottomRight) * 0.5;
+      final between = to.item.middle - from.item.middle;
       if (between.length > 1e-9) d = between * (1 / between.length);
       final (fromMiddle, fromEnd) = _middleAndEnd(molecule, from, d);
       final (toMiddle, toEnd) = _middleAndEnd(molecule, to, d * -1);
@@ -231,53 +220,49 @@ Document laidOutJoinedArrows(Document document, SpanWidth widthOf) {
   return result;
 }
 
-/// [document] with arrows [arrowIds] that join two structures but were
-/// turned or reflected to point back from the second to the first joining
-/// them the other way round, so the layout flips them rather than turning
-/// them back.
-Document withJoinedArrowsFacing(Document document, Iterable<int> arrowIds) {
-  final molecule = document.molecule;
+/// [document] with arrows [arrowIds] that join two items but were turned
+/// or reflected to point back from the second to the first joining them
+/// the other way round, so the layout flips them rather than turning them
+/// back.
+Document withJoinedArrowsFacing(
+  Document document,
+  Iterable<int> arrowIds,
+  SpanWidth widthOf,
+) {
   var result = document;
   for (final id in arrowIds) {
     final arrow = document.arrows[id];
-    final (from, to) = (arrow?.fromAtom, arrow?.toAtom);
-    if (arrow == null || from == null || to == null) continue;
-    final (fromMiddle, toMiddle) = (
-      structureMiddle(molecule, from),
-      structureMiddle(molecule, to),
-    );
-    if (fromMiddle == null || toMiddle == null) continue;
-    if (structureOf(molecule, from).contains(to)) continue;
+    if (arrow == null) continue;
+    final from = joinedItem(document, arrow.from, widthOf);
+    final to = joinedItem(document, arrow.to, widthOf);
+    if (from == null || to == null) continue;
+    if (sameItem(document.molecule, arrow.from, arrow.to)) continue;
     final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
-    if (pointing.dot(toMiddle - fromMiddle) >= 0) continue;
-    result = result.replaceArrow(id, arrow.joining(to, from));
+    if (pointing.dot(to.middle - from.middle) >= 0) continue;
+    result = result.replaceArrow(id, arrow.joining(arrow.to, arrow.from));
   }
   return result;
 }
 
-/// The atom of the structure that the end of [arrow] at [end], pointing
-/// on in direction [d], joins, or null: the structure lies beyond that end
-/// (behind the tail or ahead of the head), the arrow's line passes through
-/// its box, and the end is no further than [JoinedArrowLayout.reach] from
-/// it. The nearest wins. [excluded] atoms, such as the legend's fragments,
-/// join none.
-int? _joinedAt(
+/// The item that the end of an arrow at [end], pointing on in direction
+/// [d], joins among [items], or null: it lies beyond that end (behind the
+/// tail or ahead of the head), the arrow's line passes through its box,
+/// and the end is no further than [JoinedArrowLayout.reach] from it. The
+/// nearest wins. The item [not], such as the one at the other end, joins
+/// none.
+JoinedItem? _joinedAt(
   Molecule molecule,
+  List<JoinedItem> items,
   Point2 end,
-  Point2 d,
-  Set<int> excluded, {
-  int? not,
+  Point2 d, {
+  ItemRef? not,
 }) {
   final n = Point2(d.y, -d.x);
-  final seen = <int>{};
-  int? nearest;
+  JoinedItem? nearest;
   var nearestDistance = double.infinity;
-  for (final atomId in molecule.atoms.keys) {
-    if (seen.contains(atomId) || excluded.contains(atomId)) continue;
-    final atoms = structureOf(molecule, atomId);
-    seen.addAll(atoms);
-    if (not != null && atoms.contains(not)) continue;
-    final box = structureBox(molecule, atoms);
+  for (final item in items) {
+    if (sameItem(molecule, item.ref, not)) continue;
+    final box = item.box;
     final middle = (box.topLeft + box.bottomRight) * 0.5;
     final half = (box.bottomRight - box.topLeft) * 0.5;
     final along = (middle - end).dot(d);
@@ -288,49 +273,48 @@ int? _joinedAt(
     if (distance > JoinedArrowLayout.reach) continue;
     if (distance < nearestDistance) {
       nearestDistance = distance;
-      nearest = atoms.reduce(math.min);
+      nearest = item;
     }
   }
   return nearest;
 }
 
-/// [document] with arrows [arrowIds] joining the structures where they
-/// are, as [_joinedAt] finds them at either end, or joining none when
-/// [joins] is false, as with Shift, or when they're bent. Arrows that
-/// still join the same structures keep their atoms.
+/// [document] with arrows [arrowIds] joining the structures and texts
+/// where they are, as [_joinedAt] finds them at either end, or joining none
+/// when [joins] is false, as with Shift, or when they're bent. Arrows that
+/// still join the same structures keep their atoms. [excluded] atoms, such
+/// as the legend's fragments, join none.
 Document withArrowsJoinedWhereDropped(
   Document document,
-  Iterable<int> arrowIds, {
+  Iterable<int> arrowIds,
+  SpanWidth widthOf, {
   bool joins = true,
   Set<int> excluded = const {},
 }) {
   final molecule = document.molecule;
+  List<JoinedItem>? items;
   var result = document;
   for (final id in arrowIds) {
     final arrow = result.arrows[id];
     if (arrow == null) continue;
-    int? from;
-    int? to;
+    ItemRef? from;
+    ItemRef? to;
     final tail = modelToPage(arrow.tail);
     final head = modelToPage(arrow.head);
     final length = tail.distanceTo(head);
     // A bent arrow, such as one pushing electrons in a mechanism, joins
     // nothing.
     if (joins && length > 0 && arrow.bend == 0) {
+      items ??= joinableItems(document, widthOf, skippedAtoms: excluded);
       final d = (head - tail) * (1 / length);
-      from = _joinedAt(molecule, tail, d * -1, excluded);
-      to = _joinedAt(molecule, head, d, excluded, not: from);
+      from = _joinedAt(molecule, items, tail, d * -1)?.ref;
+      to = _joinedAt(molecule, items, head, d, not: from)?.ref;
     }
-    int? kept(int? found, int? current) =>
-        found != null &&
-            current != null &&
-            molecule.atoms.containsKey(current) &&
-            structureOf(molecule, found).contains(current)
-        ? current
-        : found;
-    from = kept(from, arrow.fromAtom);
-    to = kept(to, arrow.toAtom);
-    if (from == arrow.fromAtom && to == arrow.toAtom) continue;
+    ItemRef? kept(ItemRef? found, ItemRef? current) =>
+        sameItem(molecule, found, current) ? current : found;
+    from = kept(from, arrow.from);
+    to = kept(to, arrow.to);
+    if (from == arrow.from && to == arrow.to) continue;
     result = result.replaceArrow(id, arrow.joining(from, to));
   }
   return result;
@@ -338,30 +322,16 @@ Document withArrowsJoinedWhereDropped(
 
 /// [document] after a change from [before], with arrows whose joined atom
 /// is gone given another atom of its structure in [before], or joining
-/// none there once none of it is left, and joining one structure at both
-/// ends, as when the two are bonded, no longer joining it at the head.
+/// none there once none of it is left or a joined text is gone or can no
+/// longer be joined, and joining one structure at both ends, as when the
+/// two are bonded, no longer joining it at the head.
 Document withLiveJoinedArrows(Document before, Document document) {
-  final molecule = document.molecule;
-  int? live(int? atomId) {
-    if (atomId == null || molecule.atoms.containsKey(atomId)) return atomId;
-    if (!before.molecule.atoms.containsKey(atomId)) return null;
-    final left = structureOf(
-      before.molecule,
-      atomId,
-    ).where(molecule.atoms.containsKey);
-    return left.isEmpty ? null : left.reduce(math.min);
-  }
-
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-    final from = live(arrow.fromAtom);
-    var to = live(arrow.toAtom);
-    if (from != null &&
-        to != null &&
-        structureOf(molecule, from).contains(to)) {
-      to = null;
-    }
-    if (from == arrow.fromAtom && to == arrow.toAtom) continue;
+    final from = liveItem(before, document, arrow.from);
+    var to = liveItem(before, document, arrow.to);
+    if (sameItem(document.molecule, from, to)) to = null;
+    if (from == arrow.from && to == arrow.to) continue;
     result = result.replaceArrow(id, arrow.joining(from, to));
   }
   return result;
@@ -381,36 +351,34 @@ LineSnap? angleStepShift(Point2 anchor, Point2 middle) {
   );
 }
 
-/// How far to shift the atoms [moving], once [placed], in molfile
-/// coordinates, so that a structure among them lines up with the structure
-/// at the other end of an arrow joining both, which stays: the line
-/// between their middles in a 15° step, such as level, so the arrow is
-/// too. Only whole structures moved count, as a structure partly moved
-/// changes shape. Every such shift within [distance].
+/// How far to shift the items moving, once [placed], in molfile
+/// coordinates, so that a structure among [movingAtoms] or a text among
+/// [movingTexts] lines up with the item at the other end of an arrow
+/// joining both, which stays: the line between their middles in a 15°
+/// step, such as level, so the arrow is too. Only whole structures moved
+/// count, as a structure partly moved changes shape. Every such shift
+/// within [distance].
 List<LineSnap> joinedArrowShift(
   Document document,
   Point2 Function(Point2) placed,
-  Set<int> moving,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
   double distance,
+  SpanWidth widthOf,
 ) {
-  final molecule = document.molecule;
-  Point2? middleOf(int atomId) => switch (structureMiddle(molecule, atomId)) {
-    final middle? => pageToModel(middle),
-    null => null,
-  };
+  bool? moves(ItemRef ref) =>
+      movesWith(document.molecule, ref, movingAtoms, movingTexts);
   final snaps = <LineSnap>[];
   for (final arrow in document.arrows.values) {
-    final from = arrow.fromAtom;
-    final to = arrow.toAtom;
+    final from = joinedItem(document, arrow.from, widthOf);
+    final to = joinedItem(document, arrow.to, widthOf);
     if (from == null || to == null) continue;
     for (final (moved, fixed) in [(from, to), (to, from)]) {
-      if (!molecule.atoms.containsKey(moved) ||
-          !molecule.atoms.containsKey(fixed) ||
-          !structureOf(molecule, moved).every(moving.contains) ||
-          structureOf(molecule, fixed).any(moving.contains)) {
-        continue;
-      }
-      final snap = angleStepShift(middleOf(fixed)!, placed(middleOf(moved)!));
+      if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
+      final snap = angleStepShift(
+        pageToModel(fixed.middle),
+        placed(pageToModel(moved.middle)),
+      );
       if (snap != null && snap.shift.length < distance) snaps.add(snap);
     }
   }
@@ -419,8 +387,8 @@ List<LineSnap> joinedArrowShift(
 
 /// The free ends of [arrow], if it's straight: where each is on the page,
 /// the direction it points on, away from the arrow, whether it's the head,
-/// and the atom joined at the other end, if any.
-List<({Point2 end, Point2 d, bool isHead, int? other})> _freeEnds(
+/// and the item joined at the other end, if any.
+List<({Point2 end, Point2 d, bool isHead, ItemRef? other})> _freeEnds(
   Arrow arrow,
 ) {
   final tail = modelToPage(arrow.tail);
@@ -429,40 +397,43 @@ List<({Point2 end, Point2 d, bool isHead, int? other})> _freeEnds(
   if (arrow.bend != 0 || length == 0) return const [];
   final d = (head - tail) * (1 / length);
   return [
-    if (arrow.fromAtom == null)
-      (end: tail, d: d * -1, isHead: false, other: arrow.toAtom),
-    if (arrow.toAtom == null)
-      (end: head, d: d, isHead: true, other: arrow.fromAtom),
+    if (arrow.from == null)
+      (end: tail, d: d * -1, isHead: false, other: arrow.to),
+    if (arrow.to == null) (end: head, d: d, isHead: true, other: arrow.from),
   ];
 }
 
 /// [document] with the free ends of its straight arrows, other than
-/// [movedArrows], joining a structure among [movedAtoms], moved whole,
-/// where [_joinedAt] finds it, so a structure dragged up to an arrow joins
-/// it as an arrow dragged up to a structure does. [excluded] atoms, such
-/// as the legend's fragments, join none.
+/// [movedArrows], joining a structure among [movedAtoms], moved whole, or
+/// a text among [movedTexts], where [_joinedAt] finds it, so an item
+/// dragged up to an arrow joins it as an arrow dragged up to an item does.
+/// [excluded] atoms, such as the legend's fragments, join none.
 Document withArrowsJoiningMoved(
   Document document,
-  Set<int> movedAtoms, {
+  Set<int> movedAtoms,
+  Set<int> movedTexts,
+  SpanWidth widthOf, {
   Set<int> movedArrows = const {},
   Set<int> excluded = const {},
 }) {
-  if (movedAtoms.isEmpty) return document;
+  if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
   final molecule = document.molecule;
+  List<JoinedItem>? items;
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     if (movedArrows.contains(id)) continue;
-    var (from, to) = (arrow.fromAtom, arrow.toAtom);
+    var (from, to) = (arrow.from, arrow.to);
     for (final (:end, :d, :isHead, :other) in _freeEnds(arrow)) {
+      items ??= joinableItems(document, widthOf, skippedAtoms: excluded);
       final found = _joinedAt(
         molecule,
+        items,
         end,
         d,
-        excluded,
         not: other ?? (isHead ? from : to),
-      );
+      )?.ref;
       if (found == null ||
-          !structureOf(molecule, found).every(movedAtoms.contains)) {
+          movesWith(molecule, found, movedAtoms, movedTexts) != true) {
         continue;
       }
       if (isHead) {
@@ -471,23 +442,25 @@ Document withArrowsJoiningMoved(
         from = found;
       }
     }
-    if (from == arrow.fromAtom && to == arrow.toAtom) continue;
+    if (from == arrow.from && to == arrow.to) continue;
     result = result.replaceArrow(id, arrow.joining(from, to));
   }
   return result;
 }
 
-/// How far to shift the atoms [moving], once [placed], in molfile
-/// coordinates, so that a structure among them, moved whole, that would
-/// join a free end of a straight arrow other than [movedArrows] lies on
-/// the arrow's line, which then points at its middle. Every such shift
-/// within [distance]. [excluded] atoms, such as the legend's fragments,
-/// join none, so they don't snap.
+/// How far to shift the items moving, once [placed], in molfile
+/// coordinates, so that a structure among [movingAtoms], moved whole, or a
+/// text among [movingTexts] that would join a free end of a straight arrow
+/// other than [movedArrows] lies on the arrow's line, which then points at
+/// its middle. Every such shift within [distance]. [excluded] atoms, such
+/// as the legend's fragments, join none, so they don't snap.
 List<LineSnap> freeArrowEndShift(
   Document document,
   Point2 Function(Point2) placed,
-  Set<int> moving,
-  double distance, {
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+  double distance,
+  SpanWidth widthOf, {
   Set<int> movedArrows = const {},
   Set<int> excluded = const {},
 }) {
@@ -497,21 +470,20 @@ List<LineSnap> freeArrowEndShift(
   ];
   if (ends.isEmpty) return const [];
   final molecule = document.molecule;
-  final seen = <int>{...excluded};
   final origin = pageToModel(const Point2(0, 0));
   final snaps = <LineSnap>[];
-  for (final atomId in moving) {
-    if (seen.contains(atomId)) continue;
-    final atoms = structureOf(molecule, atomId);
-    seen.addAll(atoms);
-    if (!atoms.every(moving.contains)) continue;
-    final box = structureBox(molecule, atoms);
+  for (final item in movingItems(
+    document,
+    movingAtoms,
+    movingTexts,
+    widthOf,
+    skippedAtoms: excluded,
+  )) {
+    final box = item.box;
     final half = (box.bottomRight - box.topLeft) * 0.5;
-    final middle = modelToPage(
-      placed(pageToModel((box.topLeft + box.bottomRight) * 0.5)),
-    );
+    final middle = modelToPage(placed(pageToModel(item.middle)));
     for (final (:end, :d, isHead: _, :other) in ends) {
-      if (other != null && atoms.contains(other)) continue;
+      if (sameItem(molecule, item.ref, other)) continue;
       final along = (middle - end).dot(d);
       if (along <= 0) continue;
       final beyond = along - (d.x.abs() * half.x + d.y.abs() * half.y);

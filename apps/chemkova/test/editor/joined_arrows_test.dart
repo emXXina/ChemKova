@@ -414,8 +414,8 @@ void main() {
             0: Arrow(
               pageToModel(const Point2(7.2, 40)),
               pageToModel(const Point2(7.2, 110)),
-              fromAtom: 0,
-              toAtom: 2,
+              from: const ItemRef.atom(0),
+              to: const ItemRef.atom(2),
             ),
           },
         ),
@@ -494,5 +494,95 @@ void main() {
       ..hover(const Point2(57.2, 0));
 
     expect(editor.drawing.whereType<AtomHighlightOp>(), hasLength(4));
+  });
+
+  group('texts', () {
+    (Point2, Point2) boundsOf(Editor editor, int id) => textBounds(
+      renderText(id, editor.document.texts[id]!),
+      editor.spanWidth,
+    );
+
+    test('an arrow placed between texts joins them, a gap from each', () {
+      final editor = Editor();
+      final na = editor.setText(null, const Point2(0, 0), const [
+        TextRun('Na'),
+      ])!;
+      final ion = editor.setText(null, const Point2(100, 0), const [
+        TextRun('Na'),
+        TextRun('+', script: TextScript.superscript),
+      ])!;
+
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.from, ItemRef.text(na));
+      expect(arrow.to, ItemRef.text(ion));
+      final (_, naRight) = boundsOf(editor, na);
+      final (ionLeft, _) = boundsOf(editor, ion);
+      expectPage(
+        tailOf(editor, id),
+        Point2(naRight.x + JoinedArrowLayout.gap, 0),
+      );
+      expectPage(
+        headOf(editor, id),
+        Point2(ionLeft.x - JoinedArrowLayout.gap, 0),
+      );
+    });
+
+    test('a text dragged up to a free arrow head snaps level and joins '
+        'it', () {
+      final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+      final textId = editor.setText(null, const Point2(100, 60), const [
+        TextRun('e'),
+      ])!;
+      expect(editor.document.arrows[id]!.to, isNull);
+
+      drag(editor, const Point2(100, 60), const Point2(100, 4));
+
+      expect(editor.document.arrows[id]!.to, ItemRef.text(textId));
+      expectPage(editor.pageAnchorOf(textId), const Point2(100, 0));
+      final (left, _) = boundsOf(editor, textId);
+      expectPage(
+        headOf(editor, id),
+        Point2(left.x - JoinedArrowLayout.gap, 0),
+      );
+    });
+
+    test('a text typed beyond a free arrow end joins it', () {
+      final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+
+      final textId = editor.setText(null, const Point2(100, 0), const [
+        TextRun('e'),
+      ])!;
+
+      expect(editor.document.arrows[id]!.to, ItemRef.text(textId));
+    });
+
+    test('deleting a text frees the arrow end joining it', () {
+      final editor = Editor();
+      final na = editor.setText(null, const Point2(0, 0), const [
+        TextRun('Na'),
+      ])!;
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(40, 0));
+      expect(editor.document.arrows[id]!.from, ItemRef.text(na));
+
+      editor.setText(na, const Point2(0, 0), const []);
+
+      expect(editor.document.arrows[id]!.from, isNull);
+    });
+
+    test('a highlighted arrow highlights the texts it joins', () {
+      final editor = Editor();
+      editor
+        ..setText(null, const Point2(0, 0), const [TextRun('Na')])
+        ..setText(null, const Point2(100, 0), const [TextRun('Na')])
+        ..addArrow(ArrowKind.reaction, at: const Point2(50, 0))
+        ..clearSelection()
+        ..hover(const Point2(50, 0));
+
+      expect(editor.drawing.whereType<TextHighlightOp>(), hasLength(2));
+    });
   });
 }

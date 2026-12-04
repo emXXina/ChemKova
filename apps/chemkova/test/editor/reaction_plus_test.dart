@@ -47,8 +47,8 @@ void main() {
     final id = plusIn(editor);
     final plus = editor.document.texts[id]!;
     expect(editor.isPlus(id), isTrue);
-    expect(plus.plusAfter, const PlusNeighbour.atom(0));
-    expect(plus.plusBefore, const PlusNeighbour.atom(2));
+    expect(plus.plusAfter, const ItemRef.atom(0));
+    expect(plus.plusBefore, const ItemRef.atom(2));
     expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 75) / 2, 0));
     editor.undo();
     expect(editor.document.texts, isEmpty);
@@ -139,7 +139,7 @@ void main() {
     editor.deleteBond(1);
 
     final plus = editor.document.texts[id]!;
-    expect(plus.plusAfter, const PlusNeighbour.atom(0));
+    expect(plus.plusAfter, const ItemRef.atom(0));
     expect(plus.plusBefore, isNull);
     expect(editor.pageAnchorOf(id).x, lessThan((19.4 + 75) / 2));
   });
@@ -150,8 +150,8 @@ void main() {
     final part = editor.selectedPart!;
     final plus = part.texts.values.single;
 
-    expect(plus.plusAfter, const PlusNeighbour.atom(0));
-    expect(plus.plusBefore, const PlusNeighbour.atom(2));
+    expect(plus.plusAfter, const ItemRef.atom(0));
+    expect(plus.plusBefore, const ItemRef.atom(2));
   });
 
   test('a plus between a structure and a text joins both', () {
@@ -170,7 +170,7 @@ void main() {
 
     expect(
       editor.document.texts[plusIn(editor)]!.plusBefore,
-      PlusNeighbour.text(textId),
+      ItemRef.text(textId),
     );
     expectPage(
       editor.pageAnchorOf(plusIn(editor)),
@@ -193,8 +193,8 @@ void main() {
       ..move(const Point2(67.2, 4))
       ..release(const Point2(67.2, 4));
 
-    expect(editor.document.texts[id]!.plusAfter, const PlusNeighbour.atom(0));
-    expect(editor.document.texts[id]!.plusBefore, const PlusNeighbour.atom(2));
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(0));
+    expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
     expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
     expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 55) / 2, 0));
   });
@@ -214,7 +214,7 @@ void main() {
       ..move(const Point2(60, 4))
       ..release(const Point2(60, 4));
 
-    expect(editor.document.texts[id]!.plusBefore, PlusNeighbour.text(textId));
+    expect(editor.document.texts[id]!.plusBefore, ItemRef.text(textId));
     expectPage(editor.pageAnchorOf(textId), const Point2(60, 0));
   });
 

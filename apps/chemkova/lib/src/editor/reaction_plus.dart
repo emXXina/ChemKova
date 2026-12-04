@@ -11,6 +11,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
+import 'joined_items.dart';
 import 'renderer.dart';
 
 abstract final class ReactionPlusLayout {
@@ -35,88 +36,25 @@ bool isPlusSign(TextItem text) =>
 /// corner is the charge of what it encloses instead.
 bool isReactionPlus(TextItem text) => isPlusSign(text) && text.onBracket == null;
 
-/// Whether text [id] can stand beside a plus: free text, not a caption,
-/// a text on an arrow or a number, which belong to something else, nor
-/// another plus.
-bool _canNeighbour(int id, TextItem text) =>
-    !isReactionPlus(text) &&
-    text.captionOf == null &&
-    text.onArrow == null &&
-    text.onBracket == null &&
-    text.numberOf == null;
-
-/// An item a plus may stand beside, with its box on the page and its
-/// middle: a structure's box's, by its box with labels as an arrow joins
-/// it, or a text's first line's, as an atom label's.
-typedef _Neighbour = ({PlusNeighbour ref, Box box, Point2 middle});
-
-_Neighbour _structure(Molecule molecule, int atomId) {
-  final atoms = structureOf(molecule, atomId);
-  final box = structureBox(molecule, atoms);
-  return (
-    ref: PlusNeighbour.atom(atoms.reduce(math.min)),
-    box: box,
-    middle: (box.topLeft + box.bottomRight) * 0.5,
-  );
-}
-
-_Neighbour _text(int id, TextItem text, SpanWidth widthOf) {
-  final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
-  return (
-    ref: PlusNeighbour.text(id),
-    box: (topLeft: topLeft, bottomRight: bottomRight),
-    middle: Point2(
-      (topLeft.x + bottomRight.x) / 2,
-      modelToPage(text.position).y,
-    ),
-  );
-}
-
-_Neighbour? _neighbour(
-  Document document,
-  PlusNeighbour? ref,
-  SpanWidth widthOf,
-) {
-  if (ref == null) return null;
-  if (ref.atomId case final atomId?) {
-    return document.molecule.atoms.containsKey(atomId)
-        ? _structure(document.molecule, atomId)
-        : null;
-  }
-  final id = ref.textId!;
-  return switch (document.texts[id]) {
-    final text? when _canNeighbour(id, text) => _text(id, text, widthOf),
-    _ => null,
-  };
-}
-
 /// The items plus [plusId] stands between where it is: the nearest
 /// structure or free text on its left, and on its right, whose height takes
 /// in the plus's middle, no further than [ReactionPlusLayout.reach] from
 /// it. Fragments of the legend [skippedAtoms] stand beside none.
-(PlusNeighbour?, PlusNeighbour?) plusNeighboursAt(
+(ItemRef?, ItemRef?) plusNeighboursAt(
   Document document,
   int plusId,
   SpanWidth widthOf, {
   Set<int> skippedAtoms = const {},
 }) {
   final at = modelToPage(document.texts[plusId]!.position);
-  final candidates = <_Neighbour>[];
-  final seen = <int>{...skippedAtoms};
-  final molecule = document.molecule;
-  for (final atomId in molecule.atoms.keys) {
-    if (seen.contains(atomId)) continue;
-    final neighbour = _structure(molecule, atomId);
-    seen.addAll(structureOf(molecule, atomId));
-    candidates.add(neighbour);
-  }
-  for (final MapEntry(key: id, value: text) in document.texts.entries) {
-    if (id != plusId && _canNeighbour(id, text)) {
-      candidates.add(_text(id, text, widthOf));
-    }
-  }
-  _Neighbour? left;
-  _Neighbour? right;
+  final candidates = joinableItems(
+    document,
+    widthOf,
+    skippedAtoms: skippedAtoms,
+    skippedTexts: {plusId},
+  );
+  JoinedItem? left;
+  JoinedItem? right;
   for (final candidate in candidates) {
     final box = candidate.box;
     if (at.y < box.topLeft.y || at.y > box.bottomRight.y) continue;
@@ -160,8 +98,8 @@ Document laidOutPluses(Document document, SpanWidth widthOf) {
   var result = document;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!isReactionPlus(text)) continue;
-    final after = _neighbour(document, text.plusAfter, widthOf);
-    final before = _neighbour(document, text.plusBefore, widthOf);
+    final after = joinedItem(document, text.plusAfter, widthOf);
+    final before = joinedItem(document, text.plusBefore, widthOf);
     final Point2 at;
     if (after != null && before != null) {
       final between = before.middle - after.middle;
@@ -193,24 +131,7 @@ Document laidOutPluses(Document document, SpanWidth widthOf) {
 /// beside them is gone or can no longer stand there.
 Document withLivePluses(Document before, Document document) {
   var result = document;
-  final molecule = document.molecule;
-  PlusNeighbour? live(PlusNeighbour? ref) {
-    if (ref == null) return null;
-    if (ref.textId case final textId?) {
-      return switch (document.texts[textId]) {
-        final text? when _canNeighbour(textId, text) => ref,
-        _ => null,
-      };
-    }
-    final atomId = ref.atomId!;
-    if (molecule.atoms.containsKey(atomId)) return ref;
-    if (!before.molecule.atoms.containsKey(atomId)) return null;
-    final left = structureOf(
-      before.molecule,
-      atomId,
-    ).where(molecule.atoms.containsKey);
-    return left.isEmpty ? null : PlusNeighbour.atom(left.reduce(math.min));
-  }
+  ItemRef? live(ItemRef? ref) => liveItem(before, document, ref);
 
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (text.plusAfter == null && text.plusBefore == null) continue;
@@ -241,19 +162,14 @@ List<LineSnap> joinedPlusShift(
   double distance,
   SpanWidth widthOf,
 ) {
-  final molecule = document.molecule;
-  bool? moves(PlusNeighbour ref) {
-    if (ref.textId case final textId?) return movingTexts.contains(textId);
-    final atoms = structureOf(molecule, ref.atomId!);
-    if (atoms.every(movingAtoms.contains)) return true;
-    return atoms.any(movingAtoms.contains) ? null : false;
-  }
+  bool? moves(ItemRef ref) =>
+      movesWith(document.molecule, ref, movingAtoms, movingTexts);
 
   final snaps = <LineSnap>[];
   for (final text in document.texts.values) {
     if (!isReactionPlus(text)) continue;
-    final after = _neighbour(document, text.plusAfter, widthOf);
-    final before = _neighbour(document, text.plusBefore, widthOf);
+    final after = joinedItem(document, text.plusAfter, widthOf);
+    final before = joinedItem(document, text.plusBefore, widthOf);
     if (after == null || before == null) continue;
     for (final (moved, fixed) in [(after, before), (before, after)]) {
       if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
@@ -265,27 +181,6 @@ List<LineSnap> joinedPlusShift(
     }
   }
   return snaps;
-}
-
-/// Whether [ref] is among the items moved: a structure moved whole, of
-/// [movingAtoms], or a text of [movingTexts].
-bool _isMoving(
-  Molecule molecule,
-  PlusNeighbour ref,
-  Set<int> movingAtoms,
-  Set<int> movingTexts,
-) => switch (ref) {
-  PlusNeighbour(textId: final textId?) => movingTexts.contains(textId),
-  _ => structureOf(molecule, ref.atomId!).every(movingAtoms.contains),
-};
-
-/// Whether [a] and [b] are the same item: the same text, or atoms of the
-/// same structure.
-bool _sameItem(Molecule molecule, PlusNeighbour? a, PlusNeighbour? b) {
-  if (a == null || b == null) return false;
-  if (a.atomId == null || b.atomId == null) return a == b;
-  return molecule.atoms.containsKey(a.atomId) &&
-      structureOf(molecule, a.atomId!).contains(b.atomId);
 }
 
 /// [document] with reaction pluses other than [movedTexts] that stand
@@ -302,10 +197,10 @@ Document withPlusesJoiningMoved(
 }) {
   if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
   final molecule = document.molecule;
-  bool joins(PlusNeighbour? found, PlusNeighbour? other) =>
+  bool joins(ItemRef? found, ItemRef? other) =>
       found != null &&
-      _isMoving(molecule, found, movedAtoms, movedTexts) &&
-      !_sameItem(molecule, found, other);
+      movesWith(molecule, found, movedAtoms, movedTexts) == true &&
+      !sameItem(molecule, found, other);
   var result = document;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (movedTexts.contains(id) || !isReactionPlus(text)) continue;
@@ -351,21 +246,13 @@ List<LineSnap> freePlusSideShift(
   ];
   if (pluses.isEmpty) return const [];
   final molecule = document.molecule;
-  final moving = <_Neighbour>[];
-  final seen = <int>{...skippedAtoms};
-  for (final atomId in movingAtoms) {
-    if (seen.contains(atomId)) continue;
-    final atoms = structureOf(molecule, atomId);
-    seen.addAll(atoms);
-    if (atoms.every(movingAtoms.contains)) {
-      moving.add(_structure(molecule, atomId));
-    }
-  }
-  for (final id in movingTexts) {
-    if (document.texts[id] case final text? when _canNeighbour(id, text)) {
-      moving.add(_text(id, text, widthOf));
-    }
-  }
+  final moving = movingItems(
+    document,
+    movingAtoms,
+    movingTexts,
+    widthOf,
+    skippedAtoms: skippedAtoms,
+  );
   final snaps = <LineSnap>[];
   for (final item in moving) {
     final middle = modelToPage(placed(pageToModel(item.middle)));
@@ -374,7 +261,7 @@ List<LineSnap> freePlusSideShift(
     final right = item.box.bottomRight.x + offset.x;
     for (final plus in pluses) {
       final at = modelToPage(plus.position);
-      final PlusNeighbour? other;
+      final ItemRef? other;
       if (plus.plusBefore == null &&
           left - at.x >= 0 &&
           left - at.x <= ReactionPlusLayout.reach) {
@@ -386,7 +273,7 @@ List<LineSnap> freePlusSideShift(
       } else {
         continue;
       }
-      if (_sameItem(molecule, item.ref, other)) continue;
+      if (sameItem(molecule, item.ref, other)) continue;
       final shift =
           pageToModel(Point2(0, at.y - middle.y)) -
           pageToModel(const Point2(0, 0));

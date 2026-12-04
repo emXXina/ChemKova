@@ -405,19 +405,23 @@ const List<HelpSection> helpSections = [
         'Opens its popup, to change its kind or delete it.',
       ),
       (
-        'Put an arrow between two structures',
-        'Joins them: it stays between them as they move, and a structure '
-            'moved near level with the other lines up with it.',
+        'Put an arrow between two structures or texts',
+        'Joins them: it stays between them as they move, and one moved '
+            'near level with the other lines up with it.',
       ),
       (
-        'Select an arrow between two structures, then turn it more than a '
-            'quarter turn or Mirror it',
+        'Select an arrow between two structures or texts, then turn it '
+            'more than a quarter turn or Mirror it',
         'Flips it, so it points from the second back to the first.',
       ),
       (
-        'Drag a structure up to an arrow\'s free end',
+        'Drag a structure or text up to an arrow\'s free end',
         'Snaps it onto the arrow\'s line and joins it there; Shift drops '
             'it where it is.',
+      ),
+      (
+        'Type a text beyond an arrow\'s free end',
+        'Joins it there, as a dragged text does.',
       ),
       ('Shift while dropping an arrow', 'Joins nothing.'),
     ],

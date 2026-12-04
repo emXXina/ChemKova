@@ -267,8 +267,8 @@ void main() {
         1: TextItem(
           const [TextRun('+')],
           position: const Point2(1, 0),
-          plusAfter: const PlusNeighbour.atom(4),
-          plusBefore: const PlusNeighbour.text(0),
+          plusAfter: const ItemRef.atom(4),
+          plusBefore: const ItemRef.text(0),
         ),
       },
     );
@@ -276,8 +276,8 @@ void main() {
     final written = writeChemKovaFile(document);
     final read = readChemKovaFile(written);
 
-    expect(read.texts[1]!.plusAfter, const PlusNeighbour.atom(4));
-    expect(read.texts[1]!.plusBefore, const PlusNeighbour.text(0));
+    expect(read.texts[1]!.plusAfter, const ItemRef.atom(4));
+    expect(read.texts[1]!.plusBefore, const ItemRef.text(0));
     expect(read.texts[0]!.plusAfter, isNull);
     expect(written.split('plusAfter'), hasLength(2));
   });
@@ -285,8 +285,13 @@ void main() {
   test('round-trips the structures an arrow joins', () {
     final document = Document(
       arrows: {
-        0: const Arrow(Point2(0, 0), Point2(3, 0), fromAtom: 2, toAtom: 9),
-        1: const Arrow(Point2(0, 2), Point2(3, 2), toAtom: 4),
+        0: const Arrow(
+          Point2(0, 0),
+          Point2(3, 0),
+          from: ItemRef.atom(2),
+          to: ItemRef.atom(9),
+        ),
+        1: const Arrow(Point2(0, 2), Point2(3, 2), to: ItemRef.atom(4)),
       },
     );
 
@@ -298,6 +303,28 @@ void main() {
     expect(read.arrows[1]!.fromAtom, isNull);
     expect(read.arrows[1]!.toAtom, 4);
     expect(written.split('fromAtom'), hasLength(2));
+  });
+
+  test('round-trips the texts an arrow joins', () {
+    final document = Document(
+      texts: {
+        0: TextItem(const [TextRun('Na')], position: const Point2(0, 0)),
+        1: TextItem(const [TextRun('Na+')], position: const Point2(5, 0)),
+      },
+      arrows: {
+        0: const Arrow(
+          Point2(1, 0),
+          Point2(4, 0),
+          from: ItemRef.text(0),
+          to: ItemRef.text(1),
+        ),
+      },
+    );
+
+    final read = readChemKovaFile(writeChemKovaFile(document));
+
+    expect(read.arrows[0]!.from, const ItemRef.text(0));
+    expect(read.arrows[0]!.to, const ItemRef.text(1));
   });
 
   test('round-trips formula captions, and only captions show one', () {

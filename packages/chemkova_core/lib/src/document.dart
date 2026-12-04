@@ -31,18 +31,18 @@ final class TextRun {
       script == other.script;
 }
 
-/// What a reaction plus stands between: a structure, by any of its atoms,
-/// as for captions, or a text.
-final class PlusNeighbour {
-  const PlusNeighbour.atom(int this.atomId) : textId = null;
-  const PlusNeighbour.text(int this.textId) : atomId = null;
+/// An item a reaction plus stands between or an arrow joins: a structure,
+/// by any of its atoms, as for captions, or a text.
+final class ItemRef {
+  const ItemRef.atom(int this.atomId) : textId = null;
+  const ItemRef.text(int this.textId) : atomId = null;
 
   final int? atomId;
   final int? textId;
 
   @override
   bool operator ==(Object other) =>
-      other is PlusNeighbour &&
+      other is ItemRef &&
       other.atomId == atomId &&
       other.textId == textId;
 
@@ -93,10 +93,10 @@ final class TextItem {
   final int? numberOf;
 
   /// For a reaction plus, the item it comes after, as A in A + B, or null.
-  final PlusNeighbour? plusAfter;
+  final ItemRef? plusAfter;
 
   /// For a reaction plus, the item it comes before, as B in A + B, or null.
-  final PlusNeighbour? plusBefore;
+  final ItemRef? plusBefore;
 
   /// Whether this caption shows its structure's molecular formula and
   /// molar mass, which an editor keeps in [runs] as the structure changes.
@@ -178,7 +178,7 @@ final class TextItem {
 
   /// A reaction plus between [after] and [before], or beside one of them,
   /// or free for two nulls.
-  TextItem joiningPlus(PlusNeighbour? after, PlusNeighbour? before) =>
+  TextItem joiningPlus(ItemRef? after, ItemRef? before) =>
       TextItem(
         runs,
         position: position,
@@ -215,8 +215,8 @@ final class Arrow {
     this.head, {
     this.kind = ArrowKind.reaction,
     this.bend = 0,
-    this.fromAtom,
-    this.toAtom,
+    this.from,
+    this.to,
   });
 
   final Point2 tail;
@@ -230,14 +230,16 @@ final class Arrow {
   /// flips its sign. Less than a full turn either way.
   final double bend;
 
-  /// An atom of the structure before the arrow, at its tail, such as a
-  /// starting material, or null when it joins none there. Any atom of it
-  /// will do, as for captions, so atoms drawn onto it later count too.
-  final int? fromAtom;
+  /// The item before the arrow, at its tail, such as a starting material,
+  /// or null when it joins none there. A structure's atom may be any of
+  /// it, as for captions, so atoms drawn onto it later count too.
+  final ItemRef? from;
 
-  /// An atom of the structure after the arrow, at its head, such as a
-  /// product, or null.
-  final int? toAtom;
+  /// The item after the arrow, at its head, such as a product, or null.
+  final ItemRef? to;
+
+  int? get fromAtom => from?.atomId;
+  int? get toAtom => to?.atomId;
 
   /// With what it joins kept.
   Arrow copyWith({
@@ -250,20 +252,13 @@ final class Arrow {
     head ?? this.head,
     kind: kind ?? this.kind,
     bend: bend ?? this.bend,
-    fromAtom: fromAtom,
-    toAtom: toAtom,
+    from: from,
+    to: to,
   );
 
-  /// Joining the structures of [fromAtom] and [toAtom], or none at an end
-  /// for null.
-  Arrow joining(int? fromAtom, int? toAtom) => Arrow(
-    tail,
-    head,
-    kind: kind,
-    bend: bend,
-    fromAtom: fromAtom,
-    toAtom: toAtom,
-  );
+  /// Joining [from] and [to], or nothing at an end for null.
+  Arrow joining(ItemRef? from, ItemRef? to) =>
+      Arrow(tail, head, kind: kind, bend: bend, from: from, to: to);
 }
 
 /// The shapes of [Bracket]s.

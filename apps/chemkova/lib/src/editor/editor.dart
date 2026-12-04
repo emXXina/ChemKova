@@ -544,8 +544,8 @@ final class Editor {
   /// Highlights showing what the texts [textIds] belong to, as
   /// [_definitionLinks] does for definitions: a caption's structure, the
   /// arrow a text is on or the text a number is the number of, and the
-  /// structures the arrows [highlightedArrows] join, leaving out the atoms
-  /// [highlighted] and arrows [highlightedArrows] themselves.
+  /// structures and texts the arrows [highlightedArrows] join, leaving out
+  /// the atoms [highlighted] and arrows [highlightedArrows] themselves.
   List<DrawOp> _attachmentLinks(
     Document document,
     Set<int> textIds, {
@@ -570,14 +570,19 @@ final class Editor {
             when !textIds.contains(namedId))
           if (document.texts[namedId] case final named?)
             TextHighlightOp(renderText(namedId, named)),
-      for (final id in textIds)
-        for (final neighbour in [
-          document.texts[id]?.plusAfter?.textId,
-          document.texts[id]?.plusBefore?.textId,
-        ])
-          if (neighbour != null && !textIds.contains(neighbour))
-            if (document.texts[neighbour] case final named?)
-              TextHighlightOp(renderText(neighbour, named)),
+      for (final neighbour in {
+        for (final id in textIds) ...[
+          ?document.texts[id]?.plusAfter?.textId,
+          ?document.texts[id]?.plusBefore?.textId,
+        ],
+        for (final id in highlightedArrows) ...[
+          ?document.arrows[id]?.from?.textId,
+          ?document.arrows[id]?.to?.textId,
+        ],
+      })
+        if (!textIds.contains(neighbour))
+          if (document.texts[neighbour] case final named?)
+            TextHighlightOp(renderText(neighbour, named)),
       for (final id in textIds)
         if (document.texts[id]?.onArrow case final arrowId?
             when !highlightedArrows.contains(arrowId))
@@ -624,8 +629,10 @@ final class Editor {
 
   /// Applies a typed text in one undo step: changes text [textId] to [runs],
   /// or, for a null [textId] or one that's gone, adds a text centred on
-  /// [anchor] on the page. Text without letters deletes the text, or adds
-  /// nothing, as there would be nothing to see or click. [autoFormat] is
+  /// [anchor] on the page, which attaches where it is and joins a free end
+  /// of an arrow or free side of a plus it's beside, as a dropped text
+  /// does. Text without letters deletes the text, or adds nothing, as
+  /// there would be nothing to see or click. [autoFormat] is
   /// whether typing in it formats formulas, as its popup sets. Returns the
   /// text's id, or null when there's none.
   int? setText(
@@ -646,11 +653,14 @@ final class Editor {
       final (document, id) = _document.addText(
         TextItem(runs, position: pageToModel(anchor), autoFormat: autoFormat),
       );
-      _document = withTextsAttachedWhereDropped(
-        document,
-        [id],
-        spanWidth,
-        attaches: snaps,
+      _document = _withJoiningMoved(
+        withTextsAttachedWhereDropped(
+          document,
+          [id],
+          spanWidth,
+          attaches: snaps,
+        ),
+        (atoms: const {}, texts: {id}, arrows: const {}),
       );
       _recordChangeFrom(before);
       return id;
@@ -831,7 +841,7 @@ final class Editor {
 
     bool joins((Document, int) placed) {
       final arrow = placed.$1.arrows[placed.$2]!;
-      return arrow.fromAtom != null || arrow.toAtom != null;
+      return arrow.from != null || arrow.to != null;
     }
 
     var (document, id) = placed(const Point2(1, 0));
@@ -3256,12 +3266,12 @@ final class Editor {
           ),
     };
 
-    PlusNeighbour? copiedNeighbour(PlusNeighbour? ref) => switch (ref) {
-      PlusNeighbour(atomId: final atomId?) => switch (copiedAtom(atomId)) {
-        final id? => PlusNeighbour.atom(id),
+    ItemRef? copiedItem(ItemRef? ref) => switch (ref) {
+      ItemRef(atomId: final atomId?) => switch (copiedAtom(atomId)) {
+        final id? => ItemRef.atom(id),
         null => null,
       },
-      PlusNeighbour(textId: final textId?) when parts.texts.contains(textId) =>
+      ItemRef(textId: final textId?) when parts.texts.contains(textId) =>
         ref,
       _ => null,
     };
@@ -3269,8 +3279,8 @@ final class Editor {
     TextItem copied(TextItem text) {
       if (text.plusAfter != null || text.plusBefore != null) {
         return text.joiningPlus(
-          copiedNeighbour(text.plusAfter),
-          copiedNeighbour(text.plusBefore),
+          copiedItem(text.plusAfter),
+          copiedItem(text.plusBefore),
         );
       }
       if (text.numberOf case final namedId?) {
@@ -3288,7 +3298,7 @@ final class Editor {
     }
 
     Arrow copiedArrow(Arrow arrow) =>
-        arrow.joining(copiedAtom(arrow.fromAtom), copiedAtom(arrow.toAtom));
+        arrow.joining(copiedItem(arrow.from), copiedItem(arrow.to));
 
     return _withLiveGroups(
       Document(
@@ -3386,6 +3396,10 @@ final class Editor {
         ),
       );
     }
+    ItemRef? pastedAtom(ItemRef? ref) => switch (ids[ref?.atomId]) {
+      final id? => ItemRef.atom(id),
+      null => null,
+    };
     var document = _document.withMolecule(molecule);
     final arrowIds = <int, int>{};
     for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
@@ -3393,11 +3407,18 @@ final class Editor {
       (document, newId) = document.addArrow(
         arrow
             .copyWith(tail: arrow.tail + delta, head: arrow.head + delta)
-            .joining(ids[arrow.fromAtom], ids[arrow.toAtom]),
+            .joining(pastedAtom(arrow.from), pastedAtom(arrow.to)),
       );
       arrowIds[id] = newId;
     }
     final textIds = <int, int>{};
+    ItemRef? pasted(ItemRef? ref) => switch (ref) {
+      ItemRef(textId: final textId?) => switch (textIds[textId]) {
+        final id? => ItemRef.text(id),
+        null => null,
+      },
+      _ => pastedAtom(ref),
+    };
     for (final MapEntry(key: id, value: text) in part.texts.entries) {
       final moved = text.movedTo(text.position + delta);
       final int newId;
@@ -3442,17 +3463,6 @@ final class Editor {
         );
       }
       if (text.plusAfter != null || text.plusBefore != null) {
-        PlusNeighbour? pasted(PlusNeighbour? ref) => switch (ref) {
-          PlusNeighbour(atomId: final atomId?) => switch (ids[atomId]) {
-            final id? => PlusNeighbour.atom(id),
-            null => null,
-          },
-          PlusNeighbour(textId: final textId?) => switch (textIds[textId]) {
-            final id? => PlusNeighbour.text(id),
-            null => null,
-          },
-          _ => null,
-        };
         document = document.replaceText(
           newId,
           document.texts[newId]!.joiningPlus(
@@ -3461,6 +3471,17 @@ final class Editor {
           ),
         );
       }
+    }
+    for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
+      if (arrow.from?.textId == null && arrow.to?.textId == null) continue;
+      final newId = arrowIds[id]!;
+      document = document.replaceArrow(
+        newId,
+        document.arrows[newId]!.joining(
+          pasted(arrow.from),
+          pasted(arrow.to),
+        ),
+      );
     }
     _document = document.withGroups([
       ...document.groups,
@@ -3941,6 +3962,8 @@ final class Editor {
       withArrowsJoiningMoved(
         document,
         parts.atoms,
+        parts.texts,
+        spanWidth,
         movedArrows: parts.arrows,
         excluded: fragments,
       ),
@@ -3958,6 +3981,7 @@ final class Editor {
       withArrowsJoinedWhereDropped(
         document,
         arrowIds,
+        spanWidth,
         joins: snaps,
         excluded: readLegend(document, spanWidth).fragmentAtomIds,
       );
@@ -4062,7 +4086,23 @@ final class Editor {
     if (snaps) {
       Point2 placed(Point2 point) => point + offset;
       if (combinedSnap([
+            ...joinedArrowShift(
+              document,
+              placed,
+              const {},
+              {id},
+              snapDistance,
+              spanWidth,
+            ),
             ...joinedPlusShift(
+              document,
+              placed,
+              const {},
+              {id},
+              snapDistance,
+              spanWidth,
+            ),
+            ...freeArrowEndShift(
               document,
               placed,
               const {},
@@ -4165,7 +4205,14 @@ final class Editor {
         ? const <int>{}
         : readLegend(_document, spanWidth).fragmentAtomIds;
     return combinedSnap([
-      ...joinedArrowShift(_document, placed, atoms, snapDistance),
+      ...joinedArrowShift(
+        _document,
+        placed,
+        atoms,
+        texts,
+        snapDistance,
+        spanWidth,
+      ),
       ...joinedPlusShift(
         _document,
         placed,
@@ -4178,7 +4225,9 @@ final class Editor {
         _document,
         placed,
         atoms,
+        texts,
         snapDistance,
+        spanWidth,
         movedArrows: selectedArrowIds,
         excluded: fragments,
       ),
@@ -4359,7 +4408,7 @@ final class Editor {
   /// find their place again. Texts stay upright, so only their places move;
   /// arrows turn. When [move] [reflects] left to right, charges and the
   /// second lines of double bonds are mirrored with it.
-  static Document _transformed(
+  Document _transformed(
     Document document,
     _Parts parts,
     Point2 Function(Point2) move,
@@ -4419,7 +4468,7 @@ final class Editor {
         ),
       );
     }
-    return withJoinedArrowsFacing(moved, parts.arrows);
+    return withJoinedArrowsFacing(moved, parts.arrows, spanWidth);
   }
 
   /// [degrees] turned by [turn] radians, between -180 and 180, in whole
@@ -4573,7 +4622,7 @@ final class Editor {
     final arrows = {
       for (final id in parts.arrows)
         if (document.arrows[id] case final arrow?
-            when arrow.fromAtom == null || arrow.toAtom == null)
+            when arrow.from == null || arrow.to == null)
           id,
     };
     for (final id in texts) {
