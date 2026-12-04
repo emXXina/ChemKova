@@ -95,6 +95,7 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 - **`image`**, for JPG export, with `archive` and `posix`, which it pulls in: MIT, checked by the user on pub.dev.
 - **`ffi`** (pulled in by `image`): BSD-3-Clause, checked by the user on pub.dev.
 - **Flutter SDK:** BSD-3-Clause. Its engine bundles third-party libraries under their own licenses; review the full list (shown by Flutter's `showLicensePage`) before the first release.
+- **Visual C++ runtime** (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`), copied beside `chemkova.exe` by `InstallRequiredSystemLibraries` in `apps/chemkova/windows/CMakeLists.txt`, so ChemKova starts on PCs without the Visual C++ Redistributable: Microsoft's own license, which allows redistributing them with a program; review it with the Flutter engine's before the first release.
 
 ## Commands
 
