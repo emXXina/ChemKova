@@ -413,7 +413,7 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 ### The panel
 
 - `lib/src/ui/template_panel.dart`, docked to the right of the canvas by default.
-- A Templates heading, then sections, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come. The sections are Rings and Conformations. Arrows were a section too, until they moved to the popup of empty canvas.
+- A Templates heading, then sections, each with an arrow beside its subheading that opens and closes it (closed ones are a setting, `closedTemplateSections`), so the panel stays short as more kinds of templates come. The sections are Rings and Conformations, then the custom templates' (see "Custom templates"). Arrows were a section too, until they moved to the popup of empty canvas.
 - The pictures are the templates themselves, so templates are an exception to naming commands in text. Their names, such as Cyclopentadiene, show as tooltips, with the number key that places a ring, as in Benzene (6). Keys place only the unsaturated rings, so saturated ones such as Cyclohexane show no key.
 - Dragging the panel's heading to another edge of the window docks it there, with a tinted band showing where. Dropping it in the middle leaves it where it was. Settings → Templates Panel → Left, Right, Top or Bottom does the same without dragging. The side is a setting (`templatesSide`), shared by all windows.
 
@@ -424,6 +424,19 @@ Shift also adds to the selection instead of replacing it (`Editor.extendsSelecti
 - **Clicking** one places it where there's room (`Editor._freeSpot`): in the middle of the page in view if it's a bond length clear of every item's box (each structure with its labels, each text and each arrow), or else at the clear spot in view nearest to the middle, the one to the right and then below winning among spots as near, or else, with no room in view, to the right of the drawing at its middle height, as a clicked arrow goes, and the view follows (`DrawingCanvasState.bringIntoView`, as for Add Definition). It used to go to the middle unless an atom was there, and landed on texts and arrows.
 - Either way, the ring is then a light selection (see "What clears it" under "Selection"), so it's moved, turned and mirrored as any selection is.
 - The geometry is in `lib/src/editor/ring_template.dart`, without Flutter.
+
+### Custom templates
+
+- Any `.chemkova` file or molfile in the library's `Templates` folder is a template (`lib/src/ui/template_library.dart`). The library is a folder holding `Templates`, and later `Groups` for custom groups, as planned in `ROADMAP.md`. By default it's the app folder beside the settings (`%APPDATA%\ChemKova`, `~/Library/Application Support/ChemKova`), and on Linux `$XDG_DATA_HOME/chemkova` or `~/.local/share/chemkova` rather than the state folder the session uses, as templates are the user's own work (`defaultLibraryFolder` in `app_folder.dart`).
+- Settings → Library Folder… shows the `Templates` folder's path, says when it can't be read, opens it (created if missing, through `url_launcher`), and chooses another library with Change…, such as a network drive a team shares or a USB stick on lab PCs that wipe the profile at logout, or goes back with Use Default. The popup stays open after either, showing the new folder, and when choosing is cancelled; only Open Folder and Close close it. The choice is a setting (`libraryFolder`), unset for the default.
+- Files directly in `Templates` make the Custom section; each subfolder makes a section on the same level, such as Reagents – Custom, holding every file below it at any depth, as deeper folders only keep files tidy. Sections and files are in alphabetical order, ignoring case. Closed ones are kept as `custom` and `custom/<folder name>` in `closedTemplateSections`.
+- While there are no custom templates at all, the Custom section says where they come from, with Open Folder below, both lined up with the section's title; once a subfolder has some, an empty Custom section is left out.
+- Each template is a picture of its drawing, scaled down to fit a button two rings wide (one per row when the panel stands upright, two above each other when it lies along the top or bottom), never larger than print size, with lines at least a pixel wide. The tooltip names it, with its path inside the section when it lies deeper down, to tell apart files of the same name.
+- A file that can't be read, such as an empty drawing or one from a newer ChemKova, is greyed out with a broken picture; its tooltip and a click say why.
+- Every window reads the folder when it starts, when it gets the focus again, and when the library changes, so files added in a file manager or another window show up; only files whose modification time changed are read again.
+- **Clicking** a template places it as Paste does (`Editor.addTemplateAt`): in the middle of the view, or the nearest free space, so it covers nothing.
+- **Dragging** one onto the canvas adds it to the drawing, centred on the pointer, and moves it as a dragged selection (`Editor.dragTemplate`, `dropTemplate`), so it snaps and merges as one does (see "Moving" under "Selection"), and Shift places it freely. Dropping it adds it in one undo step; leaving the canvas, or Esc, takes it out again, Esc until the drag ends. It used to be placed where dropped, merging only atoms that landed right on others, which made joining it to a bond fiddly.
+- Either way it's a whole drawing, with its texts, arrows, brackets and groups, and then a light selection, as a placed ring is.
 
 ### Number keys
 
@@ -760,7 +773,7 @@ A pair of brackets around items, such as resonance structures, a complex ion, a 
 
 ## Settings
 
-- The Settings menu, between File and Help, holds every setting, so it's clear what can be changed: Show Warnings and Templates Panel under View, Circled Charges, Dashed Delocalisation and Bond Ends under Style, and Ask About Unsaved Changes When Closing under Files. The headings can't be clicked (`_MenuHeading` in `editor_screen.dart`). They're small and grey, lined up with the items' left edge, close above their items with more room above, so they read as titles rather than items; Templates Panel has an empty space the width of a checkbox before it, so its name lines up with the checkboxes' labels. The top-level menus are as wide as their names, as Flutter's minimum width of 64 put more room after File than after Settings. There were View and Style menus at first, and the closing question was in the File menu, spread out so the settings were easily missed. Transparent or white backgrounds stay in Export As, where they're used.
+- The Settings menu, between File and Help, holds every setting, so it's clear what can be changed: Show Warnings and Templates Panel under View, Circled Charges, Dashed Delocalisation and Bond Ends under Style, and Library Folder… and Ask About Unsaved Changes When Closing under Files. The headings can't be clicked (`_MenuHeading` in `editor_screen.dart`). They're small and grey, lined up with the items' left edge, close above their items with more room above, so they read as titles rather than items; Templates Panel, Bond Ends and Library Folder… have an empty space the width of a checkbox before them, so their names line up with the checkboxes' labels. The top-level menus are as wide as their names, as Flutter's minimum width of 64 put more room after File than after Settings. There were View and Style menus at first, and the closing question was in the File menu, spread out so the settings were easily missed. Transparent or white backgrounds stay in Export As, where they're used.
 - Shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`.
 - Read again when the Settings menu or Export As opens, and on closing, so a change in one window counts in the others.
 - Bond Ends, a submenu of three choices like Templates Panel's, sets what the free end of a carbon chain, a plain carbon with one bond, shows (`BondEnds` in `settings.dart`):
@@ -770,7 +783,8 @@ A pair of brackets around items, such as resonance structures, a complex ion, a 
   - Only the drawing changes: the atom stays a carbon with implicit hydrogens, so SMILES, molfiles and formulas are the same whichever is chosen. Its label still counts as a label everywhere: bonds stop short of it, a double bond to it is centred, and its highlight and frame fit it.
   - It's kept in `bondEndLabels` in `renderer.dart`, set for the whole app rather than passed along like Circled Charges, because whether an atom has a label decides where its bonds stop, its highlight and what a click hits all through the editor.
   - A methyl's label field shows Me, and confirming it unchanged keeps the carbon rather than making it free text (`_applyLabelOnly` in `editor.dart`).
-- Among them: `bondEnds`, `circledCharges`, `closedFontWarning`, `closedTemplateSections`, `templatesSide` and `whiteExportBackground`. Whether warnings are shown is kept in the session instead.
+- Library Folder… under Files shows and changes where custom templates are read from (see "Custom templates").
+- Among them: `bondEnds`, `circledCharges`, `closedFontWarning`, `closedTemplateSections`, `libraryFolder`, `templatesSide` and `whiteExportBackground`. Whether warnings are shown is kept in the session instead.
 
 ## Exports
 

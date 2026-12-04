@@ -26,6 +26,7 @@ final class Settings {
     this.templatesSide = PanelSide.right,
     this.closedTemplateSections = const {},
     this.closedFontWarning,
+    this.libraryFolder,
   });
 
   /// ChemKova normally closes without asking, because it reopens with the
@@ -63,6 +64,10 @@ final class Settings {
   /// warning comes back once the fonts change (`lib/src/ui/label_font.dart`).
   final String? closedFontWarning;
 
+  /// The folder holding the user's templates, such as a network drive a
+  /// team shares, or null for the default one beside the settings.
+  final String? libraryFolder;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
@@ -84,6 +89,21 @@ final class Settings {
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
     closedFontWarning: closedFontWarning ?? this.closedFontWarning,
+    libraryFolder: libraryFolder,
+  );
+
+  /// With [folder] as the library folder, or the default one for null,
+  /// which [copyWith] can't set.
+  Settings withLibraryFolder(String? folder) => Settings(
+    askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
+    whiteExportBackground: whiteExportBackground,
+    circledCharges: circledCharges,
+    dashedDelocalisation: dashedDelocalisation,
+    bondEnds: bondEnds,
+    templatesSide: templatesSide,
+    closedTemplateSections: closedTemplateSections,
+    closedFontWarning: closedFontWarning,
+    libraryFolder: folder,
   );
 
   @override
@@ -98,7 +118,8 @@ final class Settings {
       other.templatesSide == templatesSide &&
       other.closedTemplateSections.length == closedTemplateSections.length &&
       other.closedTemplateSections.containsAll(closedTemplateSections) &&
-      other.closedFontWarning == closedFontWarning;
+      other.closedFontWarning == closedFontWarning &&
+      other.libraryFolder == libraryFolder;
 
   @override
   int get hashCode => Object.hash(
@@ -110,6 +131,7 @@ final class Settings {
     templatesSide,
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
+    libraryFolder,
   );
 
   String encode() => jsonEncode({
@@ -123,6 +145,7 @@ final class Settings {
     'templatesSide': templatesSide.name,
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
+    'libraryFolder': ?libraryFolder,
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -182,6 +205,10 @@ final class Settings {
       closedFontWarning: switch (document['closedFontWarning']) {
         final String fingerprint => fingerprint,
         _ => defaults.closedFontWarning,
+      },
+      libraryFolder: switch (document['libraryFolder']) {
+        final String folder when folder.isNotEmpty => folder,
+        _ => defaults.libraryFolder,
       },
     );
   }

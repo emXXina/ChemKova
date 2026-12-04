@@ -3,11 +3,16 @@
 
 import 'dart:math' as math;
 
-import 'package:chemkova_core/chemkova_core.dart' show Point2;
+import 'package:chemkova_core/chemkova_core.dart' show Document, Point2;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/drawing.dart';
+import '../editor/export_layout.dart';
+import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/settings.dart';
+import 'drawing_painter.dart';
+import 'template_library.dart';
 
 /// What the panel's heading carries while it's dragged to another edge.
 final class TemplatePanelMove {
@@ -24,6 +29,9 @@ class TemplatePanel extends StatelessWidget {
     required this.closedSections,
     required this.onSectionToggled,
     required this.onPressed,
+    this.customSections = const [],
+    required this.onCustomPressed,
+    required this.onOpenTemplatesFolder,
     required this.overCanvas,
     required this.onMoveStarted,
     required this.onMoveEnded,
@@ -49,6 +57,11 @@ class TemplatePanel extends StatelessWidget {
   final ValueChanged<String> onSectionToggled;
   final ValueChanged<RingTemplate> onPressed;
 
+  /// The templates in the library's Templates folder.
+  final List<TemplateSection> customSections;
+  final ValueChanged<CustomTemplate> onCustomPressed;
+  final VoidCallback onOpenTemplatesFolder;
+
   /// While true, the dragged ring is drawn in the canvas, so the
   /// picture under the pointer hides.
   final ValueNotifier<bool> overCanvas;
@@ -62,6 +75,17 @@ class TemplatePanel extends StatelessWidget {
     final sections = [
       _section(ringsSection, 'Rings', _rings()),
       _section(conformationsSection, 'Conformations', _conformations()),
+      for (final (index, section) in customSections.indexed)
+        // The Custom section explains where templates come from while there
+        // are none, and gives way to the subfolders' once there are some.
+        if (section.templates.isNotEmpty || customSections.length == 1)
+          _section(
+            section.id,
+            section.title,
+            index == 0 && section.templates.isEmpty
+                ? _noCustomTemplates()
+                : _customTemplates(section),
+          ),
     ];
     return ColoredBox(
       color: background,
@@ -194,6 +218,118 @@ class TemplatePanel extends StatelessWidget {
                   ],
                 ),
             ],
+    );
+  }
+
+  /// One per row when the panel stands upright, as drawings are mostly
+  /// wider than rings, and two above each other when it lies along the top
+  /// or bottom.
+  Widget _customTemplates(TemplateSection section) {
+    final buttons = [
+      for (final template in section.templates) _customButton(template),
+    ];
+    if (_vertical) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: buttons,
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < buttons.length; i += 2)
+          Column(children: buttons.sublist(i, math.min(i + 2, buttons.length))),
+      ],
+    );
+  }
+
+  /// Lined up with the section's title, as wide as the rings.
+  Widget _noCustomTemplates() => Padding(
+    padding: const EdgeInsets.fromLTRB(22, 0, 4, 8),
+    child: SizedBox(
+      width: 2 * _buttonSize + 8,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Drawings in the Templates folder show up here.',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.35,
+              color: _subheadingColor,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: onOpenTemplatesFolder,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(fontSize: 12),
+            ),
+            child: const Text('Open Folder'),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// Greyed out when its file can't be read, saying why, so it can be
+  /// fixed, on hover and on a click.
+  Widget _customButton(CustomTemplate template) {
+    final document = template.document;
+    final name = template.pathInSection.contains('/')
+        ? template.pathInSection
+        : template.name;
+    final button = Tooltip(
+      message: switch (template.error) {
+        final error? => '$name can\'t be placed: $error',
+        null => name,
+      },
+      waitDuration: const Duration(milliseconds: 500),
+      child: Semantics(
+        label: template.name,
+        button: true,
+        child: InkWell(
+          onTap: () => onCustomPressed(template),
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox(
+            width: 2 * _buttonSize,
+            height: _buttonSize,
+            child: Padding(
+              padding: const EdgeInsets.all(4),
+              child: document == null
+                  ? const Icon(
+                      Icons.broken_image_outlined,
+                      size: 20,
+                      color: _subheadingColor,
+                    )
+                  : TemplatePicture(document),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (document == null) return button;
+    return Draggable<Document>(
+      data: document,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: ValueListenableBuilder(
+        valueListenable: overCanvas,
+        builder: (context, over, child) =>
+            over ? const SizedBox.shrink() : child!,
+        child: FractionalTranslation(
+          translation: const Offset(-0.5, -0.5),
+          child: SizedBox(
+            width: 2 * _buttonSize,
+            height: _buttonSize,
+            child: TemplatePicture(document),
+          ),
+        ),
+      ),
+      child: button,
     );
   }
 
@@ -432,4 +568,71 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter oldDelegate) =>
       template != oldDelegate.template ||
       circled != oldDelegate.circled;
+}
+
+/// A drawing scaled down to fit, as it will be placed.
+class TemplatePicture extends StatelessWidget {
+  const TemplatePicture(this.document, {super.key});
+
+  final Document document;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _TemplatePainter(document), size: Size.infinite);
+}
+
+class _TemplatePainter extends CustomPainter {
+  _TemplatePainter(this.document);
+
+  final Document document;
+
+  /// Laid out once for each drawing, as the panel is built again whenever
+  /// the drawing changes.
+  static final _layouts = Expando<ExportLayout>();
+
+  /// Small drawings aren't blown up beyond the size of the ring pictures.
+  static const _maxScale = 1.0;
+
+  /// Lines stay this wide in pixels however far the drawing is scaled down,
+  /// as the ring pictures' are.
+  static const _minLineWidth = 1.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final layout = _layouts[document] ??= ExportLayout(
+      renderDocument(document, widthOf: DrawingPainter.spanWidth),
+      DrawingPainter.spanWidth,
+    );
+    if (layout.width <= 0 || layout.height <= 0) return;
+    final scale = math.min(
+      _maxScale,
+      math.min(size.width / layout.width, size.height / layout.height),
+    );
+    final minWidth = _minLineWidth / scale;
+    final ops = [
+      for (final op in layout.ops)
+        switch (op) {
+          LineOp(:final from, :final to, :final width) when width < minWidth =>
+            LineOp(from, to, width: minWidth),
+          CircleOp(:final centre, :final radius, :final width)
+              when width < minWidth =>
+            CircleOp(centre, radius, width: minWidth),
+          _ => op,
+        },
+    ];
+    canvas
+      ..save()
+      ..translate(size.width / 2, size.height / 2)
+      ..scale(scale)
+      ..translate(
+        -(layout.left + layout.right) / 2,
+        -(layout.top + layout.bottom) / 2,
+      );
+    DrawingPainter(ops, 1).paint(canvas, Size.zero);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_TemplatePainter oldDelegate) =>
+      !identical(document, oldDelegate.document);
 }

@@ -50,6 +50,7 @@ Future<void> main() async {
       settingsError: settingsError,
       settingsStore: settingsStore,
       labelFontWarning: checkLabelFont(),
+      defaultLibraryFolder: defaultLibraryFolder(),
     ),
   );
 }
@@ -64,6 +65,7 @@ class ChemKovaApp extends StatelessWidget {
     this.settingsError,
     this.settingsStore,
     this.labelFontWarning,
+    this.defaultLibraryFolder,
   });
 
   final Session? session;
@@ -73,6 +75,7 @@ class ChemKovaApp extends StatelessWidget {
   final String? settingsError;
   final SettingsStore? settingsStore;
   final LabelFontWarning? labelFontWarning;
+  final Directory? defaultLibraryFolder;
 
   @override
   Widget build(BuildContext context) {
@@ -98,6 +101,7 @@ class ChemKovaApp extends StatelessWidget {
         settingsError: settingsError,
         settingsStore: settingsStore,
         labelFontWarning: labelFontWarning,
+        defaultLibraryFolder: defaultLibraryFolder,
       ),
     );
   }

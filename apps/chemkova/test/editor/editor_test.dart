@@ -2635,4 +2635,99 @@ void main() {
       expect(editor.document.texts[0]!.position.x, closeTo(0.75, 1e-9));
     });
   });
+
+  group('custom templates', () {
+    /// Ethane, with room around it in view, as a template dragged beside it
+    /// is kept in view.
+    Editor ethane() {
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(-200, -150),
+          bottomRight: const Point2(400, 300),
+        );
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      return editor..clearSelection();
+    }
+
+    final template = (ethane()..selectAll()).selectedPart!;
+
+    Point2 middleOf(Editor editor) {
+      final bounds = editor.selectionBounds!;
+      return (bounds.topLeft + bounds.bottomRight) * 0.5;
+    }
+
+    test('a clicked one goes into free space, selected, in one step', () {
+      final editor = ethane();
+
+      expect(editor.addTemplateAt(template, modelToPage(origin)), isTrue);
+
+      expect(editor.molecule.atoms, hasLength(4));
+      expect(editor.selectedAtomIds, hasLength(2));
+      expect(editor.selectedAtomIds.intersection({0, 1}), isEmpty);
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(2));
+    });
+
+    test('a dragged one is moved as a selection, added in one step', () {
+      final editor = ethane();
+      const pointer = Point2(300, 200);
+
+      editor.dragTemplate(template, pointer);
+
+      expect(editor.molecule.atoms, hasLength(4));
+      expectPoint(middleOf(editor), pointer);
+      editor.dragTemplate(template, pointer + const Point2(20, 0));
+      expect(editor.dropTemplate(), isTrue);
+      expect(editor.molecule.atoms, hasLength(4));
+      expectPoint(middleOf(editor), pointer + const Point2(20, 0));
+      expect(editor.selectedAtomIds, hasLength(2));
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.canUndo, isTrue);
+    });
+
+    test('a dropped one snaps onto atoms near it and merges', () {
+      final editor = ethane();
+
+      editor
+        ..dragTemplate(
+          template,
+          modelToPage(const Point2(modelBondLength * 1.5 + 0.1, 0.1)),
+        )
+        ..dropTemplate();
+
+      expect(editor.molecule.atoms, hasLength(3));
+      expect(editor.molecule.bonds, hasLength(2));
+      expect(editor.selectedAtomIds, contains(1));
+    });
+
+    test('leaving the canvas takes it out again', () {
+      final editor = ethane();
+      final before = editor.document;
+
+      editor
+        ..dragTemplate(template, const Point2(300, 200))
+        ..dragTemplate(template, null);
+
+      expect(editor.document, same(before));
+      expect(editor.dropTemplate(), isFalse);
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
+    test('Esc takes it out until the drag ends', () {
+      final editor = ethane();
+      final before = editor.document;
+
+      editor
+        ..dragTemplate(template, const Point2(300, 200))
+        ..cancel()
+        ..dragTemplate(template, const Point2(310, 200));
+
+      expect(editor.document, same(before));
+      expect(editor.dropTemplate(), isFalse);
+      editor.dragTemplate(template, const Point2(300, 200));
+      expect(editor.molecule.atoms, hasLength(4));
+    });
+  });
 }

@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:io';
+
+import 'package:chemkova_core/chemkova_core.dart' show Document;
+
+import '../editor/drawing.dart' show SpanWidth;
+import '../editor/file_format.dart';
+
+/// A drawing in the library's Templates folder, placed as it was saved.
+final class CustomTemplate {
+  const CustomTemplate({
+    required this.path,
+    required this.name,
+    required this.pathInSection,
+    this.document,
+    this.error,
+  });
+
+  final String path;
+
+  /// The file name without its extension.
+  final String name;
+
+  /// Where it lies inside its section's folder, such as `Acids/HCl.mol`, to
+  /// tell apart files of the same name.
+  final String pathInSection;
+
+  /// Null if the file can't be read, as [error] says.
+  final Document? document;
+  final String? error;
+}
+
+/// The templates directly in the Templates folder, or in one of its
+/// subfolders with every file below it, as subfolders deeper down only
+/// keep files tidy and make no sections of their own.
+final class TemplateSection {
+  const TemplateSection(this.folderName, this.templates);
+
+  /// Null for the Templates folder itself.
+  final String? folderName;
+  final List<CustomTemplate> templates;
+
+  String get title => switch (folderName) {
+    final name? => '$name – Custom',
+    null => 'Custom',
+  };
+
+  /// For the setting that keeps sections closed.
+  String get id => switch (folderName) {
+    final name? => 'custom/$name',
+    null => 'custom',
+  };
+}
+
+/// Reads the Templates folder of a library, again only for files that
+/// changed, as every window reads it each time it gets the focus.
+final class TemplateLibrary {
+  TemplateLibrary(this.widthOf);
+
+  static const folderName = 'Templates';
+
+  final SpanWidth widthOf;
+  final _read = <String, ({DateTime modified, CustomTemplate template})>{};
+
+  static Directory templatesFolder(Directory library) =>
+      Directory('${library.path}${Platform.pathSeparator}$folderName');
+
+  /// The Custom section first, even when empty, then the subfolders' in
+  /// alphabetical order. Files ChemKova can't open are left out. A folder
+  /// that doesn't exist yet has no templates.
+  Future<List<TemplateSection>> scan(Directory library) async {
+    final folder = templatesFolder(library);
+    final top = <CustomTemplate>[];
+    final sections = <TemplateSection>[];
+    final seen = <String>{};
+    if (await folder.exists()) {
+      final entries = await _sorted(folder.list(followLinks: false));
+      for (final entry in entries) {
+        if (entry is File) {
+          if (await _template(entry, folder, seen) case final template?) {
+            top.add(template);
+          }
+        } else if (entry is Directory) {
+          final templates = <CustomTemplate>[];
+          await for (final file in _filesBelow(entry)) {
+            if (await _template(file, entry, seen) case final template?) {
+              templates.add(template);
+            }
+          }
+          if (templates.isNotEmpty) {
+            sections.add(TemplateSection(_lastPart(entry.path), templates));
+          }
+        }
+      }
+    }
+    _read.removeWhere((path, _) => !seen.contains(path));
+    return [TemplateSection(null, top), ...sections];
+  }
+
+  /// Every file in [folder] and its subfolders, each folder's files before
+  /// its subfolders', in alphabetical order.
+  Stream<File> _filesBelow(Directory folder) async* {
+    final entries = await _sorted(folder.list(followLinks: false));
+    for (final entry in entries.whereType<File>()) {
+      yield entry;
+    }
+    for (final entry in entries.whereType<Directory>()) {
+      yield* _filesBelow(entry);
+    }
+  }
+
+  static Future<List<FileSystemEntity>> _sorted(
+    Stream<FileSystemEntity> entries,
+  ) async {
+    final list = await entries.toList();
+    return list..sort(
+      (a, b) => _lastPart(
+        a.path,
+      ).toLowerCase().compareTo(_lastPart(b.path).toLowerCase()),
+    );
+  }
+
+  Future<CustomTemplate?> _template(
+    File file,
+    Directory section,
+    Set<String> seen,
+  ) async {
+    final format = FileFormat.forPath(file.path);
+    if (format == null) return null;
+    seen.add(file.path);
+    final DateTime modified;
+    try {
+      modified = await file.lastModified();
+    } on FileSystemException {
+      return null;
+    }
+    if (_read[file.path] case final known? when known.modified == modified) {
+      return known.template;
+    }
+    final name = _lastPart(file.path);
+    final (document, error) = await _document(file, format);
+    final template = CustomTemplate(
+      path: file.path,
+      name: name.substring(0, name.lastIndexOf('.')),
+      pathInSection: file.path
+          .substring(section.path.length + 1)
+          .replaceAll(Platform.pathSeparator, '/'),
+      document: document,
+      error: error,
+    );
+    _read[file.path] = (modified: modified, template: template);
+    return template;
+  }
+
+  /// The drawing in [file], or why it can't be placed.
+  Future<(Document?, String?)> _document(File file, FileFormat format) async {
+    try {
+      final document = format.read(
+        await file.readAsString(),
+        widthOf: widthOf,
+      );
+      return document.isEmpty
+          ? (null, 'The drawing is empty.')
+          : (document, null);
+    } on FormatException catch (error) {
+      return (null, error.message);
+    } on FileSystemException catch (error) {
+      return (null, (error.osError?.message ?? error.message).trim());
+    }
+  }
+
+  static String _lastPart(String path) =>
+      path.substring(path.lastIndexOf(Platform.pathSeparator) + 1);
+}

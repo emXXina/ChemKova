@@ -19,9 +19,23 @@ void main() {
       Settings(templatesSide: PanelSide.bottom),
       Settings(closedTemplateSections: {'rings'}),
       Settings(closedFontWarning: '72.2,72.2'),
+      Settings(libraryFolder: r'\\server\chemistry\ChemKova'),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }
+  });
+
+  test('the library folder can go back to the default', () {
+    const shared = Settings(circledCharges: true, libraryFolder: 'L:/Shared');
+
+    expect(
+      shared.copyWith(bondEnds: BondEnds.methyl).libraryFolder,
+      'L:/Shared',
+    );
+    expect(
+      shared.withLibraryFolder(null),
+      const Settings(circledCharges: true),
+    );
   });
 
   test('the defaults close without asking and export transparently', () {
@@ -33,6 +47,7 @@ void main() {
     expect(const Settings().templatesSide, PanelSide.right);
     expect(const Settings().closedTemplateSections, isEmpty);
     expect(const Settings().closedFontWarning, isNull);
+    expect(const Settings().libraryFolder, isNull);
   });
 
   test('a missing or damaged setting keeps its default', () {

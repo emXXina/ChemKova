@@ -163,6 +163,17 @@ const List<HelpSection> helpSections = [
         'Moves only the ring, stretching the bonds to it.',
       ),
       (
+        'Drag or click a template under Custom',
+        'Places a drawing from the library\'s Templates folder: where it\'s '
+            'dropped, snapping and merging as a dragged selection does, or '
+            'where there\'s room.',
+      ),
+      (
+        'Settings → Library Folder…',
+        'Shows where templates are read from, opens that folder, or picks '
+            'another, such as one a team shares.',
+      ),
+      (
         'Drag the Templates heading to an edge of the window',
         'Docks the panel there. Settings → Templates Panel does the same.',
       ),

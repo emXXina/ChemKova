@@ -687,6 +687,33 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _onTemplateDragMove(DragTargetDetails<Document> details) {
+    final box = context.findRenderObject()! as RenderBox;
+    if (_editedAtomId != null) _applyLabel();
+    if (_textAnchor != null) _applyText();
+    if (_editedBondId != null) _stopEditing();
+    widget.ringDragOverCanvas.value = true;
+    _readModifiers();
+    _editor.dragTemplate(
+      details.data,
+      _toPage(box.globalToLocal(details.offset)),
+    );
+    widget.onChanged();
+  }
+
+  void _onTemplateDragLeave(Document? template) {
+    widget.ringDragOverCanvas.value = false;
+    if (template != null) _editor.dragTemplate(template, null);
+    widget.onChanged();
+  }
+
+  void _onTemplateDrop(DragTargetDetails<Document> details) {
+    _onTemplateDragMove(details);
+    widget.ringDragOverCanvas.value = false;
+    _editor.dropTemplate();
+    widget.onChanged();
+  }
+
   void _startEditingArrow(int arrowId) {
     if (!mounted) return;
     _editor
@@ -1173,65 +1200,70 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   ) {
     return Stack(
       children: [
-        DragTarget<RingTemplate>(
-          onMove: _onRingDragMove,
-          onLeave: _onRingDragLeave,
-          onAcceptWithDetails: _onRingDrop,
-          builder: (context, candidates, rejected) => MouseRegion(
-            onExit: _onExit,
-            cursor: switch (_editor.hoveredSelectionPart) {
-              _ when _panPointer != null => SystemMouseCursors.move,
-              // Texts and charges are moved by dragging them.
-              // Their ends are stretched, and Windows has no grab cursor.
-              SelectionPart.none when _editor.isOverArrowEnd =>
-                SystemMouseCursors.precise,
-              SelectionPart.none when _editor.isOverMovable =>
-                SystemMouseCursors.move,
-              SelectionPart.body => SystemMouseCursors.move,
-              // Windows has no grab cursor, but a hand for clicking.
-              SelectionPart.rotationHandle => SystemMouseCursors.click,
-              SelectionPart.none => MouseCursor.defer,
-            },
-            child: Listener(
-              behavior: HitTestBehavior.opaque,
-              onPointerHover: _onHover,
-              onPointerDown: _onDown,
-              onPointerMove: _onMove,
-              onPointerUp: _onUp,
-              onPointerCancel: _onCancel,
-              onPointerSignal: _onSignal,
-              onPointerPanZoomStart: _onPanZoomStart,
-              onPointerPanZoomUpdate: _onPanZoomUpdate,
-              child: ColoredBox(
-                color: Colors.white,
-                child: CustomPaint(
-                  painter: DrawingPainter(
-                    editedAtomId != null
-                        ? _editor.editingLabelOf(
-                            editedAtomId,
-                            _labelController.text,
-                          )
-                        : _textAnchor != null
-                        ? _editor.editingTextOf(
-                            _editedTextId,
-                            _textAnchor!,
-                            _textController.shown.toRuns(),
-                          )
-                        : _editedArrowId != null
-                        ? _editor.highlighting(arrowId: _editedArrowId)
-                        : _editedBracketId != null
-                        ? _editor.highlighting(bracketId: _editedBracketId)
-                        : _fixedTextId != null
-                        ? _editor.highlighting(textId: _fixedTextId)
-                        : editedBondId != null
-                        ? _editor.highlighting(bondId: editedBondId)
-                        : editedRing != null
-                        ? _editor.highlighting(ring: editedRing)
-                        : _editor.drawing,
-                    _pixelsPerPoint,
-                    origin: _editor.view.origin,
+        DragTarget<Document>(
+          onMove: _onTemplateDragMove,
+          onLeave: _onTemplateDragLeave,
+          onAcceptWithDetails: _onTemplateDrop,
+          builder: (context, candidates, rejected) => DragTarget<RingTemplate>(
+            onMove: _onRingDragMove,
+            onLeave: _onRingDragLeave,
+            onAcceptWithDetails: _onRingDrop,
+            builder: (context, candidates, rejected) => MouseRegion(
+              onExit: _onExit,
+              cursor: switch (_editor.hoveredSelectionPart) {
+                _ when _panPointer != null => SystemMouseCursors.move,
+                // Texts and charges are moved by dragging them.
+                // Their ends are stretched, and Windows has no grab cursor.
+                SelectionPart.none when _editor.isOverArrowEnd =>
+                  SystemMouseCursors.precise,
+                SelectionPart.none when _editor.isOverMovable =>
+                  SystemMouseCursors.move,
+                SelectionPart.body => SystemMouseCursors.move,
+                // Windows has no grab cursor, but a hand for clicking.
+                SelectionPart.rotationHandle => SystemMouseCursors.click,
+                SelectionPart.none => MouseCursor.defer,
+              },
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerHover: _onHover,
+                onPointerDown: _onDown,
+                onPointerMove: _onMove,
+                onPointerUp: _onUp,
+                onPointerCancel: _onCancel,
+                onPointerSignal: _onSignal,
+                onPointerPanZoomStart: _onPanZoomStart,
+                onPointerPanZoomUpdate: _onPanZoomUpdate,
+                child: ColoredBox(
+                  color: Colors.white,
+                  child: CustomPaint(
+                    painter: DrawingPainter(
+                      editedAtomId != null
+                          ? _editor.editingLabelOf(
+                              editedAtomId,
+                              _labelController.text,
+                            )
+                          : _textAnchor != null
+                          ? _editor.editingTextOf(
+                              _editedTextId,
+                              _textAnchor!,
+                              _textController.shown.toRuns(),
+                            )
+                          : _editedArrowId != null
+                          ? _editor.highlighting(arrowId: _editedArrowId)
+                          : _editedBracketId != null
+                          ? _editor.highlighting(bracketId: _editedBracketId)
+                          : _fixedTextId != null
+                          ? _editor.highlighting(textId: _fixedTextId)
+                          : editedBondId != null
+                          ? _editor.highlighting(bondId: editedBondId)
+                          : editedRing != null
+                          ? _editor.highlighting(ring: editedRing)
+                          : _editor.drawing,
+                      _pixelsPerPoint,
+                      origin: _editor.view.origin,
+                    ),
+                    child: const SizedBox.expand(),
                   ),
-                  child: const SizedBox.expand(),
                 ),
               ),
             ),

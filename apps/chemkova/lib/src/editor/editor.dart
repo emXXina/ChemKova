@@ -83,6 +83,15 @@ final class Editor {
   /// The ring being dragged onto the drawing, shown where it would go.
   ({RingTemplate template, Point2 pagePosition})? _ringDrag;
 
+  /// The drawing before a custom template was dragged onto it. While it's
+  /// dragged over the canvas, the template is in the drawing, selected and
+  /// moved as a dragged selection, so it snaps and merges as one does.
+  Document? _beforeTemplate;
+
+  /// Whether Esc dropped the template being dragged, so it stays out until
+  /// the drag ends.
+  var _templateDragCancelled = false;
+
   /// The selected atoms. A bond counts as selected when both its atoms are.
   var _selection = <int>{};
   var _selectedTexts = <int>{};
@@ -214,6 +223,8 @@ final class Editor {
     stopRubbing();
     _gesture = null;
     _ringDrag = null;
+    _beforeTemplate = null;
+    _templateDragCancelled = false;
     _clearHover();
   }
 
@@ -2586,6 +2597,11 @@ final class Editor {
   }
 
   void cancel() {
+    if (_beforeTemplate != null) {
+      _endTemplateDrag();
+      _templateDragCancelled = true;
+      return;
+    }
     if (_gesture?.selectedWhileDragged ?? false) _select(_nothing);
     _gesture = null;
   }
@@ -2791,6 +2807,74 @@ final class Editor {
     if (drag == null) return false;
     _ringDrag = null;
     _placeRing(drag.template, _ringTargetAt(drag.pagePosition, drag.template));
+    return true;
+  }
+
+  /// Places [template], such as a custom one clicked in the panel, as
+  /// [paste] places a copy at [pagePosition], such as the middle of the page
+  /// in view, so it covers nothing, selected lightly, as a placed ring is.
+  /// Returns whether anything was added.
+  bool addTemplateAt(Document template, Point2 pagePosition) {
+    if (!paste(template, at: pagePosition)) return false;
+    _lightSelection = true;
+    _placedRing = null;
+    return true;
+  }
+
+  /// Moves [template] to [pagePosition], centred on it at first, and on as
+  /// a dragged selection moves, snapping as one does, or takes it out for
+  /// null, such as when the drag leaves the canvas.
+  void dragTemplate(Document template, Point2? pagePosition) {
+    if (pagePosition == null) {
+      _endTemplateDrag();
+      _templateDragCancelled = false;
+      return;
+    }
+    if (_templateDragCancelled || template.isEmpty) return;
+    if (_beforeTemplate == null) {
+      if (_gesture != null) return;
+      final bounds = _boundsOf(template, _allOf(template))!;
+      final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
+      final before = _document;
+      final (:document, :parts) = _withPart(
+        before,
+        template,
+        _modelShift(pagePosition - middle),
+      );
+      _document = document;
+      _beforeTemplate = before;
+      _placedRing = null;
+      _startMoving(parts, pagePosition, keepsSelection: true);
+      _gesture!.current = pageToModel(pagePosition);
+    }
+    move(pagePosition);
+  }
+
+  /// Takes the template being dragged out of the drawing again.
+  void _endTemplateDrag() {
+    final before = _beforeTemplate;
+    if (before == null) return;
+    _beforeTemplate = null;
+    _document = before;
+    _gesture = null;
+    _select(_nothing);
+  }
+
+  /// Drops the template being dragged as a dragged selection is dropped,
+  /// merging atoms that land on atoms, adding it in one undo step, and
+  /// keeps it selected lightly. Returns whether there was one.
+  bool dropTemplate() {
+    _templateDragCancelled = false;
+    final before = _beforeTemplate;
+    final position = _gesture?.lastPosition;
+    if (before == null || position == null) return false;
+    _beforeTemplate = null;
+    final added = _document;
+    release(position);
+    if (_undoStack.isNotEmpty && identical(_undoStack.last, added)) {
+      _undoStack[_undoStack.length - 1] = before;
+    }
+    _clearHoverIds();
     return true;
   }
 
@@ -3488,9 +3572,27 @@ final class Editor {
           ), area);
     }
     final shift = _freeSpot(preferred, halfSize) - middle;
-    final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
     final before = _document;
-    var molecule = _molecule;
+    final added = _withPart(_document, part, _modelShift(shift));
+    _document = added.document;
+    _select(added.parts);
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// [shift] on the page as a shift in model coordinates.
+  Point2 _modelShift(Point2 shift) =>
+      pageToModel(shift) - pageToModel(const Point2(0, 0));
+
+  /// [document] with [part] added, shifted by [delta] in model coordinates,
+  /// with new ids, and what it became.
+  ({Document document, _Parts parts}) _withPart(
+    Document document,
+    Document part,
+    Point2 delta,
+  ) {
+    var molecule = document.molecule;
     final ids = <int, int>{};
     for (final MapEntry(key: id, value: atom) in part.molecule.atoms.entries) {
       final int newId;
@@ -3519,7 +3621,7 @@ final class Editor {
       final id? => ItemRef.atom(id),
       null => null,
     };
-    var document = _document.withMolecule(molecule);
+    document = document.withMolecule(molecule);
     final arrowIds = <int, int>{};
     for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
       final int newId;
@@ -3602,23 +3704,22 @@ final class Editor {
         ),
       );
     }
-    _document = document.withGroups([
-      ...document.groups,
-      for (final group in part.groups)
-        ItemGroup(
-          atoms: mapped(group.atoms, ids),
-          texts: mapped(group.texts, textIds),
-          arrows: mapped(group.arrows, arrowIds),
-        ),
-    ]);
-    _select((
-      atoms: ids.values.toSet(),
-      texts: textIds.values.toSet(),
-      arrows: arrowIds.values.toSet(),
-    ));
-    _clearHoverIds();
-    _recordChangeFrom(before);
-    return true;
+    return (
+      document: document.withGroups([
+        ...document.groups,
+        for (final group in part.groups)
+          ItemGroup(
+            atoms: mapped(group.atoms, ids),
+            texts: mapped(group.texts, textIds),
+            arrows: mapped(group.arrows, arrowIds),
+          ),
+      ]),
+      parts: (
+        atoms: ids.values.toSet(),
+        texts: textIds.values.toSet(),
+        arrows: arrowIds.values.toSet(),
+      ),
+    );
   }
 
   /// Selects everything. Returns whether there's anything.

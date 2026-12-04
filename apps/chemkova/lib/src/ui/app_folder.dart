@@ -29,3 +29,17 @@ Directory? appFolderForCurrentUser() {
   }
   return folder == null ? null : Directory(folder);
 }
+
+/// Where the library of templates goes unless the user chose another folder:
+/// beside the settings on Windows and macOS, and on Linux in the data folder
+/// rather than the state folder the session uses, as templates are the
+/// user's own work. Null where [appFolderForCurrentUser] is.
+Directory? defaultLibraryFolder() {
+  if (!Platform.isLinux) return appFolderForCurrentUser();
+  final environment = Platform.environment;
+  return switch ((environment['XDG_DATA_HOME'], environment['HOME'])) {
+    (final data?, _) when data.isNotEmpty => Directory('$data/chemkova'),
+    (_, final home?) => Directory('$home/.local/share/chemkova'),
+    _ => null,
+  };
+}

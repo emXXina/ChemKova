@@ -35,6 +35,7 @@ import 'label_font.dart';
 import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
+import 'template_library.dart';
 import 'template_panel.dart';
 import 'copyable_area.dart';
 import 'theme.dart';
@@ -50,6 +51,7 @@ class EditorScreen extends StatefulWidget {
     this.settingsError,
     this.settingsStore,
     this.labelFontWarning,
+    this.defaultLibraryFolder,
   });
 
   /// The session to reopen, as ChemKova was when it was last closed.
@@ -74,6 +76,10 @@ class EditorScreen extends StatefulWidget {
   /// Why labels may look different on other computers, or nothing when they
   /// have Arial's widths, or in tests, whose font doesn't.
   final LabelFontWarning? labelFontWarning;
+
+  /// The library of templates unless the settings name another folder, or
+  /// nothing on systems without an app folder, and in tests.
+  final Directory? defaultLibraryFolder;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -103,6 +109,8 @@ class _EditorScreenState extends State<EditorScreen> {
   final _editor = Editor();
   final _canvasKey = GlobalKey<DrawingCanvasState>();
   final _ringDragOverCanvas = ValueNotifier(false);
+  final _templateLibrary = TemplateLibrary(DrawingPainter.spanWidth);
+  var _customSections = <TemplateSection>[];
 
   /// While the Templates panel is dragged by its heading, the edge it would
   /// dock to, or null over the middle of the window.
@@ -176,7 +184,11 @@ class _EditorScreenState extends State<EditorScreen> {
     HardwareKeyboard.instance.addHandler(_onKey);
     if (widget.session case final session?) _restore(session);
     _savedSessionKey = _sessionKey;
-    _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: _onExitRequested,
+      onResume: _onResume,
+    );
+    _scanTemplates();
     for (final error in [?widget.restoreError, ?widget.settingsError]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
     }
@@ -413,13 +425,193 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   /// Settings that change the drawing go to the editor, which draws it.
-  void _useSettings(Settings settings) => setState(() {
-    _settings = settings;
-    _editor
-      ..circledCharges = settings.circledCharges
-      ..dashedDelocalisation = settings.dashedDelocalisation;
-    bondEndLabels = settings.bondEnds;
-  });
+  void _useSettings(Settings settings) {
+    final otherLibrary = settings.libraryFolder != _settings.libraryFolder;
+    setState(() {
+      _settings = settings;
+      _editor
+        ..circledCharges = settings.circledCharges
+        ..dashedDelocalisation = settings.dashedDelocalisation;
+      bondEndLabels = settings.bondEnds;
+    });
+    if (otherLibrary) _scanTemplates();
+  }
+
+  /// Another window, or a file manager, may have changed the settings or
+  /// the templates while this window wasn't the active one.
+  Future<void> _onResume() async {
+    await _reloadSettings();
+    await _scanTemplates();
+  }
+
+  Directory? get _libraryFolder => switch (_settings.libraryFolder) {
+    final folder? => Directory(folder),
+    null => widget.defaultLibraryFolder,
+  };
+
+  Directory? get _templatesFolder => switch (_libraryFolder) {
+    final library? => TemplateLibrary.templatesFolder(library),
+    null => null,
+  };
+
+  /// A folder that can't be read, such as a network drive that's offline,
+  /// shows no custom templates rather than an error each time the window
+  /// gets the focus; Library Folder… in the Settings menu says why.
+  Future<void> _scanTemplates() async {
+    final library = _libraryFolder;
+    List<TemplateSection> sections;
+    try {
+      sections = library == null
+          ? const []
+          : await _templateLibrary.scan(library);
+    } on FileSystemException {
+      sections = const [];
+    }
+    if (mounted) setState(() => _customSections = sections);
+  }
+
+  void _addCustomTemplate(CustomTemplate template) {
+    final document = template.document;
+    if (document == null) {
+      _showMessage('Couldn\'t place ${template.name}: ${template.error}');
+      return;
+    }
+    final page = _editor.visiblePage;
+    if (page == null) return;
+    setState(
+      () => _editor.addTemplateAt(
+        document,
+        (page.topLeft + page.bottomRight) * 0.5,
+      ),
+    );
+    _showSelection();
+  }
+
+  Future<void> _openTemplatesFolder() async {
+    final folder = _templatesFolder;
+    if (folder == null) {
+      _showMessage('ChemKova keeps no library on this system yet.');
+      return;
+    }
+    var opened = false;
+    try {
+      await folder.create(recursive: true);
+      opened = await launchUrl(
+        Uri.directory(folder.path, windows: Platform.isWindows),
+      );
+    } on FileSystemException {
+      opened = false;
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened) _showMessage('Couldn\'t open ${folder.path}.');
+  }
+
+  /// Shows where templates are read from, with a way to open the folder or
+  /// choose another, such as a network drive a team shares. Choosing another
+  /// keeps it open, showing the new folder, and so does cancelling the
+  /// choice.
+  Future<void> _showLibraryFolderDialog() async {
+    await _reloadSettings();
+    var readable = await _libraryReadable();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> useFolder(String? folder) async {
+            await _changeSettings(_settings.withLibraryFolder(folder));
+            final now = await _libraryReadable();
+            if (context.mounted) setDialogState(() => readable = now);
+          }
+
+          Future<void> change() async {
+            final folder = await getDirectoryPath(
+              initialDirectory: _libraryFolder?.path,
+              confirmButtonText: 'Use as Library',
+            );
+            if (folder == null) return;
+            await useFolder(
+              folder == widget.defaultLibraryFolder?.path ? null : folder,
+            );
+          }
+
+          final templates = _templatesFolder;
+          return AlertDialog(
+            title: const CopyableArea(child: Text('Library Folder')),
+            content: CopyableArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    templates == null
+                        ? 'ChemKova keeps no library on this system yet.'
+                        : 'Templates are .chemkova files and molfiles in this '
+                              'folder. Each subfolder is a section of its own '
+                              'in the Templates panel.',
+                  ),
+                  if (templates != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      templates.path,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                  if (!readable) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'ChemKova can\'t read this folder, so the panel shows no '
+                      'custom templates.',
+                      style: TextStyle(color: warningText),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              if (_settings.libraryFolder != null)
+                TextButton(
+                  onPressed: () => useFolder(null),
+                  child: const Text('Use Default'),
+                ),
+              if (widget.defaultLibraryFolder != null)
+                TextButton(onPressed: change, child: const Text('Change…')),
+              if (templates != null)
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    _openTemplatesFolder();
+                  },
+                  child: const Text('Open Folder'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// A folder that doesn't exist yet counts as readable, as it's made when
+  /// opened.
+  Future<bool> _libraryReadable() async {
+    final templates = _templatesFolder;
+    if (templates == null || !await templates.exists()) return true;
+    return _canList(templates);
+  }
+
+  static Future<bool> _canList(Directory folder) async {
+    try {
+      await folder.list().isEmpty;
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
 
   Future<void> _setAskAboutUnsavedChangesWhenClosing(bool ask) =>
       _changeSettings(
@@ -1224,6 +1416,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 bondEnds: _settings.bondEnds,
                 onBondEndsChanged: _setBondEnds,
                 onSettingsMenuOpened: _reloadSettings,
+                onLibraryFolder: _showLibraryFolderDialog,
                 onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
@@ -1257,6 +1450,9 @@ class _EditorScreenState extends State<EditorScreen> {
       closedSections: _settings.closedTemplateSections,
       onSectionToggled: _toggleTemplateSection,
       onPressed: _addRing,
+      customSections: _customSections,
+      onCustomPressed: _addCustomTemplate,
+      onOpenTemplatesFolder: _openTemplatesFolder,
       overCanvas: _ringDragOverCanvas,
       onMoveStarted: () => setState(() => _movingTemplates = true),
       onMoveEnded: () => setState(() {
@@ -1879,6 +2075,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.templatesSide,
     required this.onTemplatesSideChanged,
     required this.onSettingsMenuOpened,
+    required this.onLibraryFolder,
     required this.onHelp,
     required this.onOpenChanged,
   });
@@ -1907,6 +2104,7 @@ class _AppMenuBar extends StatelessWidget {
 
   /// Lets the menu show a setting changed in another window.
   final VoidCallback onSettingsMenuOpened;
+  final VoidCallback onLibraryFolder;
   final VoidCallback onHelp;
   final ValueChanged<bool> onOpenChanged;
 
@@ -2026,6 +2224,11 @@ class _AppMenuBar extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Files'),
+                  MenuItemButton(
+                    leadingIcon: const SizedBox(width: Checkbox.width),
+                    onPressed: onLibraryFolder,
+                    child: const Text('Library Folder…'),
+                  ),
                   CheckboxMenuButton(
                     value: askAboutUnsavedChangesWhenClosing,
                     onChanged: (ask) =>
