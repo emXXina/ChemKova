@@ -20,6 +20,8 @@ void main() {
       Settings(closedTemplateSections: {'rings'}),
       Settings(closedFontWarning: '72.2,72.2'),
       Settings(libraryFolder: r'\\server\chemistry\ChemKova'),
+      Settings(templatesWidth: 180.5),
+      Settings(templatesHeight: 140),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }
@@ -38,6 +40,27 @@ void main() {
     );
   });
 
+  test('the panel can fit what it shows again, keeping its other size', () {
+    const sized = Settings(templatesWidth: 200, templatesHeight: 150);
+
+    expect(sized.copyWith(circledCharges: true).templatesWidth, 200);
+    expect(
+      sized.withTemplatesSize(null, 150),
+      const Settings(templatesHeight: 150),
+    );
+  });
+
+  test('a panel size that makes no sense fits the panel instead', () {
+    for (final size in [0, -20, 'wide']) {
+      final text = jsonEncode({
+        'format': 'chemkova-settings',
+        'version': settingsFormatVersion,
+        'templatesWidth': size,
+      });
+      expect(Settings.decode(text).templatesWidth, isNull);
+    }
+  });
+
   test('the defaults close without asking and export transparently', () {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
     expect(const Settings().whiteExportBackground, isFalse);
@@ -48,6 +71,8 @@ void main() {
     expect(const Settings().closedTemplateSections, isEmpty);
     expect(const Settings().closedFontWarning, isNull);
     expect(const Settings().libraryFolder, isNull);
+    expect(const Settings().templatesWidth, isNull);
+    expect(const Settings().templatesHeight, isNull);
   });
 
   test('a missing or damaged setting keeps its default', () {

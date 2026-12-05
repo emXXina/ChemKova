@@ -26,6 +26,7 @@ class TemplatePanel extends StatelessWidget {
   const TemplatePanel({
     super.key,
     required this.side,
+    this.extent,
     required this.closedSections,
     required this.onSectionToggled,
     required this.onPressed,
@@ -52,6 +53,17 @@ class TemplatePanel extends StatelessWidget {
 
   final PanelSide side;
 
+  /// The panel's width when it stands upright, or its height when it lies
+  /// along the top or bottom, as dragged by its edge, or null when it fits
+  /// what it shows.
+  final double? extent;
+
+  /// The narrowest and lowest the panel can be dragged: room for the rings
+  /// side by side and the heading when it stands upright, and for a title
+  /// and two rows of rings when it lies along the top or bottom.
+  static const minWidth = 100.0;
+  static const minHeight = _titleHeight + 2 * _buttonSize;
+
   /// The ids of the sections shown closed, such as [ringsSection].
   final Set<String> closedSections;
   final ValueChanged<String> onSectionToggled;
@@ -69,6 +81,25 @@ class TemplatePanel extends StatelessWidget {
   final VoidCallback onMoveEnded;
 
   bool get _vertical => side == PanelSide.left || side == PanelSide.right;
+
+  /// Whether the panel stands upright with a width of its own, which long
+  /// section titles are cut short to fit.
+  bool get _narrowed => extent != null && _vertical;
+
+  /// Two rings wide, as drawings are mostly wider than rings.
+  static const _customButtonSize = Size(2 * _buttonSize, _buttonSize);
+
+  /// How many custom templates go side by side in an upright panel, or
+  /// above each other in one along the top or bottom: as many as its width
+  /// or height has room for, or one or two while it fits what it shows.
+  int get _customPerLine {
+    final extent = this.extent;
+    if (extent == null) return _vertical ? 1 : 2;
+    final room = _vertical
+        ? (extent - 8) / _customButtonSize.width
+        : (extent - _titleHeight) / _customButtonSize.height;
+    return math.max(1, room.floor());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -134,10 +165,20 @@ class TemplatePanel extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 2),
-            Text(
-              title,
-              style: const TextStyle(fontSize: 12, color: _subheadingColor),
-            ),
+            if (_narrowed)
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: _subheadingColor),
+                ),
+              )
+            else
+              Text(
+                title,
+                style: const TextStyle(fontSize: 12, color: _subheadingColor),
+              ),
           ],
         ),
       ),
@@ -221,34 +262,47 @@ class TemplatePanel extends StatelessWidget {
     );
   }
 
-  /// One per row when the panel stands upright, as drawings are mostly
-  /// wider than rings, and two above each other when it lies along the top
-  /// or bottom.
+  /// In rows of [_customPerLine] when the panel stands upright, and in
+  /// columns of as many when it lies along the top or bottom, so a larger
+  /// panel shows more of them at once.
   Widget _customTemplates(TemplateSection section) {
     final buttons = [
       for (final template in section.templates) _customButton(template),
     ];
+    final perLine = _customPerLine;
+    final lines = [
+      for (var i = 0; i < buttons.length; i += perLine)
+        buttons.sublist(i, math.min(i + perLine, buttons.length)),
+    ];
     if (_vertical) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: buttons,
+        children: [
+          for (final line in lines)
+            Row(mainAxisSize: MainAxisSize.min, children: line),
+        ],
       );
     }
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (var i = 0; i < buttons.length; i += 2)
-          Column(children: buttons.sublist(i, math.min(i + 2, buttons.length))),
+        for (final line in lines)
+          Column(mainAxisSize: MainAxisSize.min, children: line),
       ],
     );
   }
 
-  /// Lined up with the section's title, as wide as the rings.
+  /// Lined up with the section's title, as wide as the rings, or as the
+  /// panel once it's given a width.
   Widget _noCustomTemplates() => Padding(
     padding: const EdgeInsets.fromLTRB(22, 0, 4, 8),
     child: SizedBox(
-      width: 2 * _buttonSize + 8,
+      width: _narrowed
+          ? null
+          : _vertical
+          ? 2 * _buttonSize + 8
+          : 4 * _buttonSize,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -295,9 +349,8 @@ class TemplatePanel extends StatelessWidget {
         child: InkWell(
           onTap: () => onCustomPressed(template),
           borderRadius: BorderRadius.circular(4),
-          child: SizedBox(
-            width: 2 * _buttonSize,
-            height: _buttonSize,
+          child: SizedBox.fromSize(
+            size: _customButtonSize,
             child: Padding(
               padding: const EdgeInsets.all(4),
               child: document == null

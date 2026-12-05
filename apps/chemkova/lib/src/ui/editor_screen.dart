@@ -118,6 +118,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   PanelSide? _templatesDropSide;
 
+  final _templatesKey = GlobalKey();
+
+  /// While the Templates panel's edge is dragged, its width or height,
+  /// saved once it's let go, and where the pointer has taken it, which may
+  /// be beyond the panel's limits.
+  double? _resizedTemplates;
+  double _resizeReach = 0;
+
   /// The `.chemkova` file the drawing is saved in, or null until it has one.
   /// Opening another format leaves it null, so Save never overwrites a file
   /// in a format that loses information.
@@ -1443,10 +1451,111 @@ class _EditorScreenState extends State<EditorScreen> {
 
   static const _minimumHeightForWarnings = 200.0;
 
+  bool get _templatesUpright =>
+      _settings.templatesSide == PanelSide.left ||
+      _settings.templatesSide == PanelSide.right;
+
+  /// Up to half the window, so the canvas keeps room.
+  double get _templatesMaxExtent {
+    final window = MediaQuery.sizeOf(context);
+    return _templatesUpright
+        ? math.max(TemplatePanel.minWidth, window.width / 2)
+        : math.max(TemplatePanel.minHeight, window.height / 2);
+  }
+
+  double get _templatesMinExtent => _templatesUpright
+      ? TemplatePanel.minWidth
+      : TemplatePanel.minHeight;
+
+  /// The width or height the Templates panel is shown at, or null while it
+  /// fits what it shows. A size saved in a larger window shrinks to fit.
+  double? get _templatesExtent {
+    final extent =
+        _resizedTemplates ??
+        (_templatesUpright
+            ? _settings.templatesWidth
+            : _settings.templatesHeight);
+    return extent?.clamp(_templatesMinExtent, _templatesMaxExtent);
+  }
+
+  void _startResizingTemplates() {
+    final size = _templatesKey.currentContext?.size;
+    if (size == null) return;
+    _resizeReach =
+        _templatesExtent ?? (_templatesUpright ? size.width : size.height);
+    setState(() => _resizedTemplates = _resizeReach);
+  }
+
+  /// [delta] is how far the pointer moved along the panel's width or
+  /// height, towards the canvas growing it.
+  void _resizeTemplates(double delta) {
+    if (_resizedTemplates == null) return;
+    final grows = switch (_settings.templatesSide) {
+      PanelSide.left || PanelSide.top => delta,
+      PanelSide.right || PanelSide.bottom => -delta,
+    };
+    _resizeReach += grows;
+    setState(
+      () => _resizedTemplates = _resizeReach.clamp(
+        _templatesMinExtent,
+        _templatesMaxExtent,
+      ),
+    );
+  }
+
+  Future<void> _stopResizingTemplates() async {
+    final extent = _resizedTemplates;
+    if (extent == null) return;
+    setState(() => _resizedTemplates = null);
+    await _setTemplatesExtent(extent);
+  }
+
+  /// Null fits the panel to what it shows again.
+  Future<void> _setTemplatesExtent(double? extent) => _changeSettings(
+    _templatesUpright
+        ? _settings.withTemplatesSize(extent, _settings.templatesHeight)
+        : _settings.withTemplatesSize(_settings.templatesWidth, extent),
+  );
+
+  /// Dragging [child] changes the panel's width or height, and a
+  /// double-click fits it to what it shows again.
+  Widget _templatesResizer(Widget child) {
+    final upright = _templatesUpright;
+    return MouseRegion(
+      cursor: upright
+          ? SystemMouseCursors.resizeLeftRight
+          : SystemMouseCursors.resizeUpDown,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: upright
+            ? (_) => _startResizingTemplates()
+            : null,
+        onHorizontalDragUpdate: upright
+            ? (details) => _resizeTemplates(details.delta.dx)
+            : null,
+        onHorizontalDragEnd: upright ? (_) => _stopResizingTemplates() : null,
+        onVerticalDragStart: upright ? null : (_) => _startResizingTemplates(),
+        onVerticalDragUpdate: upright
+            ? null
+            : (details) => _resizeTemplates(details.delta.dy),
+        onVerticalDragEnd: upright ? null : (_) => _stopResizingTemplates(),
+        onDoubleTap: () => _setTemplatesExtent(null),
+        child: child,
+      ),
+    );
+  }
+
+  /// How far the panel's edge can be grabbed inside it, beside the line
+  /// between it and the canvas.
+  static const _templatesEdgeReach = 5.0;
+
   Widget _canvasWithTemplates() {
     final side = _settings.templatesSide;
+    final upright = _templatesUpright;
+    final extent = _templatesExtent;
     final panel = TemplatePanel(
       side: side,
+      extent: extent,
       closedSections: _settings.closedTemplateSections,
       onSectionToggled: _toggleTemplateSection,
       onPressed: _addRing,
@@ -1473,22 +1582,68 @@ class _EditorScreenState extends State<EditorScreen> {
         canPaste: () async => await readCopiedPart() != null,
       ),
     );
+    final edge = _templatesResizer(
+      upright ? const VerticalDivider(width: 1) : const Divider(height: 1),
+    );
+    final grip = _templatesResizer(const SizedBox.expand());
+    const reach = _templatesEdgeReach;
+    final sizedPanel = SizedBox(
+      key: _templatesKey,
+      width: upright ? extent : null,
+      height: upright ? null : extent,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          panel,
+          switch (side) {
+            PanelSide.left => Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: reach,
+              child: grip,
+            ),
+            PanelSide.right => Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: reach,
+              child: grip,
+            ),
+            PanelSide.top => Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: reach,
+              child: grip,
+            ),
+            PanelSide.bottom => Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: reach,
+              child: grip,
+            ),
+          },
+        ],
+      ),
+    );
     final docked = switch (side) {
       PanelSide.left => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [panel, const VerticalDivider(width: 1), canvas],
+        children: [sizedPanel, edge, canvas],
       ),
       PanelSide.right => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [canvas, const VerticalDivider(width: 1), panel],
+        children: [canvas, edge, sizedPanel],
       ),
       PanelSide.top => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [panel, const Divider(height: 1), canvas],
+        children: [sizedPanel, edge, canvas],
       ),
       PanelSide.bottom => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [canvas, const Divider(height: 1), panel],
+        children: [canvas, edge, sizedPanel],
       ),
     };
     return Stack(

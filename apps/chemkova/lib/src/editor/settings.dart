@@ -27,6 +27,8 @@ final class Settings {
     this.closedTemplateSections = const {},
     this.closedFontWarning,
     this.libraryFolder,
+    this.templatesWidth,
+    this.templatesHeight,
   });
 
   /// ChemKova normally closes without asking, because it reopens with the
@@ -68,6 +70,13 @@ final class Settings {
   /// team shares, or null for the default one beside the settings.
   final String? libraryFolder;
 
+  /// The Templates panel's width when it stands upright, and its height
+  /// when it lies along the top or bottom, as dragged by its edge, or null
+  /// while it fits what it shows. Kept apart, so docking it elsewhere and
+  /// back keeps both.
+  final double? templatesWidth;
+  final double? templatesHeight;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
@@ -90,6 +99,24 @@ final class Settings {
         closedTemplateSections ?? this.closedTemplateSections,
     closedFontWarning: closedFontWarning ?? this.closedFontWarning,
     libraryFolder: libraryFolder,
+    templatesWidth: templatesWidth,
+    templatesHeight: templatesHeight,
+  );
+
+  /// With the Templates panel sized [width] and [height], null fitting what
+  /// it shows, which [copyWith] can't set.
+  Settings withTemplatesSize(double? width, double? height) => Settings(
+    askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
+    whiteExportBackground: whiteExportBackground,
+    circledCharges: circledCharges,
+    dashedDelocalisation: dashedDelocalisation,
+    bondEnds: bondEnds,
+    templatesSide: templatesSide,
+    closedTemplateSections: closedTemplateSections,
+    closedFontWarning: closedFontWarning,
+    libraryFolder: libraryFolder,
+    templatesWidth: width,
+    templatesHeight: height,
   );
 
   /// With [folder] as the library folder, or the default one for null,
@@ -104,6 +131,8 @@ final class Settings {
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
     libraryFolder: folder,
+    templatesWidth: templatesWidth,
+    templatesHeight: templatesHeight,
   );
 
   @override
@@ -119,7 +148,9 @@ final class Settings {
       other.closedTemplateSections.length == closedTemplateSections.length &&
       other.closedTemplateSections.containsAll(closedTemplateSections) &&
       other.closedFontWarning == closedFontWarning &&
-      other.libraryFolder == libraryFolder;
+      other.libraryFolder == libraryFolder &&
+      other.templatesWidth == templatesWidth &&
+      other.templatesHeight == templatesHeight;
 
   @override
   int get hashCode => Object.hash(
@@ -132,6 +163,8 @@ final class Settings {
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
     libraryFolder,
+    templatesWidth,
+    templatesHeight,
   );
 
   String encode() => jsonEncode({
@@ -146,6 +179,8 @@ final class Settings {
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
     'libraryFolder': ?libraryFolder,
+    'templatesWidth': ?templatesWidth,
+    'templatesHeight': ?templatesHeight,
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -210,6 +245,14 @@ final class Settings {
         final String folder when folder.isNotEmpty => folder,
         _ => defaults.libraryFolder,
       },
+      templatesWidth: _size(document['templatesWidth']),
+      templatesHeight: _size(document['templatesHeight']),
     );
   }
+
+  /// A panel size, or null for one that's missing or makes no sense.
+  static double? _size(Object? value) => switch (value) {
+    final num size when size.isFinite && size > 0 => size.toDouble(),
+    _ => null,
+  };
 }

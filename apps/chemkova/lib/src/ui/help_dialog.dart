@@ -174,6 +174,12 @@ const List<HelpSection> helpSections = [
             'another, such as one a team shares.',
       ),
       (
+        'Drag the edge between the Templates panel and the canvas',
+        'Makes the panel wider, or taller along the top or bottom, so more '
+            'custom templates show at once. A double-click fits it to what it '
+            'shows again.',
+      ),
+      (
         'Drag the Templates heading to an edge of the window',
         'Docks the panel there. Settings → Templates Panel does the same.',
       ),
