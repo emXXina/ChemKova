@@ -120,6 +120,7 @@ Flutter is installed in WSL at `/opt/flutter`, on the `stable` channel, so `flut
 - Analyze: `flutter analyze`
 - Run tests: `flutter test`
 - Build: `flutter build linux --debug`
+- Release build: `tool/build-linux-release.sh` builds the committed HEAD in an Ubuntu 22.04 Docker container (`tool/linux-release/Dockerfile`, with this clone's Flutter version) and writes `dist/chemkova-<version>-linux-x64.tar.gz` at the repository root, logging to `build/linux-release.log`. Ubuntu 22.04 is the oldest supported distribution, so release builds must never be made in this 26.04 clone directly. The user runs it, as the sandbox can't reach Docker. It prints the newest glibc and libstdc++ symbol versions the bundle needs. At GLIBC_2.34 and GLIBCXX_3.4.29 or lower, RHEL 9 and its clones have new enough glibc and libstdc++, though their GLib 2.68 is untested.
 - Run: `GDK_BACKEND=x11 flutter run -d linux` (the user's `~/.bashrc` sets `GDK_BACKEND=x11`). WSLg draws in software on this PC (`llvmpipe`), and through Wayland even release builds are too slow to test with; X11 is much faster. Don't force Mesa's D3D12 driver (`GALLIUM_DRIVER=d3d12`): it hangs here.
 - Images copied in WSL don't paste into Windows programs, as WSLg doesn't pass PNG or SVG on to Windows. That's WSLg, not ChemKova: copying between ChemKova windows works.
 

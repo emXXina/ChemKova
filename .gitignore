@@ -60,3 +60,6 @@ __pycache__/
 
 # Git worktrees for parallel Claude Code sessions.
 /.claude/worktrees/
+
+# Release builds from apps/chemkova/tool/build-linux-release.sh.
+/dist/
