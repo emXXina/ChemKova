@@ -12,20 +12,19 @@ import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
+import 'reaction_plus.dart';
 
 abstract final class JoinedArrowLayout {
   /// From the atoms, labels and bonds of a structure, or a text's box, to
-  /// the end of an arrow joining it.
-  static const gap = AcsStyle.bondLength;
+  /// the end of an arrow joining it, in a reaction without a plus between
+  /// two items: as far as a plus beside one item stands from it. With one,
+  /// the reaction's pluses set it ([reactionGap]).
+  static const gap = ReactionPlusLayout.gap;
 
   /// How far beside an arrow's line parts of a structure count for [gap],
   /// so a slanted arrow isn't kept off by a corner of the structure's box
   /// that nothing is drawn in.
   static const corridor = AcsStyle.bondLength;
-
-  /// From a caption whose line the arrow crosses to the arrow's end, less
-  /// than [gap] as a text's box already has room around its letters.
-  static const captionGap = 0.5 * AcsStyle.bondLength;
 
   /// How far from a structure's box an arrow's end still joins it.
   static const reach = 2 * AcsStyle.bondLength;
@@ -58,32 +57,32 @@ Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
 /// The middle of [end]'s item and how far from there in direction [d], a
-/// unit vector, an arrow's end goes: [JoinedArrowLayout.gap] clear of a
-/// structure's atoms, labels and bonds or of a text's box, or
-/// [JoinedArrowLayout.captionGap] past every caption or number its line
-/// crosses if that's further, so an arrow down from a structure starts
-/// below its captions, while one beside it isn't kept off by captions
-/// underneath.
+/// unit vector, an arrow's end goes: [gap] clear of a structure's atoms,
+/// labels, charges and bonds or of a text's box, or past every caption or
+/// number its line crosses if that's further, so an arrow down from a
+/// structure starts below its captions, while one beside it isn't kept off
+/// by captions underneath.
 (Point2, double) _middleAndEnd(
   Molecule molecule,
   _End end,
   Point2 d,
   LabelMetrics metrics,
+  double gap,
 ) {
   final (:box, :middle, ref: _) = end.item;
   var distance =
-      _clearOf(molecule, end.atoms, middle, d, metrics) ??
-      (_farExit(box, middle, d) ?? 0) + JoinedArrowLayout.gap;
+      _clearOf(molecule, end.atoms, middle, d, metrics, gap) ??
+      (_farExit(box, middle, d) ?? 0) + gap;
   for (final caption in end.captions) {
     if (_farExit(caption, middle, d) case final far?) {
-      distance = math.max(distance, far + JoinedArrowLayout.captionGap);
+      distance = math.max(distance, far + gap);
     }
   }
   return (middle, distance);
 }
 
 /// How far a line from [from] in direction [d], a unit vector, runs until
-/// it's [JoinedArrowLayout.gap] past the furthest part of [atoms]' boxes,
+/// it's [gap] past the furthest part of [atoms]' boxes,
 /// with labels, and their bonds within [JoinedArrowLayout.corridor] of it,
 /// or null when nothing ahead is that near. Measured from the drawing
 /// rather than its box, as a slanted line leaves a large structure's box
@@ -94,6 +93,7 @@ double? _clearOf(
   Point2 from,
   Point2 d,
   LabelMetrics metrics,
+  double gap,
 ) {
   var last = double.negativeInfinity;
   void take(List<Point2> shape) {
@@ -118,7 +118,7 @@ double? _clearOf(
       ]);
     }
   }
-  return last > 0 ? last + JoinedArrowLayout.gap : null;
+  return last > 0 ? last + gap : null;
 }
 
 /// How far along a line from [from] in direction [d], a unit vector, the
@@ -166,22 +166,84 @@ double? _farExit(Box box, Point2 from, Point2 d) {
   return far >= near ? far : null;
 }
 
+/// The gap of the reaction each item belongs to in [document], by the
+/// item's [JoinedItem.ref]: everything joined by reaction pluses and
+/// arrows is one reaction, and its gap is the smallest [plusGap] of its
+/// pluses between two items, so arrows match the tightest plus, or
+/// [JoinedArrowLayout.gap] in a reaction without one.
+double Function(ItemRef) reactionGap(
+  Document document,
+  LabelMetrics metrics,
+) {
+  final molecule = document.molecule;
+  ItemRef? key(ItemRef? ref) {
+    if (ref == null) return null;
+    if (ref.atomId case final atomId?) {
+      return molecule.atoms.containsKey(atomId)
+          ? ItemRef.atom(structureOf(molecule, atomId).reduce(math.min))
+          : null;
+    }
+    return document.texts.containsKey(ref.textId) ? ref : null;
+  }
+
+  final parent = <ItemRef, ItemRef>{};
+  ItemRef find(ItemRef ref) {
+    final up = parent[ref] ?? ref;
+    if (up == ref) return ref;
+    return parent[ref] = find(up);
+  }
+
+  void join(ItemRef? a, ItemRef? b) {
+    final (ka, kb) = (key(a), key(b));
+    if (ka == null || kb == null) return;
+    final (ra, rb) = (find(ka), find(kb));
+    if (ra != rb) parent[ra] = rb;
+  }
+
+  for (final arrow in document.arrows.values) {
+    join(arrow.from, arrow.to);
+  }
+  final pluses = <(ItemRef, double)>[];
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (!isReactionPlus(text)) continue;
+    join(text.plusAfter, text.plusBefore);
+    if (plusGap(document, id, text, metrics) case final gap?) {
+      pluses.add((key(text.plusAfter)!, gap));
+    }
+  }
+  final gaps = <ItemRef, double>{};
+  for (final (ref, gap) in pluses) {
+    gaps.update(
+      find(ref),
+      (least) => math.min(least, gap),
+      ifAbsent: () => gap,
+    );
+  }
+  return (ref) => switch (key(ref)) {
+    final known? => gaps[find(known)] ?? JoinedArrowLayout.gap,
+    null => JoinedArrowLayout.gap,
+  };
+}
+
 /// [document] with every arrow that joins structures or texts between
 /// them: on the line through their middles ([JoinedItem]), a structure's
-/// by its box with labels but without captions, so it sits at their middle
-/// height when they stand side by side, with its ends
-/// [JoinedArrowLayout.gap] clear of them. An arrow joining an item at one
-/// end only keeps its direction and length, its line through that item's
-/// middle. Ends clear the captions their line crosses. The document itself
-/// when everything is in place already.
+/// by its box with labels but without captions or charges, so it sits at
+/// their middle height when they stand side by side, with its ends its
+/// reaction's gap ([reactionGap]) clear of them, so they're as far from
+/// what they join as the reaction's pluses. An arrow joining an item at
+/// one end only keeps its direction and length, its line through that
+/// item's middle. Ends clear the captions their line crosses. The document
+/// itself when everything is in place already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
+  final gapOf = reactionGap(document, metrics);
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     final from = _end(document, arrow.from, metrics);
     var to = _end(document, arrow.to, metrics);
     if (sameItem(molecule, arrow.from, arrow.to)) to = null;
     if (from == null && to == null) continue;
+    final gap = gapOf((from ?? to)!.item.ref);
     final tail = modelToPage(arrow.tail);
     final head = modelToPage(arrow.head);
     final length = tail.distanceTo(head);
@@ -192,8 +254,20 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     if (from != null && to != null) {
       final between = to.item.middle - from.item.middle;
       if (between.length > 1e-9) d = between * (1 / between.length);
-      final (fromMiddle, fromEnd) = _middleAndEnd(molecule, from, d, metrics);
-      final (toMiddle, toEnd) = _middleAndEnd(molecule, to, d * -1, metrics);
+      final (fromMiddle, fromEnd) = _middleAndEnd(
+        molecule,
+        from,
+        d,
+        metrics,
+        gap,
+      );
+      final (toMiddle, toEnd) = _middleAndEnd(
+        molecule,
+        to,
+        d * -1,
+        metrics,
+        gap,
+      );
       final start = fromMiddle + d * fromEnd;
       final end = toMiddle - d * toEnd;
       // Structures too close for the gaps still get an arrow that can be
@@ -207,11 +281,11 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         (placedTail, placedHead) = (centre - half, centre + half);
       }
     } else if (from != null) {
-      final (middle, end) = _middleAndEnd(molecule, from, d, metrics);
+      final (middle, end) = _middleAndEnd(molecule, from, d, metrics, gap);
       placedTail = middle + d * end;
       placedHead = placedTail + d * length;
     } else {
-      final (middle, end) = _middleAndEnd(molecule, to!, d * -1, metrics);
+      final (middle, end) = _middleAndEnd(molecule, to!, d * -1, metrics, gap);
       placedHead = middle - d * end;
       placedTail = placedHead - d * length;
     }

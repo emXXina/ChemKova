@@ -10,6 +10,7 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/joined_arrows.dart';
+import 'package:chemkova/src/editor/reaction_plus.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,7 +115,10 @@ void main() {
 
     expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
     expectPage(tailOf(editor, id), joinedTail);
-    expectPage(headOf(editor, id), const Point2(145 - 14.4, 0));
+    expectPage(
+      headOf(editor, id),
+      const Point2(145 - JoinedArrowLayout.gap, 0),
+    );
   });
 
   test('with Shift, a structure moved lands where dropped', () {
@@ -436,7 +440,7 @@ void main() {
       expect(tailOf(editor, 0).x, closeTo(7.2, 1e-9));
       expect(
         tailOf(editor, 0).y,
-        closeTo(bottomRight.y + JoinedArrowLayout.captionGap, 1e-9),
+        closeTo(bottomRight.y + JoinedArrowLayout.gap, 1e-9),
       );
     });
 
@@ -583,6 +587,44 @@ void main() {
         ..hover(const Point2(50, 0));
 
       expect(editor.drawing.whereType<TextHighlightOp>(), hasLength(2));
+    });
+  });
+
+  group('gap from the reaction\'s pluses', () {
+    test('an arrow\'s ends are as far from what it joins as the plus', () {
+      final editor = editorWith(twoEthanes);
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+      final e = editor.setText(null, const Point2(160, 0), const [
+        TextRun('e'),
+      ])!;
+      editor.placePlus(const Point2(140, 1));
+      final plus = editor.document.texts.keys.firstWhere((t) => t != e);
+
+      final (plusLeft, _) = textBounds(
+        renderText(plus, editor.document.texts[plus]!),
+        editor.spanWidth,
+      );
+      final gap = plusLeft.x - 119.4;
+      expect(gap, lessThan(ReactionPlusLayout.reach));
+      expectPage(tailOf(editor, id), Point2(19.4 + gap, 0));
+      expectPage(headOf(editor, id), Point2(95 - gap, 0));
+    });
+
+    test('the tightest plus sets the gap, kept above a quarter of a bond '
+        'length', () {
+      final editor = editorWith(twoEthanes);
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+      final near = editor.setText(null, const Point2(131, 0), const [
+        TextRun('e'),
+      ])!;
+      editor.placePlus(const Point2(125, 1));
+      final plus = editor.document.texts.keys.firstWhere((t) => t != near);
+      expect(editor.document.texts[plus]!.plusBefore, ItemRef.text(near));
+
+      expectPage(
+        tailOf(editor, id),
+        const Point2(19.4 + ReactionPlusLayout.minGap, 0),
+      );
     });
   });
 }

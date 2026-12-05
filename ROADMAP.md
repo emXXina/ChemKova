@@ -10,7 +10,6 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 - [ ] Alignment of molecules, text and arrows, so reaction schemes and catalytic cycles look tidy with little effort (examples in `Beispielbilder/`). Nearly all alignment in the examples comes from what belongs to what: captions to their molecule, reagents and conditions to their arrow, arrows to the molecules beside them, captions in a row to each other and intermediates to their cycle. So ChemKova lays these out itself once it knows what belongs together, and commands handle what's left. Smart guides while dragging were tried and dropped: lining up each text by hand until it caught the right one of many nearby lines was fiddly, and it redid by hand what the drawing could know. A molecule aligns by its box with labels, without its captions. In order:
   - [x] Curved arrows, first as free arcs for mechanisms (Mechanismus3, Palladiumreduktion): any arrow bends by a handle in its middle, the Templates panel has a fishhook arrow, and bends are arcs of circles, so cycles can build on them
   - [ ] Even spacing in reactions, agreed step by step:
-    - The gap d between a plus and the items it joins sets the reaction's spacing: joined arrows, at one end or both, in everything connected by pluses and joined arrows, any direction, keep their ends the smallest d of that reaction from what they join, and their length takes the rest. Without a plus d is half a bond length. d is kept between about a quarter of a bond length and the plus's reach, and an arrow never gets shorter than its minimum. Captions an arrow crosses get d too
     - Snapping to d: a new plus beside one item stands d from it, an item dragged or typed at a plus's free side snaps so its gap matches the plus's other side, and one dropped at an arrow's free end snaps so the arrow keeps its length with gap d. A selection that would join a reaction takes the reaction's d inside it too, shown live while dragging, the reaction that stays setting d; Shift keeps it as it is. An item dragged along a reaction's line snaps its gap at a plus to the d the reaction already uses, so uneven pluses rarely arise; Shift turns it off
     - Space Evenly in the popups of pluses and arrows runs Distribute on the whole reaction they belong to, everything connected by pluses and joined arrows, without selecting it first. Uneven spacing gets no warning, as it isn't an error
   - [ ] Mechanism arrows that start at a bond or lone pair and end at an atom or bond, and follow the structure as it moves
@@ -149,6 +148,10 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Saturday, 5 December 2026
+
+- [x] Joined arrows keep their ends as far from what they join as the reaction's pluses are from theirs: everything joined by pluses and arrows is one reaction, in rows and columns alike, and the tightest plus between two items sets its gap, between a quarter of a bond length and the plus's reach, or half a bond length without such a plus (a bond length before). Captions an arrow crosses get the same gap
 
 ### Friday, 4 December 2026
 

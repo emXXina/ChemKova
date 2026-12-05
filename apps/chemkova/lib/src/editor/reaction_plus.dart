@@ -19,6 +19,10 @@ abstract final class ReactionPlusLayout {
 
   /// From the box of the one item a plus joins to the plus's box.
   static const gap = 0.5 * AcsStyle.bondLength;
+
+  /// The least gap [plusGap] gives, so labels never touch what's beside
+  /// them.
+  static const minGap = 0.25 * AcsStyle.bondLength;
 }
 
 /// The runs of a reaction plus.
@@ -86,6 +90,33 @@ double _exit(Box box, Point2 from, Point2 d) {
     distance = math.min(distance, (edge - from.y) / d.y);
   }
   return math.max(0, distance);
+}
+
+/// How far reaction plus [id] stands from each of the two items it joins,
+/// between their boxes, once laid out halfway between them, kept between
+/// [ReactionPlusLayout.minGap] and [ReactionPlusLayout.reach], or null
+/// when it joins fewer than two.
+double? plusGap(
+  Document document,
+  int id,
+  TextItem text,
+  LabelMetrics metrics,
+) {
+  final after = joinedItem(document, text.plusAfter, metrics);
+  final before = joinedItem(document, text.plusBefore, metrics);
+  if (after == null || before == null) return null;
+  final between = before.middle - after.middle;
+  final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
+  final start = after.middle + d * _exit(after.box, after.middle, d);
+  final end = before.middle - d * _exit(before.box, before.middle, d * -1);
+  final (topLeft, bottomRight) = metrics.textBox(id, text);
+  final half = (bottomRight - topLeft) * 0.5;
+  final extent = d.x.abs() * half.x + d.y.abs() * half.y;
+  final gap = (end - start).dot(d) / 2 - extent;
+  return math.min(
+    math.max(gap, ReactionPlusLayout.minGap),
+    ReactionPlusLayout.reach,
+  );
 }
 
 /// [document] with every reaction plus that stands between two items put
