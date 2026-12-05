@@ -2638,12 +2638,31 @@ final class Editor {
   /// or bond under it, or around it in empty space. It's selected, as a
   /// light selection, so it's moved, turned and mirrored as any selection
   /// is. Returns whether the pointer is over the drawing.
-  bool placeRingAtPointer(int size) {
+  bool placeRingAtPointer(int size) =>
+      placeRingTemplateAtPointer(RingTemplate(size, unsaturated: true));
+
+  /// Places [template] at the pointer, as [placeRingAtPointer] places a
+  /// ring, for a number key chosen for it.
+  bool placeRingTemplateAtPointer(RingTemplate template) {
     final pagePosition = _hoverPosition;
     if (pagePosition == null || _gesture != null) return false;
-    final template = RingTemplate(size, unsaturated: true);
     _placeRing(template, _ringTargetAt(pagePosition, template));
     return true;
+  }
+
+  /// Places [template], such as a custom one chosen for a number key,
+  /// centred on the pointer, snapping and merging as one dragged there and
+  /// dropped does, selected lightly. Returns whether the pointer is over
+  /// the drawing.
+  bool placeTemplateAtPointer(Document template) {
+    final pagePosition = _hoverPosition;
+    if (pagePosition == null || _gesture != null || template.isEmpty) {
+      return false;
+    }
+    dragTemplate(template, pagePosition);
+    final placed = dropTemplate();
+    _hoverPosition = pagePosition;
+    return placed;
   }
 
   /// The rotation handle turns in steps of this much while it snaps.

@@ -2702,6 +2702,19 @@ void main() {
       expect(editor.selectedAtomIds, contains(1));
     });
 
+    test('a number key places one centred on the pointer, in one step', () {
+      final editor = ethane();
+      const pointer = Point2(300, 200);
+      editor.hover(pointer);
+
+      expect(editor.placeTemplateAtPointer(template), isTrue);
+
+      expect(editor.molecule.atoms, hasLength(4));
+      expectPoint(middleOf(editor), pointer);
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(2));
+    });
+
     test('leaving the canvas takes it out again', () {
       final editor = ethane();
       final before = editor.document;

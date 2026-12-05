@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 
+import 'package:chemkova/src/editor/number_keys.dart';
 import 'package:chemkova/src/editor/settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +23,8 @@ void main() {
       Settings(libraryFolder: r'\\server\chemistry\ChemKova'),
       Settings(templatesWidth: 180.5),
       Settings(templatesHeight: 140),
+      Settings(canvasKeys: {1: 'file:Reagents/Boc.chemkova', 6: 'ring:6'}),
+      Settings(atomKeys: {}),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }
@@ -59,6 +62,29 @@ void main() {
       });
       expect(Settings.decode(text).templatesWidth, isNull);
     }
+  });
+
+  test('number keys place rings and groups until chosen otherwise', () {
+    expect(const Settings().canvasKeys, defaultCanvasKeys);
+    expect(const Settings().atomKeys, defaultAtomKeys);
+    expect(
+      const Settings(canvasKeys: {6: 'ring:6'}),
+      isNot(const Settings(canvasKeys: {6: 'ring:6:saturated'})),
+    );
+  });
+
+  test('number keys that make no sense are left out', () {
+    final text = jsonEncode({
+      'format': 'chemkova-settings',
+      'version': settingsFormatVersion,
+      'canvasKeys': {'6': 'ring:6', '12': 'ring:5', 'x': 'ring:4', '2': ''},
+      'atomKeys': 'OH',
+    });
+
+    final settings = Settings.decode(text);
+
+    expect(settings.canvasKeys, {6: 'ring:6'});
+    expect(settings.atomKeys, defaultAtomKeys);
   });
 
   test('the defaults close without asking and export transparently', () {

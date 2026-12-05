@@ -755,6 +755,18 @@ void main() {
       expect(editor.placeRingAtPointer(6), isTrue);
       expect(editor.molecule.atoms, hasLength(12));
     });
+    test('a key can place a conformation chosen for it', () {
+      final editor = Editor()..hover(modelToPage(origin));
+
+      expect(
+        editor.placeRingTemplateAtPointer(
+          const RingTemplate.conformation(RingConformation.chair),
+        ),
+        isTrue,
+      );
+      expect(editor.molecule.atoms, hasLength(6));
+    });
+
     test('a key places the unsaturated ring in one undo step', () {
       final editor = Editor()..hover(modelToPage(origin));
 

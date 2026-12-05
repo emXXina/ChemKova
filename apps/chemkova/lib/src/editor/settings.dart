@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import 'number_keys.dart';
+
 /// The version [Settings.encode] writes. [Settings.decode] must keep reading
 /// every earlier version.
 const settingsFormatVersion = 1;
@@ -29,6 +31,8 @@ final class Settings {
     this.libraryFolder,
     this.templatesWidth,
     this.templatesHeight,
+    this.canvasKeys = defaultCanvasKeys,
+    this.atomKeys = defaultAtomKeys,
   });
 
   /// ChemKova normally closes without asking, because it reopens with the
@@ -77,6 +81,13 @@ final class Settings {
   final double? templatesWidth;
   final double? templatesHeight;
 
+  /// The template each number key places over empty canvas or a bond, as
+  /// [templateId] or [customTemplateId] names it, and the group it writes
+  /// over an atom, as typed into a label. A key left out does nothing
+  /// there, so a key cleared in Number Keys… stays cleared.
+  final Map<int, String> canvasKeys;
+  final Map<int, String> atomKeys;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
@@ -86,6 +97,8 @@ final class Settings {
     PanelSide? templatesSide,
     Set<String>? closedTemplateSections,
     String? closedFontWarning,
+    Map<int, String>? canvasKeys,
+    Map<int, String>? atomKeys,
   }) => Settings(
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
@@ -101,6 +114,8 @@ final class Settings {
     libraryFolder: libraryFolder,
     templatesWidth: templatesWidth,
     templatesHeight: templatesHeight,
+    canvasKeys: canvasKeys ?? this.canvasKeys,
+    atomKeys: atomKeys ?? this.atomKeys,
   );
 
   /// With the Templates panel sized [width] and [height], null fitting what
@@ -117,6 +132,8 @@ final class Settings {
     libraryFolder: libraryFolder,
     templatesWidth: width,
     templatesHeight: height,
+    canvasKeys: canvasKeys,
+    atomKeys: atomKeys,
   );
 
   /// With [folder] as the library folder, or the default one for null,
@@ -133,6 +150,8 @@ final class Settings {
     libraryFolder: folder,
     templatesWidth: templatesWidth,
     templatesHeight: templatesHeight,
+    canvasKeys: canvasKeys,
+    atomKeys: atomKeys,
   );
 
   @override
@@ -150,7 +169,13 @@ final class Settings {
       other.closedFontWarning == closedFontWarning &&
       other.libraryFolder == libraryFolder &&
       other.templatesWidth == templatesWidth &&
-      other.templatesHeight == templatesHeight;
+      other.templatesHeight == templatesHeight &&
+      _sameKeys(other.canvasKeys, canvasKeys) &&
+      _sameKeys(other.atomKeys, atomKeys);
+
+  static bool _sameKeys(Map<int, String> a, Map<int, String> b) =>
+      a.length == b.length &&
+      a.entries.every((entry) => b[entry.key] == entry.value);
 
   @override
   int get hashCode => Object.hash(
@@ -165,6 +190,12 @@ final class Settings {
     libraryFolder,
     templatesWidth,
     templatesHeight,
+    Object.hashAllUnordered([
+      for (final MapEntry(:key, :value) in canvasKeys.entries) (key, value),
+    ]),
+    Object.hashAllUnordered([
+      for (final MapEntry(:key, :value) in atomKeys.entries) (key, value),
+    ]),
   );
 
   String encode() => jsonEncode({
@@ -181,6 +212,12 @@ final class Settings {
     'libraryFolder': ?libraryFolder,
     'templatesWidth': ?templatesWidth,
     'templatesHeight': ?templatesHeight,
+    'canvasKeys': {
+      for (final MapEntry(:key, :value) in canvasKeys.entries) '$key': value,
+    },
+    'atomKeys': {
+      for (final MapEntry(:key, :value) in atomKeys.entries) '$key': value,
+    },
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -247,7 +284,24 @@ final class Settings {
       },
       templatesWidth: _size(document['templatesWidth']),
       templatesHeight: _size(document['templatesHeight']),
+      canvasKeys: _keys(document['canvasKeys']) ?? defaults.canvasKeys,
+      atomKeys: _keys(document['atomKeys']) ?? defaults.atomKeys,
     );
+  }
+
+  /// Number keys from 0 to 9 with what they place, leaving out entries that
+  /// make no sense, or null if no keys are written, as before there were
+  /// any to choose.
+  static Map<int, String>? _keys(Object? value) {
+    if (value is! Map<String, Object?>) return null;
+    return {
+      for (final MapEntry(:key, :value) in value.entries)
+        if ((int.tryParse(key), value) case (
+          final digit?,
+          final String what,
+        ) when digit >= 0 && digit <= 9 && what.isNotEmpty)
+          digit: what,
+    };
   }
 
   /// A panel size, or null for one that's missing or makes no sense.

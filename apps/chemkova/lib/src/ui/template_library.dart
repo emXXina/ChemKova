@@ -15,6 +15,7 @@ final class CustomTemplate {
     required this.path,
     required this.name,
     required this.pathInSection,
+    required this.pathInTemplates,
     this.document,
     this.error,
   });
@@ -27,6 +28,10 @@ final class CustomTemplate {
   /// Where it lies inside its section's folder, such as `Acids/HCl.mol`, to
   /// tell apart files of the same name.
   final String pathInSection;
+
+  /// Where it lies inside the Templates folder, such as
+  /// `Reagents/Acids/HCl.mol`, which number keys name it by.
+  final String pathInTemplates;
 
   /// Null if the file can't be read, as [error] says.
   final Document? document;
@@ -129,13 +134,15 @@ final class TemplateLibrary {
       final entries = await _sorted(folder.list(followLinks: false));
       for (final entry in entries) {
         if (entry is File) {
-          if (await _template(entry, folder, seen) case final template?) {
+          if (await _template(entry, folder, folder, seen)
+              case final template?) {
             top.add(template);
           }
         } else if (entry is Directory) {
           final templates = <CustomTemplate>[];
           await for (final file in _filesBelow(entry)) {
-            if (await _template(file, entry, seen) case final template?) {
+            if (await _template(file, entry, folder, seen)
+                case final template?) {
               templates.add(template);
             }
           }
@@ -175,6 +182,7 @@ final class TemplateLibrary {
   Future<CustomTemplate?> _template(
     File file,
     Directory section,
+    Directory templates,
     Set<String> seen,
   ) async {
     final format = FileFormat.forPath(file.path);
@@ -194,14 +202,31 @@ final class TemplateLibrary {
     final template = CustomTemplate(
       path: file.path,
       name: name.substring(0, name.lastIndexOf('.')),
-      pathInSection: file.path
-          .substring(section.path.length + 1)
-          .replaceAll(Platform.pathSeparator, '/'),
+      pathInSection: _inside(section, file),
+      pathInTemplates: _inside(templates, file),
       document: document,
       error: error,
     );
     _read[file.path] = (modified: modified, template: template);
     return template;
+  }
+
+  /// Where [file] lies inside [folder], with `/` between folders.
+  static String _inside(Directory folder, File file) => file.path
+      .substring(folder.path.length + 1)
+      .replaceAll(Platform.pathSeparator, '/');
+
+  /// The custom template that [pathInTemplates] names, if it's still there.
+  static CustomTemplate? find(
+    List<TemplateSection> sections,
+    String pathInTemplates,
+  ) {
+    for (final section in sections) {
+      for (final template in section.templates) {
+        if (template.pathInTemplates == pathInTemplates) return template;
+      }
+    }
+    return null;
   }
 
   /// The drawing in [file], or why it can't be placed.

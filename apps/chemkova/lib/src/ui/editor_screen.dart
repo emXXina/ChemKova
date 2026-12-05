@@ -19,6 +19,7 @@ import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
 import '../editor/legend.dart';
+import '../editor/number_keys.dart';
 import '../editor/pdf_export.dart';
 import '../editor/renderer.dart' show bondEndLabels;
 import '../editor/ring_template.dart';
@@ -32,6 +33,7 @@ import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'help_dialog.dart';
 import 'label_font.dart';
+import 'number_keys_dialog.dart';
 import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
@@ -847,8 +849,8 @@ class _EditorScreenState extends State<EditorScreen> {
         return true;
       }
     }
-    if (_ringSize(event) case final size?) {
-      if (_editor.placeRingAtPointer(size)) {
+    if (_digit(event) case final digit?) {
+      if (_placeForNumberKey(digit)) {
         setState(() {});
         return true;
       }
@@ -1005,9 +1007,40 @@ class _EditorScreenState extends State<EditorScreen> {
   /// 3 to 8 place a ring of that size: whatever key types the digit on the
   /// keyboard's layout, such as Shift+3 on French keyboards, or the digit
   /// key itself, or the number pad.
-  static int? _ringSize(KeyEvent event) {
-    final size = _digit(event);
-    return size != null && size >= 3 && size <= 8 ? size : null;
+  /// Over an atom, writes the group chosen for [digit] as its label, as
+  /// typing it would; elsewhere, places the template chosen for it at the
+  /// pointer. Returns whether it did either.
+  bool _placeForNumberKey(int digit) {
+    if (_editor.isOverAtom) {
+      final label = _settings.atomKeys[digit];
+      return label != null && _editor.setHoveredElement(label);
+    }
+    final id = _settings.canvasKeys[digit];
+    if (id == null) return false;
+    if (ringTemplateOf(id) case final ring?) {
+      return _editor.placeRingTemplateAtPointer(ring);
+    }
+    if (customTemplatePath(id) case final path?) {
+      final document = TemplateLibrary.find(_customSections, path)?.document;
+      return document != null && _editor.placeTemplateAtPointer(document);
+    }
+    return false;
+  }
+
+  Future<void> _showNumberKeysDialog() async {
+    await _reloadSettings();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => NumberKeysDialog(
+        canvasKeys: _settings.canvasKeys,
+        atomKeys: _settings.atomKeys,
+        customSections: _customSections,
+        onChanged: (canvasKeys, atomKeys) => _changeSettings(
+          _settings.copyWith(canvasKeys: canvasKeys, atomKeys: atomKeys),
+        ),
+      ),
+    );
   }
 
   /// The digit whatever key types it on the keyboard's layout, or the digit
@@ -1509,6 +1542,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onBondEndsChanged: _setBondEnds,
                 onSettingsMenuOpened: _reloadSettings,
                 onLibraryFolder: _showLibraryFolderDialog,
+                onNumberKeys: _showNumberKeysDialog,
                 onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
@@ -1640,6 +1674,11 @@ class _EditorScreenState extends State<EditorScreen> {
     final panel = TemplatePanel(
       side: side,
       extent: extent,
+      numberKeys: {
+        for (final MapEntry(key: digit, value: id)
+            in _settings.canvasKeys.entries)
+          id: digit,
+      },
       closedSections: _settings.closedTemplateSections,
       onSectionToggled: _toggleTemplateSection,
       onPressed: _addRing,
@@ -2472,6 +2511,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onTemplatesSideChanged,
     required this.onSettingsMenuOpened,
     required this.onLibraryFolder,
+    required this.onNumberKeys,
     required this.onHelp,
     required this.onOpenChanged,
   });
@@ -2504,6 +2544,7 @@ class _AppMenuBar extends StatelessWidget {
   /// Lets the menu show a setting changed in another window.
   final VoidCallback onSettingsMenuOpened;
   final VoidCallback onLibraryFolder;
+  final VoidCallback onNumberKeys;
   final VoidCallback onHelp;
   final ValueChanged<bool> onOpenChanged;
 
@@ -2624,6 +2665,13 @@ class _AppMenuBar extends StatelessWidget {
                         ),
                     ],
                     child: const Text('Bond Ends'),
+                  ),
+                  const Divider(height: 1),
+                  const _MenuHeading('Keyboard'),
+                  MenuItemButton(
+                    leadingIcon: const SizedBox(width: Checkbox.width),
+                    onPressed: onNumberKeys,
+                    child: const Text('Number Keys…'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Files'),

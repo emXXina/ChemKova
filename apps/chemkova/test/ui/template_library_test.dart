@@ -60,6 +60,15 @@ void main() {
     ]);
     expect(sections.last.id, 'custom/Reagents');
     expect(sections.last.templates.first.name, 'b');
+    expect(
+      sections.last.templates.last.pathInTemplates,
+      'Reagents/Acids/a.chemkova',
+    );
+    expect(
+      TemplateLibrary.find(sections, 'Reagents/Acids/a.chemkova'),
+      same(sections.last.templates.last),
+    );
+    expect(TemplateLibrary.find(sections, 'Acids/a.chemkova'), isNull);
     expect(sections.last.templates.first.document, isNotNull);
   });
 

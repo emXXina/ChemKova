@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../editor/drawing.dart';
 import '../editor/export_layout.dart';
+import '../editor/number_keys.dart';
 import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/settings.dart';
@@ -27,6 +28,7 @@ class TemplatePanel extends StatelessWidget {
     super.key,
     required this.side,
     this.extent,
+    this.numberKeys = const {},
     required this.closedSections,
     required this.onSectionToggled,
     required this.onPressed,
@@ -57,6 +59,16 @@ class TemplatePanel extends StatelessWidget {
   /// along the top or bottom, as dragged by its edge, or null when it fits
   /// what it shows.
   final double? extent;
+
+  /// The number key that places each template, by [templateId] or
+  /// [customTemplateId], which its tooltip names.
+  final Map<String, int> numberKeys;
+
+  /// [name] with the number key that places [id], as in Undo (Ctrl+Z).
+  String _withKey(String name, String id) => switch (numberKeys[id]) {
+    final key? => '$name ($key)',
+    null => name,
+  };
 
   /// The narrowest and lowest the panel can be dragged: room for the rings
   /// side by side and the heading when it stands upright, and for a title
@@ -340,7 +352,7 @@ class TemplatePanel extends StatelessWidget {
     final button = Tooltip(
       message: switch (template.error) {
         final error? => '$name can\'t be placed: $error',
-        null => name,
+        null => _withKey(name, customTemplateId(template.pathInTemplates)),
       },
       waitDuration: const Duration(milliseconds: 500),
       child: Semantics(
@@ -450,7 +462,7 @@ class TemplatePanel extends StatelessWidget {
       ),
     ),
     child: Tooltip(
-      message: _ringTooltip(template),
+      message: _withKey(template.name, templateId(template)),
       waitDuration: const Duration(milliseconds: 500),
       child: Semantics(
         label: template.name,
@@ -467,13 +479,6 @@ class TemplatePanel extends StatelessWidget {
     ),
   );
 }
-
-/// A ring's name with the number key that places it, as in Undo (Ctrl+Z).
-/// Keys place only the unsaturated rings.
-String _ringTooltip(RingTemplate template) =>
-    template.conformation == null && template.unsaturated
-    ? '${template.name} (${template.size})'
-    : template.name;
 
 /// A ring drawn as it will be placed, with its double bonds inside.
 class RingPicture extends StatelessWidget {

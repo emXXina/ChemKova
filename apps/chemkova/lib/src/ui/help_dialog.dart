@@ -125,9 +125,19 @@ const List<HelpSection> helpSections = [
     title: 'Rings and templates',
     entries: [
       (
-        '3 to 8',
-        'Places an unsaturated ring of that size at the pointer, such as '
-            'benzene for 6.',
+        'A number key over empty canvas or a bond',
+        'Places the template chosen for it at the pointer: at first the '
+            'unsaturated ring of that size for 3 to 8, such as benzene for 6.',
+      ),
+      (
+        'A number key over an atom',
+        'Writes the group chosen for it as the atom\'s label: at first 1 OH, '
+            '2 NH₂, 3 COOH, 4 CHO, 5 OMe, 6 Ph, 7 NO₂, 8 CN, 9 CF₃, 0 CO₂Me.',
+      ),
+      (
+        'Settings → Number Keys…',
+        'Chooses what each number key places, over empty canvas and over an '
+            'atom.',
       ),
       (
         'Drag a template from the Templates panel',
