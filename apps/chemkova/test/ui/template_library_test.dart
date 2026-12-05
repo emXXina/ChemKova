@@ -87,4 +87,47 @@ void main() {
     expect(again, same(first));
     expect(changed.document, isNull);
   });
+
+  test('saves a template where the panel shows it', () async {
+    await write('Reagents/Old.chemkova', drawing);
+
+    final file = TemplateLibrary.fileFor(library, 'Reagents', 'Methane');
+    await TemplateLibrary.save(file, Document(molecule: methane));
+    await TemplateLibrary.save(
+      TemplateLibrary.fileFor(library, 'Solvents', 'Water'),
+      Document(molecule: methane),
+    );
+    final sections = await TemplateLibrary(estimateSpanWidth).scan(library);
+
+    expect(await TemplateLibrary.subfolders(library), ['Reagents', 'Solvents']);
+    expect(named(sections), [
+      ['Custom'],
+      ['Reagents – Custom', 'Methane.chemkova', 'Old.chemkova'],
+      ['Solvents – Custom', 'Water.chemkova'],
+    ]);
+  });
+
+  test('a missing folder has no subfolders', () async {
+    expect(await TemplateLibrary.subfolders(library), isEmpty);
+  });
+
+  test('names that Windows can\'t give a file are refused', () {
+    for (final name in ['Boc-Gly', 'CO2Me (protected)', 'α-D-glucose']) {
+      expect(TemplateLibrary.nameProblem(name), isNull, reason: name);
+    }
+    for (final name in [
+      '',
+      '   ',
+      'A/B',
+      'what?',
+      'a:b',
+      ' leading',
+      'trailing.',
+      'CON',
+      'nul.txt',
+      'com1',
+    ]) {
+      expect(TemplateLibrary.nameProblem(name), isNotNull, reason: name);
+    }
+  });
 }

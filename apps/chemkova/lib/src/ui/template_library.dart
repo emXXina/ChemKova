@@ -3,7 +3,8 @@
 
 import 'dart:io';
 
-import 'package:chemkova_core/chemkova_core.dart' show Document;
+import 'package:chemkova_core/chemkova_core.dart'
+    show Document, writeChemKovaFile;
 
 import '../editor/drawing.dart' show SpanWidth;
 import '../editor/file_format.dart';
@@ -66,6 +67,55 @@ final class TemplateLibrary {
 
   static Directory templatesFolder(Directory library) =>
       Directory('${library.path}${Platform.pathSeparator}$folderName');
+
+  /// The subfolders of the Templates folder, which are sections of their
+  /// own, in alphabetical order, or none if it doesn't exist yet.
+  static Future<List<String>> subfolders(Directory library) async {
+    final folder = templatesFolder(library);
+    if (!await folder.exists()) return const [];
+    final entries = await _sorted(folder.list(followLinks: false));
+    return [
+      for (final entry in entries.whereType<Directory>())
+        _lastPart(entry.path),
+    ];
+  }
+
+  /// Where a template called [name] goes, in [subfolder] of the Templates
+  /// folder, or directly in it for null.
+  static File fileFor(Directory library, String? subfolder, String name) {
+    final separator = Platform.pathSeparator;
+    final folder = templatesFolder(library).path;
+    final inside = subfolder == null ? '' : '$subfolder$separator';
+    return File('$folder$separator$inside$name.chemkova');
+  }
+
+  /// Writes [document] as a `.chemkova` file at [file], making its folders.
+  /// Throws a [FileSystemException] if it can't.
+  static Future<void> save(File file, Document document) async {
+    await file.parent.create(recursive: true);
+    await file.writeAsString(writeChemKovaFile(document), flush: true);
+  }
+
+  /// Why [name] can't name a template's file or subfolder, or null if it
+  /// can. Windows allows the fewest names, and a library on a network drive
+  /// may be opened from Windows too, so its rules count everywhere.
+  static String? nameProblem(String name) {
+    if (name.trim().isEmpty) return 'Give it a name.';
+    if (name.contains(_forbidden)) {
+      return 'A name can\'t contain < > : " / \\ | ? or *.';
+    }
+    if (name != name.trim() || name.endsWith('.')) {
+      return 'A name can\'t start or end with a space, or end with a dot.';
+    }
+    final stem = name.split('.').first.toUpperCase();
+    if (_reserved.hasMatch(stem)) {
+      return 'Windows doesn\'t allow $name as a name.';
+    }
+    return null;
+  }
+
+  static final _forbidden = RegExp(r'[<>:"/\\|?*\x00-\x1F]');
+  static final _reserved = RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$');
 
   /// The Custom section first, even when empty, then the subfolders' in
   /// alphabetical order. Files ChemKova can't open are left out. A folder

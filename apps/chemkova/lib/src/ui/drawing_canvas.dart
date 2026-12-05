@@ -71,6 +71,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.onCut,
     required this.onPaste,
     required this.canPaste,
+    required this.onSaveAsTemplate,
   });
 
   final Editor editor;
@@ -96,6 +97,10 @@ class DrawingCanvas extends StatefulWidget {
 
   /// Whether the clipboard holds a copied drawing, so Paste can be offered.
   final Future<bool> Function() canPaste;
+
+  /// Save as Template… in the selection's popup, which the parent asks a
+  /// name for and saves in the library.
+  final VoidCallback onSaveAsTemplate;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -1468,6 +1473,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
         _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
+        _action(
+          'Save as Template…',
+          widget.onSaveAsTemplate,
+          tooltip: 'Adds it to the Templates panel, under Custom',
+        ),
         _actionDivider,
         _action(
           'Add Number',

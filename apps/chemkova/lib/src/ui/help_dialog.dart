@@ -169,6 +169,11 @@ const List<HelpSection> helpSections = [
             'where there\'s room.',
       ),
       (
+        'Save as Template… in the File menu or the selection\'s popup',
+        'Adds the drawing, or the selection, to the Templates panel, with a '
+            'name and a section: Custom, or a subfolder of its own.',
+      ),
+      (
         'Settings → Library Folder…',
         'Shows where templates are read from, opens that folder, or picks '
             'another, such as one a team shares.',
