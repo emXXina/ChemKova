@@ -113,14 +113,32 @@ nav.top a[aria-current="true"] {
   font-weight: 600;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
 .button {
   display: inline-block;
   padding: 0.625rem 1.125rem;
+  border: 2px solid var(--green);
   border-radius: 0.5rem;
   background: var(--green);
   color: var(--background);
   font-weight: 600;
   text-decoration: none;
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--green);
+}
+
+.platforms {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
 }
 
 .features {

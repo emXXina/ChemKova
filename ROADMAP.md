@@ -112,13 +112,15 @@ Features planned for ChemKova, roughly in order. Move items between sections as 
 
 ### Website
 
-A landing page in `website/public/`, hosted on the user's own Apache server, without a signup. The English and German pages are drafted with placeholders.
+A landing page in `website/public/`, hosted on the user's own Apache server, a VPS rented from Contabo, without a signup. The English and German pages are drafted with placeholders.
 
 - [ ] Record the screenshots and clips on Windows and put them in `website/public/assets/`, replacing the placeholders: SVG exports from ChemKova for structures, and short muted looping MP4 or WebM videos rather than GIFs for interactions
 - [ ] An email address in the Impressum: § 5 DDG asks for a way to reach the site's owner quickly by electronic means, which in practice means an email address. A separate address for the site keeps the personal one private
-- [ ] Server logs in the privacy notice: check what the Apache server actually logs and how long it keeps it (`CustomLog` in the site's configuration, and the logrotate rules, often in `/etc/logrotate.d/apache2`), then write that number of days into the notice. 7 to 14 days is common. Shortening the IP addresses in the log or leaving them out would make the notice simpler still
-- [ ] Once the app checks `notices.json` (see "Platforms and release"), say in the privacy notice that it does, what the server sees (IP address and user agent, as for any page), how long the logs keep it, and how to turn the check off
+- [x] Server logs in the privacy notice: check what the Apache server actually logs and how long it keeps it (`CustomLog` in the site's configuration, and the logrotate rules, often in `/etc/logrotate.d/apache2`), then write that number of days into the notice. 7 to 14 days is common. Shortening the IP addresses in the log or leaving them out would make the notice simpler still
+- [x] Once the app checks `notices.json` (see "Platforms and release"), say in the privacy notice that it does, what the server sees (IP address and user agent, as for any page), how long the logs keep it, and how to turn the check off
 - [ ] Have the Impressum and the privacy notice checked before the site goes live
+- [x] Ready for the first release: a Download button linking to the latest GitHub release, and the privacy notice written out with legal bases, email contact, GitHub downloads and the rights under the GDPR. Logs rotate daily and keep 14 old files (`/etc/logrotate.d/apache2`), so the notice says they're deleted after at most 15 days
+- [x] Hosting at Contabo (region EU) in the privacy notice, with its data processing agreement (AVV, Art. 28 GDPR) for IP addresses and usage data of users and website visitors
 - [ ] A preview image for link previews (`og:image`), once the domain is known
 - [ ] Decide on a license for the site's texts and pictures, such as CC BY 4.0, and whether the name and logo stay "all rights reserved"
 - [ ] Deploy with `rsync` to the server, over HTTPS
