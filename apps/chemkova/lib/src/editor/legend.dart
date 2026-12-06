@@ -503,8 +503,11 @@ Point2 definitionSnapShift(
 /// without an R², on their texts, and on fragments whose attachment points
 /// don't match the bonds of the placeholder they define, such as one
 /// attachment point for an R with two bonds, as Expand can't put them in.
-/// Placeholders drawn with different numbers of bonds leave it open which
-/// is meant, so their fragments get none. A placeholder in another
+/// A fragment that fits none of the counts its placeholder is drawn with
+/// gets one, and so does a placeholder whose count none of its fragments
+/// fits while another drawing of it is fitted, as with R² drawn with one
+/// bond and with two, defined by a fragment with one attachment point, so
+/// one mismatch never gets two warnings. A placeholder in another
 /// definition's fragment counts as used, as in R¹ = CH₂R². Definitions of
 /// a placeholder with more bonds than RGfiles can mark attachment points
 /// for get one on their texts too, which Export As lists, as Save molfile
@@ -517,9 +520,14 @@ List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
   final bonds = <String, Set<int>>{};
   for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
     final label = placeholderOf(atom)?.label;
-    if (label == null || inFragments.contains(id)) continue;
-    (bonds[label] ??= {}).add(molecule.bondIdsOf(id).length);
+    final count = molecule.bondIdsOf(id).length;
+    if (label == null || inFragments.contains(id) || count == 0) continue;
+    (bonds[label] ??= {}).add(count);
   }
+  final points = {
+    for (final label in legend.labels)
+      label: ?_attachmentCounts(legend, label),
+  };
   bool used(Definition definition) {
     final own = {
       for (final option in definition.options)
@@ -552,10 +560,27 @@ List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
             AtomWarning(
               option.attachmentPoints.first,
               '${placeholderName(placeholderNamed(label))} has '
-              '${n == 1 ? '1 bond' : '$n bonds'}, so what it stands for '
-              'needs ${n == 1 ? '1 attachment point' : '$n attachment points'}'
-              ', but this fragment has ${option.attachmentPoints.length}.',
+              '${_counted(n, 'bond')}, so what it stands for needs '
+              '${_counted(n, 'attachment point')}, but this fragment has '
+              '${option.attachmentPoints.length}.',
             ),
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      if (placeholderOf(atom) case final placeholder?
+          when !inFragments.contains(id))
+        if (_unfitted(
+              placeholder.label,
+              molecule.bondIdsOf(id).length,
+              bonds,
+              points,
+            )
+            case final fitting?)
+          AtomWarning(
+            id,
+            'This ${placeholderName(placeholder)} has '
+            '${_counted({molecule.bondIdsOf(id).length}, 'bond')}, but the '
+            'fragments it\'s defined as have '
+            '${_counted(fitting, 'attachment point')}.',
+          ),
     for (final definition in legend.definitions)
       if (definition.options.isNotEmpty)
         if (_beyondRGroupFiles(definition, bonds) case (final label, final n)?)
@@ -587,20 +612,55 @@ const _rGroupFileBonds = 2;
   return null;
 }
 
-(String, int)? _mismatch(
+/// A label of [definition] whose bond counts, by [bonds], [option] fits
+/// none of, with those counts.
+(String, Set<int>)? _mismatch(
   Definition definition,
   FragmentOption option,
   Map<String, Set<int>> bonds,
 ) {
   for (final label in definition.labels) {
     final counts = bonds[label];
-    if (counts == null || counts.length != 1) continue;
-    final count = counts.single;
-    if (count >= 1 && count != option.attachmentPoints.length) {
-      return (label, count);
+    if (counts == null || counts.contains(option.attachmentPoints.length)) {
+      continue;
     }
+    return (label, counts);
   }
   return null;
+}
+
+/// How many attachment points [label]'s fragments have, by [points], when
+/// none fits a drawing of it with [count] bonds while another drawing's
+/// count, by [bonds], is fitted, or null.
+Set<int>? _unfitted(
+  String label,
+  int count,
+  Map<String, Set<int>> bonds,
+  Map<String, Set<int>> points,
+) {
+  final fitting = points[label];
+  if (count == 0 || fitting == null || fitting.contains(count)) return null;
+  return (bonds[label] ?? const {}).any(fitting.contains) ? fitting : null;
+}
+
+/// How many attachment points [label]'s fragments have, or null without
+/// any.
+Set<int>? _attachmentCounts(Legend legend, String label) {
+  final counts = {
+    for (final option in legend.optionsFor(label))
+      if (option is FragmentOption) option.attachmentPoints.length,
+  };
+  return counts.isEmpty ? null : counts;
+}
+
+/// [counts] of [noun], such as "1 bond", "2 bonds" or "1 or 3 bonds".
+String _counted(Set<int> counts, String noun) {
+  final sorted = counts.toList()..sort();
+  final numbers = sorted.length == 1
+      ? '${sorted.single}'
+      : '${sorted.sublist(0, sorted.length - 1).join(', ')} or ${sorted.last}';
+  final plural = sorted.length > 1 || sorted.single != 1;
+  return '$numbers ${plural ? '${noun}s' : noun}';
 }
 
 /// [option] as a molecule of its own with its attachment points, such as

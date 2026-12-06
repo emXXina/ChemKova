@@ -1125,6 +1125,29 @@ void main() {
       expect(editor.definitionOptions(1, ''), isEmpty);
     });
 
+    test('a placeholder its fragments don\'t fit, where another fits, '
+        'gets one', () {
+      final document = drawing(rGroups: 2);
+      final (withAtom, id) = document.molecule.addAtom(
+        Atom(carbon, position: const Point2(-2.6, 0)),
+      );
+      final editor = editorWith(
+        Document(
+          molecule: withAtom.addBond(Bond(2, id)).$1,
+          texts: document.texts,
+        ),
+      );
+      final warning = editor.warnings.single;
+      expect(warning.atomId, 2);
+      expect(
+        warning.message,
+        'This R¹ has 2 bonds, but the fragments it\'s defined as have 1 '
+        'attachment point.',
+      );
+      expect(editor.definitionOptions(1, ''), hasLength(1));
+      expect(editor.definitionOptions(2, ''), isEmpty);
+    });
+
     test('a definition nothing uses gets one on its text', () {
       final document = drawing();
       final editor = editorWith(
