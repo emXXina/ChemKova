@@ -4,9 +4,10 @@
 
 # Builds the Linux release in an Ubuntu 22.04 container (tool/linux-release/
 # Dockerfile) and writes dist/chemkova-<version>-linux-x64.tar.gz at the
-# repository root. It builds the committed HEAD, not the working tree, so the
-# clone's own build/ and .dart_tool/ stay out of it. Output also goes to
-# build/linux-release.log.
+# repository root, with ChemKova's LICENSE, the third-party notices Flutter
+# collects and Material Icons' license beside the program. It builds the committed HEAD, not the working
+# tree, so the clone's own build/ and .dart_tool/ stay out of it. Output also
+# goes to build/linux-release.log.
 
 set -euo pipefail
 
@@ -47,6 +48,13 @@ git -C "$repo_dir" archive --format=tar HEAD \
             objdump -T "$bundle/chemkova" "$bundle"/lib/*.so \
                 | grep -oE "GLIBC(XX)?_[0-9.]+" | sort -uV \
                 | awk -F_ "{ newest[\$1] = \$0 } END { for (k in newest) print \"  \" newest[k] }" >&2
+            # System libraries such as GTK come from the user'"'"'s own
+            # distribution; only what Flutter builds belongs here.
+            echo "Libraries in the bundle:" >&2
+            ls "$bundle/lib" | sed "s/^/  /" >&2
+            cp ../../LICENSE "$bundle/"
+            cp assets/licenses/material-icons-license.txt "$bundle/"
+            gzip -dc "$bundle/data/flutter_assets/NOTICES.Z" > "$bundle/THIRD-PARTY-NOTICES.txt"
             tar -C "$(dirname "$bundle")" -cz --transform "s,^bundle,$1," bundle
         ' _ "$name" > "$out.part"
 

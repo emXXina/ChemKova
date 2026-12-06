@@ -50,6 +50,7 @@ import 'group_choice_dialog.dart';
 import 'group_library.dart';
 import 'label_font.dart';
 import 'library_dialog.dart';
+import 'licenses.dart';
 import 'notice_bell.dart';
 import 'notice_check.dart';
 import 'number_keys_dialog.dart';
@@ -3058,6 +3059,10 @@ class _AppMenuBar extends StatelessWidget {
                   MenuItemButton(
                     onPressed: onHelp,
                     child: const Text(HelpDialog.title),
+                  ),
+                  MenuItemButton(
+                    onPressed: () => showLicenses(context),
+                    child: const Text('Licenses'),
                   ),
                 ],
                 child: const Text('Help'),

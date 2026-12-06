@@ -10,6 +10,7 @@ import 'src/editor/settings.dart';
 import 'src/ui/app_folder.dart';
 import 'src/ui/editor_screen.dart';
 import 'src/ui/label_font.dart';
+import 'src/ui/licenses.dart';
 import 'src/ui/notice_check.dart';
 import 'src/ui/session_store.dart';
 import 'src/ui/settings_store.dart';
@@ -17,6 +18,7 @@ import 'src/ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerExtraLicenses();
   final appFolder = appFolderForCurrentUser();
   final sessionStore = appFolder == null
       ? null

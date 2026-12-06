@@ -7,6 +7,7 @@ How a version gets from the repository to people's computers. The order matters:
 - `.\tool\check.ps1` passes in the Windows clone, and the app has been tried there and in the WSL clone.
 - `ROADMAP.md` is up to date.
 - Both clones are on `main` with nothing uncommitted, and pulled.
+- `apps/chemkova/windows/visual-cpp-runtime-license.txt` holds the Visual C++ runtime's terms; the Windows build refuses to start without it.
 
 ## Steps
 
@@ -24,7 +25,7 @@ How a version gets from the repository to people's computers. The order matters:
    .\tool\check.ps1 -NoRun
    .\tool\build-windows-release.ps1
    ```
-   The test in `test/editor/notices_test.dart` fails if `appVersion`, `pubspec.yaml` and `notices.json` disagree. The build writes `dist\chemkova-0.2.0-windows-x64.zip` at the repository root, refusing uncommitted changes, so the zip is the tagged commit.
+   The test in `test/editor/notices_test.dart` fails if `appVersion`, `pubspec.yaml` and `notices.json` disagree. The build writes `dist\chemkova-0.2.0-windows-x64.zip` at the repository root, with `LICENSE`, `THIRD-PARTY-NOTICES.txt`, `material-icons-license.txt` and `visual-cpp-runtime-license.txt` beside `chemkova.exe`, refusing uncommitted changes, so the zip is the tagged commit.
 3. **Push** the commit with its tag:
    ```powershell
    git push --follow-tags
@@ -33,8 +34,8 @@ How a version gets from the repository to people's computers. The order matters:
    ```bash
    git pull && tool/build-linux-release.sh
    ```
-   It builds the committed HEAD in an Ubuntu 22.04 container and writes `dist/chemkova-0.2.0-linux-x64.tar.gz`.
-5. **Publish on GitHub:** Releases → Draft a new release → choose the tag `v0.2.0`, title "ChemKova 0.2.0", and attach both files. The release notes say what's new, how to start it (unzip and run `chemkova.exe`; unpack and run `chemkova`), and that Windows SmartScreen warns about an unknown publisher until ChemKova is signed: More info → Run anyway.
+   It builds the committed HEAD in an Ubuntu 22.04 container and writes `dist/chemkova-0.2.0-linux-x64.tar.gz`, with `LICENSE`, `THIRD-PARTY-NOTICES.txt` and `material-icons-license.txt` beside `chemkova`. The log lists the libraries in the bundle: only `libflutter_linux_gtk.so`, `libapp.so` and the plugins' own libraries belong there, as GTK and the other system libraries come from the user's distribution.
+5. **Publish on GitHub:** Releases → Draft a new release → choose the tag `v0.2.0`, title "ChemKova 0.2.0", and attach both files. The release notes say what's new, how to start it (unzip and run `chemkova.exe`; unpack and run `chemkova`), and that Windows SmartScreen warns about an unknown publisher until ChemKova is signed: More info → Run anyway. They also say that the Windows download includes Microsoft's Visual C++ runtime under Microsoft's own terms, in `visual-cpp-runtime-license.txt`, as Visual Studio's license asks that people who receive the DLLs agree to terms that protect them.
 6. **Last, the server**, which tells older copies:
    ```bash
    git -C ~/ChemKova pull

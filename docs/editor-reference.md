@@ -825,6 +825,8 @@ A pair of brackets around items, such as resonance structures, a complex ion, a 
 - Sections start closed, with an arrow beside each title that opens and closes it, as in the Templates panel, so the titles give an overview of the long list.
 - A search field above the list has the focus when it opens, and keeps the entries holding every word typed, in any case, or a whole section whose title does (`matchingHelp`). A search opens every section it finds something in, and clearing it closes them all again.
 - The entries can be selected and copied (`CopyableArea`). In a narrow window, how goes above what instead of beside it.
+- Help → Licenses (`showLicenses` in `lib/src/ui/licenses.dart`) opens Flutter's license page, with ChemKova's own version and license at the top and every third-party license Flutter collects from the packages and its engine below, selectable like other text to read. `registerExtraLicenses` adds Material Icons' credit and CC BY 4.0 terms (`assets/licenses/material-icons-license.txt`), as Flutter leaves the icon font out of its notices, and on Windows the Visual C++ runtime's terms from `visual-cpp-runtime-license.txt` beside `chemkova.exe`, as Flutter doesn't know of the DLLs; a debug build has no such file and leaves them out.
+- The release builds also put `LICENSE`, `THIRD-PARTY-NOTICES.txt` (Flutter's gzipped `NOTICES.Z`, unpacked), `material-icons-license.txt` and, on Windows, `visual-cpp-runtime-license.txt` beside the program, so the terms can be read without starting it.
 
 ## Settings
 

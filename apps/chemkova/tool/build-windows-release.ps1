@@ -4,7 +4,9 @@
 <#
 Builds the Windows release and writes dist\chemkova-<version>-windows-x64.zip
 at the repository root, holding one folder of the same name with
-chemkova.exe and everything it needs, the Visual C++ runtime included.
+chemkova.exe and everything it needs, the Visual C++ runtime included,
+with ChemKova's LICENSE, the third-party notices Flutter collects, Material
+Icons' license, and the Visual C++ runtime's terms from windows\visual-cpp-runtime-license.txt.
 Output also goes to build\windows-release.log.
 
   .\tool\build-windows-release.ps1
@@ -21,6 +23,12 @@ $changes = git -C $repo status --porcelain
 if ($changes) {
     Write-Host 'Commit or stash these changes first, so the zip is the tagged commit:'
     Write-Host ($changes -join "`n")
+    exit 1
+}
+
+$vcLicense = Join-Path $app 'windows\visual-cpp-runtime-license.txt'
+if (-not (Test-Path $vcLicense)) {
+    Write-Host "$vcLicense is missing: it holds the terms the Visual C++ runtime DLLs are shipped under."
     exit 1
 }
 
@@ -49,6 +57,21 @@ foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
 if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Copy-Item -Recurse $release $staging
+Copy-Item (Join-Path $repo 'LICENSE') $staging
+Copy-Item $vcLicense $staging
+Copy-Item (Join-Path $app 'assets\licenses\material-icons-license.txt') $staging
+
+# Flutter keeps the notices gzipped in NOTICES.Z, where only the app reads them.
+$noticesIn = [IO.File]::OpenRead((Join-Path $release 'data\flutter_assets\NOTICES.Z'))
+$noticesOut = [IO.File]::Create((Join-Path $staging 'THIRD-PARTY-NOTICES.txt'))
+try {
+    $gzip = New-Object IO.Compression.GZipStream($noticesIn, [IO.Compression.CompressionMode]::Decompress)
+    $gzip.CopyTo($noticesOut)
+} finally {
+    $noticesOut.Dispose()
+    $noticesIn.Dispose()
+}
+
 Compress-Archive -Path $staging -DestinationPath $zip
 Remove-Item -Recurse -Force $staging
 
