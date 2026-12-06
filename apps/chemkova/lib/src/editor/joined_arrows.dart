@@ -26,23 +26,33 @@ abstract final class JoinedArrowLayout {
   /// that nothing is drawn in.
   static const corridor = AcsStyle.bondLength;
 
-  /// How far from a structure's box an arrow's end still joins it.
-  static const reach = 2 * AcsStyle.bondLength;
+  /// How far from what's drawn of a structure or text an arrow's end
+  /// still joins it.
+  static const reach = joinReach;
+
 }
 
-typedef _End = ({JoinedItem item, Set<int> atoms, List<Box> captions});
+typedef _End = ({
+  JoinedItem item,
+  Point2 anchor,
+  Set<int> atoms,
+  List<Box> captions,
+});
 
-/// The item [ref] stands for in [document], with a structure's atoms, and
-/// the boxes of its captions or a text's number, or null when it's gone.
+/// The item [ref] stands for in [document], with where an arrow joining it
+/// alone stands by ([anchorOf]), a structure's atoms, and the boxes of its
+/// captions or a text's number, or null when it's gone.
 _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
   final item = joinedItem(document, ref, metrics);
-  if (item == null) return null;
+  final anchor = anchorOf(document, ref, metrics);
+  if (item == null || anchor == null) return null;
   final atoms = switch (ref!.atomId) {
     final atomId? => structureOf(document.molecule, atomId),
     null => const <int>{},
   };
   return (
     item: item,
+    anchor: anchor,
     atoms: atoms,
     captions: [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
@@ -56,7 +66,8 @@ _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
 Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
-/// The middle of [end]'s item and how far from there in direction [d], a
+/// The middle of [end]'s item, or with [alone] where an arrow joining it
+/// alone stands by, its atom, and how far from there in direction [d], a
 /// unit vector, an arrow's end goes: [gap] clear of a structure's atoms,
 /// labels, charges and bonds or of a text's box, or past every caption or
 /// number its line crosses if that's further, so an arrow down from a
@@ -67,18 +78,20 @@ Box _boxOf((Point2, Point2) bounds) =>
   _End end,
   Point2 d,
   LabelMetrics metrics,
-  double gap,
-) {
-  final (:box, :middle, ref: _) = end.item;
+  double gap, {
+  bool alone = false,
+}) {
+  final box = end.item.box;
+  final from = alone ? end.anchor : end.item.middle;
   var distance =
-      _clearOf(molecule, end.atoms, middle, d, metrics, gap) ??
-      (_farExit(box, middle, d) ?? 0) + gap;
+      clearDistance(molecule, end.atoms, from, d, metrics, gap) ??
+      (_farExit(box, from, d) ?? 0) + gap;
   for (final caption in end.captions) {
-    if (_farExit(caption, middle, d) case final far?) {
+    if (_farExit(caption, from, d) case final far?) {
       distance = math.max(distance, far + gap);
     }
   }
-  return (middle, distance);
+  return (from, distance);
 }
 
 /// How far a line from [from] in direction [d], a unit vector, runs until
@@ -87,7 +100,7 @@ Box _boxOf((Point2, Point2) bounds) =>
 /// or null when nothing ahead is that near. Measured from the drawing
 /// rather than its box, as a slanted line leaves a large structure's box
 /// at a corner far from any of it.
-double? _clearOf(
+double? clearDistance(
   Molecule molecule,
   Set<int> atoms,
   Point2 from,
@@ -231,8 +244,10 @@ double Function(ItemRef) reactionGap(
 /// their middle height when they stand side by side, with its ends its
 /// reaction's gap ([reactionGap]) clear of them, so they're as far from
 /// what they join as the reaction's pluses. An arrow joining an item at
-/// one end only keeps its direction and length, its line through that
-/// item's middle. Ends clear the captions their line crosses. The document
+/// one end only keeps its direction and length, its line through the atom
+/// it stands by, or a text's middle ([anchorOf]), so it stays where it was
+/// put beside a large structure. Ends clear the captions their line
+/// crosses. The document
 /// itself when everything is in place already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
@@ -281,11 +296,25 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         (placedTail, placedHead) = (centre - half, centre + half);
       }
     } else if (from != null) {
-      final (middle, end) = _middleAndEnd(molecule, from, d, metrics, gap);
+      final (middle, end) = _middleAndEnd(
+        molecule,
+        from,
+        d,
+        metrics,
+        gap,
+        alone: true,
+      );
       placedTail = middle + d * end;
       placedHead = placedTail + d * length;
     } else {
-      final (middle, end) = _middleAndEnd(molecule, to!, d * -1, metrics, gap);
+      final (middle, end) = _middleAndEnd(
+        molecule,
+        to!,
+        d * -1,
+        metrics,
+        gap,
+        alone: true,
+      );
       placedHead = middle - d * end;
       placedTail = placedHead - d * length;
     }
@@ -329,45 +358,43 @@ Document withJoinedArrowsFacing(
 }
 
 /// The item that the end of an arrow at [end], pointing on in direction
-/// [d], joins among [items], or null: it lies beyond that end (behind the
-/// tail or ahead of the head), the arrow's line passes through its box,
-/// and the end is no further than [JoinedArrowLayout.reach] from it. The
-/// nearest wins. The item [not], such as the one at the other end, joins
-/// none.
-JoinedItem? _joinedAt(
-  Molecule molecule,
+/// [d], joins among [items], by the atom of it nearest that end, or the
+/// text itself, or null: the nearest whose drawn parts lie ahead of the
+/// end, within [betweenTolerance] of its line ([nearbyAhead]), no further
+/// than [JoinedArrowLayout.reach], measured from what's drawn rather than
+/// boxes and middles, so a large or bent structure joins where it's near.
+/// The item [not], such as the one at the other end, joins none.
+ItemRef? _joinedAt(
+  Document document,
   List<JoinedItem> items,
   Point2 end,
-  Point2 d, {
+  Point2 d,
+  LabelMetrics metrics, {
   ItemRef? not,
 }) {
-  final n = Point2(d.y, -d.x);
-  JoinedItem? nearest;
-  var nearestDistance = double.infinity;
+  Nearby? nearest;
   for (final item in items) {
-    if (sameItem(molecule, item.ref, not)) continue;
-    final box = item.box;
-    final middle = (box.topLeft + box.bottomRight) * 0.5;
-    final half = (box.bottomRight - box.topLeft) * 0.5;
-    final along = (middle - end).dot(d);
-    if (along <= 0) continue;
-    final across = (middle - end).dot(n);
-    if (across.abs() > n.x.abs() * half.x + n.y.abs() * half.y) continue;
-    final distance = along - (d.x.abs() * half.x + d.y.abs() * half.y);
-    if (distance > JoinedArrowLayout.reach) continue;
-    if (distance < nearestDistance) {
-      nearestDistance = distance;
-      nearest = item;
+    if (sameItem(document.molecule, item.ref, not)) continue;
+    final ahead = nearbyAhead(
+      document,
+      item,
+      end,
+      d,
+      metrics,
+      reach: JoinedArrowLayout.reach,
+    );
+    if (ahead != null &&
+        (nearest == null || ahead.distance < nearest.distance)) {
+      nearest = ahead;
     }
   }
-  return nearest;
+  return nearest?.anchor;
 }
 
 /// [document] with arrows [arrowIds] joining the structures and texts
 /// where they are, as [_joinedAt] finds them at either end, or joining none
-/// when [joins] is false, as with Shift, or when they're bent. Arrows that
-/// still join the same structures keep their atoms. [excluded] atoms, such
-/// as the legend's fragments, join none.
+/// when [joins] is false, as with Shift, or when they're bent. [excluded]
+/// atoms, such as the legend's fragments, join none.
 Document withArrowsJoinedWhereDropped(
   Document document,
   Iterable<int> arrowIds,
@@ -375,7 +402,6 @@ Document withArrowsJoinedWhereDropped(
   bool joins = true,
   Set<int> excluded = const {},
 }) {
-  final molecule = document.molecule;
   List<JoinedItem>? items;
   var result = document;
   for (final id in arrowIds) {
@@ -391,13 +417,9 @@ Document withArrowsJoinedWhereDropped(
     if (joins && length > 0 && arrow.bend == 0) {
       items ??= joinableItems(document, metrics, skippedAtoms: excluded);
       final d = (head - tail) * (1 / length);
-      from = _joinedAt(molecule, items, tail, d * -1)?.ref;
-      to = _joinedAt(molecule, items, head, d, not: from)?.ref;
+      from = _joinedAt(document, items, tail, d * -1, metrics);
+      to = _joinedAt(document, items, head, d, metrics, not: from);
     }
-    ItemRef? kept(ItemRef? found, ItemRef? current) =>
-        sameItem(molecule, found, current) ? current : found;
-    from = kept(from, arrow.from);
-    to = kept(to, arrow.to);
     if (from == arrow.from && to == arrow.to) continue;
     result = result.replaceArrow(id, arrow.joining(from, to));
   }
@@ -487,39 +509,50 @@ List<({Point2 end, Point2 d, bool isHead, ItemRef? other})> _freeEnds(
   ];
 }
 
-/// [document] with the free ends of its straight arrows, other than
-/// [movedArrows], joining a structure among [movedAtoms], moved whole, or
-/// a text among [movedTexts], where [_joinedAt] finds it, so an item
-/// dragged up to an arrow joins it as an arrow dragged up to an item does.
-/// [excluded] atoms, such as the legend's fragments, join none.
+/// [document] with the free ends of its straight arrows joining what they
+/// come up to, where [_joinedAt] finds it in [laidOut], the document laid
+/// out after the move: a structure among [movedAtoms], moved whole, or a
+/// text among [movedTexts], for an arrow that stays, so an item dragged up
+/// to an arrow joins it as an arrow dragged up to an item does, or an item
+/// that stays, for an arrow among [movedArrows] or one following an item
+/// it joins that moves. What's nearest a free end joins it only then, so
+/// an end left beside an item with Shift stays free. [excluded] atoms,
+/// such as the legend's fragments, join none.
 Document withArrowsJoiningMoved(
   Document document,
+  Document laidOut,
   Set<int> movedAtoms,
   Set<int> movedTexts,
   LabelMetrics metrics, {
   Set<int> movedArrows = const {},
   Set<int> excluded = const {},
 }) {
-  if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
-  final molecule = document.molecule;
+  if (movedAtoms.isEmpty && movedTexts.isEmpty && movedArrows.isEmpty) {
+    return document;
+  }
+  final molecule = laidOut.molecule;
+  bool? moves(ItemRef ref) =>
+      movesWith(molecule, ref, movedAtoms, movedTexts);
   List<JoinedItem>? items;
   var result = document;
-  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-    if (movedArrows.contains(id)) continue;
+  for (final MapEntry(key: id, value: arrow) in laidOut.arrows.entries) {
+    final joined = [?arrow.from, ?arrow.to].map(moves).toSet();
+    if (joined.contains(null)) continue;
+    final arrowMoves = movedArrows.contains(id) || joined.contains(true);
     var (from, to) = (arrow.from, arrow.to);
     for (final (:end, :d, :isHead, :other) in _freeEnds(arrow)) {
-      items ??= joinableItems(document, metrics, skippedAtoms: excluded);
+      items ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
       final found = _joinedAt(
-        molecule,
+        laidOut,
         items,
         end,
         d,
+        metrics,
         not: other ?? (isHead ? from : to),
-      )?.ref;
-      if (found == null ||
-          movesWith(molecule, found, movedAtoms, movedTexts) != true) {
-        continue;
-      }
+      );
+      if (found == null) continue;
+      final foundMoves = moves(found);
+      if (foundMoves == null || foundMoves == arrowMoves) continue;
       if (isHead) {
         to = found;
       } else {
@@ -527,7 +560,9 @@ Document withArrowsJoiningMoved(
       }
     }
     if (from == arrow.from && to == arrow.to) continue;
-    result = result.replaceArrow(id, arrow.joining(from, to));
+    if (result.arrows[id] case final kept?) {
+      result = result.replaceArrow(id, kept.joining(from, to));
+    }
   }
   return result;
 }

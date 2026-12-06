@@ -14,6 +14,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
+import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
@@ -727,6 +728,27 @@ int? _numberTarget(
   return nearest?.$1;
 }
 
+/// Plus [text], dropped joining only [after] or [before], turned round the
+/// atom it stands by onto the step of 45° its side snaps to where it's
+/// placed ([sideDirection]), keeping its distance, as layout then keeps
+/// the angle it has; [text] itself otherwise.
+TextItem _onSideSnapped(
+  Document document,
+  TextItem text,
+  ItemRef? after,
+  ItemRef? before,
+  LabelMetrics metrics,
+) {
+  if ((after == null) == (before == null)) return text;
+  final anchor = anchorOf(document, after ?? before, metrics);
+  if (anchor == null) return text;
+  final away = modelToPage(text.position) - anchor;
+  if (away.length < 1e-9) return text;
+  final side = sideDirection(away, placed: true);
+  if (side.dot(away.unit) > 1 - 1e-12) return text;
+  return text.movedTo(pageToModel(anchor + side * away.length));
+}
+
 /// [document] with texts [textIds] attached where they are: at a corner of
 /// the bracket they're beside, or else, for a whole number, the compound
 /// number of the text it's under, or else written on the arrow they're
@@ -773,13 +795,15 @@ Document withTextsAttachedWhereDropped(
               skippedAtoms: legend.fragmentAtomIds,
             )
           : (null, null);
-      if (text.plusAfter != after ||
+      final placed = _onSideSnapped(result, text, after, before, metrics);
+      if (placed != text ||
+          text.plusAfter != after ||
           text.plusBefore != before ||
           text.captionOf != null ||
           text.onArrow != null ||
           text.onBracket != null ||
           text.numberOf != null) {
-        result = result.replaceText(id, text.joiningPlus(after, before));
+        result = result.replaceText(id, placed.joiningPlus(after, before));
       }
       continue;
     }

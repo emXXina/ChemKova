@@ -323,12 +323,15 @@ const List<HelpSection> helpSections = [
       (
         '+ over empty canvas, or the + in its popup',
         'Places a plus, as in A + B → C, joined to the structures or texts '
-            'on either side, so it stays halfway between them as they move.',
+            'on either side, side by side, above each other or slanting, so '
+            'it stays halfway between them as they move.',
       ),
       (
         'Drag a plus',
-        'Joins it to what\'s beside it where it\'s dropped, or keeps it '
-            'free with Shift.',
+        'Joins it to what\'s beside it where it\'s dropped, highlighted as '
+            'you go; round an atom or text it stands at any angle, snapping '
+            'level, upright or at 45° near them. Dragged away, or with '
+            'Shift, it\'s free.',
       ),
       (
         'Drag a structure or text a plus joins',
@@ -336,9 +339,16 @@ const List<HelpSection> helpSections = [
             'other side; Shift turns it off.',
       ),
       (
-        'Drag a structure or text up beside a plus',
-        'Snaps it level with the plus and joins it, if nothing is on that '
-            'side yet; Shift drops it where it is.',
+        'Drag a structure or text up to a plus',
+        'Snaps it onto the plus\'s line and joins it, if nothing is on that '
+            'side yet, highlighting the plus; Shift drops it where it is. A '
+            'plus carried along by what it joins, or in the selection, '
+            'joins what it comes up to the same way.',
+      ),
+      (
+        'Click beside a plus or an arrow\'s free end',
+        'Places an atom there, joined to it, as is anything pasted or '
+            'drawn there.',
       ),
       (
         'Click, double-click, right-click or hold a plus',
@@ -378,18 +388,26 @@ const List<HelpSection> helpSections = [
     entries: [
       (
         'Hold or right-click empty canvas, then an arrow in its popup',
-        'Places it there, joined to the structures on either side, so it '
-            'snaps between them: pointing right, or down between structures '
-            'above and below it.',
+        'Places it there, joined to the structures or texts on either side, '
+            'at any angle, so it snaps between them, or turned away from or '
+            'towards the one nearest it, as a plus would join them.',
       ),
       (
         'A over empty canvas',
         'Places a reaction arrow at the pointer the same way.',
       ),
-      ('Drag an arrow', 'Moves it.'),
+      (
+        'Drag an arrow',
+        'Moves it, joining and turning it to what\'s around it as you go, '
+            'as a plus does, at any angle round an atom or text, snapping '
+            'level, upright or at 45° near them; with Shift it moves as it '
+            'is.',
+      ),
       (
         'Drag an arrow\'s end',
-        'Stretches and turns it in 15° steps, or freely with Shift.',
+        'Stretches and turns it in 15° steps, or freely with Shift, '
+            'joining what it ends up pointing at, while the other end keeps '
+            'what it joins.',
       ),
       (
         'Drag the handle in the middle of an arrow',
@@ -418,8 +436,10 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a structure or text up to an arrow\'s free end',
-        'Snaps it onto the arrow\'s line and joins it there; Shift drops '
-            'it where it is.',
+        'Snaps it onto the arrow\'s line and joins it there, highlighting '
+            'the arrow; Shift drops it where it is. An arrow carried along by '
+            'what it joins, or in the selection, joins what its free end '
+            'comes up to the same way.',
       ),
       (
         'Type a text beyond an arrow\'s free end',

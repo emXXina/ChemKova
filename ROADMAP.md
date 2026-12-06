@@ -149,8 +149,14 @@ A landing page in `website/public/`, hosted on the user's own Apache server, wit
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Sunday, 6 December 2026
+
+- [x] Pluses and arrows beside one item stand at any angle round it, snapping across, down or to 45° within 10° of one. Free arrow ends and plus sides join what they come up to whatever moves: in a dragged selection, carried along by what they join, or with a new item placed, pasted or typed beside them, such as an atom clicked beside a plus. Everything that would join while dragging or typing is highlighted. Arrows stretched or dropped join by what's drawn ahead of their ends rather than boxes and middles, and stretching one end keeps what the other joins. A plus or arrow beside a large structure reads it as before or after by its nearest part, not its middle, so one above a molecule rising to the right points down at it, and one beside a labelled atom lines up with the label's middle, so an arrow down to CH₄ points at CH₄, not its C
+
 ### Saturday, 5 December 2026
 
+- [x] Pluses and arrows join by one rule (`joined_items.dart`), measured from what's drawn rather than items' boxes, so long slanting structures no longer win from far away: between the two nearest items where one is drawn within 30° of straight away from the other, up to 6 bond lengths away, or else beside the nearest within 3 bond lengths, by the atom nearest it. A plus or an arrow beside one item stands by that atom, across, down or at 45°, so it can be taken round an atom or a text, and an arrow placed or dragged by its line turns to suit while it's dragged; one stretched by an end keeps its angle
+- [x] Pluses behave like arrows: they stay on their side when turned or mirrored, and an item dragged up to a plus snaps onto its line as onto an arrow's. Pluses and arrows' ends join items within the same reach, 3 bond lengths (arrows had 2), arrows joined at one end, like pluses, aren't items for Align, as they follow what they join, and an arrow stretched by an end joins an item it points within 15° of, as its 15° steps rarely point straight at a slanting one
 - [x] Joined arrows keep their ends as far from what they join as the reaction's pluses are from theirs: everything joined by pluses and arrows is one reaction, in rows and columns alike, and the tightest plus between two items sets its gap, between a quarter of a bond length and the plus's reach, or half a bond length without such a plus (a bond length before). Captions an arrow crosses get the same gap
 
 ### Friday, 4 December 2026

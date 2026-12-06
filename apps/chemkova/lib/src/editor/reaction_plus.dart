@@ -15,7 +15,7 @@ import 'label_metrics.dart';
 
 abstract final class ReactionPlusLayout {
   /// How far beside a plus a structure or text still joins it.
-  static const reach = 3 * AcsStyle.bondLength;
+  static const reach = joinReach;
 
   /// From the box of the one item a plus joins to the plus's box.
   static const gap = 0.5 * AcsStyle.bondLength;
@@ -39,10 +39,13 @@ bool isPlusSign(TextItem text) =>
 /// corner is the charge of what it encloses instead.
 bool isReactionPlus(TextItem text) => isPlusSign(text) && text.onBracket == null;
 
-/// The items plus [plusId] stands between where it is: the nearest
-/// structure or free text on its left, and on its right, whose height takes
-/// in the plus's middle, no further than [ReactionPlusLayout.reach] from
-/// it. Fragments of the legend [skippedAtoms] stand beside none.
+/// The items plus [plusId] stands between where it is, as an arrow there
+/// would join them: the nearest two drawn on opposite sides of it
+/// ([pairAround]), or else the nearest in any direction
+/// ([nearestAround]), by the atom of it nearest the plus, which it then
+/// stands by. The first is the one that comes before the plus in reading
+/// order ([readsBefore]). Fragments of the legend [skippedAtoms] stand
+/// beside none.
 (ItemRef?, ItemRef?) plusNeighboursAt(
   Document document,
   int plusId,
@@ -50,46 +53,22 @@ bool isReactionPlus(TextItem text) => isPlusSign(text) && text.onBracket == null
   Set<int> skippedAtoms = const {},
 }) {
   final at = modelToPage(document.texts[plusId]!.position);
-  final candidates = joinableItems(
+  final near = itemsNear(
     document,
+    at,
     metrics,
     skippedAtoms: skippedAtoms,
     skippedTexts: {plusId},
   );
-  JoinedItem? left;
-  JoinedItem? right;
-  for (final candidate in candidates) {
-    final box = candidate.box;
-    if (at.y < box.topLeft.y || at.y > box.bottomRight.y) continue;
-    final before = at.x - box.bottomRight.x;
-    if (before >= 0 &&
-        before <= ReactionPlusLayout.reach &&
-        (left == null || box.bottomRight.x > left.box.bottomRight.x)) {
-      left = candidate;
-    }
-    final after = box.topLeft.x - at.x;
-    if (after >= 0 &&
-        after <= ReactionPlusLayout.reach &&
-        (right == null || box.topLeft.x < right.box.topLeft.x)) {
-      right = candidate;
-    }
+  if (pairAround(document, near, at, metrics)
+      case (final first, final second)?) {
+    return (first.item.ref, second.item.ref);
   }
-  return (left?.ref, right?.ref);
-}
-
-/// How far from [from], inside [box], a ray in direction [d], a unit
-/// vector, leaves it.
-double _exit(Box box, Point2 from, Point2 d) {
-  var distance = double.infinity;
-  if (d.x.abs() > 1e-9) {
-    final edge = d.x > 0 ? box.bottomRight.x : box.topLeft.x;
-    distance = math.min(distance, (edge - from.x) / d.x);
-  }
-  if (d.y.abs() > 1e-9) {
-    final edge = d.y > 0 ? box.bottomRight.y : box.topLeft.y;
-    distance = math.min(distance, (edge - from.y) / d.y);
-  }
-  return math.max(0, distance);
+  final beside = nearestAround(near);
+  if (beside == null) return (null, null);
+  return readsBefore(beside.point, at)
+      ? (beside.anchor, null)
+      : (null, beside.anchor);
 }
 
 /// How far reaction plus [id] stands from each of the two items it joins,
@@ -107,8 +86,9 @@ double? plusGap(
   if (after == null || before == null) return null;
   final between = before.middle - after.middle;
   final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
-  final start = after.middle + d * _exit(after.box, after.middle, d);
-  final end = before.middle - d * _exit(before.box, before.middle, d * -1);
+  final start = after.middle + d * exitDistance(after.box, after.middle, d);
+  final end =
+      before.middle - d * exitDistance(before.box, before.middle, d * -1);
   final (topLeft, bottomRight) = metrics.textBox(id, text);
   final half = (bottomRight - topLeft) * 0.5;
   final extent = d.x.abs() * half.x + d.y.abs() * half.y;
@@ -121,8 +101,10 @@ double? plusGap(
 
 /// [document] with every reaction plus that stands between two items put
 /// on the line between their middles, halfway between where it leaves
-/// their boxes, and one beside a single item level with its middle,
-/// [ReactionPlusLayout.gap] after it or before it. Pluses beside nothing
+/// their boxes, and one beside a single item by the atom it stands by, or
+/// a text's middle ([anchorOf]), on the side the plus is on, across, down
+/// or at 45° ([sideDirection]), [ReactionPlusLayout.gap] clear of what's
+/// drawn that way, so it can be taken round an atom. Pluses beside nothing
 /// stay where they are.
 Document laidOutPluses(Document document, LabelMetrics metrics) {
   var result = document;
@@ -134,23 +116,73 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
     if (after != null && before != null) {
       final between = before.middle - after.middle;
       final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
-      final start = after.middle + d * _exit(after.box, after.middle, d);
-      final end = before.middle - d * _exit(before.box, before.middle, d * -1);
+      final start = after.middle + d * exitDistance(after.box, after.middle, d);
+      final end =
+          before.middle - d * exitDistance(before.box, before.middle, d * -1);
       at = (start + end) * 0.5;
     } else if (after ?? before case final beside?) {
+      final ref = (text.plusAfter ?? text.plusBefore)!;
+      final anchor = anchorOf(document, ref, metrics)!;
       final (topLeft, bottomRight) = metrics.textBox(id, text);
-      final d = Point2(after != null ? 1 : -1, 0);
-      at =
-          beside.middle +
-          d *
-              (_exit(beside.box, beside.middle, d) +
-                  ReactionPlusLayout.gap +
-                  (bottomRight.x - topLeft.x) / 2);
+      final half = (bottomRight - topLeft) * 0.5;
+      final away = modelToPage(text.position) - anchor;
+      final d = away.length < 1e-9
+          ? Point2(after != null ? 1 : -1, 0)
+          : sideDirection(away);
+      final clear = switch (ref.atomId) {
+        final atomId? =>
+          clearDistance(
+            document.molecule,
+            structureOf(document.molecule, atomId),
+            anchor,
+            d,
+            metrics,
+            ReactionPlusLayout.gap,
+          ) ??
+          ReactionPlusLayout.gap,
+        null =>
+          exitDistance(beside.box, anchor, d) + ReactionPlusLayout.gap,
+      };
+      at = anchor + d * (clear + d.x.abs() * half.x + d.y.abs() * half.y);
     } else {
       continue;
     }
     if (modelToPage(text.position).distanceTo(at) < 1e-9) continue;
     result = result.replaceText(id, text.movedTo(pageToModel(at)));
+  }
+  return result;
+}
+
+/// [to], a change from [from], with each reaction plus that joins a
+/// single item and didn't move itself moved as far as the atom it stands
+/// by did ([anchorOf]), as a plus beside one item takes its side from
+/// where it is, so it stays on that side when the item moves without it.
+Document withPlusesCarried(
+  Document from,
+  Document to,
+  LabelMetrics metrics,
+) {
+  var result = to;
+  final origin = pageToModel(const Point2(0, 0));
+  for (final MapEntry(key: id, value: text) in to.texts.entries) {
+    if (!isReactionPlus(text)) continue;
+    final ref = text.plusAfter ?? text.plusBefore;
+    if (ref == null || (text.plusAfter != null && text.plusBefore != null)) {
+      continue;
+    }
+    final old = from.texts[id];
+    if (old == null || old.position.distanceTo(text.position) > 1e-9) {
+      continue;
+    }
+    final was = anchorOf(from, ref, metrics);
+    final now = anchorOf(to, ref, metrics);
+    if (was == null || now == null) continue;
+    final shift = now - was;
+    if (shift.length < 1e-9) continue;
+    result = result.replaceText(
+      id,
+      text.movedTo(text.position + pageToModel(shift) - origin),
+    );
   }
   return result;
 }
@@ -213,30 +245,38 @@ List<LineSnap> joinedPlusShift(
   return snaps;
 }
 
-/// [document] with reaction pluses other than [movedTexts] that stand
-/// beside nothing on a side joining a structure among [movedAtoms], moved
-/// whole, or a text among [movedTexts] that [plusNeighboursAt] finds
-/// there, so an item dragged up to a plus joins it as a plus dragged up to
-/// an item does. Fragments of the legend [skippedAtoms] join none.
+/// [document] with reaction pluses that stand beside nothing on a side
+/// joining what [plusNeighboursAt] finds there in [laidOut], the document
+/// laid out after the move: a structure among [movedAtoms], moved whole,
+/// or a text among [movedTexts], for a plus that stays, so an item dragged
+/// up to a plus joins it as a plus dragged up to an item does, or an item
+/// that stays, for a plus among [movedTexts] or one carried by the item
+/// it stands beside. Fragments of the legend [skippedAtoms] join none.
 Document withPlusesJoiningMoved(
   Document document,
+  Document laidOut,
   Set<int> movedAtoms,
   Set<int> movedTexts,
   LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
 }) {
   if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
-  final molecule = document.molecule;
-  bool joins(ItemRef? found, ItemRef? other) =>
-      found != null &&
-      movesWith(molecule, found, movedAtoms, movedTexts) == true &&
-      !sameItem(molecule, found, other);
+  final molecule = laidOut.molecule;
+  bool? moves(ItemRef ref) =>
+      movesWith(molecule, ref, movedAtoms, movedTexts);
   var result = document;
-  for (final MapEntry(key: id, value: text) in document.texts.entries) {
-    if (movedTexts.contains(id) || !isReactionPlus(text)) continue;
+  for (final MapEntry(key: id, value: text) in laidOut.texts.entries) {
+    if (!isReactionPlus(text)) continue;
     if (text.plusAfter != null && text.plusBefore != null) continue;
+    final joined = [?text.plusAfter, ?text.plusBefore].map(moves).toSet();
+    if (joined.contains(null)) continue;
+    final plusMoves = movedTexts.contains(id) || joined.contains(true);
+    bool joins(ItemRef? found, ItemRef? other) =>
+        found != null &&
+        moves(found) == !plusMoves &&
+        !sameItem(molecule, found, other);
     final (left, right) = plusNeighboursAt(
-      document,
+      laidOut,
       id,
       metrics,
       skippedAtoms: skippedAtoms,
@@ -246,18 +286,22 @@ Document withPlusesJoiningMoved(
     if (after == null && joins(left, before)) after = left;
     if (before == null && joins(right, after)) before = right;
     if (after == text.plusAfter && before == text.plusBefore) continue;
-    result = result.replaceText(id, text.joiningPlus(after, before));
+    if (result.texts[id] case final kept?) {
+      result = result.replaceText(id, kept.joiningPlus(after, before));
+    }
   }
   return result;
 }
 
 /// How far to shift the items moving, once [placed], in molfile
 /// coordinates, so that a structure among [movingAtoms], moved whole, or a
-/// free text among [movingTexts] that comes beside a plus on a side where
-/// it stands beside nothing, no further than [ReactionPlusLayout.reach]
-/// from it, goes level with it, its middle at the plus's height, as it
-/// then joins it. Every such shift within [distance]. Fragments of the
-/// legend [skippedAtoms] don't snap, as they join none.
+/// free text among [movingTexts] that comes up to a plus on a side where it
+/// stands beside nothing, no further than [ReactionPlusLayout.reach] from
+/// it, lies on the plus's line, as it then joins it: on from the item it
+/// stands by on its other side ([anchorOf]), or, for a plus beside
+/// nothing, across, down or at 45° from it ([sideDirection]). Every such
+/// shift within [distance]. Fragments of the legend [skippedAtoms] don't
+/// snap, as they join none.
 List<LineSnap> freePlusSideShift(
   Document document,
   Point2 Function(Point2) placed,
@@ -272,43 +316,43 @@ List<LineSnap> freePlusSideShift(
       if (!movingTexts.contains(id) &&
           isReactionPlus(text) &&
           (text.plusAfter == null || text.plusBefore == null))
-        text,
+        (
+          at: modelToPage(text.position),
+          other: text.plusAfter ?? text.plusBefore,
+          joined: anchorOf(
+            document,
+            text.plusAfter ?? text.plusBefore,
+            metrics,
+          ),
+        ),
   ];
   if (pluses.isEmpty) return const [];
   final molecule = document.molecule;
-  final moving = movingItems(
+  final origin = pageToModel(const Point2(0, 0));
+  final snaps = <LineSnap>[];
+  for (final item in movingItems(
     document,
     movingAtoms,
     movingTexts,
     metrics,
     skippedAtoms: skippedAtoms,
-  );
-  final snaps = <LineSnap>[];
-  for (final item in moving) {
+  )) {
     final middle = modelToPage(placed(pageToModel(item.middle)));
-    final offset = middle - item.middle;
-    final left = item.box.topLeft.x + offset.x;
-    final right = item.box.bottomRight.x + offset.x;
-    for (final plus in pluses) {
-      final at = modelToPage(plus.position);
-      final ItemRef? other;
-      if (plus.plusBefore == null &&
-          left - at.x >= 0 &&
-          left - at.x <= ReactionPlusLayout.reach) {
-        other = plus.plusAfter;
-      } else if (plus.plusAfter == null &&
-          at.x - right >= 0 &&
-          at.x - right <= ReactionPlusLayout.reach) {
-        other = plus.plusBefore;
-      } else {
+    final half = (item.box.bottomRight - item.box.topLeft) * 0.5;
+    for (final (:at, :other, :joined) in pluses) {
+      if (sameItem(molecule, item.ref, other)) continue;
+      final away = joined == null ? middle - at : at - joined;
+      if (away.length < 1e-9) continue;
+      final u = joined != null ? away.unit : sideDirection(away);
+      final along = (middle - at).dot(u);
+      final beyond = along - (u.x.abs() * half.x + u.y.abs() * half.y);
+      if (along <= 0 || beyond < 0 || beyond > ReactionPlusLayout.reach) {
         continue;
       }
-      if (sameItem(molecule, item.ref, other)) continue;
-      final shift =
-          pageToModel(Point2(0, at.y - middle.y)) -
-          pageToModel(const Point2(0, 0));
+      final n = u.perpendicular;
+      final shift = pageToModel(n * -(middle - at).dot(n)) - origin;
       if (shift.length < distance) {
-        snaps.add((shift: shift, along: const Point2(1, 0)));
+        snaps.add((shift: shift, along: (pageToModel(u) - origin).unit));
       }
     }
   }

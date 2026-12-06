@@ -151,7 +151,8 @@ void main() {
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
     final length = tailOf(editor, id).distanceTo(headOf(editor, id));
 
-    expect(editor.document.arrows[id]!.fromAtom, 0);
+    // By the atom nearest it, which it stands by.
+    expect(editor.document.arrows[id]!.fromAtom, 1);
     expect(editor.document.arrows[id]!.toAtom, isNull);
     expectPage(tailOf(editor, id), joinedTail);
     expect(headOf(editor, id).x - tailOf(editor, id).x, closeTo(length, 1e-9));
@@ -328,10 +329,10 @@ void main() {
     });
   });
 
-  test('an arrow with no structure along its line joins nothing', () {
+  test('an arrow with nothing near joins nothing and points right', () {
     final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
 
-    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(60, 40));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(60, 80));
 
     expect(editor.document.arrows[id]!.fromAtom, isNull);
     expect(editor.document.arrows[id]!.toAtom, isNull);
@@ -360,7 +361,7 @@ void main() {
     );
   });
 
-  test('pointing right wins when it joins a structure', () {
+  test('the nearest item wins, the arrow turned to point away from it', () {
     final editor = editorWith(
       chain(
         const [Point2(60, 40), Point2(74.4, 40)],
@@ -370,9 +371,10 @@ void main() {
 
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(7, 40));
 
-    expect(editor.document.arrows[id]!.fromAtom, isNull);
-    expect(editor.document.arrows[id]!.toAtom, 2);
-    expect(tailOf(editor, id).y, closeTo(40, 1e-9));
+    expect(editor.document.arrows[id]!.fromAtom, 0);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expect(tailOf(editor, id).x, closeTo(headOf(editor, id).x, 1e-9));
+    expect(headOf(editor, id).y, greaterThan(tailOf(editor, id).y));
   });
 
   test('deleting a structure leaves its arrow, joining it no more', () {
@@ -588,6 +590,130 @@ void main() {
 
       expect(editor.drawing.whereType<TextHighlightOp>(), hasLength(2));
     });
+  });
+
+  test('an arrow placed between a slanting pair points from one to the '
+      'other', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(60, 40), Point2(74.4, 40)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(37, 22));
+
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 0);
+    expect(arrow.toAtom, 2);
+    final along = headOf(editor, id) - tailOf(editor, id);
+    expect(along.x * 40 - along.y * 60, closeTo(0, 1e-6));
+    expect(along.x, greaterThan(0));
+  });
+
+  test('an arrow placed slanting from one structure turns to point away '
+      'from it', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(35, 25));
+
+    expect(editor.document.arrows[id]!.fromAtom, 1);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    final along = headOf(editor, id) - tailOf(editor, id);
+    expect(along.x, closeTo(along.y, 1e-9));
+    expect(along.x, greaterThan(0));
+  });
+
+  test('an arrow placed above the end of a long structure rising to the '
+      'right points down at it, though its middle is further left', () {
+    final editor = editorWith(chain(const [Point2(0, 100), Point2(200, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(200, -30));
+
+    expect(editor.document.arrows[id]!.fromAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, 1);
+    final along = headOf(editor, id) - tailOf(editor, id);
+    expect(along.x, closeTo(0, 1e-9));
+    expect(along.y, greaterThan(0));
+  });
+
+  test('an arrow placed above CH₄ points down at the middle of its label, '
+      'not at its C', () {
+    final editor = editorWith(chain(const [Point2(0, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(3, -40));
+
+    expect(editor.document.arrows[id]!.toAtom, 0);
+    final (:topLeft, :bottomRight) = atomBox(
+      editor.molecule,
+      0,
+      editor.metrics,
+      withCharges: false,
+    );
+    final middle = (topLeft.x + bottomRight.x) / 2;
+    expect(middle, greaterThan(1));
+    expect(tailOf(editor, id).x, closeTo(middle, 1e-9));
+    expect(headOf(editor, id).x, closeTo(middle, 1e-9));
+  });
+
+  test('an arrow carried along by its structure joins one it comes up '
+      'to', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(200, 100), Point2(214.4, 100)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    expect(editor.document.arrows[id]!.fromAtom, 1);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+
+    editor
+      ..clearSelection()
+      ..press(const Point2(7.2, 0))
+      ..move(const Point2(107.2, 100))
+      ..release(const Point2(107.2, 100));
+
+    expect(editor.document.arrows[id]!.fromAtom, 1);
+    expect(editor.document.arrows[id]!.toAtom, 2);
+  });
+
+  test('stretching an arrow\'s head keeps what its tail joins', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    expect(editor.document.arrows[id]!.fromAtom, 1);
+    final head = headOf(editor, id);
+
+    editor
+      ..clearSelection()
+      ..press(head)
+      ..move(head + const Point2(0, 40))
+      ..release(head + const Point2(0, 40));
+
+    expect(editor.document.arrows[id]!.fromAtom, 1);
+  });
+
+  test('an arrow end deep inside a large structure\'s box doesn\'t join '
+      'it', () {
+    final editor = editorWith(
+      chain(const [Point2(0, 0), Point2(150, 0), Point2(300, 150)]),
+    );
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(40, 100));
+
+    expect(editor.document.arrows[id]!.from, isNull);
+    expect(editor.document.arrows[id]!.to, isNull);
+  });
+
+  test('an arrow joined at one end follows its structure, not an item for '
+      'Align', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    expect(editor.document.arrows[id]!.fromAtom, 1);
+
+    editor.selectAll();
+
+    expect(editor.canAlignSelection, isFalse);
   });
 
   group('gap from the reaction\'s pluses', () {

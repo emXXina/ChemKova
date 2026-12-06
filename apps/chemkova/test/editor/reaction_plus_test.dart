@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/reaction_plus.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -195,7 +197,8 @@ void main() {
       ..move(const Point2(67.2, 4))
       ..release(const Point2(67.2, 4));
 
-    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(0));
+    // By the atom it was placed beside, which it stood by alone.
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(1));
     expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
     expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
     expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 55) / 2, 0));
@@ -239,10 +242,10 @@ void main() {
   });
 
   test('a plus away from things, or placed with Shift, stays free', () {
-    final editor = editorWith(twoEthanes)..placePlus(const Point2(7, 30));
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(7, 60));
     final id = plusIn(editor);
-    expect(editor.document.texts[id]!.captionOf, isNull);
-    expectPage(editor.pageAnchorOf(id), const Point2(7, 30));
+    expect(editor.document.texts[id]!.plusAfter, isNull);
+    expectPage(editor.pageAnchorOf(id), const Point2(7, 60));
 
     final shifted = editorWith(twoEthanes)
       ..snaps = false
@@ -273,6 +276,119 @@ void main() {
 
     expect(editor.isPlus(withWater), isFalse);
     expect(editor.isPlus(charge), isFalse);
+  });
+
+  test('a plus between structures above each other joins them, halfway', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(0, 80), Point2(14.4, 80)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    )..placePlus(const Point2(7, 40));
+
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(0));
+    expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
+    expectPage(editor.pageAnchorOf(id), const Point2(7.2, 40));
+  });
+
+  test('a plus placed by eye between a slanting pair joins them, on the '
+      'line between them', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(60, 40), Point2(74.4, 40)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    )..placePlus(const Point2(37, 22));
+
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(0));
+    expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
+    final at = editor.pageAnchorOf(id) - const Point2(7.2, 0);
+    expect(at.x * 40 - at.y * 60, closeTo(0, 1e-6));
+  });
+
+  test('a plus below one structure stands straight under the atom nearest '
+      'it', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
+      ..placePlus(const Point2(11, 25));
+
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.captionOf, isNull);
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(1));
+    expect(editor.document.texts[id]!.plusBefore, isNull);
+    expectPage(
+      editor.pageAnchorOf(id),
+      const Point2(14.4, 5 + ReactionPlusLayout.gap + AcsStyle.fontSize / 2),
+    );
+  });
+
+  test('a plus slanting from one structure stands at 45° from the atom '
+      'nearest it, and keeps its side when the structure moves', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
+      ..placePlus(const Point2(35, 25));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(1));
+    final away = editor.pageAnchorOf(id) - const Point2(14.4, 0);
+    expect(away.x, closeTo(away.y, 1e-9));
+    expect(away.x, greaterThan(0));
+
+    editor
+      ..clearSelection()
+      ..press(const Point2(7.2, 0))
+      ..move(const Point2(7.2, 60))
+      ..release(const Point2(7.2, 60));
+
+    final moved = editor.pageAnchorOf(id) - const Point2(14.4, 60);
+    expect(moved.x, closeTo(away.x, 1e-9));
+    expect(moved.y, closeTo(away.y, 1e-9));
+  });
+
+  test('a plus beside one structure stands at the angle it is put, away '
+      'from the steps of 45°', () {
+    // 30° below level from the atom, 30 points away.
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
+      ..placePlus(const Point2(14.4 + 25.980762, 15));
+    final id = plusIn(editor);
+
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(1));
+    final away = editor.pageAnchorOf(id) - const Point2(14.4, 0);
+    expect(away.y / away.x, closeTo(0.57735, 1e-4));
+  });
+
+  test('a plus carried along by its structure joins a text it comes up '
+      'to', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final textId = editor.setText(null, const Point2(150, 100), const [
+      TextRun('CH'),
+      TextRun('4', script: TextScript.subscript),
+    ])!;
+    editor.placePlus(const Point2(30, 3));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusBefore, isNull);
+
+    editor
+      ..clearSelection()
+      ..press(const Point2(7.2, 0))
+      ..move(const Point2(107.2, 100))
+      ..release(const Point2(107.2, 100));
+
+    expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(1));
+    expect(editor.document.texts[id]!.plusBefore, ItemRef.text(textId));
+  });
+
+  test('an atom placed with a click beside a plus joins it', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
+      ..placePlus(const Point2(30, 3));
+    final id = plusIn(editor);
+
+    editor
+      ..clearSelection()
+      ..press(const Point2(60, 0))
+      ..release(const Point2(60, 0));
+
+    expect(editor.molecule.atoms, hasLength(3));
+    expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
   });
 
   group('charges', () {

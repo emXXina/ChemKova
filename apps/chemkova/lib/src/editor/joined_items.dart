@@ -5,11 +5,48 @@ import 'dart:math' as math;
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'acs_style.dart';
 import 'attached_texts.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'label_metrics.dart';
 import 'reaction_plus.dart';
+import 'renderer.dart';
+
+/// How far from a reaction plus or an arrow's end a structure or text
+/// still joins it, the same for both, as they're both what joins the items
+/// of a reaction.
+const joinReach = 3 * AcsStyle.bondLength;
+
+/// How far from a plus or a new arrow the two items it stands between may
+/// be, twice [joinReach], as standing between them says what's meant even
+/// across a wider space.
+const betweenReach = 2 * joinReach;
+
+/// How near a step of 45° a plus or an arrow beside a single item must
+/// be to snap to it, so one placed a little off level stands level, while
+/// any other angle stays as put.
+const sideSnap = 10 * math.pi / 180;
+
+/// How far beside the line of a step of 45° a plus or an arrow placed
+/// or dropped beside a single item may be and still snap to it, as close
+/// to an atom a small slip is a large angle.
+const sideSnapOffset = AcsStyle.bondLength / 3;
+
+/// [v]'s direction, a unit vector, the side a plus or an arrow beside a
+/// single item stands on: across, down or at 45° within [sideSnap] of
+/// one, or as it is. With [placed], for where one is put rather than laid
+/// out, also within [sideSnapOffset] of that step's line, which layout
+/// can't use, as it stands one nearer its item and would then snap it.
+Point2 sideDirection(Point2 v, {bool placed = false}) {
+  const step = math.pi / 4;
+  final snapped = (v.angle / step).round() * step;
+  final off = (v.angle - snapped).abs();
+  return off <= sideSnap ||
+          (placed && v.length * math.sin(off) <= sideSnapOffset)
+      ? unitAt(snapped)
+      : v.unit;
+}
 
 /// Whether text [id] can be joined by a reaction plus or an arrow: free
 /// text, not a caption, a text on an arrow or a number, which belong to
@@ -171,4 +208,302 @@ ItemRef? liveItem(Document before, Document document, ItemRef? ref) {
     atomId,
   ).where(molecule.atoms.containsKey);
   return left.isEmpty ? null : ItemRef.atom(left.reduce(math.min));
+}
+
+/// How far from [from], inside [box], a ray in direction [d], a unit
+/// vector, leaves it.
+double exitDistance(Box box, Point2 from, Point2 d) {
+  var distance = double.infinity;
+  if (d.x.abs() > 1e-9) {
+    final edge = d.x > 0 ? box.bottomRight.x : box.topLeft.x;
+    distance = math.min(distance, (edge - from.x) / d.x);
+  }
+  if (d.y.abs() > 1e-9) {
+    final edge = d.y > 0 ? box.bottomRight.y : box.topLeft.y;
+    distance = math.min(distance, (edge - from.y) / d.y);
+  }
+  return math.max(0, distance);
+}
+
+/// An item near a point: how near its drawn parts come to it, where, and
+/// the atom there, which a plus or an arrow beside it stands by, or the
+/// text itself.
+typedef Nearby = ({
+  JoinedItem item,
+  Point2 point,
+  double distance,
+  ItemRef anchor,
+});
+
+/// The point of the segment from [a] to [b] nearest [at].
+Point2 _nearestOnSegment(Point2 at, Point2 a, Point2 b) {
+  final ab = b - a;
+  final length = ab.dot(ab);
+  if (length < 1e-12) return a;
+  final t = math.max(0.0, math.min(1.0, (at - a).dot(ab) / length));
+  return a + ab * t;
+}
+
+Point2 _nearestInBox(Point2 at, Box box) => Point2(
+  math.max(box.topLeft.x, math.min(box.bottomRight.x, at.x)),
+  math.max(box.topLeft.y, math.min(box.bottomRight.y, at.y)),
+);
+
+/// Where [item]'s drawn parts come nearest to [at]: a text's box, or a
+/// structure's atoms, with their labels and charges, and bonds, however
+/// large or slanting it is, as its box can reach far from anything drawn.
+Nearby nearbyPart(
+  Document document,
+  JoinedItem item,
+  Point2 at,
+  LabelMetrics metrics,
+) {
+  if (item.ref.textId != null) {
+    final point = _nearestInBox(at, item.box);
+    return (
+      item: item,
+      point: point,
+      distance: point.distanceTo(at),
+      anchor: item.ref,
+    );
+  }
+  final molecule = document.molecule;
+  var best = (point: at, distance: double.infinity, atom: item.ref.atomId!);
+  void take(Point2 point, int atom) {
+    final distance = point.distanceTo(at);
+    if (distance < best.distance) {
+      best = (point: point, distance: distance, atom: atom);
+    }
+  }
+
+  for (final id in structureOf(molecule, item.ref.atomId!)) {
+    final atom = molecule.atoms[id]!;
+    final position = modelToPage(atom.position);
+    take(
+      atomLabel(molecule, id) != null || atom.charge != 0
+          ? _nearestInBox(at, atomBox(molecule, id, metrics))
+          : position,
+      id,
+    );
+    for (final bondId in molecule.bondIdsOf(id)) {
+      final bond = molecule.bonds[bondId]!;
+      if (bond.begin != id) continue;
+      final end = modelToPage(molecule.atoms[bond.end]!.position);
+      final point = _nearestOnSegment(at, position, end);
+      take(
+        point,
+        point.distanceTo(position) <= point.distanceTo(end) ? id : bond.end,
+      );
+    }
+  }
+  return (
+    item: item,
+    point: best.point,
+    distance: best.distance,
+    anchor: ItemRef.atom(best.atom),
+  );
+}
+
+/// The structures and free texts whose drawn parts come no further than
+/// [betweenReach] from [at], but not onto it, as a plus or an arrow there
+/// would join them. Structures of [skippedAtoms] and texts [skippedTexts]
+/// are left out.
+List<Nearby> itemsNear(
+  Document document,
+  Point2 at,
+  LabelMetrics metrics, {
+  Set<int> skippedAtoms = const {},
+  Set<int> skippedTexts = const {},
+}) => [
+  for (final item in joinableItems(
+    document,
+    metrics,
+    skippedAtoms: skippedAtoms,
+    skippedTexts: skippedTexts,
+  ))
+    if (nearbyPart(document, item, at, metrics) case final near
+        when near.distance > 1e-9 && near.distance <= betweenReach)
+      near,
+];
+
+/// Whether [from] comes before [to] in reading order: left of it or, where
+/// they stand more above each other, above it.
+bool readsBefore(Point2 from, Point2 to) {
+  final v = to - from;
+  return v.x.abs() >= v.y.abs() ? v.x > 0 : v.y > 0;
+}
+
+/// How far from opposite the nearest part of one item around a point the
+/// other may be drawn for the point to stand between them, so a plus or an
+/// arrow placed by eye between a slanting pair joins it, and how far off
+/// the line of an arrow's free end an item may be drawn to join it.
+const betweenTolerance = math.pi / 6;
+
+/// The segments [item] is drawn with, each with the atom at either end,
+/// or the text: a text's box edges, or a structure's bonds, its atoms, as
+/// points, and the edges of their labels and charges.
+Iterable<(Point2, Point2, ItemRef, ItemRef)> _partsOf(
+  Document document,
+  JoinedItem item,
+  LabelMetrics metrics,
+) sync* {
+  Iterable<(Point2, Point2, ItemRef, ItemRef)> edges(Box box, ItemRef ref) {
+    final (a, c) = (box.topLeft, box.bottomRight);
+    final (b, d) = (Point2(c.x, a.y), Point2(a.x, c.y));
+    return [
+      (a, b, ref, ref),
+      (b, c, ref, ref),
+      (c, d, ref, ref),
+      (d, a, ref, ref),
+    ];
+  }
+
+  if (item.ref.textId != null) {
+    yield* edges(item.box, item.ref);
+    return;
+  }
+  final molecule = document.molecule;
+  for (final id in structureOf(molecule, item.ref.atomId!)) {
+    final atom = molecule.atoms[id]!;
+    final position = modelToPage(atom.position);
+    final ref = ItemRef.atom(id);
+    if (atomLabel(molecule, id) != null || atom.charge != 0) {
+      yield* edges(atomBox(molecule, id, metrics), ref);
+    } else {
+      yield (position, position, ref, ref);
+    }
+    for (final bondId in molecule.bondIdsOf(id)) {
+      final bond = molecule.bonds[bondId]!;
+      if (bond.begin != id) continue;
+      yield (
+        position,
+        modelToPage(molecule.atoms[bond.end]!.position),
+        ref,
+        ItemRef.atom(bond.end),
+      );
+    }
+  }
+}
+
+/// The point of the segment from [a] to [b] nearest [at] within
+/// [tolerance] of direction [d] from it, or null when none is.
+Point2? _nearestInWedge(
+  Point2 at,
+  Point2 d,
+  double tolerance,
+  Point2 a,
+  Point2 b,
+) {
+  final (c, s) = (math.cos(tolerance), math.sin(tolerance));
+  final left = Point2(d.x * c - d.y * s, d.x * s + d.y * c);
+  final right = Point2(d.x * c + d.y * s, -d.x * s + d.y * c);
+  var (t0, t1) = (0.0, 1.0);
+  for (final inward in [Point2(left.y, -left.x), Point2(-right.y, right.x)]) {
+    final (fa, fb) = (inward.dot(a - at), inward.dot(b - at));
+    if (fa < 0 && fb < 0) return null;
+    if (fa < 0) t0 = math.max(t0, fa / (fa - fb));
+    if (fb < 0) t1 = math.min(t1, fa / (fa - fb));
+  }
+  if (t0 > t1) return null;
+  final ab = b - a;
+  return _nearestOnSegment(at, a + ab * t0, a + ab * t1);
+}
+
+/// Where [item]'s drawn parts come nearest [at] within [tolerance] of
+/// direction [d], a unit vector, from it, no further than [reach], with
+/// the atom there, as for [nearbyPart], or null when none do.
+Nearby? nearbyAhead(
+  Document document,
+  JoinedItem item,
+  Point2 at,
+  Point2 d,
+  LabelMetrics metrics, {
+  double reach = betweenReach,
+  double tolerance = betweenTolerance,
+}) {
+  final box = item.box;
+  if (_nearestInBox(at, box).distanceTo(at) > reach) return null;
+  Nearby? nearest;
+  for (final (a, b, refA, refB) in _partsOf(document, item, metrics)) {
+    final point = _nearestInWedge(at, d, tolerance, a, b);
+    if (point == null) continue;
+    final distance = point.distanceTo(at);
+    if (distance > reach || (nearest != null && distance >= nearest.distance)) {
+      continue;
+    }
+    nearest = (
+      item: item,
+      point: point,
+      distance: distance,
+      anchor: point.distanceTo(a) <= point.distanceTo(b) ? refA : refB,
+    );
+  }
+  return nearest;
+}
+
+/// The two of [near] that [at] stands between, in reading order by their
+/// middles: one is drawn within [betweenTolerance] of straight away from
+/// where the other comes nearest, as a bent or slanting structure may come
+/// nearest off to the side, the pair coming nearest in all. Null when no
+/// two are.
+(Nearby, Nearby)? pairAround(
+  Document document,
+  List<Nearby> near,
+  Point2 at,
+  LabelMetrics metrics,
+) {
+  (Nearby, Nearby)? pair;
+  var nearest = double.infinity;
+  for (final (i, a) in near.indexed) {
+    for (final b in near.skip(i + 1)) {
+      for (final (one, other) in [(a, b), (b, a)]) {
+        if (one.distance + other.distance >= nearest) continue;
+        final away = (at - one.point).unit;
+        final ahead = nearbyAhead(document, other.item, at, away, metrics);
+        if (ahead == null || one.distance + ahead.distance >= nearest) {
+          continue;
+        }
+        nearest = one.distance + ahead.distance;
+        pair = readsBefore(a.item.middle, b.item.middle) ? (a, b) : (b, a);
+      }
+    }
+  }
+  return pair;
+}
+
+/// The nearest of [near] whose drawn parts come no further than [reach]
+/// from where they were found, in any direction, or null.
+Nearby? nearestAround(List<Nearby> near, {double reach = joinReach}) {
+  Nearby? nearest;
+  for (final item in near) {
+    if (item.distance <= reach &&
+        (nearest == null || item.distance < nearest.distance)) {
+      nearest = item;
+    }
+  }
+  return nearest;
+}
+
+/// The point a plus or an arrow beside [ref] alone stands by: its atom,
+/// any of the structure's, or a text's middle. A labelled atom's is its
+/// label's middle across, without its charge, as CH₄ is drawn from the
+/// middle of its C, at the atom's height, level with the label's letters.
+/// Null when it's gone.
+Point2? anchorOf(Document document, ItemRef? ref, LabelMetrics metrics) {
+  if (ref == null) return null;
+  if (ref.atomId case final atomId?) {
+    final molecule = document.molecule;
+    final atom = molecule.atoms[atomId];
+    if (atom == null) return null;
+    final position = modelToPage(atom.position);
+    if (atomLabel(molecule, atomId) == null) return position;
+    final (:topLeft, :bottomRight) = atomBox(
+      molecule,
+      atomId,
+      metrics,
+      withCharges: false,
+    );
+    return Point2((topLeft.x + bottomRight.x) / 2, position.y);
+  }
+  return joinedItem(document, ref, metrics)?.middle;
 }

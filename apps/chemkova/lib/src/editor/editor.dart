@@ -16,6 +16,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
+import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
@@ -232,13 +233,36 @@ final class Editor {
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
     _molecule = withValidDelocalisation(withRingChargesPlaced(_molecule));
+    // New items, such as an atom placed with a click or a pasted
+    // structure, join free arrow ends and plus sides beside them as items
+    // dragged there do.
+    _document = _withJoiningMoved(before, _document, (
+      atoms: {
+        for (final id in _molecule.atoms.keys)
+          if (!before.molecule.atoms.containsKey(id)) id,
+      },
+      texts: {
+        for (final id in _document.texts.keys)
+          if (!before.texts.containsKey(id)) id,
+      },
+      arrows: {
+        for (final id in _document.arrows.keys)
+          if (!before.arrows.containsKey(id)) id,
+      },
+    ));
     _document = laidOutAttachedTexts(
       _withLiveGroups(
         withLiveJoinedArrows(
           before,
           withLiveAttachedTexts(
             before,
-            withLiveBrackets(withArrowTextsCarried(before, _document)),
+            withLiveBrackets(
+              withPlusesCarried(
+                before,
+                withArrowTextsCarried(before, _document),
+                metrics,
+              ),
+            ),
           ),
         ),
       ),
@@ -325,6 +349,9 @@ final class Editor {
     final draggedSelection = _gesture?.isDragging ?? false
         ? _selectedParts
         : _nothing;
+    final joins = _gesture?.isDragging ?? false
+        ? _newJoins(_document, pending)
+        : _noJoins;
     final text = pending.texts[textId];
     final arrow = pending.arrows[arrowId];
     final selection = _selectionOps(pending);
@@ -348,10 +375,18 @@ final class Editor {
       ),
       ..._attachmentLinks(
         pending,
-        {?textId, ...draggedSelection.texts},
+        {?textId, ...draggedSelection.texts, ...joins.pluses},
         highlighted: {?atomId, ...draggedSelection.atoms},
-        highlightedArrows: {?arrowId, ...draggedSelection.arrows},
+        highlightedArrows: {
+          ?arrowId,
+          ...draggedSelection.arrows,
+          ...joins.arrows,
+        },
       ),
+      ..._joinOps(pending, (
+        arrows: joins.arrows.difference({?arrowId, ...draggedSelection.arrows}),
+        pluses: joins.pluses.difference({?textId, ...draggedSelection.texts}),
+      )),
       ...selection.where((op) => op is! RotationHandleOp),
       if (ring != null && isRing(_molecule, ring))
         ringHighlight(_molecule, ring),
@@ -473,16 +508,26 @@ final class Editor {
         ? (_document.replaceText(textId!, typed), textId)
         : _document.addText(typed);
     if (existing == null) {
-      withTyped = withTextsAttachedWhereDropped(
-        withTyped,
-        [typedId],
-        metrics,
-        attaches: snaps,
+      withTyped = _withJoiningMoved(
+        _document,
+        withTextsAttachedWhereDropped(
+          withTyped,
+          [typedId],
+          metrics,
+          attaches: snaps,
+        ),
+        (atoms: const {}, texts: {typedId}, arrows: const {}),
       );
     }
+    final joins = _newJoins(_document, withTyped);
     return [
       ..._definitionLinks(withTyped, textIds: {typedId}),
-      ..._attachmentLinks(withTyped, {typedId}),
+      ..._attachmentLinks(
+        withTyped,
+        {typedId, ...joins.pluses},
+        highlightedArrows: joins.arrows,
+      ),
+      ..._joinOps(withTyped, joins),
       TextHighlightOp(preview),
       ..._render(_document, editedTextId: textId),
       preview,
@@ -557,6 +602,45 @@ final class Editor {
           atomHighlight(molecule, id),
     ];
   }
+
+  static const _Joins _noJoins = (arrows: {}, pluses: {});
+
+  /// The arrows and reaction pluses that join an item in [after] that they
+  /// didn't in [before], such as a free end a dragged structure comes up
+  /// to, so what joins can be seen before it's dropped.
+  static _Joins _newJoins(Document before, Document after) {
+    bool gains(List<ItemRef?> now, List<ItemRef?> was) =>
+        now.any((ref) => ref != null && !was.contains(ref));
+    return (
+      arrows: {
+        for (final MapEntry(key: id, value: arrow) in after.arrows.entries)
+          if (gains(
+            [arrow.from, arrow.to],
+            [before.arrows[id]?.from, before.arrows[id]?.to],
+          ))
+            id,
+      },
+      pluses: {
+        for (final MapEntry(key: id, value: text) in after.texts.entries)
+          if (isReactionPlus(text) &&
+              gains(
+                [text.plusAfter, text.plusBefore],
+                [before.texts[id]?.plusAfter, before.texts[id]?.plusBefore],
+              ))
+            id,
+      },
+    );
+  }
+
+  /// Highlights on the arrows and pluses of [joins] themselves, in
+  /// [document].
+  List<DrawOp> _joinOps(Document document, _Joins joins) => [
+    for (final id in joins.arrows)
+      if (document.arrows[id] case final arrow?) ...arrowHighlight(arrow),
+    for (final id in joins.pluses)
+      if (document.texts[id] case final text?)
+        TextHighlightOp(metrics.text(id, text)),
+  ];
 
   /// Highlights showing what the texts [textIds] belong to, as
   /// [_definitionLinks] does for definitions: a caption's structure, the
@@ -671,6 +755,7 @@ final class Editor {
         TextItem(runs, position: pageToModel(anchor), autoFormat: autoFormat),
       );
       _document = _withJoiningMoved(
+        before,
         withTextsAttachedWhereDropped(
           document,
           [id],
@@ -838,31 +923,18 @@ final class Editor {
   }
 
   /// Adds an arrow of [kind] centred on [at], as from the popup of empty
-  /// canvas, joined to the structures beside it as a dropped one is, in one
-  /// undo step, selected as a light selection. Returns its id. It points
-  /// right, or down when that joins structures above or below it and
-  /// pointing right joins none, as schemes run on in rows and then down.
+  /// canvas, in one undo step, selected as a light selection. Returns its
+  /// id. It joins and turns to what's around [at] as a dragged one does
+  /// ([_arrowAround]), and points right where nothing is near, or with
+  /// Shift.
   int addArrow(ArrowKind kind, {required Point2 at}) {
     _dropLightSelection();
     clearSelection();
     final before = _document;
-    (Document, int) placed(Point2 direction) {
-      final (document, id) = _document.addArrow(
-        _newArrow(kind, at, direction),
-      );
-      return (_withArrowsJoined(document, [id]), id);
-    }
-
-    bool joins((Document, int) placed) {
-      final arrow = placed.$1.arrows[placed.$2]!;
-      return arrow.from != null || arrow.to != null;
-    }
-
-    var (document, id) = placed(const Point2(1, 0));
-    if (!joins((document, id))) {
-      final down = placed(const Point2(0, 1));
-      if (joins(down)) (document, id) = down;
-    }
+    final straight = _newArrow(kind, at, const Point2(1, 0));
+    final (document, id) = _document.addArrow(
+      (snaps ? _arrowAround(_document, straight, at) : null) ?? straight,
+    );
     _document = document;
     _clearHoverIds();
     _recordChangeFrom(before);
@@ -871,7 +943,7 @@ final class Editor {
   }
 
   /// An arrow of [kind], [ArrowLayout.defaultLength] long, centred on [at],
-  /// pointing along [direction] on the page, right or down, kept on the
+  /// pointing along [direction], a unit vector on the page, kept on the
   /// page in view.
   Arrow _newArrow(ArrowKind kind, Point2 at, Point2 direction) {
     final half = direction * (ArrowLayout.defaultLength / 2);
@@ -3572,7 +3644,8 @@ final class Editor {
   }
 
   /// The box around the selection on the page, with the atoms' labels and
-  /// charges and the brackets around what it holds, or null when nothing is selected.
+  /// charges and the brackets around what it holds, or null when nothing
+  /// is selected.
   ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
       _boundsOf(_document, _selectedParts);
 
@@ -3961,26 +4034,42 @@ final class Editor {
             metrics,
             attaches: snaps,
           );
-    return _withJoiningMoved(attached, parts);
+    return _withJoiningMoved(document, attached, parts);
   }
 
-  /// [document] with the free ends of arrows and free sides of pluses that
-  /// aren't among [parts] joining the structures, moved whole, and free
-  /// texts among them that are dropped there, unless snapping is off.
-  Document _withJoiningMoved(Document document, _Parts parts) {
-    if (!snaps || (document.arrows.isEmpty && document.texts.isEmpty)) {
+  /// [document], a change from [before] moving [parts], with the free
+  /// ends of arrows and free sides of pluses joining what they come up to,
+  /// unless snapping is off: arrows and pluses that stay join structures,
+  /// moved whole, and free texts among [parts], and those among [parts],
+  /// or carried along by an item they join that moves, join items that
+  /// stay. Found where everything goes once laid out.
+  Document _withJoiningMoved(
+    Document before,
+    Document document,
+    _Parts parts,
+  ) {
+    if (!snaps ||
+        (document.arrows.isEmpty && document.texts.isEmpty) ||
+        (parts.atoms.isEmpty && parts.texts.isEmpty && parts.arrows.isEmpty)) {
       return document;
     }
+    final laidOut = laidOutAttachedTexts(
+      withPlusesCarried(before, document, metrics),
+      metrics,
+    );
     final fragments = readLegend(document, spanWidth).fragmentAtomIds;
+    final arrowsJoined = withArrowsJoiningMoved(
+      document,
+      laidOut,
+      parts.atoms,
+      parts.texts,
+      metrics,
+      movedArrows: parts.arrows,
+      excluded: fragments,
+    );
     return withPlusesJoiningMoved(
-      withArrowsJoiningMoved(
-        document,
-        parts.atoms,
-        parts.texts,
-        metrics,
-        movedArrows: parts.arrows,
-        excluded: fragments,
-      ),
+      arrowsJoined,
+      laidOut,
       parts.atoms,
       parts.texts,
       metrics,
@@ -4056,9 +4145,70 @@ final class Editor {
           head: moved.head + shift,
         );
       }
+      if (snaps && moved.bend == 0) {
+        final page = ArrowPath(moved);
+        return document.replaceArrow(
+          id,
+          _arrowAround(document, moved, (page.tail + page.head) * 0.5) ??
+              moved.joining(null, null),
+        );
+      }
       changed = moved;
     }
-    return _withArrowsJoined(document.replaceArrow(id, changed), [id]);
+    final joined = _withArrowsJoined(document.replaceArrow(id, changed), [id]);
+    // Stretching one end keeps what the other joins, as it stays.
+    final kept = joined.arrows[id]!;
+    if (!snaps || kept.bend != 0) return joined;
+    return switch (gesture.arrowEnd) {
+      ArrowEnd.head when kept.from == null && arrow.from != null =>
+        joined.replaceArrow(id, kept.joining(arrow.from, kept.to)),
+      ArrowEnd.tail when kept.to == null && arrow.to != null =>
+        joined.replaceArrow(id, kept.joining(kept.from, arrow.to)),
+      _ => joined,
+    };
+  }
+
+  /// [arrow], straight, joined to what's around [at], its middle, as a
+  /// plus there would join it, and turned to suit, keeping its length:
+  /// between two items ([pairAround]), from the one before to the one
+  /// after, on the line between their middles; beside a single item, the
+  /// nearest ([nearestAround]) within [joinReach] of its nearer end, by the
+  /// atom nearest it, pointing away from it, across, down or at 45°
+  /// ([sideDirection]), or at it when it comes after [at] in reading order.
+  /// Null when nothing is near. The legend's fragments join none.
+  Arrow? _arrowAround(Document document, Arrow arrow, Point2 at) {
+    final length = modelToPage(arrow.tail).distanceTo(modelToPage(arrow.head));
+    final near = itemsNear(
+      document,
+      at,
+      metrics,
+      skippedAtoms: readLegend(document, spanWidth).fragmentAtomIds,
+    );
+    Arrow along(Point2 centre, Point2 u) {
+      final half = u * (length / 2);
+      return arrow.copyWith(
+        tail: pageToModel(centre - half),
+        head: pageToModel(centre + half),
+      );
+    }
+
+    if (pairAround(document, near, at, metrics)
+        case (final first, final second)?) {
+      final u = (second.item.middle - first.item.middle).unit;
+      final centre = first.item.middle + u * (at - first.item.middle).dot(u);
+      return along(centre, u).joining(first.item.ref, second.item.ref);
+    }
+    final beside = nearestAround(near, reach: joinReach + length / 2);
+    if (beside == null) return null;
+    final before = readsBefore(beside.point, at);
+    final u = sideDirection(
+      before ? at - beside.point : beside.point - at,
+      placed: true,
+    );
+    return along(at, u).joining(
+      before ? beside.anchor : null,
+      before ? null : beside.anchor,
+    );
   }
 
   /// [arrow] bent so the middle of its curve follows a drag of its middle
@@ -4151,6 +4301,7 @@ final class Editor {
           position + pageToModel(shift) - pageToModel(const Point2(0, 0));
     }
     return _withJoiningMoved(
+      document,
       withTextsAttachedWhereDropped(
         document.replaceText(id, text.movedTo(position)),
         [id],
@@ -4538,9 +4689,9 @@ final class Editor {
   /// a group with all it holds, a definition with its fragments, and
   /// brackets with all they enclose when the selection reaches beyond
   /// them; a selection within one pair of brackets lines up what's inside.
-  /// Captions, texts on arrows, texts at brackets and arrows joining two
-  /// structures are left out, as they're laid out from what they belong to
-  /// and follow it.
+  /// Captions, texts on arrows, texts at brackets, and reaction pluses and
+  /// arrows that join anything, even at one end, are left out, as they're
+  /// laid out from what they belong to and follow it.
   List<_Parts> _selectionItems() {
     if (!hasSelection) return const [];
     final document = _document;
@@ -4636,7 +4787,7 @@ final class Editor {
     final arrows = {
       for (final id in parts.arrows)
         if (document.arrows[id] case final arrow?
-            when arrow.from == null || arrow.to == null)
+            when arrow.from == null && arrow.to == null)
           id,
     };
     for (final id in texts) {
@@ -4789,16 +4940,8 @@ final class Editor {
         : inOneRow(_transposed(a), _transposed(b));
     const padding = Point2(HighlightLayout.padding, HighlightLayout.padding);
 
-    bool joined(Arrow arrow) => arrow.from != null || arrow.to != null;
     final items = <({_Parts parts, PageBox box})>[];
     for (final parts in _selectionItems()) {
-      // An arrow joined at one end follows what it joins.
-      if (parts.atoms.isEmpty &&
-          parts.texts.isEmpty &&
-          parts.arrows.length == 1 &&
-          joined(_document.arrows[parts.arrows.single]!)) {
-        continue;
-      }
       final (:topLeft, :bottomRight) = _boundsOf(_document, parts)!;
       items.add((
         parts: parts,
@@ -4850,7 +4993,7 @@ final class Editor {
       }
     }
     for (final arrow in _document.arrows.values) {
-      if (!joined(arrow)) continue;
+      if (arrow.from == null && arrow.to == null) continue;
       final along = modelToPage(arrow.head) - modelToPage(arrow.tail);
       final (forward, sideways) = horizontally
           ? (along.x.abs(), along.y.abs())
@@ -4969,7 +5112,11 @@ final class Editor {
   /// The drawing with what's being dragged where it would go, and the
   /// captions it moves along under their structures.
   Document _pendingDocument() => laidOutAttachedTexts(
-    withArrowTextsCarried(_document, _pendingWithoutCaptions()),
+    withPlusesCarried(
+      _document,
+      withArrowTextsCarried(_document, _pendingWithoutCaptions()),
+      metrics,
+    ),
     metrics,
   );
 
@@ -5275,6 +5422,8 @@ enum ArrowEnd {
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.
 typedef _Parts = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
+
+typedef _Joins = ({Set<int> arrows, Set<int> pluses});
 
 /// Where Align in the selection's popup lines items up: on an edge or the
 /// middle of the box around them all.
