@@ -183,11 +183,14 @@ double? _farExit(Box box, Point2 from, Point2 d) {
 /// item's [JoinedItem.ref]: everything joined by reaction pluses and
 /// arrows is one reaction, and its gap is the smallest [plusGap] of its
 /// pluses between two items, so arrows match the tightest plus, or
-/// [JoinedArrowLayout.gap] in a reaction without one.
+/// [JoinedArrowLayout.gap] in a reaction without one. Pluses
+/// [skippedPluses] join but set no gap, as one being spaced doesn't set
+/// its own.
 double Function(ItemRef) reactionGap(
   Document document,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  Set<int> skippedPluses = const {},
+}) {
   final molecule = document.molecule;
   ItemRef? key(ItemRef? ref) {
     if (ref == null) return null;
@@ -220,6 +223,7 @@ double Function(ItemRef) reactionGap(
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!isReactionPlus(text)) continue;
     join(text.plusAfter, text.plusBefore);
+    if (skippedPluses.contains(id)) continue;
     if (plusGap(document, id, text, metrics) case final gap?) {
       pluses.add((key(text.plusAfter)!, gap));
     }
@@ -589,7 +593,9 @@ List<LineSnap> freeArrowEndShift(
   ];
   if (ends.isEmpty) return const [];
   final molecule = document.molecule;
+  final gapOf = reactionGap(document, metrics);
   final origin = pageToModel(const Point2(0, 0));
+  Point2 toModel(Point2 v) => pageToModel(v) - origin;
   final snaps = <LineSnap>[];
   for (final item in movingItems(
     document,
@@ -605,12 +611,19 @@ List<LineSnap> freeArrowEndShift(
       if (sameItem(molecule, item.ref, other)) continue;
       final along = (middle - end).dot(d);
       if (along <= 0) continue;
-      final beyond = along - (d.x.abs() * half.x + d.y.abs() * half.y);
+      final extent = d.x.abs() * half.x + d.y.abs() * half.y;
+      final beyond = along - extent;
       if (beyond > JoinedArrowLayout.reach) continue;
       final n = Point2(d.y, -d.x);
-      final shift = pageToModel(n * -(middle - end).dot(n)) - origin;
-      if (shift.length < distance) {
-        snaps.add((shift: shift, along: (pageToModel(d) - origin).unit));
+      final shift = toModel(n * -(middle - end).dot(n));
+      if (shift.length >= distance) continue;
+      snaps.add((shift: shift, along: toModel(d).unit));
+      // Its gap from the end the reaction's, so the arrow keeps its
+      // length once joined.
+      final gap = other == null ? JoinedArrowLayout.gap : gapOf(other);
+      final spaced = toModel(d * (gap - beyond));
+      if (spaced.length < distance) {
+        snaps.add((shift: spaced, along: toModel(n).unit));
       }
     }
   }

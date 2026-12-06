@@ -391,6 +391,91 @@ void main() {
     expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
   });
 
+  group('spacing to the reaction\'s gap', () {
+    double plusHalfWidth(Editor editor, int id) {
+      final (topLeft, bottomRight) = editor.metrics.textBox(
+        id,
+        editor.document.texts[id]!,
+      );
+      return (bottomRight.x - topLeft.x) / 2;
+    }
+
+    test('a plus beside one structure stands as far from it as the '
+        'reaction\'s plus between two', () {
+      final editor = editorWith(
+        chain(
+          const [Point2(60, 0), Point2(74.4, 0)],
+          onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+        ),
+      )..placePlus(const Point2(37, 3));
+      final between = plusIn(editor);
+      final half = plusHalfWidth(editor, between);
+      final gap = (55 - 19.4) / 2 - half;
+
+      editor.placePlus(const Point2(95, 3));
+      final beside = editor.document.texts.keys.singleWhere(
+        (id) => id != between,
+      );
+
+      expect(
+        editor.document.texts[beside]!.plusAfter,
+        const ItemRef.atom(3),
+      );
+      expectPage(
+        editor.pageAnchorOf(beside),
+        Point2(79.4 + gap + half, 0),
+      );
+    });
+
+    test('a structure dragged up to a plus\'s free side snaps to the gap '
+        'on its other side', () {
+      final editor = editorWith(
+        chain(
+          const [Point2(80, 60), Point2(94.4, 60)],
+          onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+        ),
+      )..placePlus(const Point2(30, 3));
+      final id = plusIn(editor);
+      final half = plusHalfWidth(editor, id);
+      final atom = 19.4 + 2 * (ReactionPlusLayout.gap + half) + 5;
+
+      editor
+        ..clearSelection()
+        ..press(const Point2(87.2, 60))
+        ..move(Point2(atom + 7.2 + 3, 2))
+        ..release(Point2(atom + 7.2 + 3, 2));
+
+      expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
+      expectPage(
+        modelToPage(editor.molecule.atoms[2]!.position),
+        Point2(atom, 0),
+      );
+    });
+
+    test('a structure moved along a plus it joins snaps to the reaction\'s '
+        'gap', () {
+      final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+      final id = plusIn(editor);
+      final half = plusHalfWidth(editor, id);
+      final atom = 19.4 + 2 * (ReactionPlusLayout.gap + half) + 5;
+
+      editor
+        ..clearSelection()
+        ..press(const Point2(87.2, 0))
+        ..move(Point2(atom + 7.2 + 3, 2))
+        ..release(Point2(atom + 7.2 + 3, 2));
+
+      expectPage(
+        modelToPage(editor.molecule.atoms[2]!.position),
+        Point2(atom, 0),
+      );
+      expectPage(
+        editor.pageAnchorOf(id),
+        Point2(19.4 + ReactionPlusLayout.gap + half, 0),
+      );
+    });
+  });
+
   group('charges', () {
     /// Na⁺ at the origin, its charge placed automatically.
     final sodiumIon = Molecule()

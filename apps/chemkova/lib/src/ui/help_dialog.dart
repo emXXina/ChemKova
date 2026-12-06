@@ -336,12 +336,14 @@ const List<HelpSection> helpSections = [
       (
         'Drag a structure or text a plus joins',
         'Snaps it level, or at a 15° step, with the item on the plus\'s '
-            'other side; Shift turns it off.',
+            'other side, and as far from the plus as the reaction\'s other '
+            'pluses are from theirs; Shift turns it off.',
       ),
       (
         'Drag a structure or text up to a plus',
-        'Snaps it onto the plus\'s line and joins it, if nothing is on that '
-            'side yet, highlighting the plus; Shift drops it where it is. A '
+        'Snaps it onto the plus\'s line, as far from it as the item on its '
+            'other side, and joins it, if nothing is on that side yet, '
+            'highlighting the plus; Shift drops it where it is. A '
             'plus carried along by what it joins, or in the selection, '
             'joins what it comes up to the same way.',
       ),
@@ -436,8 +438,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a structure or text up to an arrow\'s free end',
-        'Snaps it onto the arrow\'s line and joins it there, highlighting '
-            'the arrow; Shift drops it where it is. An arrow carried along by '
+        'Snaps it onto the arrow\'s line, where the arrow keeps its length, '
+            'and joins it there, highlighting the arrow; Shift drops it where it is. An arrow carried along by '
             'what it joins, or in the selection, joins what its free end '
             'comes up to the same way.',
       ),

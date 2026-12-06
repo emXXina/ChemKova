@@ -693,6 +693,32 @@ void main() {
     expect(editor.document.arrows[id]!.fromAtom, 1);
   });
 
+  test('a structure dragged up to an arrow\'s free end snaps so the arrow '
+      'keeps its length', () {
+    final editor = editorWith(
+      chain(
+        const [Point2(80, 60), Point2(94.4, 60)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    final head = headOf(editor, id);
+    final atom = head.x + JoinedArrowLayout.gap + 5;
+
+    editor
+      ..clearSelection()
+      ..press(const Point2(87.2, 60))
+      ..move(Point2(atom + 7.2 + 3, 2))
+      ..release(Point2(atom + 7.2 + 3, 2));
+
+    expect(editor.document.arrows[id]!.toAtom, 2);
+    expectPage(
+      modelToPage(editor.molecule.atoms[2]!.position),
+      Point2(atom, 0),
+    );
+    expectPage(headOf(editor, id), head);
+  });
+
   test('an arrow end deep inside a large structure\'s box doesn\'t join '
       'it', () {
     final editor = editorWith(

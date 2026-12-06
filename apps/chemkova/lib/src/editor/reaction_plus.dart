@@ -17,7 +17,9 @@ abstract final class ReactionPlusLayout {
   /// How far beside a plus a structure or text still joins it.
   static const reach = joinReach;
 
-  /// From the box of the one item a plus joins to the plus's box.
+  /// From what's drawn of the one item a plus joins to the plus's box, in
+  /// a reaction without a plus between two items, which otherwise sets it
+  /// ([reactionGap]).
   static const gap = 0.5 * AcsStyle.bondLength;
 
   /// The least gap [plusGap] gives, so labels never touch what's beside
@@ -102,12 +104,13 @@ double? plusGap(
 /// [document] with every reaction plus that stands between two items put
 /// on the line between their middles, halfway between where it leaves
 /// their boxes, and one beside a single item by the atom it stands by, or
-/// a text's middle ([anchorOf]), on the side the plus is on, across, down
-/// or at 45° ([sideDirection]), [ReactionPlusLayout.gap] clear of what's
-/// drawn that way, so it can be taken round an atom. Pluses beside nothing
-/// stay where they are.
+/// a text's middle ([anchorOf]), on the side the plus is on, at its angle
+/// snapped near steps of 45° ([sideDirection]), its reaction's gap
+/// ([reactionGap]) clear of what's drawn that way, so it can be taken
+/// round an atom. Pluses beside nothing stay where they are.
 Document laidOutPluses(Document document, LabelMetrics metrics) {
   var result = document;
+  double Function(ItemRef)? gapOf;
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!isReactionPlus(text)) continue;
     final after = joinedItem(document, text.plusAfter, metrics);
@@ -129,6 +132,8 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
       final d = away.length < 1e-9
           ? Point2(after != null ? 1 : -1, 0)
           : sideDirection(away);
+      gapOf ??= reactionGap(document, metrics);
+      final gap = gapOf(ref);
       final clear = switch (ref.atomId) {
         final atomId? =>
           clearDistance(
@@ -137,11 +142,10 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
             anchor,
             d,
             metrics,
-            ReactionPlusLayout.gap,
+            gap,
           ) ??
-          ReactionPlusLayout.gap,
-        null =>
-          exitDistance(beside.box, anchor, d) + ReactionPlusLayout.gap,
+          gap,
+        null => exitDistance(beside.box, anchor, d) + gap,
       };
       at = anchor + d * (clear + d.x.abs() * half.x + d.y.abs() * half.y);
     } else {
@@ -226,20 +230,44 @@ List<LineSnap> joinedPlusShift(
 ) {
   bool? moves(ItemRef ref) =>
       movesWith(document.molecule, ref, movingAtoms, movingTexts);
+  final origin = pageToModel(const Point2(0, 0));
 
   final snaps = <LineSnap>[];
-  for (final text in document.texts.values) {
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!isReactionPlus(text)) continue;
     final after = joinedItem(document, text.plusAfter, metrics);
     final before = joinedItem(document, text.plusBefore, metrics);
     if (after == null || before == null) continue;
     for (final (moved, fixed) in [(after, before), (before, after)]) {
       if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
-      final snap = angleStepShift(
-        pageToModel(fixed.middle),
-        placed(pageToModel(moved.middle)),
-      );
-      if (snap != null && snap.shift.length < distance) snaps.add(snap);
+      final middle = placed(pageToModel(moved.middle));
+      final snap = angleStepShift(pageToModel(fixed.middle), middle);
+      if (snap == null || snap.shift.length >= distance) continue;
+      snaps.add(snap);
+      // Along that line, its gap at the plus the one the reaction already
+      // uses, from its other pluses, so uneven pluses rarely arise.
+      final u = (modelToPage(pageToModel(fixed.middle) + snap.along) -
+              fixed.middle)
+          .unit;
+      final (topLeft, bottomRight) = metrics.textBox(id, text);
+      final half = (bottomRight - topLeft) * 0.5;
+      final gap = reactionGap(
+        document,
+        metrics,
+        skippedPluses: {id},
+      )(fixed.ref);
+      final apart =
+          exitDistance(fixed.box, fixed.middle, u) +
+          2 * (gap + u.x.abs() * half.x + u.y.abs() * half.y) +
+          exitDistance(moved.box, moved.middle, u * -1);
+      final along = (modelToPage(middle) - fixed.middle).dot(u);
+      final spaced = pageToModel(u * (apart - along)) - origin;
+      if (spaced.length < distance) {
+        snaps.add((
+          shift: spaced,
+          along: (pageToModel(u.perpendicular) - origin).unit,
+        ));
+      }
     }
   }
   return snaps;
@@ -324,11 +352,17 @@ List<LineSnap> freePlusSideShift(
             text.plusAfter ?? text.plusBefore,
             metrics,
           ),
+          plusHalf: switch (metrics.textBox(id, text)) {
+            (final topLeft, final bottomRight) =>
+              (bottomRight - topLeft) * 0.5,
+          },
         ),
   ];
   if (pluses.isEmpty) return const [];
   final molecule = document.molecule;
+  final gapOf = reactionGap(document, metrics);
   final origin = pageToModel(const Point2(0, 0));
+  Point2 toModel(Point2 v) => pageToModel(v) - origin;
   final snaps = <LineSnap>[];
   for (final item in movingItems(
     document,
@@ -339,7 +373,7 @@ List<LineSnap> freePlusSideShift(
   )) {
     final middle = modelToPage(placed(pageToModel(item.middle)));
     final half = (item.box.bottomRight - item.box.topLeft) * 0.5;
-    for (final (:at, :other, :joined) in pluses) {
+    for (final (:at, :other, :joined, :plusHalf) in pluses) {
       if (sameItem(molecule, item.ref, other)) continue;
       final away = joined == null ? middle - at : at - joined;
       if (away.length < 1e-9) continue;
@@ -350,9 +384,16 @@ List<LineSnap> freePlusSideShift(
         continue;
       }
       final n = u.perpendicular;
-      final shift = pageToModel(n * -(middle - at).dot(n)) - origin;
-      if (shift.length < distance) {
-        snaps.add((shift: shift, along: (pageToModel(u) - origin).unit));
+      final shift = toModel(n * -(middle - at).dot(n));
+      if (shift.length >= distance) continue;
+      snaps.add((shift: shift, along: toModel(u).unit));
+      // Its gap from the plus that on the plus's other side, the
+      // reaction's, so the plus stays where it is once joined.
+      final gap = other == null ? ReactionPlusLayout.gap : gapOf(other);
+      final plusExtent = u.x.abs() * plusHalf.x + u.y.abs() * plusHalf.y;
+      final spaced = toModel(u * (plusExtent + gap - beyond));
+      if (spaced.length < distance) {
+        snaps.add((shift: spaced, along: toModel(n).unit));
       }
     }
   }
