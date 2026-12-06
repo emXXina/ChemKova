@@ -50,8 +50,10 @@ final class Atom {
   final int? explicitHydrogens;
 
   /// Free text shown instead of the element, such as "COOH" or "R". The atom
-  /// gets no implicit hydrogens and no valence checks, but formats without
-  /// aliases, such as SMILES, still write [element].
+  /// gets no implicit hydrogens and no valence checks. Formats without
+  /// aliases, such as SMILES, write a group ChemKova knows as its atoms,
+  /// a placeholder (see `placeholderOf`) as any atom, and otherwise
+  /// [element].
   final String? alias;
 
   /// Where the charge sign sits, as the direction from the atom in degrees,

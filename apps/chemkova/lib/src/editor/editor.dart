@@ -1158,7 +1158,10 @@ final class Editor {
   /// The molecule's warnings and those of the legend's definitions and
   /// formula captions.
   List<AtomWarning> _warningsOf(Document document) => [
-    ...findWarnings(document.molecule),
+    ...findWarnings(
+      document.molecule,
+      defined: readLegend(document, spanWidth).labels,
+    ),
     ...legendWarnings(document, spanWidth),
     ...formulaWarnings(document),
   ];
@@ -1168,7 +1171,9 @@ final class Editor {
   List<AtomWarning> get exportWarnings {
     final molecule = withoutLegend(_document, spanWidth);
     return [
-      for (final warning in findWarnings(molecule))
+      for (final warning in findWarnings(molecule, defined: legend.labels))
+        if (warning.aboutExports) warning,
+      for (final warning in legendWarnings(_document, spanWidth))
         if (warning.aboutExports) warning,
       ?partialBondsLeftOut(molecule),
     ];
@@ -2034,22 +2039,28 @@ final class Editor {
   /// The R-group definitions written beside the drawing.
   Legend get legend => readLegend(_document, spanWidth);
 
-  /// The placeholder [text] names typed on [atomId], such as R1, and how
-  /// many of it, 2 for R_2, or the atom's own while [text] is empty, or
-  /// null if it names none. Atoms in the legend's fragments count as none,
-  /// as they're only definitions.
+  /// The placeholder [text] names typed on [atomId], such as R1 or free
+  /// text ChemKova doesn't know (see `findAliasPlaceholders`), and how many
+  /// of it, 2 for R_2, or the atom's own while [text] is empty, or null if
+  /// it names none. Atoms in the legend's fragments count as none, as
+  /// they're only definitions.
   ({String label, int count})? _placeholderTyped(int atomId, String text) {
     final atom = _molecule.atoms[atomId];
     if (atom == null) return null;
-    final rest = readLabel(text).rest;
-    final found = findPlaceholders(rest.isEmpty ? atom.alias : rest);
+    final typed = readLabel(text);
+    final rest = typed.rest;
+    if (parseAtomLabel(rest) != null) return null;
+    final found = rest.isEmpty
+        ? findAliasPlaceholders(atom.alias, charge: atom.charge)
+        : findAliasPlaceholders(rest, charge: typed.charge);
     if (found == null || _keepsElement(atom, rest)) return null;
     if (legend.fragmentAtomIds.contains(atomId)) return null;
     return (label: found.placeholder.label, count: found.count);
   }
 
-  /// Whether [text], typed on [atomId], names a placeholder, such as R1 or
-  /// Ar, for which Add Definition or Expand shows. Ar set to argon doesn't.
+  /// Whether [text], typed on [atomId], names a placeholder, such as R1, Ar
+  /// or Pol, for which Add Definition or Expand shows. Ar set to argon
+  /// doesn't.
   bool isPlaceholderLabel(int atomId, String text) =>
       _placeholderTyped(atomId, text) != null;
 
@@ -2058,8 +2069,8 @@ final class Editor {
   /// labels, such as Me₂ for R = Me, as one bond can't take two fragments.
   List<DefinitionOption> definitionOptions(int atomId, String text) {
     final typed = _placeholderTyped(atomId, text);
+    if (typed == null) return const [];
     final bonds = _molecule.bondIdsOf(atomId).length;
-    if (typed == null || bonds > 2) return const [];
     return [
       for (final option in legend.optionsFor(
         typed.label,
@@ -2141,18 +2152,19 @@ final class Editor {
   /// Applies [text] as the label of [atomId] and, if it names a
   /// placeholder, writes the start of its definition below the drawing, or
   /// below the definitions already there: its label and an equals sign,
-  /// such as R¹ =, followed by a bond from an attachment point to draw the
-  /// fragment on from, or for a placeholder with two bonds, a carbon
-  /// between two attachment points, in one undo step. Returns where it
-  /// went on the page, so it can be brought into view, or null, changing
-  /// nothing, unless [text] names a placeholder.
+  /// such as R¹ =, followed by a carbon with an attachment point for each
+  /// of the placeholder's bonds, at least one, to draw the fragment on
+  /// from, in one undo step. Two lie on the text's line, with the carbon
+  /// between them, as a linker is drawn; more lie evenly around it. Returns
+  /// where it went on the page, so it can be brought into view, or null,
+  /// changing nothing, unless [text] names a placeholder.
   PageBox? addDefinition(int atomId, String text) {
     final label = _placeholderTyped(atomId, text)?.label;
     if (label == null) return null;
     final before = _document;
     final definitions = legend.definitions;
     _applyLabel(atomId, text);
-    final placeholder = findPlaceholder(label)!;
+    final placeholder = placeholderNamed(label);
     final spans = [...placeholderSpans(placeholder), const LabelSpan(' =')];
     final width = spans.fold(0.0, (sum, span) => sum + spanWidth(span));
     final double left;
@@ -2185,44 +2197,54 @@ final class Editor {
           legendBox.bottomRight.y + _betweenDefinitions + AcsStyle.fontSize / 2;
     }
     final (withText, _) = _document.addText(
-      TextItem([
-        for (final span in spans)
-          TextRun(
-            span.text,
-            script: span.raised ? TextScript.superscript : TextScript.normal,
-          ),
-      ], position: pageToModel(Point2(left + width / 2, line))),
+      TextItem(
+        definitionTextRuns(placeholder),
+        position: pageToModel(Point2(left + width / 2, line)),
+      ),
     );
     _document = withText;
     final pointAt = Point2(left + width + AcsStyle.bondLength / 2, line);
-    final carbon = ChemicalElement.parse('C');
-    final linker = _molecule.bondIdsOf(atomId).length == 2;
+    final bonds = math.max(1, _molecule.bondIdsOf(atomId).length);
     const step = AcsStyle.bondLength;
-    final ends = linker
-        ? [
-            pointAt + Point2(step * math.sqrt(3) / 2, -step / 2),
-            pointAt + Point2(step * math.sqrt(3), 0),
-          ]
-        : [pointAt + const Point2(step, 0)];
-    var molecule = _molecule;
-    var previous = -1;
-    for (final (i, page) in [pointAt, ...ends].indexed) {
-      final (added, id) = molecule.addAtom(
-        Atom(
-          carbon,
-          alias: i == 0 || (linker && i == 2) ? attachmentPointAlias : null,
-          position: pageToModel(page),
-        ),
-      );
-      molecule = previous < 0 ? added : added.addBond(Bond(previous, id)).$1;
-      previous = id;
+    final carbonAt = bonds == 2
+        ? pointAt + Point2(step * math.sqrt(3) / 2, -step / 2)
+        : pointAt + const Point2(step, 0);
+    final otherPoints = [
+      if (bonds == 2)
+        pointAt + Point2(step * math.sqrt(3), 0)
+      else
+        for (var i = 1; i < bonds; i++)
+          carbonAt +
+              Point2(
+                step * math.cos(math.pi + 2 * math.pi * i / bonds),
+                step * math.sin(math.pi + 2 * math.pi * i / bonds),
+              ),
+    ];
+    final carbon = ChemicalElement.parse('C');
+    Atom pointAtom(Point2 page) =>
+        Atom(carbon, alias: attachmentPointAlias, position: pageToModel(page));
+    final (withPoint, pointId) = _molecule.addAtom(pointAtom(pointAt));
+    final (withCarbon, carbonId) = withPoint.addAtom(
+      Atom(carbon, position: pageToModel(carbonAt)),
+    );
+    var molecule = withCarbon.addBond(Bond(pointId, carbonId)).$1;
+    for (final page in otherPoints) {
+      final (added, id) = molecule.addAtom(pointAtom(page));
+      molecule = added.addBond(Bond(carbonId, id)).$1;
     }
     _molecule = molecule;
     _clearHover();
     _recordChangeFrom(before);
+    final placed = [carbonAt, ...otherPoints];
     return (
-      topLeft: Point2(left, line - step),
-      bottomRight: Point2(ends.last.x + step / 2, line + step),
+      topLeft: Point2(
+        left,
+        math.min(line - step, placed.map((p) => p.y).reduce(math.min)),
+      ),
+      bottomRight: Point2(
+        placed.map((p) => p.x).reduce(math.max) + step / 2,
+        math.max(line + step, placed.map((p) => p.y).reduce(math.max)),
+      ),
     );
   }
 

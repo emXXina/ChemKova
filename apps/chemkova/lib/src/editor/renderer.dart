@@ -37,9 +37,11 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// [quietAtomIds] leave out those atoms' warnings, such as while they're
 /// selected, as the selection's highlight would be hidden behind them.
 /// [dashedDelocalisation] draws delocalised bonds' curves dashed.
+/// [defined] holds the labels a legend defines, as [findWarnings] takes it.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
+  Set<String> defined = const {},
   Set<int> quietAtomIds = const {},
   bool circledCharges = false,
   bool dashedDelocalisation = false,
@@ -60,7 +62,7 @@ List<DrawOp> renderMolecule(
     dashed: dashedDelocalisation,
   );
   return [
-    for (final warning in findWarnings(molecule))
+    for (final warning in findWarnings(molecule, defined: defined))
       if (warning.atomId != editedAtomId &&
           !quietAtomIds.contains(warning.atomId))
         if (warning.bondIds.isEmpty)
@@ -120,6 +122,7 @@ List<DrawOp> renderDocument(
   ...renderMolecule(
     document.molecule,
     editedAtomId: editedAtomId,
+    defined: readLegend(document, widthOf).labels,
     quietAtomIds: quietAtomIds,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
@@ -746,6 +749,10 @@ bool _isPlainEnd(Molecule molecule, int atomId) {
 /// bonds stays centred. A group ChemKova knows is written the other way
 /// round when its bonds go to the right, as OMe becomes MeO, so the atom
 /// it's bonded through stays next to the bond, whichever way it was typed.
+/// Text without a reading has no such atom, so where no end can face its
+/// bonds it's centred, as without bonds (see [_noEndFacesBonds]).
+/// Otherwise it's placed as a group is, so a link in a chain such as
+/// –Pol– passes its bond on from its far letter, as CO₂ does.
 LabelOp _aliasLabel(
   Molecule molecule,
   int atomId,
@@ -762,7 +769,8 @@ LabelOp _aliasLabel(
     _ when atEnd => group.reversed,
     _ => group.name,
   });
-  if (molecule.bondIdsOf(atomId).isEmpty) {
+  if (molecule.bondIdsOf(atomId).isEmpty ||
+      group == null && _noEndFacesBonds(molecule, atomId)) {
     return LabelOp(anchor, spans);
   }
   final characters = [
@@ -824,6 +832,29 @@ LabelOp _aliasLabel(
   ], leadIndex: before.length);
 }
 
+/// Whether no end of [atomId]'s label can face its bonds: they all go
+/// straight up or down, leaving out rounding noise, as
+/// `labelWrittenBackwards` does, or one goes off to the left, so the label
+/// reads from its atom, and more than one to the right, where only one can
+/// leave from its far letter.
+bool _noEndFacesBonds(Molecule molecule, int atomId) {
+  final at = molecule.atoms[atomId]!.position;
+  var left = 0;
+  var right = 0;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final other =
+        molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position;
+    final dx = other.x - at.x;
+    if (dx.abs() <= 1e-6 * other.distanceTo(at)) continue;
+    if (dx < 0) {
+      left++;
+    } else {
+      right++;
+    }
+  }
+  return left == 0 && right == 0 || left > 0 && right > 1;
+}
+
 /// Neighbouring characters merged into spans again, where they're on the
 /// line, subscripts or raised alike, unless the second starts a stack.
 List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
@@ -872,13 +903,15 @@ List<LabelSpan> _aliasSpans(String alias) {
 /// R groups as ACS style writes them, with numbers raised, as in R¹, since
 /// a subscript would read as a count, and primes as ′ rather than the
 /// apostrophes they're typed and kept as. The R sits on the atom. A
-/// [count] above 1 is a subscript, under the number, as in R₂².
+/// [count] above 1 is a subscript, under the number, as in R₂². Free text
+/// ChemKova doesn't know is drawn as other free text is.
 List<LabelSpan> placeholderSpans(Placeholder placeholder, {int count = 1}) => [
-  LabelSpan(switch (placeholder.kind) {
-    PlaceholderKind.rGroup => 'R${'′' * placeholder.primes}',
-    PlaceholderKind.halogen => 'X',
-    PlaceholderKind.aryl => 'Ar',
-  }),
+  ...switch (placeholder.kind) {
+    PlaceholderKind.rGroup => [LabelSpan('R${'′' * placeholder.primes}')],
+    PlaceholderKind.halogen => const [LabelSpan('X')],
+    PlaceholderKind.aryl => const [LabelSpan('Ar')],
+    PlaceholderKind.unknown => _aliasSpans(placeholder.label),
+  },
   if (placeholder.number case final number?)
     LabelSpan('$number', raised: true),
   if (count > 1)

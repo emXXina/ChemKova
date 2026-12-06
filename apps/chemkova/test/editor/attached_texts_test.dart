@@ -411,8 +411,8 @@ void main() {
       expect(editor.document.texts[id]!.text, 'CH3R');
       expect(
         editor.warnings.singleWhere((warning) => warning.textId == id).message,
-        'The molar mass is left out, as R isn\'t an element or a group '
-        'ChemKova knows.',
+        'The molar mass is left out, as R stands for a part of the '
+        'structure left open.',
       );
     });
 

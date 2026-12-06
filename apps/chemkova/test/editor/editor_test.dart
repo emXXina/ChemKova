@@ -452,7 +452,8 @@ void main() {
       expect(editor.labelText(1), 'R_2');
       expect(editor.isPlaceholderLabel(1, ''), isTrue);
       expect(editor.isPlaceholderLabel(1, 'R_2^2'), isTrue);
-      expect(editor.isPlaceholderLabel(1, 'NR_2'), isFalse);
+      expect(editor.isPlaceholderLabel(1, 'NR_2'), isTrue);
+      expect(editor.isPlaceholderLabel(1, 'NMe2'), isFalse);
       editor.setAtomLabel(1, 'R_2^2');
       expect(editor.molecule.atoms[1]!.alias, 'R2_2');
       expect(editor.labelText(1), 'R2_2');
@@ -654,16 +655,13 @@ void main() {
       expect(editor.molecule.atoms[1]!.element.symbol, 'Ar');
     });
 
-    test('an R group may have two bonds, and X one', () {
+    test('placeholders may have any number of bonds', () {
       final editor = chainEnd();
       click(editor, editor.molecule.atoms[1]!.position);
       editor.setAtomLabel(1, 'R1');
       expect(editor.warnings, isEmpty);
       editor.setAtomLabel(1, 'X');
-      expect(
-        editor.warnings.single.message,
-        'X has 2 bonds, but stands for a group that forms only 1.',
-      );
+      expect(editor.warnings, isEmpty);
     });
 
     test('the popup\'s reading makes Ac the element, and it stays so', () {

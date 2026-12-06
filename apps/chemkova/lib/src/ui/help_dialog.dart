@@ -108,9 +108,11 @@ const List<HelpSection> helpSections = [
         'Draws a group, such as CO₂Me, as its atoms.',
       ),
       (
-        'Add Definition in the popup of R, X or Ar',
-        'Writes "R¹ =" below the drawing, with a bond to draw what R¹ stands '
-            'for.',
+        'Add Definition in the popup of R, X, Ar or other text',
+        'Writes "R¹ =" below the drawing, with an attachment point for each '
+            'of its bonds, to draw what R¹ stands for. Text ChemKova doesn\'t '
+            'know, such as Pol, is defined the same way, which settles its '
+            'warning.',
       ),
       (
         'Drag a definition\'s text, such as "R¹ = Me"',

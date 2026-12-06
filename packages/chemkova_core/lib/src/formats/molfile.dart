@@ -284,11 +284,12 @@ _Ctab _readCtab(
 }
 
 /// [superatoms] are written as Sgroups of type SUP, so programs such as
-/// ChemDraw show them as their labels, and atoms with free-text labels as
-/// atom aliases, which show the text but hold only the atom's element.
+/// ChemDraw show them as their labels, and the labels of other atoms as
+/// atom aliases, which show the text.
 /// R groups are written as R# atoms with their numbers in `M  RGP`, as
-/// [rGroupNumbers] numbers them, X as the halogen query atom X, and Ar as
-/// any atom, `*`, with an alias. Attachment points are `*` without one.
+/// [rGroupNumbers] numbers them, X as the halogen query atom X, and Ar and
+/// unknown free text as any atom, `*`, with an alias. Attachment points are
+/// `*` without one.
 ///
 /// Throws a [StateError] if the molecule doesn't fit the V2000 format, which
 /// allows at most 999 atoms and 999 bonds.
@@ -323,9 +324,10 @@ typedef RGroupDefinitions = Map<String, List<Molecule>>;
 /// for each defined one holding its fragments, their attachment points left
 /// out and their atoms bonded to them marked in `M  APO`, as 1 and 2 in
 /// [attachmentOrder], or 3 for an atom bonded to both. An R# atom with two
-/// bonds has its neighbours in that order in `M  AAL`. Defined X and Ar
-/// atoms become R groups too, numbered after [rGroupNumbers]' numbers, as
-/// RGfiles define nothing else; their aliases keep their labels.
+/// bonds has its neighbours in that order in `M  AAL`. Defined X, Ar and
+/// unknown free text become R groups too, numbered after [rGroupNumbers]'
+/// numbers, as RGfiles define nothing else; their aliases keep their
+/// labels.
 /// [superatoms] are written as [writeMolfile] writes them, in [molecule],
 /// and [fragmentSuperatoms] in the fragments, by label and in the same
 /// order, such as for a group written as a label, which [readRGroupFile]
@@ -548,7 +550,7 @@ String _symbol(Atom atom) => switch (placeholderOf(atom)?.kind) {
   null => atom.element.symbol,
   PlaceholderKind.rGroup => 'R#',
   PlaceholderKind.halogen => 'X',
-  PlaceholderKind.aryl => '*',
+  PlaceholderKind.aryl || PlaceholderKind.unknown => '*',
 };
 
 /// Whether the atom's [symbol], with its R-group number, already says

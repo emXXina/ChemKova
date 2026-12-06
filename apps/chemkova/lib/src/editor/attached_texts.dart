@@ -376,10 +376,15 @@ List<AtomWarning> formulaWarnings(Document document) {
 }
 
 String? _missingMassReason(MolecularFormula formula) {
+  // Every label the formula can't count is a placeholder, R and free text
+  // ChemKova doesn't know alike, so they're named as drawn, R¹ for R1.
   if (formula.otherLabels case [_, ...] && final labels) {
-    return labels.length == 1
-        ? '${labels.single} isn\'t an element or a group ChemKova knows'
-        : '${_listed(labels)} aren\'t elements or groups ChemKova knows';
+    final names = [
+      for (final label in labels) placeholderName(placeholderNamed(label)),
+    ];
+    return names.length == 1
+        ? '${names.single} stands for a part of the structure left open'
+        : '${_listed(names)} stand for parts of the structure left open';
   }
   if (formula.hasIsotopes) {
     return 'atoms given as one isotope have no standard atomic weight';

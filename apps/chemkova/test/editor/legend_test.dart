@@ -487,6 +487,178 @@ void main() {
     });
   });
 
+  group('three bonds', () {
+    /// N, O and S on R1.
+    Editor branched() => editorWith(
+      Document(
+        molecule: Molecule(
+          atoms: {
+            0: Atom(
+              ChemicalElement.parse('N'),
+              position: const Point2(-1.5, 0),
+            ),
+            1: Atom(carbon, alias: 'R1'),
+            2: Atom(oxygen, position: const Point2(0.75, 1.3)),
+            3: Atom(
+              ChemicalElement.parse('S'),
+              position: const Point2(0.75, -1.3),
+            ),
+          },
+          bonds: {
+            0: const Bond(0, 1),
+            1: const Bond(1, 2),
+            2: const Bond(1, 3),
+          },
+        ),
+      ),
+    );
+
+    test('get no warning without a definition', () {
+      expect(branched().warnings, isEmpty);
+    });
+
+    test('Add Definition writes a carbon with three attachment points', () {
+      final editor = branched();
+      expect(editor.addDefinition(1, ''), isNotNull);
+      final option = editor.definitionOptions(1, '').single as FragmentOption;
+      expect(option.attachmentPoints, hasLength(3));
+      expect(editor.warnings.single.textId, isNotNull);
+      expect(editor.expandPlaceholder(1, '', option), isTrue);
+      final molecule = editor.molecule;
+      expect(molecule.atoms[1]!.alias, isNull);
+      expect(molecule.atoms.values.where(isAttachmentPoint), isEmpty);
+      expect({
+        for (final id in molecule.bondIdsOf(1))
+          molecule.bonds[id]!.otherAtom(1),
+      }, {0, 2, 3});
+      expect(editor.document.texts, isEmpty);
+    });
+
+    test('a fragment with one attachment point gets a warning', () {
+      final document = drawing();
+      final (withFirst, first) = document.molecule.addAtom(
+        Atom(oxygen, position: const Point2(2.25, 1.3)),
+      );
+      final (withSecond, second) = withFirst.addAtom(
+        Atom(oxygen, position: const Point2(2.25, -1.3)),
+      );
+      final editor = editorWith(
+        Document(
+          molecule: withSecond
+              .addBond(Bond(1, first))
+              .$1
+              .addBond(Bond(1, second))
+              .$1,
+          texts: document.texts,
+        ),
+      );
+      expect(
+        [
+          for (final warning in editor.warnings)
+            if (warning.atomId != null) warning.message,
+        ],
+        [
+          'R¹ has 3 bonds, so what it stands for needs 3 attachment points, '
+              'but this fragment has 1.',
+        ],
+      );
+      expect(editor.definitionOptions(1, ''), isEmpty);
+    });
+
+    test('a definition gets a warning that RGfiles leave it out', () {
+      final editor = branched()..addDefinition(1, '');
+      final warning = editor.warnings.single;
+      expect(warning.textId, editor.document.texts.keys.single);
+      expect(
+        warning.message,
+        'RGfiles mark at most 2 attachment points, so Save molfile with R '
+        'groups… leaves out what R¹ stands for, as it has 3 bonds.',
+      );
+      expect(editor.exportWarnings.single.message, warning.message);
+      expect(
+        writeRGroupMolfile(editor.document, estimateSpanWidth),
+        isNot(contains(r'$RGP')),
+      );
+    });
+  });
+
+  group('free text ChemKova doesn\'t know', () {
+    /// CH3–[label], as [drawing] draws CH3–R1, with [texts].
+    Document labelled(String label, {Map<int, TextItem> texts = const {}}) =>
+        Document(
+          molecule: drawing(fragment: false).molecule.replaceAtom(
+            1,
+            Atom(carbon, alias: label, position: const Point2(1.5, 0)),
+          ),
+          texts: texts,
+        );
+
+    test('is defined as an R group is, which settles its warning', () {
+      final editor = editorWith(labelled('Pol'));
+      expect(editor.isPlaceholderLabel(1, ''), isTrue);
+      expect(editor.isPlaceholderLabel(1, 'OMe'), isFalse);
+      expect(editor.isPlaceholderLabel(1, 'N'), isFalse);
+      expect(editor.warnings.single.message, startsWith('"Pol" isn\'t'));
+      expect(editor.addDefinition(1, ''), isNotNull);
+      expect(editor.document.texts.values.single.text, 'Pol =');
+      expect(editor.warnings, isEmpty);
+      final option = editor.definitionOptions(1, '').single;
+      expect(editor.expandPlaceholder(1, '', option), isTrue);
+      expect(writeSmiles(editor.molecule), 'CC');
+      expect(editor.document.texts, isEmpty);
+    });
+
+    test('a written label defines it, and exports keep it open', () {
+      final editor = editorWith(
+        labelled(
+          'Pol',
+          texts: {
+            0: TextItem(const [
+              TextRun('Pol = Me'),
+            ], position: const Point2(0, -3)),
+          },
+        ),
+      );
+      expect(editor.legend.optionsFor('Pol'), hasLength(1));
+      expect(editor.warnings, isEmpty);
+      expect(editor.exportWarnings, isEmpty);
+      expect(writeSmiles(editor.expandedMolecule), 'C*');
+    });
+
+    test('a text naming a label no atom has isn\'t a definition', () {
+      final document = labelled(
+        'Pol',
+        texts: {
+          0: TextItem(const [
+            TextRun('T = 25 °C'),
+          ], position: const Point2(0, -3)),
+        },
+      );
+      expect(readLegend(document, estimateSpanWidth).definitions, isEmpty);
+    });
+
+    test('its definition names it as drawn, with subscripts', () {
+      for (final label in ['Pol2', 'Pol_2']) {
+        final editor = editorWith(labelled(label));
+        editor.addDefinition(1, '');
+        final text = editor.document.texts.values.single;
+        expect([for (final run in text.runs) run.text], ['Pol', '2', ' =']);
+        expect(text.runs[1].script, TextScript.subscript);
+        expect(editor.legend.optionsFor(label), hasLength(1));
+        expect(editor.warnings, isEmpty);
+      }
+    });
+
+    test('an RGfile keeps its definition', () {
+      final editor = editorWith(labelled('Pol'))..addDefinition(1, '');
+      final opened = editorWith(reopened(editor.document));
+      final atomId = opened.molecule.atoms.entries
+          .firstWhere((entry) => entry.value.alias == 'Pol')
+          .key;
+      expect(opened.definitionOptions(atomId, ''), hasLength(1));
+    });
+  });
+
   test('a lone attachment point draws its bond to the right', () {
     final editor = editorWith(
       Document(

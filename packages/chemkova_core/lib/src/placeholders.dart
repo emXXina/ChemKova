@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'abbreviations.dart';
 import 'molecule.dart';
 
 enum PlaceholderKind {
@@ -12,10 +13,14 @@ enum PlaceholderKind {
 
   /// Ar, for an aryl group, as in Ar–B(OH)2.
   aryl,
+
+  /// Free text that's neither an element nor a group ChemKova knows, such
+  /// as Pol, which stands for whatever the drawing defines it as.
+  unknown,
 }
 
 /// A label that stands for a part of the structure left open, such as R¹,
-/// rather than for atoms. It forms one bond.
+/// rather than for atoms, with as many bonds as it's drawn with.
 final class Placeholder {
   const Placeholder._(this.kind, this.label, {this.number, this.primes = 0});
 
@@ -57,6 +62,11 @@ Placeholder? findPlaceholder(String? label) {
   );
 }
 
+/// The placeholder [label] names: R, X or Ar as [findPlaceholder] reads
+/// them, or otherwise free text ChemKova doesn't know.
+Placeholder placeholderNamed(String label) =>
+    findPlaceholder(label) ?? Placeholder._(PlaceholderKind.unknown, label);
+
 /// [text] as the placeholder's label, if it names one in any case, such as
 /// "R1" for "r1", "X" for "x" or "Ar" for "ar".
 String? placeholderSpellingIgnoringCase(String text) {
@@ -83,10 +93,31 @@ final _repeated = RegExp(r'^(.+)_([2-9]|[1-9]\d+)$');
   return (placeholder: placeholder, count: int.parse(match[2]!));
 }
 
-/// The placeholder an atom's alias names, if any, also when it names
-/// several of it, as R_2 does.
+/// The placeholder an atom labelled [alias] with [charge] stands for, and
+/// how many of it: R, X or Ar as [findPlaceholders] reads them, or free
+/// text that's no group ChemKova knows with that charge, such as Pol or
+/// OMe⁺, which is left open just as they are. Null for no alias, known
+/// groups, attachment points, and labels a drawing defines its own way,
+/// which wait for the user's choice (see [useDrawingGroups]). Labels never
+/// hold a lone element, which typing reads as the element.
+({Placeholder placeholder, int count})? findAliasPlaceholders(
+  String? alias, {
+  int charge = 0,
+}) {
+  if (alias == null || alias == attachmentPointAlias) return null;
+  if (findPlaceholders(alias) case final found?) return found;
+  if (findAbbreviation(alias, charge: charge) != null ||
+      charge == 0 && drawingGroupFor(alias) != null) {
+    return null;
+  }
+  return (placeholder: Placeholder._(PlaceholderKind.unknown, alias), count: 1);
+}
+
+/// The placeholder an atom stands for, if any (see
+/// [findAliasPlaceholders]), also when it names several of it, as R_2
+/// does.
 Placeholder? placeholderOf(Atom atom) =>
-    findPlaceholders(atom.alias)?.placeholder;
+    findAliasPlaceholders(atom.alias, charge: atom.charge)?.placeholder;
 
 /// The alias of an attachment point, an atom that marks where a fragment,
 /// such as an R group's definition, connects to the rest, as `*` does in
@@ -113,14 +144,6 @@ List<int> attachmentNeighbours(Molecule molecule, int atomId) =>
       for (final bondId in molecule.bondIdsOf(atomId))
         molecule.bonds[bondId]!.otherAtom(atomId),
     ]);
-
-/// How many bonds a placeholder or attachment point may form without a
-/// warning: two for R and Ar, as in a linker –R– or an arylene –Ar–, and
-/// one for X and attachment points.
-int placeholderBonds(Atom atom) => switch (placeholderOf(atom)?.kind) {
-  PlaceholderKind.rGroup || PlaceholderKind.aryl => 2,
-  _ => 1,
-};
 
 /// The number each R group goes by in molfiles and SMILES, by atom id. R¹
 /// keeps 1, and R, R′, R″ and R‴, in that order, take the lowest numbers no
