@@ -828,7 +828,7 @@ A pair of brackets around items, such as resonance structures, a complex ion, a 
 
 ## Settings
 
-- The Settings menu, between File and Help, holds every setting, so it's clear what can be changed: Show Warnings and Templates Panel under View, Circled Charges, Dashed Delocalisation and Bond Ends under Style, Number Keys… under Keyboard, and Library…, Add Custom Groups from Opened Drawings and Ask About Unsaved Changes When Closing under Files. The headings can't be clicked (`_MenuHeading` in `editor_screen.dart`). They're small and grey, lined up with the items' left edge, close above their items with more room above, so they read as titles rather than items; Templates Panel, Bond Ends, Number Keys… and Library… have an empty space the width of a checkbox before them, so their names line up with the checkboxes' labels. The top-level menus are as wide as their names, as Flutter's minimum width of 64 put more room after File than after Settings. There were View and Style menus at first, and the closing question was in the File menu, spread out so the settings were easily missed. Transparent or white backgrounds stay in Export As, where they're used.
+- The Settings menu, between File and Help, holds every setting, so it's clear what can be changed: Show Warnings and Templates Panel under View, Circled Charges, Dashed Delocalisation and Bond Ends under Style, Number Keys… under Keyboard, Library…, Add Custom Groups from Opened Drawings and Ask About Unsaved Changes When Closing under Files, and Check for New Versions under Updates. The headings can't be clicked (`_MenuHeading` in `editor_screen.dart`). They're small and grey, lined up with the items' left edge, close above their items with more room above, so they read as titles rather than items; Templates Panel, Bond Ends, Number Keys… and Library… have an empty space the width of a checkbox before them, so their names line up with the checkboxes' labels. The top-level menus are as wide as their names, as Flutter's minimum width of 64 put more room after File than after Settings. There were View and Style menus at first, and the closing question was in the File menu, spread out so the settings were easily missed. Transparent or white backgrounds stay in Export As, where they're used.
 - Shared by all windows of a user, unlike sessions: `lib/src/editor/settings.dart`, written by `lib/src/ui/settings_store.dart` to `%APPDATA%\ChemKova\settings.json`.
 - Read again when the Settings menu or Export As opens, and on closing, so a change in one window counts in the others.
 - Bond Ends, a submenu of three choices like Templates Panel's, sets what the free end of a carbon chain, a plain carbon with one bond, shows (`BondEnds` in `settings.dart`):
@@ -840,7 +840,47 @@ A pair of brackets around items, such as resonance structures, a complex ion, a 
   - A methyl's label field shows Me, and confirming it unchanged keeps the carbon rather than making it free text (`_applyLabelOnly` in `editor.dart`).
 - Library… under Files shows and changes where custom templates are read from, and renames, moves and deletes them (see "Custom templates").
 - Add Custom Groups from Opened Drawings under Files, on by default, adds the custom groups an opened or pasted drawing carries that the library doesn't know (see "Custom groups").
-- Among them: `bondEnds`, `circledCharges`, `closedFontWarning`, `closedTemplateSections`, `libraryFolder`, `templatesHeight`, `templatesSide`, `templatesWidth`, `whiteExportBackground`, and `canvasKeys` and `atomKeys` for Number Keys… (see "Number keys"). Whether warnings are shown is kept in the session instead.
+- Check for New Versions under Updates, on by default, fetches `notices.json` (see "Notices and new versions"). Off, nothing is fetched, and the bell is crossed out, saying so in its tooltip and popup. Without an app folder, and in tests, it's greyed out, as nothing would keep what was read.
+- Among them: `bondEnds`, `circledCharges`, `closedFontWarning`, `closedTemplateSections`, `libraryFolder`, `templatesHeight`, `templatesSide`, `templatesWidth`, `whiteExportBackground`, and `canvasKeys` and `atomKeys` for Number Keys… (see "Number keys"), and `checkForNewVersions`, `readNotices` and `announcedNotices` (see "Notices and new versions"). Whether warnings are shown is kept in the session instead.
+
+## Notices and new versions
+
+ChemKova has no mailing list, so it learns of new versions and other news from `https://chemkova.com/notices.json` (`noticesUrl` in `lib/src/editor/notices.dart`), a static file in `website/public/`.
+
+- **The file:**
+  ```json
+  {
+    "format": "chemkova-notices",
+    "version": 1,
+    "latestVersion": "0.2.0",
+    "notices": [
+      {
+        "id": "0.2.0",
+        "date": "2027-01-15",
+        "before": "0.2.0",
+        "title": {"en": "ChemKova 0.2.0 is out", "de": "ChemKova 0.2.0 ist da"},
+        "text": {"en": "…", "de": "…"},
+        "link": "https://github.com/emXXina/ChemKova/releases/tag/v0.2.0"
+      }
+    ]
+  }
+  ```
+  - A notice is for the versions from its `from` on and below its `before`, either left out for no limit, so copies that have 0.2.0 never see that it's out. Versions are compared number by number, so 0.10 comes after 0.9, and 1.2 is 1.2.0 (`Version`).
+  - Its `id` must never change, as the settings remember it was read; a new version's notice is best named after it.
+  - Notices are shown newest first by `date`. A notice without an id, a date or a title is left out, so one mistake doesn't hide the rest; a file of a newer `version` is refused as a whole. Copies already released read the file, so it can only grow: new fields are fine, and a change older copies would misread needs a new `version`.
+  - The UI takes `en` until the German translation comes, which will take `de`.
+- **The check** (`NoticeChecker` in `lib/src/ui/notice_check.dart`):
+  - A plain GET with `http`, without the version or any ID, so every copy sends the same request and compares versions itself. It gives up after 20 s.
+  - On start, and hourly while the window is open, but the server is asked at most once a day: what it sent is kept with the time in `notices.json` beside the settings, and every window and start reads that until it's a day old. A failed check isn't kept, so the next hourly one tries again, and the notices from before stay.
+  - Nothing is downloaded or run: notice texts are shown as plain text, and a link is kept only when it's HTTPS to `chemkova.com`, `www.chemkova.com` or `github.com/emXXina/ChemKova` (`isSafeLink`), and checked again before it's opened. Others are left out, as are ports and user names in them.
+  - `appVersion` in `notices.dart` is this copy's version, as Flutter can't read the pubspec's without a plugin. A test keeps it the same as `version:` in `pubspec.yaml`.
+- **The bell,** right of undo and redo (`NoticeBell` in `lib/src/ui/notice_bell.dart`), one of the icons without a name, as everyone knows it:
+  - grey while nothing is unread, and green with a red dot when something is, its tooltip counting them;
+  - crossed out and grey while Settings → Check for New Versions is off, with its tooltip and popup saying so and how to turn it on, rather than gone, so it's clear checking is off;
+  - crossed out and grey when the last check failed, as when offline, behind a firewall or with a server error, with no message, so anyone who pays attention notices; the tooltip says why;
+  - a click opens a popup listing the notices for this version, newest first, each with its title, date, text and link, and below them which version this is and, if there's one, that a newer one is out, and why the last check failed. The text can be selected and copied. Opening it marks every notice in it read, in `readNotices` in the settings, so all windows agree.
+- **A new notice** also shows once on a card below the canvas's view controls (`NoticeCard`), with up to five lines of its text and Close. Its id goes into `announcedNotices`, so no other window or later start shows the card again. It goes when the drawing changes, as drawing starts, and closing it marks it read. Nothing in it takes focus until its text is selected, so keys still reach the drawing.
+- Later, a machine-wide registry policy could turn the check off for lab PCs.
 
 ## Exports
 

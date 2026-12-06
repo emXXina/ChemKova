@@ -27,6 +27,9 @@ void main() {
       Settings(templatesHeight: 140),
       Settings(canvasKeys: {1: 'file:Reagents/Boc.chemkova', 6: 'ring:6'}),
       Settings(atomKeys: {}),
+      Settings(checkForNewVersions: false),
+      Settings(readNotices: {'0.2.0', 'survey-2027'}),
+      Settings(announcedNotices: {'0.2.0'}),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }

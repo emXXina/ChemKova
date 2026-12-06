@@ -75,6 +75,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.onSaveAsTemplate,
     required this.onSaveAsGroup,
     required this.onTemplateDropped,
+    this.notice,
   });
 
   final Editor editor;
@@ -112,6 +113,10 @@ class DrawingCanvas extends StatefulWidget {
   /// A custom template dragged in and dropped, so the parent takes in the
   /// groups its file carries.
   final ValueChanged<Document> onTemplateDropped;
+
+  /// A card for a new notice, below the view controls, where it covers
+  /// little of the drawing.
+  final Widget? notice;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -1388,6 +1393,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             ),
           ),
         ),
+        if (widget.notice case final notice?)
+          Padding(padding: const EdgeInsets.only(top: 8), child: notice),
       ],
     );
   }

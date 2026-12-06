@@ -12,6 +12,7 @@ dependencies:
   chemkova_core:
     path: ../../packages/chemkova_core
   file_selector: ^1.1.0
+  http: ^1.6.0
   image: ^4.2.0
   material_ui: ^1.11.0
   url_launcher: ^6.3.0

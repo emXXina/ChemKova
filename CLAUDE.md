@@ -21,6 +21,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
 - **Quiet interface:** no messages or popups confirming that something worked. Show them only for errors or when the user has to decide something, such as discarding unsaved changes.
 - **Text labels:** commands show their names as text, for example in menus. Icons alone aren't enough, and hover tooltips don't count as an explanation. The only exceptions are things everyone knows and looks for:
   - the undo and redo arrows,
+  - the bell beside them, which lists notices such as new versions,
   - the red trash can for deleting,
   - the − and + buttons beside the zoom percentage,
   - the four small arrows below them, which move the view,
@@ -163,6 +164,7 @@ A pure Dart package with no Flutter dependency.
 - It loads nothing from other servers, not even fonts, and sets no cookies, which keeps the privacy notice short.
 - Pictures come from ChemKova itself, in `assets/`. Until they're recorded, dashed placeholders stand in, each with the tag that replaces it in a comment beside it.
 - Feature texts must match what the app does. Keep both languages in step when one changes.
+- `notices.json` beside the pages tells every copy of ChemKova of new versions and other news (see "Notices and new versions" in `docs/editor-reference.md`). Copies already released read it, so its format can only grow.
 
 ### Coordinates
 

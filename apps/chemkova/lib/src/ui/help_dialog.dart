@@ -578,6 +578,12 @@ const List<HelpSection> helpSections = [
       ('Ctrl+Z', 'Undo.'),
       ('Ctrl+Y or Ctrl+Shift+Z', 'Redo.'),
       (
+        'The bell beside redo',
+        'Lists notices, such as a new version being out. Green with a dot '
+            'when something is new, crossed out when ChemKova couldn\'t '
+            'check or Settings → Check for New Versions is off.',
+      ),
+      (
         'Esc while dragging',
         'Drops what\'s being dragged, leaving the drawing as it was.',
       ),

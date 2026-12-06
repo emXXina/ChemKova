@@ -32,6 +32,7 @@ import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
 import '../editor/legend.dart';
+import '../editor/notices.dart';
 import '../editor/number_keys.dart';
 import '../editor/pdf_export.dart';
 import '../editor/renderer.dart' show bondEndLabels;
@@ -49,6 +50,8 @@ import 'group_choice_dialog.dart';
 import 'group_library.dart';
 import 'label_font.dart';
 import 'library_dialog.dart';
+import 'notice_bell.dart';
+import 'notice_check.dart';
 import 'number_keys_dialog.dart';
 import 'png_export.dart';
 import 'save_group_dialog.dart';
@@ -72,6 +75,7 @@ class EditorScreen extends StatefulWidget {
     this.settingsStore,
     this.labelFontWarning,
     this.defaultLibraryFolder,
+    this.noticeChecker,
   });
 
   /// The session to reopen, as ChemKova was when it was last closed.
@@ -100,6 +104,10 @@ class EditorScreen extends StatefulWidget {
   /// The library of templates unless the settings name another folder, or
   /// nothing on systems without an app folder, and in tests.
   final Directory? defaultLibraryFolder;
+
+  /// Learns of new versions and other notices, or nothing on systems without
+  /// an app folder, and in tests, which never go online.
+  final NoticeChecker? noticeChecker;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -170,6 +178,19 @@ class _EditorScreenState extends State<EditorScreen> {
   var _warningDisplay = WarningDisplay.compact;
   late var _settings = widget.settings;
 
+  /// What the last check of `notices.json` found, kept when a later check
+  /// fails.
+  Notices? _notices;
+
+  /// Why the last check failed, which crosses out the bell.
+  String? _noticeFailure;
+  Timer? _noticeTimer;
+
+  /// A new notice shown on a card until the drawing changes from
+  /// [_announcedOver] or the card is closed.
+  Notice? _announcedNotice;
+  Document? _announcedOver;
+
   /// The canvas receives a click on it before an open menu closes, so it
   /// checks this to keep that click from drawing.
   var _menuOpen = false;
@@ -234,6 +255,13 @@ class _EditorScreenState extends State<EditorScreen> {
     for (final error in [?widget.restoreError, ?widget.settingsError]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
     }
+    if (widget.noticeChecker != null) {
+      _checkNotices();
+      _noticeTimer = Timer.periodic(
+        _noticeCheckInterval,
+        (_) => _checkNotices(),
+      );
+    }
   }
 
   @override
@@ -241,6 +269,7 @@ class _EditorScreenState extends State<EditorScreen> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     _sessionTimer?.cancel();
+    _noticeTimer?.cancel();
     _elementKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     _libraryRead.dispose();
@@ -1033,6 +1062,111 @@ class _EditorScreenState extends State<EditorScreen> {
     final closed = {..._settings.closedTemplateSections};
     if (!closed.remove(id)) closed.add(id);
     return _changeSettings(_settings.copyWith(closedTemplateSections: closed));
+  }
+
+  /// Hourly, so a window left open for days still hears of a new version,
+  /// and one that failed tries again; [NoticeChecker] asks the server at
+  /// most once a day.
+  static const _noticeCheckInterval = Duration(hours: 1);
+
+  Future<void> _checkNotices() async {
+    final checker = widget.noticeChecker;
+    if (checker == null) return;
+    await _reloadSettings();
+    if (!mounted || !_settings.checkForNewVersions) return;
+    final check = await checker.check();
+    if (!mounted || !_settings.checkForNewVersions) return;
+    setState(() {
+      _notices = check.notices ?? _notices;
+      _noticeFailure = check.failure;
+    });
+    await _announceNotices();
+  }
+
+  /// Shows the newest unread notice on a card, once: a card shown in one
+  /// window or at one start isn't shown again.
+  Future<void> _announceNotices() async {
+    final fresh = [
+      for (final notice in unreadNotices(_notices, _settings.readNotices))
+        if (!_settings.announcedNotices.contains(notice.id)) notice,
+    ];
+    if (fresh.isEmpty) return;
+    setState(() {
+      _announcedNotice = fresh.first;
+      _announcedOver = _editor.document;
+    });
+    await _changeSettings(
+      _settings.copyWith(
+        announcedNotices: {
+          ..._settings.announcedNotices,
+          for (final notice in fresh) notice.id,
+        },
+      ),
+    );
+  }
+
+  List<Notice> get _noticesForThisVersion =>
+      _notices?.forVersion(Version.parse(appVersion)) ?? const [];
+
+  /// Opening the bell's popup marks everything in it read.
+  Future<void> _readNotices() async {
+    setState(() => _announcedNotice = null);
+    await _reloadSettings();
+    final ids = {for (final notice in _noticesForThisVersion) notice.id};
+    if (_settings.readNotices.containsAll(ids)) return;
+    await _changeSettings(
+      _settings.copyWith(readNotices: {..._settings.readNotices, ...ids}),
+    );
+  }
+
+  /// Closing a card is reading it, as its text was there to read.
+  Future<void> _closeNoticeCard() async {
+    final notice = _announcedNotice;
+    if (notice == null) return;
+    setState(() => _announcedNotice = null);
+    await _reloadSettings();
+    await _changeSettings(
+      _settings.copyWith(readNotices: {..._settings.readNotices, notice.id}),
+    );
+  }
+
+  /// [Notices.decode] already left out other links; checked again here, as
+  /// nothing else may be opened from a notice.
+  Future<void> _openNoticeLink(Uri link) async {
+    if (!isSafeLink(link)) return;
+    var opened = false;
+    try {
+      opened = await launchUrl(link);
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened) _showMessage("Couldn't open $link in the browser.");
+  }
+
+  Future<void> _setCheckForNewVersions(bool check) async {
+    if (!check) {
+      setState(() {
+        _announcedNotice = null;
+        _noticeFailure = null;
+      });
+    }
+    await _changeSettings(_settings.copyWith(checkForNewVersions: check));
+    if (check) await _checkNotices();
+  }
+
+  /// Not in tests, nor where there's no app folder to keep what was read.
+  Widget? _noticeBell() {
+    if (widget.noticeChecker == null) return null;
+    return NoticeBell(
+      notices: _noticesForThisVersion,
+      unread: unreadNotices(_notices, _settings.readNotices).length,
+      latestVersion: _notices?.latestVersion,
+      failure: _noticeFailure,
+      checking: _settings.checkForNewVersions,
+      onOpened: _readNotices,
+      onLinkOpened: _openNoticeLink,
+      onOpenChanged: (open) => _menuOpen = open,
+    );
   }
 
   Future<void> _changeSettings(Settings settings) async {
@@ -1842,6 +1976,11 @@ class _EditorScreenState extends State<EditorScreen> {
                 onAddGroupsFromDrawingsChanged: (add) => _changeSettings(
                   _settings.copyWith(addGroupsFromDrawings: add),
                 ),
+                checkForNewVersions: _settings.checkForNewVersions,
+                onCheckForNewVersionsChanged: widget.noticeChecker == null
+                    ? null
+                    : _setCheckForNewVersions,
+                noticeBell: _noticeBell(),
                 onUndo: _editor.canUndo ? _undo : null,
                 onRedo: _editor.canRedo ? _redo : null,
                 warningsOn: _warningDisplay != WarningDisplay.off,
@@ -2027,7 +2166,11 @@ class _EditorScreenState extends State<EditorScreen> {
       child: DrawingCanvas(
         key: _canvasKey,
         editor: _editor,
-        onChanged: () => setState(() {}),
+        onChanged: () => setState(() {
+          if (!identical(_editor.document, _announcedOver)) {
+            _announcedNotice = null;
+          }
+        }),
         isInputBlocked: () => _menuOpen,
         ringDragOverCanvas: _ringDragOverCanvas,
         onCopy: _copy,
@@ -2037,6 +2180,14 @@ class _EditorScreenState extends State<EditorScreen> {
         onSaveAsGroup: _saveAsGroup,
         onTemplateDropped: _takeInGroupsOf,
         canPaste: () async => await readCopiedPart() != null,
+        notice: switch (_announcedNotice) {
+          final notice? => NoticeCard(
+            notice: notice,
+            onClosed: _closeNoticeCard,
+            onLinkOpened: _openNoticeLink,
+          ),
+          null => null,
+        },
       ),
     );
     final edge = _templatesResizer(
@@ -2677,6 +2828,9 @@ class _AppMenuBar extends StatelessWidget {
     required this.addGroupsFromDrawings,
     required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
+    required this.checkForNewVersions,
+    required this.onCheckForNewVersionsChanged,
+    required this.noticeBell,
     required this.onUndo,
     required this.onRedo,
     required this.warningsOn,
@@ -2708,6 +2862,13 @@ class _AppMenuBar extends StatelessWidget {
   final bool addGroupsFromDrawings;
   final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
+  final bool checkForNewVersions;
+
+  /// Null where ChemKova can't check, which greys it out.
+  final ValueChanged<bool>? onCheckForNewVersionsChanged;
+
+  /// Null where ChemKova can't check.
+  final Widget? noticeBell;
 
   /// Null while there is nothing to undo, which disables the command.
   final VoidCallback? onUndo;
@@ -2876,6 +3037,16 @@ class _AppMenuBar extends StatelessWidget {
                         ),
                     child: const Text('Ask About Unsaved Changes When Closing'),
                   ),
+                  const Divider(height: 1),
+                  const _MenuHeading('Updates'),
+                  CheckboxMenuButton(
+                    value: checkForNewVersions,
+                    onChanged: switch (onCheckForNewVersionsChanged) {
+                      final changed? => (check) => changed(check ?? false),
+                      null => null,
+                    },
+                    child: const Text('Check for New Versions'),
+                  ),
                 ],
                 child: const Text('Settings'),
               ),
@@ -2894,8 +3065,8 @@ class _AppMenuBar extends StatelessWidget {
             ],
           ),
         ),
-        // Arrows alone, as an exception to always naming commands in text:
-        // everyone knows them and looks for them.
+        // The arrows and the bell alone, as exceptions to always naming
+        // commands in text: everyone knows them and looks for them.
         IconButton(
           onPressed: onUndo,
           tooltip: 'Undo (Ctrl+Z)',
@@ -2908,6 +3079,7 @@ class _AppMenuBar extends StatelessWidget {
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.redo),
         ),
+        ?noticeBell,
         const SizedBox(width: 8),
       ],
     );

@@ -35,6 +35,9 @@ final class Settings {
     this.templatesHeight,
     this.canvasKeys = defaultCanvasKeys,
     this.atomKeys = defaultAtomKeys,
+    this.checkForNewVersions = true,
+    this.readNotices = const {},
+    this.announcedNotices = const {},
   });
 
   /// ChemKova normally closes without asking, because it reopens with the
@@ -98,6 +101,18 @@ final class Settings {
   final Map<int, String> canvasKeys;
   final Map<int, String> atomKeys;
 
+  /// Whether ChemKova fetches `notices.json` to learn of new versions and
+  /// other news, as there's no mailing list.
+  final bool checkForNewVersions;
+
+  /// The ids of notices opened in the bell's popup, or closed on their
+  /// card, so every window shows them as read.
+  final Set<String> readNotices;
+
+  /// The ids of notices whose card was shown, so it shows once, not in
+  /// every window or at every start.
+  final Set<String> announcedNotices;
+
   Settings copyWith({
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
@@ -111,6 +126,9 @@ final class Settings {
     String? closedFontWarning,
     Map<int, String>? canvasKeys,
     Map<int, String>? atomKeys,
+    bool? checkForNewVersions,
+    Set<String>? readNotices,
+    Set<String>? announcedNotices,
   }) => Settings(
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
@@ -130,6 +148,9 @@ final class Settings {
     templatesHeight: templatesHeight,
     canvasKeys: canvasKeys ?? this.canvasKeys,
     atomKeys: atomKeys ?? this.atomKeys,
+    checkForNewVersions: checkForNewVersions ?? this.checkForNewVersions,
+    readNotices: readNotices ?? this.readNotices,
+    announcedNotices: announcedNotices ?? this.announcedNotices,
   );
 
   /// With the Templates panel sized [width] and [height], null fitting what
@@ -150,6 +171,9 @@ final class Settings {
     templatesHeight: height,
     canvasKeys: canvasKeys,
     atomKeys: atomKeys,
+    checkForNewVersions: checkForNewVersions,
+    readNotices: readNotices,
+    announcedNotices: announcedNotices,
   );
 
   /// With [folder] as the library folder, or the default one for null,
@@ -170,6 +194,9 @@ final class Settings {
     templatesHeight: templatesHeight,
     canvasKeys: canvasKeys,
     atomKeys: atomKeys,
+    checkForNewVersions: checkForNewVersions,
+    readNotices: readNotices,
+    announcedNotices: announcedNotices,
   );
 
   @override
@@ -184,14 +211,19 @@ final class Settings {
       other.templatesSide == templatesSide &&
       other.groupsShown == groupsShown &&
       other.addGroupsFromDrawings == addGroupsFromDrawings &&
-      other.closedTemplateSections.length == closedTemplateSections.length &&
-      other.closedTemplateSections.containsAll(closedTemplateSections) &&
+      _sameIds(other.closedTemplateSections, closedTemplateSections) &&
       other.closedFontWarning == closedFontWarning &&
       other.libraryFolder == libraryFolder &&
       other.templatesWidth == templatesWidth &&
       other.templatesHeight == templatesHeight &&
       _sameKeys(other.canvasKeys, canvasKeys) &&
-      _sameKeys(other.atomKeys, atomKeys);
+      _sameKeys(other.atomKeys, atomKeys) &&
+      other.checkForNewVersions == checkForNewVersions &&
+      _sameIds(other.readNotices, readNotices) &&
+      _sameIds(other.announcedNotices, announcedNotices);
+
+  static bool _sameIds(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
 
   static bool _sameKeys(Map<int, String> a, Map<int, String> b) =>
       a.length == b.length &&
@@ -218,6 +250,9 @@ final class Settings {
     Object.hashAllUnordered([
       for (final MapEntry(:key, :value) in atomKeys.entries) (key, value),
     ]),
+    checkForNewVersions,
+    Object.hashAllUnordered(readNotices),
+    Object.hashAllUnordered(announcedNotices),
   );
 
   String encode() => jsonEncode({
@@ -242,6 +277,9 @@ final class Settings {
     'atomKeys': {
       for (final MapEntry(:key, :value) in atomKeys.entries) '$key': value,
     },
+    'checkForNewVersions': checkForNewVersions,
+    'readNotices': readNotices.toList(),
+    'announcedNotices': announcedNotices.toList(),
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -302,10 +340,7 @@ final class Settings {
         final bool value => value,
         _ => defaults.addGroupsFromDrawings,
       },
-      closedTemplateSections: switch (document['closedTemplateSections']) {
-        final List<Object?> names => names.whereType<String>().toSet(),
-        _ => defaults.closedTemplateSections,
-      },
+      closedTemplateSections: _ids(document['closedTemplateSections']),
       closedFontWarning: switch (document['closedFontWarning']) {
         final String fingerprint => fingerprint,
         _ => defaults.closedFontWarning,
@@ -318,6 +353,12 @@ final class Settings {
       templatesHeight: _size(document['templatesHeight']),
       canvasKeys: _keys(document['canvasKeys']) ?? defaults.canvasKeys,
       atomKeys: _keys(document['atomKeys']) ?? defaults.atomKeys,
+      checkForNewVersions: switch (document['checkForNewVersions']) {
+        final bool value => value,
+        _ => defaults.checkForNewVersions,
+      },
+      readNotices: _ids(document['readNotices']),
+      announcedNotices: _ids(document['announcedNotices']),
     );
   }
 
@@ -335,6 +376,11 @@ final class Settings {
           digit: what,
     };
   }
+
+  static Set<String> _ids(Object? value) => switch (value) {
+    final List<Object?> ids => ids.whereType<String>().toSet(),
+    _ => const {},
+  };
 
   /// A panel size, or null for one that's missing or makes no sense.
   static double? _size(Object? value) => switch (value) {

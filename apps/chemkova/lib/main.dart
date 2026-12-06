@@ -10,6 +10,7 @@ import 'src/editor/settings.dart';
 import 'src/ui/app_folder.dart';
 import 'src/ui/editor_screen.dart';
 import 'src/ui/label_font.dart';
+import 'src/ui/notice_check.dart';
 import 'src/ui/session_store.dart';
 import 'src/ui/settings_store.dart';
 import 'src/ui/theme.dart';
@@ -51,6 +52,7 @@ Future<void> main() async {
       settingsStore: settingsStore,
       labelFontWarning: checkLabelFont(),
       defaultLibraryFolder: defaultLibraryFolder(),
+      noticeChecker: appFolder == null ? null : NoticeChecker(appFolder),
     ),
   );
 }
@@ -66,6 +68,7 @@ class ChemKovaApp extends StatelessWidget {
     this.settingsStore,
     this.labelFontWarning,
     this.defaultLibraryFolder,
+    this.noticeChecker,
   });
 
   final Session? session;
@@ -76,6 +79,7 @@ class ChemKovaApp extends StatelessWidget {
   final SettingsStore? settingsStore;
   final LabelFontWarning? labelFontWarning;
   final Directory? defaultLibraryFolder;
+  final NoticeChecker? noticeChecker;
 
   @override
   Widget build(BuildContext context) {
@@ -102,6 +106,7 @@ class ChemKovaApp extends StatelessWidget {
         settingsStore: settingsStore,
         labelFontWarning: labelFontWarning,
         defaultLibraryFolder: defaultLibraryFolder,
+        noticeChecker: noticeChecker,
       ),
     );
   }
