@@ -81,6 +81,20 @@ const List<HelpSection> helpSections = [
             'CO₂Me and nh4+ NH₄⁺. Known groups such as OMe or Boc can be '
             'expanded into their atoms.',
       ),
+      (
+        '^ or _ in a label, such as R_2 or NR^1R^2',
+        'Raises or lowers what comes after it, as in texts. R2 is R², the '
+            'second R group, while R_2 is R₂, two R groups, and R2_2 or '
+            'R_2^2 two R² groups, the ² over the ₂. Both still have Add '
+            'Definition, and Expand to a label, such as Me₂.',
+      ),
+      (
+        'Left and Right arrow keys in a label',
+        'Move the caret, which is small and raised or lowered with what it '
+            'stands in. A stacked pair, as in R2_2, is walked as in a text: '
+            'along the superscript, then the subscript, then on. A click on '
+            'the pair puts the caret in the row clicked.',
+      ),
       ('Enter, or click elsewhere', 'Applies the label.'),
       ('Esc', 'Leaves the atom as it was.'),
       (

@@ -62,7 +62,7 @@ final class ExportLayout {
         include(
           lefts.first,
           anchor.y - AcsStyle.fontSize / 2,
-          lefts.last + widths.last,
+          spansRight(lefts, widths),
           anchor.y + AcsStyle.fontSize / 2 + drop,
         );
       }

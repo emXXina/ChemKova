@@ -445,6 +445,26 @@ void main() {
       expect(editor.molecule.atoms[1]!.alias, isNull);
     });
 
+    test('keeps R_2, two R groups, apart from the placeholder R²', () {
+      final editor = chainEnd()..setAtomLabel(1, 'r_2');
+
+      expect(editor.molecule.atoms[1]!.alias, 'R_2');
+      expect(editor.labelText(1), 'R_2');
+      expect(editor.isPlaceholderLabel(1, ''), isTrue);
+      expect(editor.isPlaceholderLabel(1, 'R_2^2'), isTrue);
+      expect(editor.isPlaceholderLabel(1, 'NR_2'), isFalse);
+      editor.setAtomLabel(1, 'R_2^2');
+      expect(editor.molecule.atoms[1]!.alias, 'R2_2');
+      expect(editor.labelText(1), 'R2_2');
+      expect(editor.addDefinition(1, 'R2_2'), isNotNull);
+      expect(editor.legend.definitionsOf('R2'), hasLength(1));
+      editor.setAtomLabel(1, 'R^2');
+      expect(editor.molecule.atoms[1]!.alias, 'R2');
+      expect(editor.labelText(1), 'R2');
+      editor.setAtomLabel(1, 'ch_3');
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+    });
+
     test('shows hydrogens fixed at zero as H0', () {
       final editor = chainEnd()..setAtomLabel(1, 'CH0');
 

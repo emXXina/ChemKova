@@ -160,6 +160,19 @@ void main() {
       expect(editor.document.texts, isEmpty);
     });
 
+    test('two R groups expand only to labels, with their count', () {
+      Editor twoRGroups() =>
+          editorWith(drawing(written: 'Me, CH2OH'))..setAtomLabel(1, 'R^1_2');
+      final options = twoRGroups().definitionOptions(1, '');
+      expect(options, hasLength(2));
+      expect(options, everyElement(isA<LabelOption>()));
+      for (final (i, alias) in ['Me2', '(CH2OH)2'].indexed) {
+        final editor = twoRGroups();
+        expect(editor.expandPlaceholder(1, '', options[i]), isTrue);
+        expect(editor.molecule.atoms[1]!.alias, alias);
+      }
+    });
+
     test('the definition stays while another R group uses it', () {
       final editor = editorWith(drawing(rGroups: 2));
       editor.expandPlaceholder(1, '', editor.definitionOptions(1, '').single);

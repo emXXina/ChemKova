@@ -498,6 +498,32 @@ void main() {
     );
   });
 
+  test('stacks the R groups\' number over their count in R2_2', () {
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'R2_2')});
+
+    final label = fullLabel(molecule, 0);
+
+    expect(label.spans.map((span) => span.text), ['R', '2', '2']);
+    expect(label.spans[1].raised, isTrue);
+    expect(label.spans[2].subscript, isTrue);
+    expect(label.spans[2].stacked, isTrue);
+    final widths = [6.0, 4.0, 3.0];
+    final lefts = spanLefts(label, widths);
+    expect(lefts[2], lefts[1]);
+    expect(spansRight(lefts, widths), lefts[1] + 4);
+  });
+
+  test('draws R_2 as two R groups and R2 as R²', () {
+    LabelSpan last(String alias) => fullLabel(
+      Molecule(atoms: {0: Atom(carbon, alias: alias)}),
+      0,
+    ).spans.last;
+    expect(last('R_2').subscript, isTrue);
+    expect(last('R_2').stacked, isFalse);
+    expect(last('R2').raised, isTrue);
+    expect(last('C_a^b').stacked, isTrue);
+  });
+
   test('leaves room below a label only for subscripts', () {
     const anchor = Point2(0, 0);
     final (_, plainBottom) = estimateLabelBounds(

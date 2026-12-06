@@ -91,7 +91,12 @@ RGroupFile readRGroupFile(String text) {
   for (final MapEntry(key: id, value: number) in structure.rGroups.entries) {
     labelOf.putIfAbsent(
       number,
-      () => structure.molecule.atoms[id]?.alias ?? 'R$number',
+      () {
+        final alias = structure.molecule.atoms[id]?.alias;
+        return findPlaceholders(alias)?.placeholder.label ??
+            alias ??
+            'R$number';
+      },
     );
   }
   final definitions = <String, List<RGroupFragment>>{};
@@ -339,7 +344,7 @@ String writeRGroupFile(
   final rGroups = rGroupNumbers(molecule);
   final numberOf = <String, int>{
     for (final MapEntry(key: id, value: number) in rGroups.entries)
-      molecule.atoms[id]!.alias!: number,
+      placeholderOf(molecule.atoms[id]!)!.label: number,
   };
   for (final atom in molecule.atoms.values) {
     final label = placeholderOf(atom)?.label;

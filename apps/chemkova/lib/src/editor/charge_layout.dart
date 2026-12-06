@@ -188,7 +188,9 @@ List<_Box> _labelBoxes(ChargeOp op, SpanWidth widthOf) {
     (
       left: full.isEmpty ? lefts.first : full.first.left,
       top: label.anchor.y - halfCap,
-      right: full.isEmpty ? lefts.last + widths.last : full.last.right,
+      right: full.isEmpty
+          ? spansRight(lefts, widths)
+          : full.map((box) => box.right).reduce(math.max),
       bottom: label.anchor.y + halfCap,
     ),
     for (final (i, span) in label.spans.indexed)

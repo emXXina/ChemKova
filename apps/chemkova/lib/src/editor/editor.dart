@@ -1837,6 +1837,8 @@ final class Editor {
   );
 
   String _labelTextWithoutCharge(int atomId) {
+    final alias = _molecule.atoms[atomId]!.alias;
+    if (alias != null && hasScriptMarks(alias)) return alias;
     final text = fullLabel(
       _molecule,
       atomId,
@@ -2004,18 +2006,18 @@ final class Editor {
   /// The R-group definitions written beside the drawing.
   Legend get legend => readLegend(_document, spanWidth);
 
-  /// The placeholder [text] names typed on [atomId], such as R1, or the
-  /// atom's own while [text] is empty, or null if it names none. Atoms in
-  /// the legend's fragments count as none, as they're only definitions.
-  String? _placeholderTyped(int atomId, String text) {
+  /// The placeholder [text] names typed on [atomId], such as R1, and how
+  /// many of it, 2 for R_2, or the atom's own while [text] is empty, or
+  /// null if it names none. Atoms in the legend's fragments count as none,
+  /// as they're only definitions.
+  ({String label, int count})? _placeholderTyped(int atomId, String text) {
     final atom = _molecule.atoms[atomId];
     if (atom == null) return null;
     final rest = readLabel(text).rest;
-    final label = rest.isEmpty
-        ? placeholderOf(atom)?.label
-        : findPlaceholder(rest)?.label;
-    if (label == null || _keepsElement(atom, rest)) return null;
-    return legend.fragmentAtomIds.contains(atomId) ? null : label;
+    final found = findPlaceholders(rest.isEmpty ? atom.alias : rest);
+    if (found == null || _keepsElement(atom, rest)) return null;
+    if (legend.fragmentAtomIds.contains(atomId)) return null;
+    return (label: found.placeholder.label, count: found.count);
   }
 
   /// Whether [text], typed on [atomId], names a placeholder, such as R1 or
@@ -2024,13 +2026,19 @@ final class Editor {
       _placeholderTyped(atomId, text) != null;
 
   /// What the placeholder [text] typed on [atomId] can be expanded to, in
-  /// the legend's order, or none.
+  /// the legend's order, or none. Several of it, as in R_2, expand only to
+  /// labels, such as Me₂ for R = Me, as one bond can't take two fragments.
   List<DefinitionOption> definitionOptions(int atomId, String text) {
-    final label = _placeholderTyped(atomId, text);
+    final typed = _placeholderTyped(atomId, text);
     final bonds = _molecule.bondIdsOf(atomId).length;
-    return label == null || bonds > 2
-        ? const []
-        : legend.optionsFor(label, bonds: math.max(1, bonds));
+    if (typed == null || bonds > 2) return const [];
+    return [
+      for (final option in legend.optionsFor(
+        typed.label,
+        bonds: math.max(1, bonds),
+      ))
+        if (typed.count == 1 || option is LabelOption) option,
+    ];
   }
 
   /// A button's name for [option], such as Me or C₆H₅.
@@ -2038,17 +2046,30 @@ final class Editor {
       optionName(_molecule, option, spanWidth);
 
   /// Applies [text] as the label of [atomId] and puts [option] of its
-  /// definition in for it, in one undo step: a label as if typed, or a
-  /// fragment with its attachment bond laid onto the atom's bond. Once no
+  /// definition in for it, in one undo step: a label as if typed, with the
+  /// count of several of the placeholder, as Me₂ for R_2, or a fragment
+  /// with its attachment bond laid onto the atom's bond. Once no
   /// atom outside the legend has the placeholder any more, its definitions
   /// go too. Returns false, changing nothing, unless it could.
   bool expandPlaceholder(int atomId, String text, DefinitionOption option) {
-    final label = _placeholderTyped(atomId, text);
-    if (label == null) return false;
+    final typed = _placeholderTyped(atomId, text);
+    if (typed == null) return false;
+    if (typed.count > 1 && option is! LabelOption) return false;
     final before = _document;
     final legendBefore = legend;
     _applyLabel(atomId, text);
     switch (option) {
+      case LabelOption(label: final written) when typed.count > 1:
+        final (:rest, :charge) = readLabel(written);
+        final single =
+            _oneSymbol.hasMatch(rest) || findPlaceholder(rest) != null;
+        _applyLabel(
+          atomId,
+          withCharge(
+            '${single ? rest : '($rest)'}_${typed.count}',
+            charge,
+          ),
+        );
       case LabelOption(label: final written):
         _applyLabel(atomId, written);
       case FragmentOption():
@@ -2064,6 +2085,10 @@ final class Editor {
     _recordChangeFrom(before);
     return true;
   }
+
+  /// A label that takes a count without parentheses, as in Me₂, where
+  /// (CH₃)₂ and (OMe)₂ need them.
+  static final _oneSymbol = RegExp(r'^[A-Z][a-z]*$');
 
   /// Takes out the definitions of [legend] whose placeholders no atom
   /// outside the legend's fragments has any more, with their fragments.
@@ -2094,7 +2119,7 @@ final class Editor {
   /// went on the page, so it can be brought into view, or null, changing
   /// nothing, unless [text] names a placeholder.
   PageBox? addDefinition(int atomId, String text) {
-    final label = _placeholderTyped(atomId, text);
+    final label = _placeholderTyped(atomId, text)?.label;
     if (label == null) return null;
     final before = _document;
     final definitions = legend.definitions;

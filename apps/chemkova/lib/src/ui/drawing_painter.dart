@@ -271,12 +271,11 @@ class DrawingPainter extends CustomPainter {
   /// field for typing a label.
   static Rect _labelBox(LabelOp label) {
     final widths = [for (final span in label.spans) spanWidth(span)];
-    final width = widths.fold(0.0, (sum, width) => sum + width);
-    final left = spanLefts(label, widths).first;
+    final lefts = spanLefts(label, widths);
     return Rect.fromLTRB(
-      left,
+      lefts.first,
       label.anchor.y - AcsStyle.fontSize / 2,
-      left + width,
+      spansRight(lefts, widths),
       label.anchor.y + AcsStyle.fontSize / 2,
     );
   }

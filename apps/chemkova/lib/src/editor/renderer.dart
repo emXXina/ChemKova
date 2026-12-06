@@ -372,12 +372,14 @@ double _boxExit(
   SpanWidth widthOf,
 ) {
   final label = fullLabel(molecule, atomId);
-  double widthOfAll(Iterable<LabelSpan> spans) =>
-      spans.fold(0.0, (sum, span) => sum + widthOf(span));
+  final widths = [for (final span in label.spans) widthOf(span)];
+  final lefts = spanLefts(
+    LabelOp(at, label.spans, leadIndex: label.leadIndex),
+    widths,
+  );
   const margin = AcsStyle.marginWidth;
-  final left =
-      at.x - widthOfAll(label.beforeLead) - widthOf(label.lead) / 2 - margin;
-  final right = left + widthOfAll(label.spans) + 2 * margin;
+  final left = lefts.first - margin;
+  final right = spansRight(lefts, widths) + margin;
   const halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
   final drop = label.spans.any((span) => span.subscript)
       ? LabelLayout.subscriptDrop * AcsStyle.fontSize
@@ -414,13 +416,17 @@ double _labelExit(
   if (length == 0) return 0;
   final direction = (other - at) * (1 / length);
   var exit = _labelClearance;
-  var x =
-      at.x -
-      label.beforeLead.fold(0.0, (sum, span) => sum + widthOf(span)) -
-      widthOf(label.lead) / 2;
+  var x = spanLefts(
+    LabelOp(at, label.spans, leadIndex: label.leadIndex),
+    [for (final span in label.spans) widthOf(span)],
+  ).first;
+  var spanStart = x;
+  var reach = x;
   for (final (index, span) in label.spans.indexed) {
+    x = index > 0 && span.stacked ? spanStart : reach;
+    spanStart = x;
     if (index == label.leadIndex && span.text.length == 1) {
-      x += widthOf(span);
+      reach = math.max(reach, x + widthOf(span));
       continue;
     }
     final scale = span.subscript ? LabelLayout.subscriptScale : 1.0;
@@ -444,6 +450,7 @@ double _labelExit(
       );
       x += width;
     }
+    reach = math.max(reach, x);
   }
   return math.min(exit, length);
 }
@@ -549,21 +556,34 @@ int? farBond(Molecule molecule, int atomId) {
 /// lies from the atom, or 0 when the atom's own letter is the far one.
 double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) {
   final label = fullLabel(molecule, atomId);
-  final characters = [
-    for (final span in label.spans)
-      for (final character in span.text.split(''))
-        LabelSpan(character, subscript: span.subscript),
-  ];
-  final lead = label.beforeLead.fold(0, (sum, span) => sum + span.text.length);
-  final leadLength = label.lead.text.length;
+  // Each character with its span's index, its left and its width, where a
+  // stacked span starts over the one before it.
+  final characters = <(int, double, double)>[];
+  final spanStarts = <double>[];
+  var x = 0.0;
+  var reach = 0.0;
+  for (final (index, span) in label.spans.indexed) {
+    x = index > 0 && span.stacked ? spanStarts.last : reach;
+    spanStarts.add(x);
+    for (final character in span.text.split('')) {
+      final width = widthOf(LabelSpan(character, subscript: span.subscript));
+      characters.add((index, x, width));
+      x += width;
+    }
+    reach = math.max(reach, x);
+  }
+  bool onLine((int, double, double) character) {
+    final span = label.spans[character.$1];
+    return !span.subscript && !span.stacked;
+  }
+
   final far = labelWrittenBackwards(molecule, atomId)
-      ? characters.indexWhere((span) => !span.subscript)
-      : characters.lastIndexWhere((span) => !span.subscript);
-  if (far < 0 || (far >= lead && far < lead + leadLength)) return 0;
-  double leftOf(int index) =>
-      characters.take(index).fold(0.0, (sum, span) => sum + widthOf(span));
-  final leadCentre = leftOf(lead) + widthOf(label.lead) / 2;
-  return leftOf(far) + widthOf(characters[far]) / 2 - leadCentre;
+      ? characters.indexWhere(onLine)
+      : characters.lastIndexWhere(onLine);
+  if (far < 0 || characters[far].$1 == label.leadIndex) return 0;
+  final (_, farLeft, farWidth) = characters[far];
+  final leadCentre = spanStarts[label.leadIndex] + widthOf(label.lead) / 2;
+  return farLeft + farWidth / 2 - leadCentre;
 }
 
 /// Null for atoms drawn without a label, such as carbons with bonds.
@@ -732,8 +752,8 @@ LabelOp _aliasLabel(
   Point2 anchor,
   String alias,
 ) {
-  if (findPlaceholder(alias) case final placeholder?) {
-    return LabelOp(anchor, placeholderSpans(placeholder));
+  if (findPlaceholders(alias) case (:final placeholder, :final count)?) {
+    return LabelOp(anchor, placeholderSpans(placeholder, count: count));
   }
   final atEnd = labelWrittenBackwards(molecule, atomId);
   final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
@@ -747,13 +767,18 @@ LabelOp _aliasLabel(
   }
   final characters = [
     for (final span in spans)
-      for (final character in span.text.split(''))
-        LabelSpan(character, subscript: span.subscript),
+      for (final (i, character) in span.text.split('').indexed)
+        LabelSpan(
+          character,
+          subscript: span.subscript,
+          raised: span.raised,
+          stacked: span.stacked && i == 0,
+        ),
   ];
   final lead = atEnd
       ? group?.reversedLead ??
-            characters.lastIndexWhere((span) => !span.subscript)
-      : characters.indexWhere((span) => !span.subscript);
+            characters.lastIndexWhere((span) => !span.small)
+      : characters.indexWhere((span) => !span.small);
   if (lead < 0) return LabelOp(anchor, spans);
   // An element symbol, such as the Si of SiMe3, sits on the atom as a
   // whole. Other text has its first or last letter there, as in ChemDraw,
@@ -762,10 +787,13 @@ LabelOp _aliasLabel(
   bool isLower(int i) =>
       i >= 0 &&
       i < characters.length &&
-      !characters[i].subscript &&
+      !characters[i].small &&
       RegExp('[a-z]').hasMatch(characters[i].text);
   bool isUpper(int i) =>
-      i >= 0 && i < characters.length && RegExp('[A-Z]').hasMatch(characters[i].text);
+      i >= 0 &&
+      i < characters.length &&
+      !characters[i].small &&
+      RegExp('[A-Z]').hasMatch(characters[i].text);
   var start = lead;
   var end = lead + 1;
   if (isLower(lead) && isUpper(lead - 1)) {
@@ -796,16 +824,16 @@ LabelOp _aliasLabel(
   ], leadIndex: before.length);
 }
 
-/// Neighbouring characters merged into spans again, where they're both
-/// subscripts or both not.
+/// Neighbouring characters merged into spans again, where they're on the
+/// line, subscripts or raised alike, unless the second starts a stack.
 List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
   final spans = <LabelSpan>[];
   for (final character in characters) {
-    if (spans.isNotEmpty && spans.last.subscript == character.subscript) {
-      spans.last = LabelSpan(
-        spans.last.text + character.text,
-        subscript: character.subscript,
-      );
+    if (spans.isNotEmpty &&
+        !character.stacked &&
+        spans.last.subscript == character.subscript &&
+        spans.last.raised == character.raised) {
+      spans.last = spans.last.withText(spans.last.text + character.text);
     } else {
       spans.add(character);
     }
@@ -813,19 +841,39 @@ List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
   return spans;
 }
 
-final _digitsOrNot = RegExp(r'\d+|\D+');
-
-/// Digits in free text are almost always counts, as in CF3 or (CH2)2, so
-/// they're drawn as subscripts.
-List<LabelSpan> _aliasSpans(String alias) => [
-  for (final match in _digitsOrNot.allMatches(alias))
-    LabelSpan(match[0]!, subscript: match[0]!.startsWith(RegExp(r'\d'))),
-];
+/// Free text as drawn. Digits are almost always counts, as in CF3 or
+/// (CH2)2, so they're drawn as subscripts. ^ and _ raise or lower what
+/// comes after them, as in texts (see [labelScripts]), so R_2 is two R
+/// groups, R₂, where R2 is R², and a raised part right after a lowered
+/// one, or the other way round, is stacked on it, as in R₂².
+List<LabelSpan> _aliasSpans(String alias) {
+  final spans = <LabelSpan>[];
+  for (final (text, script) in labelScripts(alias)) {
+    final subscript = script == TextScript.subscript;
+    final raised = script == TextScript.superscript;
+    final stacked =
+        spans.isNotEmpty &&
+        !spans.last.stacked &&
+        (subscript && spans.last.raised || raised && spans.last.subscript);
+    if (spans.isNotEmpty &&
+        !stacked &&
+        spans.last.subscript == subscript &&
+        spans.last.raised == raised) {
+      spans.last = spans.last.withText(spans.last.text + text);
+    } else {
+      spans.add(
+        LabelSpan(text, subscript: subscript, raised: raised, stacked: stacked),
+      );
+    }
+  }
+  return spans;
+}
 
 /// R groups as ACS style writes them, with numbers raised, as in R¹, since
 /// a subscript would read as a count, and primes as ′ rather than the
-/// apostrophes they're typed and kept as. The R sits on the atom.
-List<LabelSpan> placeholderSpans(Placeholder placeholder) => [
+/// apostrophes they're typed and kept as. The R sits on the atom. A
+/// [count] above 1 is a subscript, under the number, as in R₂².
+List<LabelSpan> placeholderSpans(Placeholder placeholder, {int count = 1}) => [
   LabelSpan(switch (placeholder.kind) {
     PlaceholderKind.rGroup => 'R${'′' * placeholder.primes}',
     PlaceholderKind.halogen => 'X',
@@ -833,6 +881,12 @@ List<LabelSpan> placeholderSpans(Placeholder placeholder) => [
   }),
   if (placeholder.number case final number?)
     LabelSpan('$number', raised: true),
+  if (count > 1)
+    LabelSpan(
+      '$count',
+      subscript: true,
+      stacked: placeholder.number != null,
+    ),
 ];
 
 /// Each bond's drawing, where bonds that cross leave a gap in the one behind,

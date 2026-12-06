@@ -121,7 +121,18 @@ final _symbolPattern = RegExp(r'^[A-Za-z][a-z]?$');
 /// "OMe" for "ome" or "CH2OH" for "CH2oh". There a count before the sign
 /// belongs to the label when that gives it a reading, as in "nh4+" or
 /// "co2-", although "nh" and "co" alone are element symbols.
+///
+/// ^ and _ that change nothing go, so CH_3 is CH3, a methyl, and R^2 is
+/// R2, the placeholder R², while R_2, two R groups, keeps its _ (see
+/// [labelScripts]).
 ({String rest, int charge}) readLabel(String text) {
+  final read = _readTyped(text);
+  return (rest: _withoutNeedlessScripts(read.rest), charge: read.charge);
+}
+
+/// [readLabel] with the label's ^ and _ as typed, so it lines up with
+/// [text].
+({String rest, int charge}) _readTyped(String text) {
   final typed = splitCharge(text);
   final trimmed = text.trim();
   if (_countBeforeSign.firstMatch(trimmed) case final match?
@@ -142,7 +153,7 @@ final _countBeforeSign = RegExp(r'\d+([+\-−])$');
 /// with any spaces before it, or null for text without a charge. The label
 /// field hides it, as the charge is drawn apart from the label.
 int? chargeStart(String text) {
-  final read = readLabel(text);
+  final read = _readTyped(text);
   if (read.charge == 0) return null;
   final start = text.length - text.trimLeft().length + read.rest.length;
   return start < text.length ? start : null;
@@ -152,7 +163,7 @@ int? chargeStart(String text) {
 /// such as "CH2O" for "ch2o" or "Cl" for "cl". It's as long as [text], so
 /// the label field can lay out the drawn letters' widths around its caret.
 String typedInDrawnCase(String text) {
-  var rest = readLabel(text).rest;
+  var rest = _readTyped(text).rest;
   final start = text.length - text.trimLeft().length;
   final end = start + rest.length;
   if (rest.isEmpty ||
@@ -177,6 +188,7 @@ String typedInDrawnCase(String text) {
 /// then with its small letters as late as can be. So "co2me" is CO2Me rather
 /// than Co2Me, and "sime3" SiMe3 rather than SIMe3. Placeholders come
 /// first, so "r1" is R1 and "ar" Ar, read as aryl as "ac" is acetyl.
+/// Several of one, as "x_2" or "r^2_2", take the placeholder's case.
 ///
 /// Text with no such reading is read as a formula in a text would be, so
 /// "et3n" is Et3N and "h2" H2, though they stay free text. Otherwise its
@@ -194,6 +206,24 @@ String typedInDrawnCase(String text) {
 /// while "CoCl" doesn't become the formula COCl. Such labels skip the
 /// longest start's reading, so free text such as "pKa" stays as typed.
 String labelCase(String rest, int charge) {
+  if (rest.contains(_scriptMarks)) {
+    final start = rest.indexOf(_scriptMarks);
+    final placeholder = placeholderSpellingIgnoringCase(
+      rest.substring(0, start),
+    );
+    if (placeholder != null &&
+        _repeatedPlaceholder(placeholder + rest.substring(start)) != null) {
+      return placeholder + rest.substring(start);
+    }
+    final plain = rest.replaceAll(_scriptMarks, '');
+    final cased = plain.isEmpty ? plain : labelCase(plain, charge);
+    if (cased.length != plain.length) return rest;
+    var next = 0;
+    return [
+      for (final char in rest.split(''))
+        _scriptMarks.hasMatch(char) ? char : cased[next++],
+    ].join();
+  }
   if (rest.isEmpty || !_isLetter(rest[0])) return rest;
   final mixed = !_smallAfterFirst(rest);
   if (mixed && _hasReading(rest, charge)) return rest;
@@ -368,3 +398,126 @@ String withCharge(String text, int charge) {
     final count => '$text$sign$count',
   };
 }
+
+/// The ^ and _ that raise and lower parts of free text, and the braces
+/// around such parts, which [labelCase] reads labels without.
+final _scriptMarks = RegExp(r'[\^_{}]');
+
+/// [label] without the ^ and _ that change nothing: a _ before digits,
+/// which are subscripts anyway, as in CH_3, unless that would make it a
+/// placeholder, as R_2 would be R²; and the ^ of R^2, which is the
+/// placeholder R2 drawn as R². Several of a placeholder are written as
+/// [findPlaceholders] reads them, so R^2_2 and R_2^2 are R2_2, two R²
+/// groups. Labels that keep other marks stay as typed.
+String _withoutNeedlessScripts(String label) {
+  if (!label.contains(_scriptMarks)) return label;
+  if (_raisedRGroup.firstMatch(label) case final match?) {
+    final placeholder = findPlaceholder('R${match[1] ?? match[2]}');
+    if (placeholder != null) return placeholder.label;
+  }
+  if (_repeatedPlaceholder(label) case final repeated?) return repeated;
+  final plain = label.replaceAllMapped(
+    _loweredDigits,
+    (match) => match[1] ?? match[2]!,
+  );
+  return plain.contains(_scriptMarks) || findPlaceholder(plain) != null
+      ? label
+      : plain;
+}
+
+/// [label] as [findPlaceholders] reads several of a placeholder, such as
+/// R2_2 for R^2_2, R_2^2 or R_{2}^{2}, or null if it names none.
+String? _repeatedPlaceholder(String label) {
+  final match = _repeated.firstMatch(label);
+  if (match == null) return null;
+  final before = match[2] ?? match[3];
+  final after = match[6] ?? match[7];
+  if (before != null && after != null) return null;
+  final raised = before ?? after;
+  final base = raised == null ? match[1]! : 'R$raised';
+  if (raised != null && match[1] != 'R') return null;
+  final found = findPlaceholders('${base}_${match[4] ?? match[5]}');
+  if (found == null || found.count < 2) return null;
+  return '${found.placeholder.label}_${found.count}';
+}
+
+final _repeated = RegExp(
+  r'^([^\^_{}]+?)(?:\^(?:(\d+)|\{(\d+)\}))?_(?:(\d+)|\{(\d+)\})'
+  r'(?:\^(?:(\d+)|\{(\d+)\}))?$',
+);
+final _raisedRGroup = RegExp(r'^R\^(?:(\d+)|\{(\d+)\})$');
+final _loweredDigits = RegExp(r'_(?:(\d+)|\{(\d+)\})');
+
+/// Whether free text on an atom has ^ or _ that raise or lower part of it,
+/// as [labelCharScripts] reads them, which its drawing doesn't show.
+bool hasScriptMarks(String label) => labelCharScripts(label).contains(null);
+
+/// Free text on an atom in pieces, each with how it's drawn, as
+/// [labelCharScripts] reads it.
+List<(String, TextScript)> labelScripts(String label) {
+  final pieces = <(String, TextScript)>[];
+  for (final (i, script) in labelCharScripts(label).indexed) {
+    if (script == null) continue;
+    if (pieces.isNotEmpty && pieces.last.$2 == script) {
+      pieces.last = (pieces.last.$1 + label[i], script);
+    } else {
+      pieces.add((label[i], script));
+    }
+  }
+  return pieces;
+}
+
+/// How each character of free text on an atom is drawn, or null for the
+/// ^ and _ that aren't, and their braces. They raise or lower what comes
+/// after them, as in texts: digits, as in R_2 or NR^1R^2, one letter, or
+/// what's in braces, as in R^{12}. A mark with none of these after it
+/// stays. Other digits are subscripts, as they're almost always counts, as
+/// in CF3.
+List<TextScript?> labelCharScripts(String label) {
+  final scripts = <TextScript?>[];
+  var i = 0;
+  while (i < label.length) {
+    final script = switch (label[i]) {
+      '^' => TextScript.superscript,
+      '_' => TextScript.subscript,
+      _ => null,
+    };
+    if (script != null) {
+      if (_scriptedAfter(label, i + 1) case (final from, final until)) {
+        final braced = label[from - 1] == '{';
+        scripts.addAll([
+          null,
+          if (braced) null,
+          for (var j = from; j < until; j++) script,
+          if (braced) null,
+        ]);
+        i = braced ? until + 1 : until;
+        continue;
+      }
+    }
+    scripts.add(
+      _isDigit(label[i]) ? TextScript.subscript : TextScript.normal,
+    );
+    i++;
+  }
+  return scripts;
+}
+
+/// Where what a ^ or _ right before [at] raises or lowers starts and ends,
+/// or null when nothing is.
+(int, int)? _scriptedAfter(String label, int at) {
+  if (at >= label.length) return null;
+  if (label[at] == '{') {
+    final close = label.indexOf('}', at);
+    return close > at + 1 ? (at + 1, close) : null;
+  }
+  if (_isLetter(label[at])) return (at, at + 1);
+  var until = at;
+  while (until < label.length && _isDigit(label[until])) {
+    until++;
+  }
+  return until > at ? (at, until) : null;
+}
+
+bool _isDigit(String char) =>
+    char.codeUnitAt(0) >= 0x30 && char.codeUnitAt(0) <= 0x39;

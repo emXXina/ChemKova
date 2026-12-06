@@ -869,6 +869,7 @@ final class LabelSpan {
     this.subscript = false,
     this.superscript = false,
     this.raised = false,
+    this.stacked = false,
     this.bold = false,
     this.italic = false,
     this.smallCap = false,
@@ -885,6 +886,10 @@ final class LabelSpan {
   /// text objects, such as the 2+ of Cu²⁺.
   final bool raised;
 
+  /// Starts where the span before it does, over or under it, as the ² of
+  /// R₂² in a label, and what follows goes on after the wider of the two.
+  final bool stacked;
+
   /// For compound numbers in text objects; labels are never bold.
   final bool bold;
 
@@ -897,11 +902,17 @@ final class LabelSpan {
   bool get small => subscript || superscript || raised;
 
   /// [text] in this span's style, such as for measuring one character.
-  LabelSpan withText(String text) => LabelSpan(
+  LabelSpan withText(String text) => _copy(text: text, stacked: stacked);
+
+  /// This span [stacked] on the one before it, or not.
+  LabelSpan withStacked(bool stacked) => _copy(text: text, stacked: stacked);
+
+  LabelSpan _copy({required String text, required bool stacked}) => LabelSpan(
     text,
     subscript: subscript,
     superscript: superscript,
     raised: raised,
+    stacked: stacked,
     bold: bold,
     italic: italic,
     smallCap: smallCap,
@@ -959,17 +970,30 @@ abstract final class LabelLayout {
 /// Where each span of [label] starts, given their [widths], so that the lead
 /// span is centred on the anchor.
 List<double> spanLefts(LabelOp label, List<double> widths) {
-  var x =
-      label.anchor.x -
-      widths.take(label.leadIndex).fold(0.0, (sum, width) => sum + width) -
-      widths[label.leadIndex] / 2;
-  final lefts = <double>[];
-  for (final width in widths) {
-    lefts.add(x);
-    x += width;
-  }
-  return lefts;
+  final offsets = spanOffsets(label.spans, widths);
+  final left =
+      label.anchor.x - offsets[label.leadIndex] - widths[label.leadIndex] / 2;
+  return [for (final offset in offsets) left + offset];
 }
+
+/// Where each of [spans] starts, from the start of the first, given their
+/// [widths]: one after another, except that a [LabelSpan.stacked] one
+/// starts where the one before it does.
+List<double> spanOffsets(List<LabelSpan> spans, List<double> widths) {
+  final offsets = <double>[];
+  var x = 0.0;
+  for (final (i, width) in widths.indexed) {
+    final left = i > 0 && spans[i].stacked ? offsets[i - 1] : x;
+    offsets.add(left);
+    x = math.max(x, left + width);
+  }
+  return offsets;
+}
+
+/// How far the spans starting at [lefts], [widths] wide, reach right.
+double spansRight(List<double> lefts, List<double> widths) => [
+  for (final (i, left) in lefts.indexed) left + widths[i],
+].reduce(math.max);
 
 /// The baseline of [span] in [label]: capitals are centred on the anchor, and
 /// subscripts drop below them.
@@ -1013,17 +1037,15 @@ double estimateSpanWidth(LabelSpan span) =>
 /// The top-left and bottom-right corners of [label], its spans measured with
 /// [widthOf].
 (Point2, Point2) labelBounds(LabelOp label, SpanWidth widthOf) {
-  final left =
-      label.anchor.x -
-      label.beforeLead.fold(0.0, (sum, span) => sum + widthOf(span)) -
-      widthOf(label.lead) / 2;
-  final width = label.spans.fold(0.0, (sum, span) => sum + widthOf(span));
+  final widths = [for (final span in label.spans) widthOf(span)];
+  final lefts = spanLefts(label, widths);
+  final left = lefts.first;
   final halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
   final drop = label.spans.any((span) => span.subscript)
       ? LabelLayout.subscriptDrop * AcsStyle.fontSize
       : 0.0;
   return (
     Point2(left, label.anchor.y - halfCap),
-    Point2(left + width, label.anchor.y + halfCap + drop),
+    Point2(spansRight(lefts, widths), label.anchor.y + halfCap + drop),
   );
 }

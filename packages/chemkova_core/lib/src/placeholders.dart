@@ -66,8 +66,27 @@ String? placeholderSpellingIgnoringCase(String text) {
   return findPlaceholder(capitalised)?.label;
 }
 
-/// The placeholder an atom's alias names, if any.
-Placeholder? placeholderOf(Atom atom) => findPlaceholder(atom.alias);
+final _repeated = RegExp(r'^(.+)_([2-9]|[1-9]\d+)$');
+
+/// The placeholder [label] names and how many of it, as in R_2 for two R
+/// groups, written R₂, or R2_2 for two R² groups, written R₂² with the ²
+/// over the ₂, or a count of 1 for a [findPlaceholder] label. Null for any
+/// other label.
+({Placeholder placeholder, int count})? findPlaceholders(String? label) {
+  if (findPlaceholder(label) case final placeholder?) {
+    return (placeholder: placeholder, count: 1);
+  }
+  final match = label == null ? null : _repeated.firstMatch(label);
+  if (match == null) return null;
+  final placeholder = findPlaceholder(match[1]);
+  if (placeholder == null) return null;
+  return (placeholder: placeholder, count: int.parse(match[2]!));
+}
+
+/// The placeholder an atom's alias names, if any, also when it names
+/// several of it, as R_2 does.
+Placeholder? placeholderOf(Atom atom) =>
+    findPlaceholders(atom.alias)?.placeholder;
 
 /// The alias of an attachment point, an atom that marks where a fragment,
 /// such as an R group's definition, connects to the rest, as `*` does in

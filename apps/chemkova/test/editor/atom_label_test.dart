@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova/src/editor/atom_label.dart';
+import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -103,6 +104,53 @@ void main() {
       expect(label.rest, rest, reason: typed);
       expect(label.charge, charge, reason: typed);
     }
+  });
+
+  test('reads ^ and _ in labels, so R_2 is two R groups', () {
+    for (final (typed, rest) in [
+      ('R_2', 'R_2'),
+      ('r_2', 'R_2'),
+      ('R_2^2', 'R2_2'),
+      ('R^2_2', 'R2_2'),
+      ('R2_2', 'R2_2'),
+      ('r^{2}_{2}', 'R2_2'),
+      ("R'_{2}", "R'_2"),
+      ('x_2', 'X_2'),
+      ('R^2_2^2', 'R^2_2^2'),
+      ('R_{12}', 'R_12'),
+      ('R^2', 'R2'),
+      ('r^{12}', 'R12'),
+      ('R2', 'R2'),
+      ('ch_3', 'CH3'),
+      ('NR^1R^2', 'NR^1R^2'),
+    ]) {
+      expect(readLabel(typed).rest, rest, reason: typed);
+    }
+    expect(readLabel('NR_2+'), (rest: 'NR2', charge: 1));
+    expect(chargeStart('R^2+'), 3);
+    expect(typedInDrawnCase('r_2^2'), 'R_2^2');
+  });
+
+  test('raises and lowers what ^ and _ come before in labels', () {
+    String marked(String label) => [
+      for (final (text, script) in labelScripts(label))
+        switch (script) {
+          TextScript.subscript => '_($text)',
+          TextScript.superscript => '^($text)',
+          TextScript.normal => text,
+        },
+    ].join();
+    expect(marked('R_2'), 'R_(2)');
+    expect(marked('R_2^2'), 'R_(2)^(2)');
+    expect(marked('NR^1R^2'), 'NR^(1)R^(2)');
+    expect(marked('R^{12}'), 'R^(12)');
+    expect(marked('C_a'), 'C_(a)');
+    expect(marked('CF3'), 'CF_(3)');
+    expect(marked('R^'), 'R^');
+    expect(marked('a_{}'), 'a_{}');
+    expect(hasScriptMarks('R_2'), isTrue);
+    expect(hasScriptMarks('CF3'), isFalse);
+    expect(hasScriptMarks('R^'), isFalse);
   });
 
   test('finds where the charge at the end of a label starts', () {

@@ -45,6 +45,7 @@ import '../editor/drawing.dart';
 import '../editor/editor.dart';
 import '../editor/geometry.dart';
 import '../editor/greek_letters.dart';
+import '../editor/label_caret.dart';
 import '../editor/legend.dart';
 import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
@@ -202,6 +203,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// there would make it a double click, which leaves the popup open.
   Offset? _ringOpeningClick;
   final _labelController = _LabelEditingController();
+  final _labelFocus = FocusNode();
+
+  /// Where the label field was clicked, on the page, while the button is
+  /// down.
+  Point2? _labelClick;
 
   /// The label field and its trash can, so clicks on either don't count as
   /// clicking away.
@@ -227,6 +233,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     // The caret shows only while the field has focus.
     _textFocus.addListener(() {
       if (_textAnchor != null) setState(() {});
+    });
+    // The painter redraws the label as it's typed, and the caret moves.
+    _labelController.addListener(() {
+      if (_editedAtomId == null) return;
+      _placeLabelCaretOnStack();
+      setState(() {});
+    });
+    _labelFocus.addListener(() {
+      if (_editedAtomId != null) setState(() {});
     });
     _lifecycle = AppLifecycleListener(
       onResume: () => _activatedAt = DateTime.now(),
@@ -1183,6 +1198,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _longPress?.cancel();
     _doubleClickWindow?.cancel();
     _labelController.dispose();
+    _labelFocus.dispose();
     _textController.dispose();
     _textFocus.dispose();
     super.dispose();
@@ -1323,6 +1339,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         if (editedAtomId != null) ...[
           _labelField(editedAtomId),
+          ?_labelCaret(),
           _atomActions(editedAtomId),
         ],
         if (_textAnchor case final anchor?) ...[
@@ -2796,12 +2813,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Widget _labelField(int atomId) {
     final position = _editor.pagePositionOf(atomId);
     final label = _editor.labelWhileTyping(atomId, _labelController.text);
+    final typed = TypedLabel.of(label, _labelController.text);
+    _labelController.drawn = typed;
     final symbolWidth = _labelWidth([
       label.spans.isEmpty ? LabelSpan(_editor.labelLead(atomId)) : label.lead,
     ]);
     final leftOfAtom = label.spans.isEmpty
         ? symbolWidth / 2
-        : _labelWidth(label.beforeLead) + symbolWidth / 2;
+        : spanOffsets(label.spans, [
+                for (final span in label.spans) _labelWidth([span]),
+              ])[label.leadIndex] +
+              symbolWidth / 2;
 
     return Positioned(
       left: _toScreen(position).dx - leftOfAtom,
@@ -2809,32 +2831,128 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       child: FractionalTranslation(
         translation: const Offset(0, -0.5),
         child: Focus(
-          onKeyEvent: _closeOnEscape,
+          onKeyEvent: _labelKeys,
           child: IntrinsicWidth(
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: symbolWidth),
-              child: TextField(
-                key: ValueKey(atomId),
-                controller: _labelController,
-                autofocus: true,
-                style: _labelStyle.copyWith(color: Colors.transparent),
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  border: InputBorder.none,
-                ),
-                // The painter redraws the label as it's typed.
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _applyLabel(),
-                cursorColor: Colors.black,
-                groupId: _labelTapGroup,
-                // Anywhere else, on the canvas, a menu or a button.
-                onTapOutside: (event) {
-                  _clickedAwayPointer = event.pointer;
-                  _applyLabel();
+              child: Listener(
+                onPointerDown: (event) {
+                  final box = context.findRenderObject()! as RenderBox;
+                  _labelClick = _toPage(box.globalToLocal(event.position));
+                  _placeLabelCaretOnStack();
                 },
+                onPointerUp: (event) => scheduleMicrotask(() {
+                  _placeLabelCaretOnStack();
+                  _labelClick = null;
+                }),
+                onPointerCancel: (event) => _labelClick = null,
+                child: TextField(
+                  key: ValueKey(atomId),
+                  controller: _labelController,
+                  focusNode: _labelFocus,
+                  autofocus: true,
+                  style: _labelStyle.copyWith(color: Colors.transparent),
+                  decoration: InputDecoration(
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                  ),
+                  onSubmitted: (_) => _applyLabel(),
+                  cursorColor: Colors.black,
+                  // _labelCaret draws it, raised or lowered with the label,
+                  // while the typed label matches the drawn one.
+                  showCursor: typed == null,
+                  groupId: _labelTapGroup,
+                  // Anywhere else, on the canvas, a menu or a button.
+                  onTapOutside: (event) {
+                    _clickedAwayPointer = event.pointer;
+                    _applyLabel();
+                  },
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Esc leaves the atom as it was. Left and Right step the caret through
+  /// the places of the drawn label (`TypedLabel.stops`), where the field
+  /// alone would stop at the ^, _ and braces that take no room, and walk a
+  /// stacked pair in the order typed.
+  KeyEventResult _labelKeys(FocusNode node, KeyEvent event) {
+    if (_closeOnEscape(node, event) == KeyEventResult.handled) {
+      return KeyEventResult.handled;
+    }
+    final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    if (event is! KeyUpEvent &&
+        (key == LogicalKeyboardKey.arrowRight ||
+            key == LogicalKeyboardKey.arrowLeft) &&
+        !keyboard.isShiftPressed &&
+        !keyboard.isControlPressed &&
+        !keyboard.isAltPressed &&
+        _labelController.stepCaret(
+          forward: key == LogicalKeyboardKey.arrowRight,
+        )) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// While the label field is clicked on a subscript and a superscript
+  /// stacked on each other, puts the caret in the row that was clicked
+  /// (`TypedLabel.stopAt`), as [_placeCaretOnStack] does for texts.
+  void _placeLabelCaretOnStack() {
+    final (click, typed) = (_labelClick, _labelController.drawn);
+    if (click == null || typed == null || !mounted) return;
+    if (typed.text != _labelController.text) return;
+    if (HardwareKeyboard.instance.isShiftPressed) return;
+    final range = _labelController.selection;
+    if (!range.isValid || !range.isCollapsed) return;
+    final stop = typed.stopAt(DrawingPainter.spanWidth, click);
+    if (stop == null ||
+        range.start == stop.offset &&
+            _labelController.caretScript == stop.script) {
+      return;
+    }
+    _labelController.placeCaret(stop.offset, script: stop.script);
+  }
+
+  /// The label field's caret, drawn where the painter draws the label, as
+  /// the field can't raise or lower it: small and raised in a placeholder's
+  /// number or a superscript, small and lowered in a subscript, and in the
+  /// row of a stacked pair that the arrow keys or a click put it in
+  /// (`_LabelEditingController.caretScript`), as [_textCaret] draws a
+  /// text's. Only while the typed label matches the drawn one character
+  /// for character (`TypedLabel`); otherwise the field shows its own.
+  Widget? _labelCaret() {
+    final typed = _labelController.drawn;
+    final range = _labelController.selection;
+    if (typed == null ||
+        typed.text != _labelController.text ||
+        !range.isValid ||
+        !range.isCollapsed ||
+        !_labelFocus.hasFocus) {
+      return null;
+    }
+    final (top, bottom) = typed.caret(
+      DrawingPainter.spanWidth,
+      range.start,
+      script: _labelController.caretScript,
+    );
+    // As wide as the field's own.
+    const width = 2.0;
+    final screenTop = _toScreen(top);
+    final screenBottom = _toScreen(bottom);
+    return Positioned(
+      left: screenTop.dx - width / 2,
+      top: screenTop.dy,
+      width: width,
+      height: screenBottom.dy - screenTop.dy,
+      child: IgnorePointer(
+        child: _BlinkingCaret(
+          key: ValueKey((range, _labelController.caretScript)),
         ),
       ),
     );
@@ -3422,14 +3540,59 @@ final class _Click {
 /// for a Greek letter, such as \mu, becomes the letter as soon as its name
 /// is typed, as in texts.
 class _LabelEditingController extends TextEditingController {
-  static final _runs = RegExp(r'[\d+\-−]+|[^\d+\-−]+');
-  static final _small = RegExp(r'^[\d+\-−]');
+  static final _small = RegExp(r'[\d+\-−]');
 
   /// Small enough to take no room, as Flutter needs a size above zero.
   static const _hiddenFontSize = 0.01;
 
+  /// The typed label matched with the drawn one, set by the field's build
+  /// before the caret's, or null while they differ, when the field shows
+  /// its own caret.
+  TypedLabel? drawn;
+
+  /// The row the caret stands in where a subscript and a superscript are
+  /// stacked, as the same offset can be the end of one and the line after
+  /// the pair (`TypedLabel.stops`), or null where the character before it
+  /// decides. The arrow keys and clicks on such a pair set it. Any other
+  /// change of the text or caret clears it.
+  TextScript? get caretScript => _caretScript;
+  TextScript? _caretScript;
+
+  /// Steps the caret right, or left when [forward] is false, to the next
+  /// of [TypedLabel.stops], so a stacked pair is walked as it's seen and
+  /// the ^, _ and braces that take no room are passed over. Returns
+  /// whether it did, leaving the rest to the field.
+  bool stepCaret({required bool forward}) {
+    final drawn = this.drawn;
+    final range = selection;
+    if (drawn == null ||
+        drawn.text != text ||
+        !range.isValid ||
+        !range.isCollapsed) {
+      return false;
+    }
+    final index = drawn.stopIndex(range.start, _caretScript);
+    final target = index + (forward ? 1 : -1);
+    if (index < 0 || target < 0 || target >= drawn.stops.length) return false;
+    final stop = drawn.stops[target];
+    placeCaret(stop.offset, script: stop.script);
+    return true;
+  }
+
+  /// Puts the caret at [offset], in the row [script] where a subscript and
+  /// a superscript are stacked.
+  void placeCaret(int offset, {TextScript? script}) {
+    value = value.copyWith(selection: TextSelection.collapsed(offset: offset));
+    _caretScript = script;
+    notifyListeners();
+  }
+
   @override
   set value(TextEditingValue newValue) {
+    // The field sets the value again unchanged, which keeps the row.
+    if (newValue.text != value.text || newValue.selection != value.selection) {
+      _caretScript = null;
+    }
     final caret = newValue.selection.start;
     if (newValue.text.length == text.length + 1 &&
         newValue.selection.isCollapsed &&
@@ -3458,21 +3621,58 @@ class _LabelEditingController extends TextEditingController {
     final subscript = style?.copyWith(
       fontSize: fontSize * LabelLayout.subscriptScale,
     );
+    final hidden = style?.copyWith(
+      fontSize: _hiddenFontSize,
+      letterSpacing: 0,
+    );
     final end = chargeStart(text) ?? text.length;
     final shown = typedInDrawnCase(text);
+    final label = shown.substring(0, end);
+    final drawn = this.drawn;
+    final matched = drawn != null && drawn.text == text ? drawn : null;
+    // The ^ and _ that aren't drawn take no room, and what they raise or
+    // lower is as small as the drawing's, so the caret stays on it. The
+    // second of a stacked pair takes no room of its own either, as it's
+    // drawn over or under the first; where it's the wider, the pair's extra
+    // width is spread over its characters, so what follows lines up.
+    final runs = <(String, TextStyle?)>[];
+    for (final (i, script) in labelCharScripts(label).indexed) {
+      final TextStyle? runStyle;
+      if (matched == null) {
+        runStyle = switch (script) {
+          null => hidden,
+          TextScript.normal when !_small.hasMatch(label[i]) => null,
+          _ => subscript,
+        };
+      } else if (matched.spanOf(i) case final span?) {
+        runStyle = matched.isStacked(span)
+            ? style?.copyWith(
+                fontSize: _hiddenFontSize,
+                letterSpacing:
+                    matched.stackedExtra(span, DrawingPainter.spanWidth) *
+                    fontSize /
+                    AcsStyle.fontSize /
+                    matched.spans[span].text.length,
+              )
+            : matched.spans[span].small
+            ? subscript
+            : null;
+      } else {
+        runStyle = hidden;
+      }
+      if (runs.isNotEmpty && runs.last.$2 == runStyle) {
+        runs.last = (runs.last.$1 + label[i], runStyle);
+      } else {
+        runs.add((label[i], runStyle));
+      }
+    }
     return TextSpan(
       style: style,
       children: [
-        for (final match in _runs.allMatches(shown.substring(0, end)))
-          TextSpan(
-            text: match[0],
-            style: match[0]!.startsWith(_small) ? subscript : null,
-          ),
+        for (final (piece, runStyle) in runs)
+          TextSpan(text: piece, style: runStyle),
         if (end < text.length)
-          TextSpan(
-            text: text.substring(end),
-            style: style?.copyWith(fontSize: _hiddenFontSize, letterSpacing: 0),
-          ),
+          TextSpan(text: text.substring(end), style: hidden),
       ],
     );
   }

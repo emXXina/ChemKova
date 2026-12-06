@@ -196,6 +196,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 ### Thursday, 3 December 2026
 
 - [x] ^ and _ in texts raise or lower what comes after them once the word ends, as in LaTeX, so c^2 becomes c²
+- [x] ^ and _ in labels raise or lower what comes after them, so R2 stays R² while R_2 is two R groups, R₂, and R2_2 or R_2^2 two R² groups, with the ² stacked over the ₂, still placeholders with Add Definition and Expand to labels
 - [x] Two letters typed quickly over an atom make the label they spell, as the label field reads it, so N then A is Na rather than nitrogen and a moved view, and Al, Mg, Zn, Me, Et or Ph work too; K is potassium
 - [x] Braces after ^ or _ keep punctuation in the word, so e-_{solv.} gives e⁻ with solv. under it (Natrtium)
 - [x] A subscript and a superscript right after each other are stacked, in either order, as in e⁻ with solv. below it or SO₄²⁻, and the caret in texts is drawn small and raised or lowered in them, centred on charges, stepping from the end of the first to the start of the second with the arrow keys

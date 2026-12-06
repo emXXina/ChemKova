@@ -41,6 +41,23 @@ void main() {
       }
     });
 
+    test('reads several of a placeholder with how many', () {
+      expect(findPlaceholders('R1')?.count, 1);
+      final two = findPlaceholders('R_2')!;
+      expect((two.placeholder.label, two.count), ('R', 2));
+      final raised = findPlaceholders('R2_2')!;
+      expect((raised.placeholder.label, raised.count), ('R2', 2));
+      expect(findPlaceholders("R'_3")?.placeholder.label, "R'");
+      expect(findPlaceholders('X_12')?.count, 12);
+      for (final label in ['R_1', 'R_0', 'R_02', 'NR_2', 'R_', 'CH_3']) {
+        expect(findPlaceholders(label), isNull, reason: label);
+      }
+      expect(
+        placeholderOf(Atom(_carbon, alias: 'R2_2'))?.label,
+        'R2',
+      );
+    });
+
     test('reads labels typed in lower case', () {
       expect(placeholderSpellingIgnoringCase('r1'), 'R1');
       expect(placeholderSpellingIgnoringCase('x'), 'X');
@@ -54,6 +71,11 @@ void main() {
     test('keeps numbers and gives R and primes the free ones', () {
       final molecule = chainWith(["R''", 'R1', 'R', 'R3', 'X', 'R']);
       expect(rGroupNumbers(molecule), {2: 1, 1: 4, 3: 2, 4: 3, 6: 2});
+    });
+
+    test('numbers several of an R group as the R group', () {
+      final molecule = chainWith(['R2_2', 'R_2', 'R2']);
+      expect(rGroupNumbers(molecule), {1: 2, 2: 1, 3: 2});
     });
   });
 
@@ -110,6 +132,13 @@ void main() {
         [for (final atom in read.atoms.values) atom.alias],
         [null, 'R', 'R2', 'X', 'Ar', "R'"],
       );
+    });
+
+    test('writes two R groups as their R group with the label', () {
+      final text = writeMolfile(chainWith(['R2_2', 'R2']));
+      expect(text, contains('M  RGP  2   2   2   3   2'));
+      expect(text, contains('A    2\nR2_2\n'));
+      expect(readMolfile(text).atoms[1]!.alias, 'R2_2');
     });
 
     test('reads an R# without RGP as R', () {
