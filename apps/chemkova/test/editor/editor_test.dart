@@ -2223,6 +2223,22 @@ void main() {
       expect(editor.selectedAtomIds, {0, 1, 2});
     });
 
+    test('with Shift, dragging a bond moves its structure freely', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      final middle = positionOf(editor, 1) * 0.5;
+      editor
+        ..extendsSelection = true
+        ..snaps = false;
+
+      drag(editor, middle, middle + const Point2(3, 2));
+
+      expect(editor.molecule.atoms, hasLength(2));
+      expectPoint(positionOf(editor, 0), const Point2(3, 2));
+      expect(editor.selectedAtomIds, isEmpty);
+    });
+
     test('with Shift, a click adds an atom or bond, or takes it out', () {
       final editor = ethaneAndMethane();
       selectEthane(editor);

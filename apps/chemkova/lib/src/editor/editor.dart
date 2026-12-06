@@ -2343,9 +2343,7 @@ final class Editor {
       bracketId: item.bracketId,
       clearedSelection: clearedSelection,
       extending: extending,
-      dragMoves: extending
-          ? null
-          : lightParts ?? _dragMovesFrom(item, position),
+      dragMoves: lightParts ?? _dragMovesFrom(item, position, extending),
       keepsSelection: lightParts != null,
       carriesDefinition:
           !extending &&
@@ -2390,13 +2388,16 @@ final class Editor {
   /// encloses, with every group it's in, or a text or an arrow's body
   /// with its group, and a definition's text with its fragments, even
   /// without any, so it lines up with the other definitions. Null for a
-  /// text or arrow moving alone, and for everything else. With Shift, a
-  /// drag from a bond does nothing, and one from inside a ring selects, as
-  /// from empty space.
-  _Parts? _dragMovesFrom(_Item item, Point2 position) {
+  /// text or arrow moving alone, and for everything else. With Shift
+  /// ([extending]), a drag from a bond moves its structure freely, as Shift
+  /// turns snapping off, while one from anything else does what it would
+  /// without the structure, such as selecting from inside a ring, as from
+  /// empty space.
+  _Parts? _dragMovesFrom(_Item item, Point2 position, bool extending) {
     final atomId = switch (item) {
       _Item(:final bondId?) => _molecule.bonds[bondId]!.begin,
-      _ when item.isNothing => ringAt(_molecule, position)?.first,
+      _ when item.isNothing && !extending =>
+        ringAt(_molecule, position)?.first,
       _ => null,
     };
     if (atomId != null) {
@@ -2406,6 +2407,7 @@ final class Editor {
         arrows: const {},
       ));
     }
+    if (extending) return null;
     if (item.bracketId case final bracketId?) {
       return _withGroups(_document, bracketItems(_document, bracketId));
     }

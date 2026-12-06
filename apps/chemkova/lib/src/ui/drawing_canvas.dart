@@ -1286,6 +1286,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                   SystemMouseCursors.precise,
                 SelectionPart.none when _editor.isOverMovable =>
                   SystemMouseCursors.move,
+                // A drag from an atom draws, so it shows a different cursor
+                // from bonds and rings, which a drag moves.
+                SelectionPart.none when _editor.isOverAtom =>
+                  SystemMouseCursors.precise,
                 SelectionPart.body => SystemMouseCursors.move,
                 // Windows has no grab cursor, but a hand for clicking.
                 SelectionPart.rotationHandle => SystemMouseCursors.click,

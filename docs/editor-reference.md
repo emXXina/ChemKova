@@ -5,7 +5,7 @@ Each section describes one feature, with the code that implements it in brackets
 ## Drawing atoms and bonds
 
 - Click to place atoms or extend chains. A click on a chain end continues its zigzag, or, after a lone bond, puts the new atom level with the other end, so three clicks on one spot draw a flat ∨ (`Editor._freeDirection`).
-- Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw. Dragging it back onto the atom itself, not its label's hydrogens, which move once there's a bond, takes it away, so letting go there draws nothing, and dragging out again brings it back (`_Gesture.withdrawn`).
+- Drag from an atom for a bond, snapped to 15° steps, as in ChemDraw, with the precise cursor over atoms, so they look different from bonds and rings, which show the move cursor as a drag moves them. Dragging it back onto the atom itself, not its label's hydrogens, which move once there's a bond, takes it away, so letting go there draws nothing, and dragging out again brings it back (`_Gesture.withdrawn`).
 - Click a bond to cycle its order.
 - **Moving atoms and bonds:** a drag starting on an atom draws a bond, so atoms move in other ways, each moving them as a selection that lasts only while they're dragged (`Editor.startMoving`, `_Gesture.dragMoves`, `selectedWhileDragged`), so they snap and merge as a dragged selection does (see "Moving"), without a rotation handle or Mirror, as those would be gone before they could be used:
   - dragging a bond moves its whole structure, every atom connected to it by bonds, partial ones included, with the groups it's in (see "Groups of items"), with the move cursor over bonds; a click still cycles its order;
@@ -13,6 +13,11 @@ Each section describes one feature, with the code that implements it in brackets
   - selecting it first, with a rectangle or Shift+click, and dragging it.
 
   A green four-arrow move handle above an open label, and above bond and ring popups, was tried and dropped: it crowded the popups, and holding is the gesture people expect.
+
+  Testers dragged atoms to move them and drew bonds instead, so dragging an atom to move its structure was tried, with other ways to draw, and dropped, as drawing is what people do most and is fastest by dragging from the atom, as in ChemDraw. Help → How to Do What? says how to move a structure instead. Tried and dropped:
+  - a faint bond on every hovered atom, a pale line out to a dot where a click would put the next atom, dragged to draw: it suggested a bond that wasn't there, cluttered the drawing for people only looking, and ran into the hover preview's hydrogens, which sit on the free side, where the next bond goes;
+  - a small handle on the edge of the atom's highlight, dragged to draw: it didn't work well in use;
+  - telling drawing from moving by how far the drag goes, only considered: people overshoot when drawing and nudge structures a short way, the meaning would change mid-drag, and with the zoom.
 - **Deleting:** Delete or Backspace deletes the atom, bond or ring inside under the pointer, or the bond or ring whose popup is open (`DrawingCanvasState.deleteEdited`).
   - Held, it also deletes every atom, bond, charge, text and arrow the pointer passes over, like rubbing them out, in the undo step the key began (`Editor.startRubbing`). It checks every 2 pt between pointer events, so a quick stroke doesn't skip a bond. A ring's inside isn't rubbed out, as passing through it would delete the whole ring. Letting go of the key, a click or an undo ends it.
   - Deleting a bond also removes ends left as lone unlabelled carbons.
@@ -442,7 +447,8 @@ Holding Shift turns all snapping off (`Editor.snaps`):
 - bonds being drawn point anywhere and don't join an atom near where they end, only one under the pointer;
 - templates go around the pointer instead of onto atoms and bonds, joining only atoms their corners land right on;
 - a dragged selection lands where it's dropped;
-- the rotation handle and arrow handles turn freely.
+- the rotation handle and arrow handles turn freely;
+- a structure dragged by a bond is moved freely, where before a drag from a bond with Shift did nothing.
 
 Changing Shift updates a bond being drawn and a dragged selection or template at once.
 

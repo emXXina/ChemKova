@@ -18,7 +18,8 @@ const List<HelpSection> helpSections = [
       (
         'Drag from an atom',
         'Draws a bond in 15° steps, joining the atom it ends on. Dragging '
-            'back onto the atom takes the bond away again.',
+            'back onto the atom takes the bond away again. To move the '
+            'structure instead, drag one of its bonds or the inside of a ring.',
       ),
       (
         'Click a bond',
@@ -70,6 +71,7 @@ const List<HelpSection> helpSections = [
         'Lets it point anywhere, joining only an atom right under the '
             'pointer.',
       ),
+      ('Shift+drag a bond', 'Moves its whole structure without snapping.'),
     ],
   ),
   (
