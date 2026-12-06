@@ -2149,43 +2149,43 @@ void main() {
     Editor editorOf(WidgetTester tester) =>
         tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
 
-    testWidgets('starts at 200%, and − and + step the zoom', (tester) async {
+    testWidgets('starts at 100%, and − and + step the zoom', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
-      expect(find.text('200%'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
 
       await tester.tap(find.byTooltip(zoomIn));
       await tester.pump();
-      expect(find.text('300%'), findsOneWidget);
+      expect(find.text('150%'), findsOneWidget);
 
       await tester.tap(find.byTooltip(zoomOut));
       await tester.tap(find.byTooltip(zoomOut));
       await tester.pump();
-      expect(find.text('150%'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
     });
 
     testWidgets('a zoom typed into the percentage applies on Enter', (
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.text('200%'));
+      await tester.tap(find.text('100%'));
       await tester.pump();
 
-      await tester.enterText(find.byType(TextField), '400');
+      await tester.enterText(find.byType(TextField), '200');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(editorOf(tester).view.zoom, 4);
-      expect(find.text('400%'), findsOneWidget);
+      expect(find.text('200%'), findsOneWidget);
 
-      await tester.tap(find.text('400%'));
+      await tester.tap(find.text('200%'));
       await tester.pump();
       await tester.enterText(find.byType(TextField), '50');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(editorOf(tester).view.zoom, 4);
 
-      await tester.tap(find.text('400%'));
+      await tester.tap(find.text('200%'));
       await tester.pump();
-      await tester.enterText(find.byType(TextField), '12,5%');
+      await tester.enterText(find.byType(TextField), '6,25%');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(editorOf(tester).view.zoom, 0.125);
@@ -2288,7 +2288,7 @@ void main() {
         atom.y,
         inInclusiveRange(canvas.height * 0.35, canvas.height * 0.45),
       );
-      expect(find.text('200%'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
     });
 
     testWidgets('Ctrl and + or − zoom too', (tester) async {
@@ -2297,7 +2297,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.minus);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      expect(find.text('150%'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
     });
 
     testWidgets('the arrow keys and the arrows below the zoom move it', (

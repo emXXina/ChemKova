@@ -642,7 +642,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Click the zoom percentage',
-        'Type a zoom, such as 400, and press Enter; Escape keeps the old one.',
+        'Type a zoom, such as 150, and press Enter; Escape keeps the old one. '
+        '100% is the usual size for drawing, and 50% is print size.',
       ),
     ],
   ),

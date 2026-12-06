@@ -293,10 +293,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void zoomOut() =>
       _setView(_editor.view.stepped(_canvasMiddle, inwards: false));
 
-  /// To [percent] of print size, within the limits, around the middle of
-  /// the canvas, as typed into the zoom.
-  void zoomTo(double percent) =>
-      _setView(_editor.view.zoomedTo(percent / 100, _canvasMiddle));
+  /// To [percent] as the zoom shows it, within the limits, around the
+  /// middle of the canvas, as typed into the zoom.
+  void zoomTo(double percent) => _setView(
+    _editor.view.zoomedTo(CanvasView.zoomForPercent(percent), _canvasMiddle),
+  );
 
   /// Moves the view a step the way [direction] points, such as left for
   /// (-1, 0), as the arrow keys and the arrows below the zoom do.
@@ -1388,7 +1389,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// In the upper right corner: Fit, which brings the whole drawing
-  /// back into view, and the zoom as a percentage of print size, between
+  /// back into view, and the zoom as a percentage of the default, between
   /// − and +, which everyone knows from zooming elsewhere. Below them, on a
   /// card of their own lined up on the right, arrows move the view, for those
   /// without a middle button or trackpad.

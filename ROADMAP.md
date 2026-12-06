@@ -335,7 +335,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] Turn a selection with its handle, a curved double arrow that moves aside at the canvas's edges
 - [x] Shift turns snapping off everywhere: for bonds being drawn, templates, and moving and turning selections
 - [x] Where two bonds cross, a gap in the one behind, the ACS margin width on either side of the one in front, on screen and in every export
-- [x] Zoom and moving the view: Ctrl and the wheel, Ctrl and + or −, − and + buttons beside a percentage of print size in the upper right, the wheel and the middle mouse button to move it, two fingers on a trackpad, and Fit to find the drawing again; the session keeps the view
+- [x] Zoom and moving the view: Ctrl and the wheel, Ctrl and + or −, − and + buttons beside a zoom percentage in the upper right, where 100% is the size people draw at and 50% print size, the wheel and the middle mouse button to move it, two fingers on a trackpad, and Fit to find the drawing again; the session keeps the view
 - [x] Free text starts at its atom, or ends there when its bonds go to the right, instead of being centred on it
 - [x] While a label is typed, hydrogen counts of 1 and 0 show as typed, such as BH₁ or NH₀
 - [x] Bonds snap to 15° steps instead of 30°, as in ChemDraw, both when drawn and when joining a dragged selection to the rest
