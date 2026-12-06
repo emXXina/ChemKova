@@ -73,6 +73,18 @@ final class TemplateLibrary {
   static Directory templatesFolder(Directory library) =>
       Directory('${library.path}${Platform.pathSeparator}$folderName');
 
+  /// The library that [chosen] stands for, when choosing one: its parent
+  /// when it's a Templates folder itself, which is easily picked instead,
+  /// as the dialog shows its path. One holding a Templates folder of its
+  /// own is a library still.
+  static Future<Directory> libraryFor(Directory chosen) async {
+    if (_lastPart(chosen.path).toLowerCase() != folderName.toLowerCase() ||
+        await templatesFolder(chosen).exists()) {
+      return chosen;
+    }
+    return chosen.parent;
+  }
+
   /// The subfolders of the Templates folder, which are sections of their
   /// own, in alphabetical order, or none if it doesn't exist yet.
   static Future<List<String>> subfolders(Directory library) async {
@@ -117,6 +129,85 @@ final class TemplateLibrary {
       return 'Windows doesn\'t allow $name as a name.';
     }
     return null;
+  }
+
+  /// Renames [template]'s file to [name], keeping its folder and extension,
+  /// and returns where it lies inside the Templates folder now. Throws a
+  /// [FileSystemException] if it can't, or another file has that name.
+  static Future<String> rename(
+    Directory library,
+    CustomTemplate template,
+    String name,
+  ) async {
+    final file = File(template.path);
+    final fileName = _lastPart(template.path);
+    final extension = fileName.substring(fileName.lastIndexOf('.'));
+    final target = File(
+      '${file.parent.path}${Platform.pathSeparator}$name$extension',
+    );
+    await _moveTo(file, target);
+    return _inside(templatesFolder(library), target);
+  }
+
+  /// Moves [template]'s file directly into [subfolder] of the Templates
+  /// folder, or into the Templates folder itself for null, and returns
+  /// where it lies inside it now. Folders it leaves empty are deleted, so
+  /// a section without templates is gone from Move to Section too.
+  static Future<String> move(
+    Directory library,
+    CustomTemplate template,
+    String? subfolder,
+  ) async {
+    final templates = templatesFolder(library);
+    final separator = Platform.pathSeparator;
+    final folder = subfolder == null
+        ? templates
+        : Directory('${templates.path}$separator$subfolder');
+    final file = File(template.path);
+    final target = File(
+      '${folder.path}$separator${_lastPart(template.path)}',
+    );
+    await folder.create(recursive: true);
+    await _moveTo(file, target);
+    await _deleteEmptyFolders(file.parent, templates);
+    return _inside(templates, target);
+  }
+
+  /// Deletes [template]'s file, and folders that leaves empty.
+  static Future<void> delete(
+    Directory library,
+    CustomTemplate template,
+  ) async {
+    final file = File(template.path);
+    await file.delete();
+    await _deleteEmptyFolders(file.parent, templatesFolder(library));
+  }
+
+  /// Windows and macOS find a file under another case of its name, so
+  /// only changing the case isn't a clash.
+  static Future<void> _moveTo(File file, File target) async {
+    if (target.path == file.path) return;
+    if (target.path.toLowerCase() != file.path.toLowerCase() &&
+        await target.exists()) {
+      throw FileSystemException(
+        'There\'s already a file called ${_lastPart(target.path)} there.',
+        target.path,
+      );
+    }
+    await file.rename(target.path);
+  }
+
+  static Future<void> _deleteEmptyFolders(
+    Directory folder,
+    Directory templates,
+  ) async {
+    var current = folder;
+    while (current.path.length > templates.path.length &&
+        current.path.startsWith(templates.path) &&
+        await current.list().isEmpty) {
+      await current.delete();
+      current = current.parent;
+    }
   }
 
   static final _forbidden = RegExp(r'[<>:"/\\|?*\x00-\x1F]');

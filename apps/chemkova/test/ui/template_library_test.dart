@@ -116,6 +116,99 @@ void main() {
     ]);
   });
 
+  test('renames, moves and deletes templates', () async {
+    await write('Benzene.chemkova', drawing);
+    await write('Reagents/Acids/HCl.mol', writeMolfile(methane));
+    await write('Reagents/Boc.chemkova', drawing);
+    final reader = TemplateLibrary(estimateSpanWidth);
+    CustomTemplate at(List<TemplateSection> sections, String path) =>
+        TemplateLibrary.find(sections, path)!;
+
+    var sections = await reader.scan(library);
+    expect(
+      await TemplateLibrary.rename(
+        library,
+        at(sections, 'Reagents/Acids/HCl.mol'),
+        'Hydrogen chloride',
+      ),
+      'Reagents/Acids/Hydrogen chloride.mol',
+    );
+    sections = await reader.scan(library);
+    expect(
+      await TemplateLibrary.move(
+        library,
+        at(sections, 'Reagents/Acids/Hydrogen chloride.mol'),
+        null,
+      ),
+      'Hydrogen chloride.mol',
+    );
+    sections = await reader.scan(library);
+    expect(
+      await TemplateLibrary.move(
+        library,
+        at(sections, 'Benzene.chemkova'),
+        'Rings',
+      ),
+      'Rings/Benzene.chemkova',
+    );
+    sections = await reader.scan(library);
+
+    expect(named(sections), [
+      ['Custom', 'Hydrogen chloride.mol'],
+      ['Reagents – Custom', 'Boc.chemkova'],
+      ['Rings – Custom', 'Benzene.chemkova'],
+    ]);
+    expect(
+      await Directory(
+        '$templates${separator}Reagents${separator}Acids',
+      ).exists(),
+      isFalse,
+    );
+
+    await TemplateLibrary.delete(
+      library,
+      at(sections, 'Rings/Benzene.chemkova'),
+    );
+    sections = await reader.scan(library);
+
+    expect(await TemplateLibrary.subfolders(library), ['Reagents']);
+    expect(named(sections), [
+      ['Custom', 'Hydrogen chloride.mol'],
+      ['Reagents – Custom', 'Boc.chemkova'],
+    ]);
+  });
+
+  test('renaming or moving onto another file is refused', () async {
+    await write('A.chemkova', drawing);
+    await write('B.chemkova', drawing);
+    await write('Reagents/A.chemkova', drawing);
+    final sections = await TemplateLibrary(estimateSpanWidth).scan(library);
+    final a = TemplateLibrary.find(sections, 'A.chemkova')!;
+
+    await expectLater(
+      TemplateLibrary.rename(library, a, 'B'),
+      throwsA(isA<FileSystemException>()),
+    );
+    await expectLater(
+      TemplateLibrary.move(library, a, 'Reagents'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await File(a.path).exists(), isTrue);
+    expect(await TemplateLibrary.rename(library, a, 'a'), 'a.chemkova');
+  });
+
+  test('choosing a Templates folder chooses its library', () async {
+    final chosen = Directory(templates);
+    await chosen.create();
+
+    expect((await TemplateLibrary.libraryFor(chosen)).path, library.path);
+    expect((await TemplateLibrary.libraryFor(library)).path, library.path);
+
+    await TemplateLibrary.templatesFolder(chosen).create();
+
+    expect((await TemplateLibrary.libraryFor(chosen)).path, chosen.path);
+  });
+
   test('a missing folder has no subfolders', () async {
     expect(await TemplateLibrary.subfolders(library), isEmpty);
   });

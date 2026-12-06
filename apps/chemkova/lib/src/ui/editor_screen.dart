@@ -33,12 +33,14 @@ import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'help_dialog.dart';
 import 'label_font.dart';
+import 'library_dialog.dart';
 import 'number_keys_dialog.dart';
 import 'png_export.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
 import 'template_library.dart';
 import 'template_panel.dart';
+import 'template_place_dialog.dart';
 import 'copyable_area.dart';
 import 'theme.dart';
 import 'window_title.dart';
@@ -466,7 +468,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// A folder that can't be read, such as a network drive that's offline,
   /// shows no custom templates rather than an error each time the window
-  /// gets the focus; Library Folder… in the Settings menu says why.
+  /// gets the focus; Library… in the Settings menu says why.
   Future<void> _scanTemplates() async {
     final library = _libraryFolder;
     List<TemplateSection> sections;
@@ -540,12 +542,16 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (!mounted) return;
     final hasName = _path != null || _importedFrom != null;
-    final place = await showDialog<_TemplatePlace>(
+    final place = await showDialog<TemplatePlace>(
       context: context,
-      builder: (context) => _SaveTemplateDialog(
+      builder: (context) => TemplatePlaceDialog(
+        title: 'Save as Template',
+        action: 'Save',
+        place: (
+          name: selection || !hasName ? '' : _baseName,
+          subfolder: _lastTemplateSubfolder,
+        ),
         subfolders: subfolders,
-        name: selection || !hasName ? '' : _baseName,
-        subfolder: _lastTemplateSubfolder,
       ),
     );
     if (place == null) return;
@@ -571,7 +577,7 @@ class _EditorScreenState extends State<EditorScreen> {
     await _scanTemplates();
   }
 
-  Future<bool> _confirmReplacingTemplate(_TemplatePlace place) async {
+  Future<bool> _confirmReplacingTemplate(TemplatePlace place) async {
     final section = switch (place.subfolder) {
       final subfolder? => '$subfolder – Custom',
       null => 'Custom',
@@ -598,93 +604,90 @@ class _EditorScreenState extends State<EditorScreen> {
     return replace ?? false;
   }
 
-  /// Shows where templates are read from, with a way to open the folder or
-  /// choose another, such as a network drive a team shares. Choosing another
-  /// keeps it open, showing the new folder, and so does cancelling the
-  /// choice.
-  Future<void> _showLibraryFolderDialog() async {
+  /// Settings → Library…: where templates are read from, with a way to
+  /// choose another folder, such as a network drive a team shares, and the
+  /// templates to tidy up.
+  Future<void> _showLibraryDialog() async {
     await _reloadSettings();
-    var readable = await _libraryReadable();
+    final view = await _libraryView();
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> useFolder(String? folder) async {
-            await _changeSettings(_settings.withLibraryFolder(folder));
-            final now = await _libraryReadable();
-            if (context.mounted) setDialogState(() => readable = now);
-          }
-
-          Future<void> change() async {
-            final folder = await getDirectoryPath(
-              initialDirectory: _libraryFolder?.path,
-              confirmButtonText: 'Use as Library',
-            );
-            if (folder == null) return;
-            await useFolder(
-              folder == widget.defaultLibraryFolder?.path ? null : folder,
-            );
-          }
-
-          final templates = _templatesFolder;
-          return AlertDialog(
-            title: const CopyableArea(child: Text('Library Folder')),
-            content: CopyableArea(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    templates == null
-                        ? 'ChemKova keeps no library on this system yet.'
-                        : 'Templates are .chemkova files and molfiles in this '
-                              'folder. Each subfolder is a section of its own '
-                              'in the Templates panel.',
-                  ),
-                  if (templates != null) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      templates.path,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                  if (!readable) ...[
-                    const SizedBox(height: 12),
-                    const Text(
-                      'ChemKova can\'t read this folder, so the panel shows no '
-                      'custom templates.',
-                      style: TextStyle(color: warningText),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              if (_settings.libraryFolder != null)
-                TextButton(
-                  onPressed: () => useFolder(null),
-                  child: const Text('Use Default'),
-                ),
-              if (widget.defaultLibraryFolder != null)
-                TextButton(onPressed: change, child: const Text('Change…')),
-              if (templates != null)
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    _openTemplatesFolder();
-                  },
-                  child: const Text('Open Folder'),
-                ),
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ],
-          );
+      builder: (context) => LibraryDialog(
+        view: view,
+        canChangeFolder: widget.defaultLibraryFolder != null,
+        keyFor: _keyForTemplate,
+        onChangeFolder: _changeLibraryFolder,
+        onUseDefaultFolder: () async {
+          await _changeSettings(_settings.withLibraryFolder(null));
+          return _libraryView();
         },
+        onTemplateMoved: (oldPath, newPath) async {
+          await _templateMoved(oldPath, newPath);
+          return _libraryView();
+        },
+        onOpenFolder: _openTemplatesFolder,
       ),
     );
+  }
+
+  Future<LibraryView> _libraryView() async {
+    await _scanTemplates();
+    return (
+      templates: _templatesFolder,
+      library: _libraryFolder,
+      usesDefault: _settings.libraryFolder == null,
+      readable: await _libraryReadable(),
+      sections: _customSections,
+    );
+  }
+
+  /// Cancelling the choice keeps the folder.
+  Future<LibraryView> _changeLibraryFolder() async {
+    final folder = await getDirectoryPath(
+      initialDirectory: _libraryFolder?.path,
+      confirmButtonText: 'Use as Library',
+    );
+    if (folder != null) {
+      final library = await TemplateLibrary.libraryFor(Directory(folder));
+      await _changeSettings(
+        _settings.withLibraryFolder(
+          library.path == widget.defaultLibraryFolder?.path
+              ? null
+              : library.path,
+        ),
+      );
+    }
+    return _libraryView();
+  }
+
+  int? _keyForTemplate(String pathInTemplates) {
+    final id = customTemplateId(pathInTemplates);
+    for (final key in numberKeyOrder) {
+      if (_settings.canvasKeys[key] == id) return key;
+    }
+    return null;
+  }
+
+  /// Number keys follow a template the Library renamed or moved, and place
+  /// nothing once it's deleted, for [newPath] null.
+  Future<void> _templateMoved(String oldPath, String? newPath) async {
+    await _reloadSettings();
+    final oldId = customTemplateId(oldPath);
+    final keys = _settings.canvasKeys;
+    if (keys.containsValue(oldId)) {
+      await _changeSettings(
+        _settings.copyWith(
+          canvasKeys: {
+            for (final MapEntry(:key, :value) in keys.entries)
+              if (value != oldId)
+                key: value
+              else if (newPath != null)
+                key: customTemplateId(newPath),
+          },
+        ),
+      );
+    }
   }
 
   /// A folder that doesn't exist yet counts as readable, as it's made when
@@ -1541,7 +1544,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 bondEnds: _settings.bondEnds,
                 onBondEndsChanged: _setBondEnds,
                 onSettingsMenuOpened: _reloadSettings,
-                onLibraryFolder: _showLibraryFolderDialog,
+                onLibrary: _showLibraryDialog,
                 onNumberKeys: _showNumberKeysDialog,
                 onHelp: _showHelp,
                 onOpenChanged: (open) => _menuOpen = open,
@@ -1920,161 +1923,6 @@ enum _UnsavedChoice { save, discard, cancel }
 /// makes it grow downwards and every ⓘ stays where it was. When the options
 /// don't fit, the bottom edge fades out with a ⌄ button on it until the end
 /// is reached, so it's clear that there's more; the button scrolls down.
-/// Where Save as Template… puts a template: its name, and the subfolder of
-/// its section, null for Custom.
-typedef _TemplatePlace = ({String name, String? subfolder});
-
-/// Asks for a template's name and section, offering each subfolder of the
-/// Templates folder and a new one.
-class _SaveTemplateDialog extends StatefulWidget {
-  const _SaveTemplateDialog({
-    required this.subfolders,
-    required this.name,
-    required this.subfolder,
-  });
-
-  final List<String> subfolders;
-  final String name;
-
-  /// Chosen at first, if it still exists, null for Custom.
-  final String? subfolder;
-
-  @override
-  State<_SaveTemplateDialog> createState() => _SaveTemplateDialogState();
-}
-
-class _SaveTemplateDialogState extends State<_SaveTemplateDialog> {
-  /// Stand-ins for Custom and New Subfolder… in the section list, which
-  /// no folder can be called, as folder names can be neither empty nor hold
-  /// control characters.
-  static const _custom = '';
-  static const _newSubfolder = '\u0000';
-
-  late final _name = TextEditingController(text: widget.name)
-    ..selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: widget.name.length,
-    );
-  final _newFolder = TextEditingController();
-  late var _section = widget.subfolders.contains(widget.subfolder)
-      ? widget.subfolder!
-      : _custom;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _newFolder.dispose();
-    super.dispose();
-  }
-
-  bool get _makesSubfolder => _section == _newSubfolder;
-
-  String? get _problem =>
-      TemplateLibrary.nameProblem(_name.text) ??
-      (_makesSubfolder ? TemplateLibrary.nameProblem(_newFolder.text) : null);
-
-  /// Only once something is typed, so an empty field doesn't start out
-  /// with an error.
-  String? get _shownProblem {
-    if (_name.text.isNotEmpty) {
-      if (TemplateLibrary.nameProblem(_name.text) case final problem?) {
-        return problem;
-      }
-    }
-    if (_makesSubfolder && _newFolder.text.isNotEmpty) {
-      return TemplateLibrary.nameProblem(_newFolder.text);
-    }
-    return null;
-  }
-
-  void _save() {
-    if (_problem != null) return;
-    Navigator.pop<_TemplatePlace>(context, (
-      name: _name.text,
-      subfolder: _makesSubfolder
-          ? _newFolder.text
-          : _section == _custom
-          ? null
-          : _section,
-    ));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Save as Template'),
-      content: SizedBox(
-        width: 320,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: _name,
-              autofocus: true,
-              decoration: const InputDecoration(labelText: 'Name'),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _save(),
-            ),
-            const SizedBox(height: 16),
-            const Text('Section', style: TextStyle(fontSize: 12)),
-            DropdownButton<String>(
-              value: _section,
-              isExpanded: true,
-              items: [
-                const DropdownMenuItem(value: _custom, child: Text('Custom')),
-                for (final subfolder in widget.subfolders)
-                  DropdownMenuItem(
-                    value: subfolder,
-                    child: Text('$subfolder – Custom'),
-                  ),
-                const DropdownMenuItem(
-                  value: _newSubfolder,
-                  child: Text('New Subfolder…'),
-                ),
-              ],
-              onChanged: (section) {
-                if (section != null) setState(() => _section = section);
-              },
-            ),
-            if (_makesSubfolder)
-              TextField(
-                controller: _newFolder,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Subfolder',
-                  helperText: 'Its section is called after it, as in '
-                      'Reagents – Custom.',
-                ),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _save(),
-              ),
-            if (_shownProblem case final problem?) ...[
-              const SizedBox(height: 12),
-              CopyableArea(
-                child: Text(
-                  problem,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: _problem == null ? _save : null,
-          child: const Text('Save'),
-        ),
-      ],
-    );
-  }
-}
-
 class _ExportDialog extends StatefulWidget {
   const _ExportDialog({
     required this.warnings,
@@ -2510,7 +2358,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.templatesSide,
     required this.onTemplatesSideChanged,
     required this.onSettingsMenuOpened,
-    required this.onLibraryFolder,
+    required this.onLibrary,
     required this.onNumberKeys,
     required this.onHelp,
     required this.onOpenChanged,
@@ -2543,7 +2391,7 @@ class _AppMenuBar extends StatelessWidget {
 
   /// Lets the menu show a setting changed in another window.
   final VoidCallback onSettingsMenuOpened;
-  final VoidCallback onLibraryFolder;
+  final VoidCallback onLibrary;
   final VoidCallback onNumberKeys;
   final VoidCallback onHelp;
   final ValueChanged<bool> onOpenChanged;
@@ -2677,8 +2525,8 @@ class _AppMenuBar extends StatelessWidget {
                   const _MenuHeading('Files'),
                   MenuItemButton(
                     leadingIcon: const SizedBox(width: Checkbox.width),
-                    onPressed: onLibraryFolder,
-                    child: const Text('Library Folder…'),
+                    onPressed: onLibrary,
+                    child: const Text('Library…'),
                   ),
                   CheckboxMenuButton(
                     value: askAboutUnsavedChangesWhenClosing,

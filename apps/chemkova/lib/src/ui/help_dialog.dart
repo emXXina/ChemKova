@@ -184,9 +184,11 @@ const List<HelpSection> helpSections = [
             'name and a section: Custom, or a subfolder of its own.',
       ),
       (
-        'Settings → Library Folder…',
+        'Settings → Library…',
         'Shows where templates are read from, opens that folder, or picks '
-            'another, such as one a team shares.',
+            'another, such as one a team shares. Renames custom templates, '
+            'moves them to another section or deletes them, without a file '
+            'manager; number keys follow a renamed or moved one.',
       ),
       (
         'Drag the edge between the Templates panel and the canvas',
