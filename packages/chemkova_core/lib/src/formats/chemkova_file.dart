@@ -25,13 +25,44 @@ const chemKovaFormatVersion = 7;
 // The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
 // values are written into files, so renaming them breaks existing files.
 
-String writeChemKovaFile(Document document) {
+/// [group] is the label and backwards spelling of a custom group, which
+/// Save as Group… writes beside its drawing, without a new version, as
+/// readers that don't know them ignore them.
+String writeChemKovaFile(Document document, {GroupSpelling? group}) {
   final json = {
     'format': 'chemkova',
     'version': chemKovaFormatVersion,
+    if (group != null) ...{
+      'groupLabel': group.label,
+      'groupWrittenBackwards': ?group.backwards,
+    },
     ...chemKovaDocumentToJson(document),
   };
   return '${const JsonEncoder.withIndent('  ').convert(json)}\n';
+}
+
+/// A custom group's label, such as CO2Bn, and how it's written when its
+/// bond comes from the right, such as BnO2C, or null when it isn't turned
+/// round.
+typedef GroupSpelling = ({String label, String? backwards});
+
+/// The custom group's label that [writeChemKovaFile] wrote into [text],
+/// or null when there's none or [text] isn't a ChemKova file.
+GroupSpelling? readChemKovaGroupSpelling(String text) {
+  final Object? json;
+  try {
+    json = jsonDecode(text);
+  } on FormatException {
+    return null;
+  }
+  if (json is! Map<String, Object?>) return null;
+  final label = json['groupLabel'];
+  final backwards = json['groupWrittenBackwards'];
+  if (label is! String || label.isEmpty) return null;
+  return (
+    label: label,
+    backwards: backwards is String && backwards.isNotEmpty ? backwards : null,
+  );
 }
 
 /// A document's part of a ChemKova file, for embedding documents in other

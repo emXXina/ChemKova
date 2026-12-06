@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:io';
+
+import 'package:chemkova_core/chemkova_core.dart';
+
+import '../editor/custom_groups.dart';
+import 'template_library.dart';
+
+/// A group of the user's own, a `.chemkova` file in the library's Groups
+/// folder.
+final class CustomGroup {
+  const CustomGroup({
+    required this.path,
+    required this.pathInGroups,
+    required this.label,
+    this.backwards,
+    this.document,
+    this.group,
+    this.problem,
+  });
+
+  final String path;
+
+  /// Where it lies inside the Groups folder, such as
+  /// `Protecting/Fmoc.chemkova`.
+  final String pathInGroups;
+
+  /// As saved in the file, or its file name for one made by hand.
+  final String label;
+  final String? backwards;
+
+  /// Null if the file can't be read.
+  final Document? document;
+
+  /// What the label reads as, or null when it can't be used, as [problem]
+  /// says.
+  final Abbreviation? group;
+  final String? problem;
+}
+
+/// Reads the Groups folder of a library, every `.chemkova` file at any
+/// depth, as molfiles can't mark an attachment point.
+final class GroupLibrary {
+  static const folderName = 'Groups';
+
+  static Directory groupsFolder(Directory library) =>
+      Directory('${library.path}${Platform.pathSeparator}$folderName');
+
+  final _read = <String, ({DateTime modified, String text})>{};
+
+  /// The groups in alphabetical order of their paths, ignoring case. A
+  /// group whose label ChemKova reads already, or that an earlier file
+  /// took, can't be used, nor can one without exactly one attachment point.
+  Future<List<CustomGroup>> scan(Directory library) async {
+    final folder = groupsFolder(library);
+    final groups = <CustomGroup>[];
+    final seen = <String>{};
+    final labels = <String>[];
+    if (await folder.exists()) {
+      final files = await folder
+          .list(recursive: true, followLinks: false)
+          .where((entry) => entry is File && _isGroupFile(entry.path))
+          .cast<File>()
+          .toList();
+      String inside(File file) => file.path
+          .substring(folder.path.length + 1)
+          .replaceAll(Platform.pathSeparator, '/');
+      files.sort(
+        (a, b) => inside(a).toLowerCase().compareTo(inside(b).toLowerCase()),
+      );
+      for (final file in files) {
+        seen.add(file.path);
+        final group = await _group(file, inside(file), labels);
+        if (group.group != null) {
+          labels.add(group.label);
+          if (group.backwards case final backwards?) labels.add(backwards);
+        }
+        groups.add(group);
+      }
+    }
+    _read.removeWhere((path, _) => !seen.contains(path));
+    return groups;
+  }
+
+  static bool _isGroupFile(String path) =>
+      path.toLowerCase().endsWith('.chemkova');
+
+  Future<CustomGroup> _group(
+    File file,
+    String pathInGroups,
+    List<String> taken,
+  ) async {
+    final name = pathInGroups.substring(pathInGroups.lastIndexOf('/') + 1);
+    final stem = name.substring(0, name.lastIndexOf('.'));
+    CustomGroup unusable(String problem, {GroupSpelling? spelling}) =>
+        CustomGroup(
+          path: file.path,
+          pathInGroups: pathInGroups,
+          label: spelling?.label ?? stem,
+          backwards: spelling?.backwards,
+          problem: problem,
+        );
+    final String text;
+    try {
+      final modified = await file.lastModified();
+      text = switch (_read[file.path]) {
+        final known? when known.modified == modified => known.text,
+        _ => await file.readAsString(),
+      };
+      _read[file.path] = (modified: modified, text: text);
+    } on FileSystemException catch (error) {
+      return unusable((error.osError?.message ?? error.message).trim());
+    }
+    final spelling =
+        readChemKovaGroupSpelling(text) ?? (label: stem, backwards: null);
+    final Document document;
+    try {
+      document = readChemKovaFile(text);
+    } on FormatException catch (error) {
+      return unusable(error.message, spelling: spelling);
+    }
+    final problem =
+        drawnGroupProblem(document.molecule) ??
+        groupLabelProblem(spelling.label, taken: taken) ??
+        switch (spelling.backwards) {
+          final backwards? when backwards != spelling.label =>
+            groupLabelProblem(backwards, taken: [...taken, spelling.label]),
+          _ => null,
+        };
+    return CustomGroup(
+      path: file.path,
+      pathInGroups: pathInGroups,
+      label: spelling.label,
+      backwards: spelling.backwards,
+      document: document,
+      group: problem == null
+          ? drawnGroup(spelling.label, spelling.backwards, document.molecule)
+          : null,
+      problem: problem,
+    );
+  }
+
+  /// A file for a new group called [label] in the Groups folder, named
+  /// after it, with a number added if that name is taken.
+  static Future<File> newFile(Directory library, String label) async {
+    final folder = groupsFolder(library).path;
+    final separator = Platform.pathSeparator;
+    var name = groupFileName(label);
+    if (TemplateLibrary.nameProblem(name) != null) name = '$name group';
+    var file = File('$folder$separator$name.chemkova');
+    for (var n = 2; await file.exists(); n++) {
+      file = File('$folder$separator$name $n.chemkova');
+    }
+    return file;
+  }
+
+  /// Writes [group], with its attachment point, as a `.chemkova` file at
+  /// [file], its label beside the drawing.
+  static Future<void> save(
+    File file,
+    Molecule group,
+    GroupSpelling spelling,
+  ) async {
+    await file.parent.create(recursive: true);
+    await file.writeAsString(
+      writeChemKovaFile(Document(molecule: group), group: spelling),
+      flush: true,
+    );
+  }
+}

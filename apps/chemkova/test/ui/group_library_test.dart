@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:io';
+
+import 'package:chemkova/src/ui/group_library.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late Directory library;
+  final separator = Platform.pathSeparator;
+  final carbon = ChemicalElement.parse('C');
+
+  setUp(() async {
+    library = await Directory.systemTemp.createTemp('chemkova_groups');
+  });
+
+  tearDown(() => library.delete(recursive: true));
+
+  /// Ethyl, bonded through its CH₂ to an attachment point.
+  final ethyl = Molecule(
+    atoms: {
+      0: Atom(carbon, alias: attachmentPointAlias),
+      1: Atom(carbon, position: const Point2(1.5, 0)),
+      2: Atom(carbon, position: const Point2(2.25, 1.299)),
+    },
+    bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+  );
+
+  Future<void> write(String path, String text) async {
+    final file = File(
+      '${GroupLibrary.groupsFolder(library).path}$separator'
+      '${path.replaceAll('/', separator)}',
+    );
+    await file.parent.create(recursive: true);
+    await file.writeAsString(text);
+  }
+
+  test('saves a group with its label beside the drawing', () async {
+    final file = await GroupLibrary.newFile(library, 'CO2/Et');
+    await GroupLibrary.save(file, ethyl, (label: 'Qet', backwards: 'teQ'));
+    final again = await GroupLibrary.newFile(library, 'CO2/Et');
+
+    final groups = await GroupLibrary().scan(library);
+
+    expect(file.path, endsWith('CO2_Et.chemkova'));
+    expect(again.path, endsWith('CO2_Et 2.chemkova'));
+    expect(groups.single.label, 'Qet');
+    expect(groups.single.backwards, 'teQ');
+    expect(groups.single.problem, isNull);
+    expect(groups.single.group!.reversed, 'teQ');
+  });
+
+  test('a file made by hand takes its file name as its label', () async {
+    await write(
+      'Protecting/Qyx.chemkova',
+      writeChemKovaFile(Document(molecule: ethyl)),
+    );
+
+    final group = (await GroupLibrary().scan(library)).single;
+
+    expect(group.label, 'Qyx');
+    expect(group.pathInGroups, 'Protecting/Qyx.chemkova');
+    expect(group.group, isNotNull);
+  });
+
+  test('groups that can\'t be used say why', () async {
+    final noPoint = ethyl.replaceAtom(0, Atom(carbon));
+    await write('A.chemkova', writeChemKovaFile(Document(molecule: noPoint)));
+    await write(
+      'B.chemkova',
+      writeChemKovaFile(
+        Document(molecule: ethyl),
+        group: (label: 'OMe', backwards: null),
+      ),
+    );
+    await write(
+      'C.chemkova',
+      writeChemKovaFile(
+        Document(molecule: ethyl),
+        group: (label: 'Zed', backwards: null),
+      ),
+    );
+    await write(
+      'D.chemkova',
+      writeChemKovaFile(
+        Document(molecule: ethyl),
+        group: (label: 'zed', backwards: null),
+      ),
+    );
+    await write('E.chemkova', 'not json');
+    await write('F.mol', writeMolfile(ethyl));
+
+    final groups = await GroupLibrary().scan(library);
+
+    expect([for (final group in groups) group.label], [
+      'A',
+      'OMe',
+      'Zed',
+      'zed',
+      'E',
+    ]);
+    expect(groups[0].problem, contains('attachment point'));
+    expect(groups[1].problem, contains('already'));
+    expect(groups[2].problem, isNull);
+    expect(groups[3].problem, contains('Another'));
+    expect(groups[4].problem, isNotNull);
+  });
+}

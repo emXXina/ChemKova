@@ -90,7 +90,8 @@ void main() {
     expect(
       findWarnings(molecule).single.message,
       '"COR" isn\'t an element or a group ChemKova knows, so SMILES and '
-      'molfile exports write it as C.',
+      'molfile exports write it as C. To make it one, draw it out, select it '
+      'and choose Save as Group….',
     );
   });
 

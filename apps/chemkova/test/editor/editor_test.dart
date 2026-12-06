@@ -2743,4 +2743,43 @@ void main() {
       expect(editor.molecule.atoms, hasLength(4));
     });
   });
+
+  group('save as group', () {
+    Editor propane() {
+      final editor = Editor();
+      click(editor, origin);
+      drag(editor, origin, const Point2(modelBondLength, 0));
+      drag(
+        editor,
+        const Point2(modelBondLength, 0),
+        const Point2(2 * modelBondLength, 0),
+      );
+      return editor..clearSelection();
+    }
+
+    test('needs the selection joined to the rest by one bond', () {
+      final editor = propane();
+      final ids = editor.molecule.atoms.keys.toList();
+
+      expect(editor.selectionAsGroup.problem, contains('Select'));
+      editor.selectAll();
+      expect(editor.selectionAsGroup.problem, contains('nothing outside'));
+      editor.select(atoms: {ids[1]});
+      expect(editor.selectionAsGroup.problem, contains('2 bonds'));
+    });
+
+    test('marks where the bond leaves with an attachment point', () {
+      final editor = propane();
+      final ids = editor.molecule.atoms.keys.toList();
+      editor.select(atoms: {ids[1], ids[2]});
+
+      final (:group, :problem) = editor.selectionAsGroup;
+
+      expect(problem, isNull);
+      expect(group!.atoms, hasLength(3));
+      expect(group.bonds, hasLength(2));
+      expect(isAttachmentPoint(group.atoms[ids[0]]!), isTrue);
+      expect(editor.molecule.atoms, hasLength(3));
+    });
+  });
 }

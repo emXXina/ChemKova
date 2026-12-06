@@ -3466,6 +3466,53 @@ final class Editor {
   /// on arrows copied with their arrow stay on it, and the others are free.
   /// Arrows join the structures copied with them, and brackets come along
   /// when all they enclose does, with the texts at their corners.
+  /// The selected atoms as a group of their own, for Save as Group…, with an
+  /// attachment point in place of the atom beyond the one bond joining them
+  /// to the rest of their structure, or why they can't be one.
+  ({Molecule? group, String? problem}) get selectionAsGroup {
+    final atoms = _selectedParts.atoms;
+    if (atoms.isEmpty) {
+      return (group: null, problem: 'Select the atoms of the group.');
+    }
+    final crossing = [
+      for (final bond in _molecule.bonds.values)
+        if (atoms.contains(bond.begin) != atoms.contains(bond.end)) bond,
+    ];
+    if (crossing.length != 1) {
+      return (
+        group: null,
+        problem: crossing.isEmpty
+            ? 'It\'s bonded to nothing outside it, so there\'s nowhere to '
+                  'attach it. Select part of a structure joined to the rest '
+                  'by one bond.'
+            : 'It\'s joined to the rest by ${crossing.length} bonds, but a '
+                  'group is bonded through one.',
+      );
+    }
+    final bond = crossing.single;
+    if (bond.order != BondOrder.single) {
+      return (
+        group: null,
+        problem: 'It\'s joined to the rest by a multiple bond, but a group '
+            'is bonded through a single one.',
+      );
+    }
+    final beyond = atoms.contains(bond.begin) ? bond.end : bond.begin;
+    var group = _molecule;
+    for (final id in _molecule.atoms.keys) {
+      if (id != beyond && !atoms.contains(id)) group = group.removeAtom(id);
+    }
+    group = group.replaceAtom(
+      beyond,
+      Atom(
+        ChemicalElement.parse('C'),
+        position: _molecule.atoms[beyond]!.position,
+        alias: attachmentPointAlias,
+      ),
+    );
+    return (group: group, problem: drawnGroupProblem(group));
+  }
+
   Document? get selectedPart {
     final parts = _selectedParts;
     if (_isEmpty(parts)) return null;

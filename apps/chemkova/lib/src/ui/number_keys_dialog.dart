@@ -18,12 +18,16 @@ class NumberKeysDialog extends StatefulWidget {
     required this.canvasKeys,
     required this.atomKeys,
     required this.customSections,
+    required this.customGroups,
     required this.onChanged,
   });
 
   final Map<int, String> canvasKeys;
   final Map<int, String> atomKeys;
   final List<TemplateSection> customSections;
+
+  /// The labels of the user's own groups.
+  final List<String> customGroups;
   final void Function(Map<int, String> canvasKeys, Map<int, String> atomKeys)
   onChanged;
 
@@ -70,7 +74,8 @@ class _NumberKeysDialogState extends State<NumberKeysDialog> {
   Future<void> _chooseGroup(int key) async {
     final label = await showDialog<String>(
       context: context,
-      builder: (context) => _GroupPicker(digit: key),
+      builder: (context) =>
+          _GroupPicker(digit: key, customGroups: widget.customGroups),
     );
     if (label != null) _change(_canvasKeys, _with(_atomKeys, key, label));
   }
@@ -372,9 +377,10 @@ class _TemplatePicker extends StatelessWidget {
 /// Common groups to choose from for a number key over an atom, or any label
 /// typed, as it would be typed into an atom.
 class _GroupPicker extends StatefulWidget {
-  const _GroupPicker({required this.digit});
+  const _GroupPicker({required this.digit, required this.customGroups});
 
   final int digit;
+  final List<String> customGroups;
 
   @override
   State<_GroupPicker> createState() => _GroupPickerState();
@@ -394,6 +400,20 @@ class _GroupPickerState extends State<_GroupPicker> {
     if (label.isNotEmpty) Navigator.pop(context, label);
   }
 
+  Widget _labels(List<String> labels) => Wrap(
+    children: [
+      for (final label in labels)
+        TextButton(
+          onPressed: () => Navigator.pop(context, label),
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            minimumSize: const Size(56, 32),
+          ),
+          child: Text(shownLabel(label)),
+        ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -404,19 +424,17 @@ class _GroupPickerState extends State<_GroupPicker> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Wrap(
-              children: [
-                for (final label in commonGroups)
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, label),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      minimumSize: const Size(56, 32),
-                    ),
-                    child: Text(shownLabel(label)),
-                  ),
-              ],
-            ),
+            _labels(commonGroups),
+            if (widget.customGroups.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.only(top: 12, bottom: 4),
+                child: Text(
+                  'Your Groups',
+                  style: TextStyle(fontSize: 12, color: Color(0xFF666666)),
+                ),
+              ),
+              _labels(widget.customGroups),
+            ],
             const SizedBox(height: 12),
             TextField(
               controller: _typed,

@@ -316,7 +316,8 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
     if (group == null) {
       return (
         '"$typed" isn\'t an element or a group ChemKova knows, so '
-            'SMILES and molfile exports write it as $symbol.',
+            'SMILES and molfile exports write it as $symbol. To make it '
+            'one, draw it out, select it and choose Save as Group….',
         aboutExports: true,
       );
     }

@@ -184,6 +184,12 @@ const List<HelpSection> helpSections = [
             'name and a section: Custom, or a subfolder of its own.',
       ),
       (
+        'Save as Group… in the selection\'s popup',
+        'Gives a part joined to the rest by one bond a label of your own, '
+            'such as Fmoc, read like the groups ChemKova knows: typed into '
+            'any atom, expanded, and exported as its atoms.',
+      ),
+      (
         'Settings → Library…',
         'Shows where templates are read from, opens that folder, or picks '
             'another, such as one a team shares. Renames custom templates, '

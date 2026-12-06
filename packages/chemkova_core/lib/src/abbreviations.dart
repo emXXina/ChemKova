@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'chemical_element.dart';
 import 'molecule.dart';
+import 'placeholders.dart';
 import 'valence.dart';
 
 /// A group written as a label, such as OMe, CO₂Me or CH₂OH, that stands for
@@ -43,6 +44,127 @@ final class Abbreviation {
   /// The group's atoms and bonds, its first atom the one it's bonded
   /// through.
   Molecule get atoms => _fragment.molecule;
+
+  /// Whether it's one of the user's own, drawn and saved rather than in
+  /// ChemKova's table or read as a formula.
+  bool get isDrawn => _fragment.drawn;
+}
+
+/// Why [molecule] can't be a group of its own, as Save as Group… draws one,
+/// or null if it can: it needs exactly one attachment point, joined by a
+/// single bond to the atom the group is bonded through, and atoms besides.
+String? drawnGroupProblem(Molecule molecule) {
+  final points = [
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      if (isAttachmentPoint(atom)) id,
+  ];
+  if (points.length != 1) {
+    return points.isEmpty
+        ? 'It has no attachment point to mark where it\'s bonded.'
+        : 'It has ${points.length} attachment points, but a group is '
+              'bonded through one.';
+  }
+  final bonds = molecule.bondIdsOf(points.single);
+  if (bonds.length != 1 ||
+      molecule.bonds[bonds.single]!.order != BondOrder.single) {
+    return 'Its attachment point needs one single bond.';
+  }
+  if (molecule.atoms.length < 2) return 'It has no atoms.';
+  return null;
+}
+
+/// The group [molecule] draws, which [drawnGroupProblem] must allow, read
+/// as [label], or as [backwards] when its bond comes from the right. Null
+/// [backwards] keeps [label], which then ends at the atom it's bonded
+/// through, as free text does. Expanding it places its atoms as drawn,
+/// turned to its bond, so fused rings work too.
+Abbreviation drawnGroup(String label, String? backwards, Molecule molecule) {
+  final point = molecule.atoms.keys.firstWhere(
+    (id) => isAttachmentPoint(molecule.atoms[id]!),
+  );
+  final first = molecule.bonds[molecule.bondIdsOf(point).single]!.otherAtom(
+    point,
+  );
+  final order = [
+    first,
+    for (final id in molecule.atoms.keys)
+      if (id != first && id != point) id,
+  ];
+  final newId = {for (final (i, id) in order.indexed) id: i};
+  final from = molecule.atoms[point]!.position;
+  final at = molecule.atoms[first]!.position;
+  final turn = -_angle(from, at);
+  final drawnLength = math.sqrt(
+    math.pow(at.x - from.x, 2) + math.pow(at.y - from.y, 2),
+  );
+  final scale = drawnLength == 0 ? 1.0 : _bondLength / drawnLength;
+  final atoms = <int, Atom>{};
+  final layout = <int, Point2>{};
+  for (final (i, id) in order.indexed) {
+    final atom = molecule.atoms[id]!;
+    atoms[i] = Atom(
+      atom.element,
+      charge: atom.charge,
+      isotope: atom.isotope,
+      radical: atom.radical,
+      explicitHydrogens: atom.explicitHydrogens,
+      alias: atom.alias,
+    );
+    layout[i] = _turned(
+      Point2(
+        (atom.position.x - at.x) * scale,
+        (atom.position.y - at.y) * scale,
+      ),
+      turn,
+      const Point2(0, 0),
+    );
+  }
+  final bonds = {
+    for (final (i, bond) in [
+      for (final bond in molecule.bonds.values)
+        if (bond.begin != point && bond.end != point) bond,
+    ].indexed)
+      i: Bond(
+        newId[bond.begin]!,
+        newId[bond.end]!,
+        order: bond.order,
+        stereo: bond.stereo,
+        doubleBondSide: bond.doubleBondSide,
+        delocalised: bond.delocalised,
+      ),
+  };
+  return Abbreviation._(
+    label,
+    backwards ?? label,
+    _Fragment.drawn(Molecule(atoms: atoms, bonds: bonds), layout),
+    0,
+  );
+}
+
+var _drawn = <String, Abbreviation>{};
+var _drawnByLowerCase = <String, String>{};
+
+/// Reads [groups], made by [drawnGroup], as labels from now on, in place of
+/// those used before, as the table's groups are read. A label the table or
+/// a condensed formula reads already keeps that meaning.
+void useDrawnGroups(Iterable<Abbreviation> groups) {
+  _drawn = {
+    for (final group in groups)
+      for (final text in {group.name, group.reversed}) text: group,
+  };
+  _drawnByLowerCase = {
+    for (final text in _drawn.keys) text.toLowerCase(): text,
+  };
+}
+
+/// The group in ChemKova's table, or read as a condensed formula, that
+/// [text] names, leaving out the user's own, so it can tell when one of
+/// theirs would take a label that's already read.
+Abbreviation? findBuiltInAbbreviation(String text, {int charge = 0}) {
+  if (_byText[(text, charge)] case final known?) return known;
+  if (charge != 0) return null;
+  if (_composed.length > 1000) _composed.clear();
+  return _composed.putIfAbsent(text, () => _compose(text));
 }
 
 /// The group a label stands for, written either way round, such as "OMe" or
@@ -56,12 +178,9 @@ final class Abbreviation {
 /// CO₂Me the methyl goes on the second oxygen, and an O or S without
 /// hydrogens takes a double bond where its atom has room for one, as in
 /// CHO or SO₂Ph. Formulas are only read without a charge.
-Abbreviation? findAbbreviation(String text, {int charge = 0}) {
-  if (_byText[(text, charge)] case final known?) return known;
-  if (charge != 0) return null;
-  if (_composed.length > 1000) _composed.clear();
-  return _composed.putIfAbsent(text, () => _compose(text));
-}
+Abbreviation? findAbbreviation(String text, {int charge = 0}) =>
+    findBuiltInAbbreviation(text, charge: charge) ??
+    (charge == 0 ? _drawn[text] : null);
 
 final _byText = {
   for (final abbreviation in _abbreviations)
@@ -71,10 +190,15 @@ final _byText = {
 
 final _composed = <String, Abbreviation?>{};
 
-/// The spelling of a group in ChemKova's table that [text] matches when case
-/// is ignored, such as "OTBS" for "otbs" or "MeO" for "meo", with the
-/// [charge] typed with it, or null.
+/// The spelling of a group in ChemKova's table, or of one of the user's
+/// own, that [text] matches when case is ignored, such as "OTBS" for "otbs"
+/// or "MeO" for "meo", with the [charge] typed with it, or null.
 String? tableSpellingIgnoringCase(String text, {int charge = 0}) =>
+    _byLowerCase[(text.toLowerCase(), charge)] ??
+    (charge == 0 ? _drawnByLowerCase[text.toLowerCase()] : null);
+
+/// [tableSpellingIgnoringCase] for ChemKova's own table only.
+String? builtInSpellingIgnoringCase(String text, {int charge = 0}) =>
     _byLowerCase[(text.toLowerCase(), charge)];
 
 final _byLowerCase = {
@@ -417,6 +541,7 @@ Molecule? expandAbbreviation(
   const clearance = 0.75 * _bondLength;
   Map<int, Point2>? placed;
   _TailMove? move;
+  var flipped = false;
   var bestCost = double.infinity;
   for (var step = 0; step <= 6; step++) {
     for (final sign in step == 0 ? const [1] : const [1, -1]) {
@@ -475,7 +600,12 @@ Molecule? expandAbbreviation(
                 _degreesBetween(onward, _angle(position, end)) / 2;
           }
           if (cost < bestCost) {
-            (placed, move, bestCost) = (candidate, tailMove, cost);
+            (placed, move, flipped, bestCost) = (
+              candidate,
+              tailMove,
+              mirrored,
+              cost,
+            );
           }
         }
       }
@@ -502,14 +632,28 @@ Molecule? expandAbbreviation(
         part.element,
         position: placed![id]!,
         charge: part.charge,
+        isotope: part.isotope,
+        radical: part.radical,
         explicitHydrogens: part.explicitHydrogens,
+        alias: part.alias,
       ),
     );
     ids[id] = newId;
   }
+  // A drawn group keeps its wedges and double bonds' sides, swapped when
+  // it's placed mirrored, so its stereocentres stay as drawn.
   for (final bond in group.bonds.values) {
     (result, _) = result.addBond(
-      Bond(ids[bond.begin]!, ids[bond.end]!, order: bond.order),
+      Bond(
+        ids[bond.begin]!,
+        ids[bond.end]!,
+        order: bond.order,
+        stereo: flipped ? _mirroredStereo(bond.stereo) : bond.stereo,
+        doubleBondSide: flipped
+            ? _mirroredSide(bond.doubleBondSide)
+            : bond.doubleBondSide,
+        delocalised: bond.delocalised,
+      ),
     );
   }
   if (move != null) {
@@ -538,16 +682,8 @@ Molecule? expandAbbreviation(
     if (move.reflects) {
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
         if (!beyond.contains(bond.begin)) continue;
-        final stereo = switch (bond.stereo) {
-          BondStereo.wedge => BondStereo.hash,
-          BondStereo.hash => BondStereo.wedge,
-          final unchanged => unchanged,
-        };
-        final side = switch (bond.doubleBondSide) {
-          DoubleBondSide.left => DoubleBondSide.right,
-          DoubleBondSide.right => DoubleBondSide.left,
-          null => null,
-        };
+        final stereo = _mirroredStereo(bond.stereo);
+        final side = _mirroredSide(bond.doubleBondSide);
         if (stereo == bond.stereo && side == null) continue;
         result = result.replaceBond(
           id,
@@ -580,6 +716,18 @@ Molecule? expandAbbreviation(
   }
   return result;
 }
+
+BondStereo _mirroredStereo(BondStereo stereo) => switch (stereo) {
+  BondStereo.wedge => BondStereo.hash,
+  BondStereo.hash => BondStereo.wedge,
+  final unchanged => unchanged,
+};
+
+DoubleBondSide? _mirroredSide(DoubleBondSide? side) => switch (side) {
+  DoubleBondSide.left => DoubleBondSide.right,
+  DoubleBondSide.right => DoubleBondSide.left,
+  null => null,
+};
 
 /// Directions for a link's onward bond, at the usual 120° to its last bond,
 /// first the one that zigzags, turning the other way from the bond before.
@@ -734,7 +882,17 @@ bool labelWrittenBackwards(Molecule molecule, int atomId) {
 /// in a chain, the atom that bonds onward.
 final class _Fragment {
   _Fragment(this.molecule, this.parents, this.closures, {this.out})
-    : layout = _layOut(molecule, parents, closures, out);
+    : layout = _layOut(molecule, parents, closures, out),
+      drawn = false;
+
+  /// A group laid out as the user drew it.
+  _Fragment.drawn(this.molecule, this.layout)
+    : parents = const {},
+      closures = const [],
+      out = null,
+      drawn = true;
+
+  final bool drawn;
 
   /// Reads a SMILES subset: atoms of the organic subset or in brackets with
   /// a charge, such as [N+] or [Si], double and triple bonds, branches and

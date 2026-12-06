@@ -72,6 +72,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.onPaste,
     required this.canPaste,
     required this.onSaveAsTemplate,
+    required this.onSaveAsGroup,
   });
 
   final Editor editor;
@@ -101,6 +102,10 @@ class DrawingCanvas extends StatefulWidget {
   /// Save as Template… in the selection's popup, which the parent asks a
   /// name for and saves in the library.
   final VoidCallback onSaveAsTemplate;
+
+  /// Save as Group… in the selection's popup, which the parent asks a label
+  /// for and saves in the library.
+  final VoidCallback onSaveAsGroup;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -1478,6 +1483,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           widget.onSaveAsTemplate,
           tooltip: 'Adds it to the Templates panel, under Custom',
         ),
+        _saveAsGroupAction(),
         _actionDivider,
         _action(
           'Add Number',
@@ -2627,6 +2633,20 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// A [shortcut], such as Ctrl+C, is its tooltip, so the popup stays short
   /// while the key can be found; the tooltip doesn't repeat the label. A
   /// [tooltip] adds what the label can't say briefly.
+  /// Greyed out, with the reason in its tooltip, unless the selection is
+  /// joined to the rest of its structure by exactly one bond.
+  Widget _saveAsGroupAction() {
+    final problem = _editor.selectionAsGroup.problem;
+    return _action(
+      'Save as Group…',
+      problem == null ? widget.onSaveAsGroup : null,
+      tooltip:
+          problem ??
+          'A label of your own for it, such as Fmoc, read as the groups '
+              'ChemKova knows are',
+    );
+  }
+
   Widget _action(
     String label,
     VoidCallback? onPressed, {

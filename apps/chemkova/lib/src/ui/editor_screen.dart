@@ -8,7 +8,7 @@ import 'dart:math' as math;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova_core/chemkova_core.dart'
-    show Document, Point2, writeSmiles;
+    show Document, GroupSpelling, Point2, useDrawnGroups, writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,10 +32,12 @@ import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'help_dialog.dart';
+import 'group_library.dart';
 import 'label_font.dart';
 import 'library_dialog.dart';
 import 'number_keys_dialog.dart';
 import 'png_export.dart';
+import 'save_group_dialog.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
 import 'template_library.dart';
@@ -114,6 +116,8 @@ class _EditorScreenState extends State<EditorScreen> {
   final _canvasKey = GlobalKey<DrawingCanvasState>();
   final _ringDragOverCanvas = ValueNotifier(false);
   final _templateLibrary = TemplateLibrary(DrawingPainter.spanWidth);
+  final _groupLibrary = GroupLibrary();
+  var _customGroups = <CustomGroup>[];
   var _customSections = <TemplateSection>[];
 
   /// While the Templates panel is dragged by its heading, the edge it would
@@ -200,7 +204,7 @@ class _EditorScreenState extends State<EditorScreen> {
       onExitRequested: _onExitRequested,
       onResume: _onResume,
     );
-    _scanTemplates();
+    _scanLibrary();
     for (final error in [?widget.restoreError, ?widget.settingsError]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
     }
@@ -446,14 +450,14 @@ class _EditorScreenState extends State<EditorScreen> {
         ..dashedDelocalisation = settings.dashedDelocalisation;
       bondEndLabels = settings.bondEnds;
     });
-    if (otherLibrary) _scanTemplates();
+    if (otherLibrary) _scanLibrary();
   }
 
   /// Another window, or a file manager, may have changed the settings or
   /// the templates while this window wasn't the active one.
   Future<void> _onResume() async {
     await _reloadSettings();
-    await _scanTemplates();
+    await _scanLibrary();
   }
 
   Directory? get _libraryFolder => switch (_settings.libraryFolder) {
@@ -465,6 +469,58 @@ class _EditorScreenState extends State<EditorScreen> {
     final library? => TemplateLibrary.templatesFolder(library),
     null => null,
   };
+
+  Future<void> _scanLibrary() => Future.wait([_scanTemplates(), _scanGroups()]);
+
+  /// Every window reads the same groups, so a label means one thing in all
+  /// of them; a folder that can't be read gives none.
+  Future<void> _scanGroups() async {
+    final library = _libraryFolder;
+    List<CustomGroup> groups;
+    try {
+      groups = library == null ? const [] : await _groupLibrary.scan(library);
+    } on FileSystemException {
+      groups = const [];
+    }
+    useDrawnGroups([for (final group in groups) ?group.group]);
+    if (mounted) setState(() => _customGroups = groups);
+  }
+
+  /// Saves the selection as a group of the user's own, asking for its
+  /// label, so typing the label into an atom reads it from then on.
+  Future<void> _saveAsGroup() async {
+    final group = _editor.selectionAsGroup.group;
+    final library = _libraryFolder;
+    if (group == null) return;
+    if (library == null) {
+      _showMessage('ChemKova keeps no library on this system yet.');
+      return;
+    }
+    await _scanGroups();
+    if (!mounted) return;
+    final spelling = await showDialog<GroupSpelling>(
+      context: context,
+      builder: (context) => SaveGroupDialog(
+        taken: [
+          for (final custom in _customGroups)
+            if (custom.group != null) ...[
+              custom.label,
+              ?custom.backwards,
+            ],
+        ],
+      ),
+    );
+    if (spelling == null) return;
+    try {
+      final file = await GroupLibrary.newFile(library, spelling.label);
+      await GroupLibrary.save(file, group, spelling);
+    } on FileSystemException catch (error) {
+      final reason = (error.osError?.message ?? error.message).trim();
+      _showMessage('Couldn\'t save the group: $reason');
+      return;
+    }
+    await _scanGroups();
+  }
 
   /// A folder that can't be read, such as a network drive that's offline,
   /// shows no custom templates rather than an error each time the window
@@ -1039,6 +1095,10 @@ class _EditorScreenState extends State<EditorScreen> {
         canvasKeys: _settings.canvasKeys,
         atomKeys: _settings.atomKeys,
         customSections: _customSections,
+        customGroups: [
+          for (final custom in _customGroups)
+            if (custom.group != null) custom.label,
+        ],
         onChanged: (canvasKeys, atomKeys) => _changeSettings(
           _settings.copyWith(canvasKeys: canvasKeys, atomKeys: atomKeys),
         ),
@@ -1706,6 +1766,7 @@ class _EditorScreenState extends State<EditorScreen> {
         onCut: _cut,
         onPaste: _paste,
         onSaveAsTemplate: () => _saveAsTemplate(selection: true),
+        onSaveAsGroup: _saveAsGroup,
         canPaste: () async => await readCopiedPart() != null,
       ),
     );
