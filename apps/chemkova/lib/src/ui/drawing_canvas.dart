@@ -443,10 +443,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final position = _toPage(event.localPosition);
     if (_editor.pressIsOnEmptyCanvas &&
         _editor.ringInsideAt(position) == null) {
+      // Held, it shows a dot, and letting go opens the popup with Paste,
+      // while a drag still selects.
       _longPress = Timer(kLongPressTimeout, () {
         if (_editor.isDragging || !_editor.hasPress) return;
-        _editor.cancel();
-        _startPasting(position);
+        _held = (
+          from: event.localPosition,
+          kind: event.kind,
+          onLetGo: () => _startPasting(position),
+        );
+        _editor.liftPress();
+        widget.onChanged();
       });
     } else if (atomId != null ||
         bondId != null ||
@@ -464,14 +471,24 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             (ring != null && _editor.isDragging)) {
           return;
         }
-        _editor.cancel();
-        if (textId != null) {
-          _startEditingText(textId);
-        } else if (arrowId != null) {
-          _startEditingArrow(arrowId);
-        } else if (bracketId != null) {
-          _startEditingBracket(bracketId);
+        // Held, it's lifted, and letting go opens it, while a drag moves it
+        // alone, as for atoms, bonds and rings below.
+        final VoidCallback? opens = switch ((textId, arrowId, bracketId)) {
+          (final textId?, _, _) => () => _startEditingText(textId),
+          (_, final arrowId?, _) => () => _startEditingArrow(arrowId),
+          (_, _, final bracketId?) => () => _startEditingBracket(bracketId),
+          _ => null,
+        };
+        if (opens != null) {
+          _held = (
+            from: event.localPosition,
+            kind: event.kind,
+            onLetGo: opens,
+          );
+          _editor.liftPress();
+          widget.onChanged();
         } else {
+          _editor.cancel();
           final (atomIds, onLetGo) = switch ((atomId, bondId)) {
             (final atomId?, _) => ({atomId}, () => _startEditing(atomId)),
             (_, final bondId?) => (

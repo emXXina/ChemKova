@@ -955,10 +955,7 @@ StyledText _typed(String text) {
 /// The box around atom [id] on the page, with its label.
 (Point2, Point2) _atomBox(Molecule molecule, int id) {
   final position = modelToPage(molecule.atoms[id]!.position);
-  const half = Point2(
-    HighlightLayout.unlabelledHalfSize,
-    HighlightLayout.unlabelledHalfSize,
-  );
+  const half = Point2(bareAtomHalfSize, bareAtomHalfSize);
   return switch (atomLabel(molecule, id)) {
     null => (position - half, position + half),
     final label => estimateLabelBounds(label),

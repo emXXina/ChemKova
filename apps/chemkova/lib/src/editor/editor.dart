@@ -323,15 +323,43 @@ final class Editor {
   /// everything else, and a charge keeps its highlight while it's dragged.
   /// An atom drawn without a label shows its label instead, on the same
   /// highlight.
-  List<DrawOp> get drawing => highlighting(
-    atomId: _hoveredAtomId,
-    bondId: _hoveredBondId,
-    textId: _hoveredTextId ?? _gesture?.draggedTextId,
-    arrowId: _hoveredArrowId ?? _gesture?.draggedArrowId,
-    bracketId: _hoveredBracketId,
-    chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
-    ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
-  );
+  List<DrawOp> get drawing => [
+    // Behind everything, as selections are.
+    ..._liftedOps(),
+    ...highlighting(
+      atomId: _hoveredAtomId,
+      bondId: _hoveredBondId,
+      textId: _hoveredTextId ?? _gesture?.draggedTextId,
+      arrowId: _hoveredArrowId ?? _gesture?.draggedArrowId,
+      bracketId: _hoveredBracketId,
+      chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
+      ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
+    ),
+  ];
+
+  /// How a held press shows it's lifted, until it moves: a text or an
+  /// arrow as if selected, a bracket highlighted with what it encloses, and
+  /// empty canvas with a dot where it's held.
+  Iterable<DrawOp> _liftedOps() sync* {
+    final gesture = _gesture;
+    if (gesture == null || !gesture.lifted || gesture.isDragging) return;
+    if (gesture.bracketId case final bracketId?
+        when _document.brackets.containsKey(bracketId)) {
+      yield* bracketHighlight(_document, bracketId, metrics);
+      yield* _bracketContent(_document, bracketId);
+    } else if (gesture.textId case final textId?
+        when _document.texts.containsKey(textId)) {
+      yield SelectedTextOp(metrics.text(textId, _document.texts[textId]!));
+    } else if (gesture.arrowId case final arrowId?) {
+      if (_document.arrows[arrowId] case final arrow?) {
+        for (final (from, to) in arrowPieces(arrow)) {
+          yield SelectedBondOp(from, to, arrowBandWidth(arrow));
+        }
+      }
+    } else if (gesture.pressesNothing) {
+      yield SelectedAtomOp(AtomFrame(modelToPage(gesture.pressedAt), null));
+    }
+  }
 
   /// [drawing] with [atomId], [bondId] or the charge of [chargeAtomId]
   /// highlighted instead of what's under the pointer, such as while its
@@ -2411,6 +2439,9 @@ final class Editor {
     if (item.bracketId case final bracketId?) {
       return _withGroups(_document, bracketItems(_document, bracketId));
     }
+    if (_reactionMovedBy(item) case final reaction?) {
+      return _withGroups(_document, reaction);
+    }
     final fragments = switch (item.textId) {
       final textId? => _fragmentsOfDefinition(textId),
       null => null,
@@ -2435,6 +2466,36 @@ final class Editor {
         : null;
   }
 
+  /// What a drag from a caption, a reaction plus or an arrow joined to
+  /// something takes along, so everything stays joined: its whole reaction
+  /// ([reactionParts]), with a caption's structure, or null for anything
+  /// else. Holding it first moves it alone (see [liftPress]).
+  _Parts? _reactionMovedBy(_Item item) {
+    if (item.textId case final textId?) {
+      final text = _document.texts[textId]!;
+      if (text.captionOf case final atomId?
+          when _molecule.atoms.containsKey(atomId)) {
+        return reactionParts(
+          _document,
+          atomIds: {atomId},
+          textIds: {textId},
+        );
+      }
+      if (isReactionPlus(text) &&
+          (text.plusAfter != null || text.plusBefore != null)) {
+        return reactionParts(_document, textIds: {textId});
+      }
+      return null;
+    }
+    if (item.arrowId case final arrowId? when item.arrowEnd == null) {
+      final arrow = _document.arrows[arrowId]!;
+      if (arrow.from != null || arrow.to != null) {
+        return reactionParts(_document, arrowIds: {arrowId});
+      }
+    }
+    return null;
+  }
+
   /// The atoms of the fragments that belong to text [textId], which move
   /// with it, as they belong to it only while they sit after it on its
   /// line, or null when it isn't a definition.
@@ -2448,6 +2509,22 @@ final class Editor {
       }
     }
     return null;
+  }
+
+  /// Lifts what the current press is on once it's been held, before the
+  /// pointer moves: a text, an arrow, a bracket or empty canvas. It's shown
+  /// lifted, and a drag from a text or an arrow then moves it alone,
+  /// without its group or the reaction it's in, while one from a bracket
+  /// moves what it encloses and one from empty canvas selects, as without
+  /// holding. Letting go is left to the canvas, which opens its popup.
+  void liftPress() {
+    final gesture = _gesture;
+    if (gesture == null ||
+        gesture.isDragging ||
+        gesture.kind != _PressKind.item) {
+      return;
+    }
+    gesture.lifted = true;
   }
 
   /// Starts moving [atomIds] from [pagePosition] as a selection that lasts
@@ -2490,7 +2567,8 @@ final class Editor {
       return;
     }
     if (gesture.dragMoves case final parts?
-        when gesture.kind == _PressKind.item) {
+        when gesture.kind == _PressKind.item &&
+            !(gesture.lifted && gesture.bracketId == null)) {
       _startMoving(
         parts,
         modelToPage(gesture.pressedAt),
@@ -2719,8 +2797,7 @@ final class Editor {
   /// free space nearest to it, as [_freeSpot] finds it.
   void addRingAt(RingTemplate template, Point2 pagePosition) {
     final reach =
-        modelToPage(Point2(template.radius, 0)).x +
-        HighlightLayout.unlabelledHalfSize;
+        modelToPage(Point2(template.radius, 0)).x + bareAtomHalfSize;
     final centre = _freeSpot(pagePosition, Point2(reach, reach));
     _placeRing(template, RingTarget.space(pageToModel(centre)));
   }
@@ -3022,8 +3099,7 @@ final class Editor {
     }
     final page = modelToPage(centre);
     final reach =
-        modelToPage(Point2(template.radius, 0)).x +
-        HighlightLayout.unlabelledHalfSize;
+        modelToPage(Point2(template.radius, 0)).x + bareAtomHalfSize;
     final shift = shiftIntoView((
       topLeft: page - Point2(reach, reach),
       bottomRight: page + Point2(reach, reach),
@@ -3922,7 +3998,11 @@ final class Editor {
       _boundsOf(_document, _selectedParts);
 
   /// [parts]' box on the page, with charges unless [withCharges] is false,
-  /// and the highlight's padding.
+  /// and the highlight's padding. Without charges, it also leaves out
+  /// subscripts' drop below labels, and takes a text as its first line of
+  /// letters ([textRowBox]), so its middle is where joined arrows and
+  /// pluses line up a row: through the middle of the letters of CH₄ or
+  /// Na⁺, with a text's lower lines hanging below.
   ({Point2 topLeft, Point2 bottomRight})? _boundsOf(
     Document document,
     _Parts parts, {
@@ -3947,11 +4027,17 @@ final class Editor {
         id,
         metrics,
         withCharges: withCharges,
+        withSubscripts: withCharges,
       );
       include((topLeft, bottomRight));
     }
     for (final id in parts.texts) {
-      include(metrics.textBox(id, document.texts[id]!));
+      final text = document.texts[id]!;
+      include(
+        withCharges
+            ? metrics.textBox(id, text)
+            : textRowBox(id, text, metrics),
+      );
     }
     for (final id in parts.arrows) {
       include(arrowBounds(document.arrows[id]!));
@@ -5261,9 +5347,9 @@ final class Editor {
   /// Lines up the items the selection has a share in, by their boxes, a
   /// structure's with its labels and charges but without its captions,
   /// along an edge or the middle of the box around them all, in one undo
-  /// step. Middles leave charges out, as joined arrows and pluses do, so Na
-  /// and Na⁺ stand level. What belongs to an item follows it. Returns
-  /// whether anything moved.
+  /// step. Middles leave charges and subscripts out, as joined arrows and
+  /// pluses do, so Na, Na⁺ and CH₄ stand level. What belongs to an item
+  /// follows it. Returns whether anything moved.
   bool alignSelection(ItemAlignment alignment) {
     if (!canAlignSelection) return false;
     final centred =
@@ -5915,6 +6001,9 @@ final class _Gesture {
   /// neither snap nor merge with atoms they come near, so a legend dropped
   /// beside the structure stays apart from it.
   final bool carriesDefinition;
+
+  /// Whether the press was held before moving (see [Editor.liftPress]).
+  bool lifted = false;
 
   /// Where the pointer is, once a drag selects, moves or turns.
   Point2? current;

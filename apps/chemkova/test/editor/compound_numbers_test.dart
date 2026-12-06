@@ -40,7 +40,7 @@ Editor editorWith(Molecule molecule) =>
 /// Types [number] as a caption under the structure whose left end is at
 /// [x], on the top row.
 int caption(Editor editor, double x, String number) =>
-    editor.setText(null, Point2(x + 7, 30), [TextRun(number, bold: true)])!;
+    editor.setText(null, Point2(x + 7, 25), [TextRun(number, bold: true)])!;
 
 /// The compound numbers of the structures whose atoms include each of
 /// [atomIds], in that order.
@@ -167,9 +167,9 @@ void main() {
         Point2(43.2, 100),
       ], onto: molecule);
       final editor = editorWith(molecule);
-      editor.setText(null, const Point2(107, 30), const [TextRun('1')]);
-      editor.setText(null, const Point2(12, 30), const [TextRun('3')]);
-      editor.setText(null, const Point2(21, 130), const [TextRun('2')]);
+      editor.setText(null, const Point2(107, 25), const [TextRun('1')]);
+      editor.setText(null, const Point2(12, 25), const [TextRun('3')]);
+      editor.setText(null, const Point2(21, 125), const [TextRun('2')]);
 
       editor
         ..selectAll()

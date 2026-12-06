@@ -13,8 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 final carbon = ChemicalElement.parse('C');
 
-/// Ethane at the top left, its box from (-5, -5) to (19.4, 5), or with its
-/// first atom at [at], added to [onto].
+/// Ethane at the top left, its box [bareAtomHalfSize] around its atoms,
+/// or with its first atom at [at], added to [onto].
 Molecule ethane({Point2 at = const Point2(0, 0), Molecule? onto}) {
   var molecule = onto ?? Molecule();
   final ids = <int>[];
@@ -30,10 +30,10 @@ Molecule ethane({Point2 at = const Point2(0, 0), Molecule? onto}) {
 }
 
 const across = BracketLayout.gap + BracketLayout.depth;
-const left = -5 - across;
-const right = 19.4 + across;
-const top = -5 - BracketLayout.overhang;
-const bottom = 5 + BracketLayout.overhang;
+const left = -bareAtomHalfSize - across;
+const right = 14.4 + bareAtomHalfSize + across;
+const top = -bareAtomHalfSize - BracketLayout.overhang;
+const bottom = bareAtomHalfSize + BracketLayout.overhang;
 
 Editor bracketedEthane() {
   final editor = Editor()..load(Document(molecule: ethane()));
@@ -116,7 +116,10 @@ void main() {
       editor.addBrackets();
 
       expect(editor.document.brackets.values.single.wholeStructures, isFalse);
-      expectPage(frameOf(editor).bottomRight, const Point2(5 + across, bottom));
+      expectPage(
+        frameOf(editor).bottomRight,
+        const Point2(bareAtomHalfSize + across, bottom),
+      );
     });
 
     test('the selection with its brackets has their box', () {
@@ -131,7 +134,9 @@ void main() {
     test('square brackets are two lines of three, in every export', () {
       final editor = bracketedEthane();
       final lines = editor.exportDrawing.whereType<LineOp>().where(
-        (line) => line.from.x < -5 || line.from.x > 19.4,
+        (line) =>
+            line.from.x < -bareAtomHalfSize ||
+            line.from.x > 14.4 + bareAtomHalfSize,
       );
       expect(lines, hasLength(6));
       expect(
@@ -368,7 +373,10 @@ void main() {
       expect(editor.alignSelection(ItemAlignment.left), isTrue);
 
       expectPage(editor.pagePositionOf(0), const Point2(0, 0));
-      expectPage(editor.pagePositionOf(2), const Point2(left + 5, 60));
+      expectPage(
+        editor.pagePositionOf(2),
+        const Point2(left + bareAtomHalfSize, 60),
+      );
     });
 
     test('part of what they enclose takes the rest along', () {
@@ -385,7 +393,10 @@ void main() {
 
       expectPage(editor.pagePositionOf(0), const Point2(0, 0));
       expectPage(editor.pagePositionOf(1), const Point2(14.4, 0));
-      expectPage(editor.pagePositionOf(2), const Point2(100, top + 5));
+      expectPage(
+        editor.pagePositionOf(2),
+        const Point2(100, top + bareAtomHalfSize),
+      );
     });
 
     test('within one pair of brackets, what is inside lines up', () {
@@ -415,5 +426,20 @@ void main() {
       expect(editor.canAlignSelection, isTrue);
       expect(editor.canDistributeSelection, isFalse);
     });
+  });
+
+  test('a caption stands below the brackets, not inside them', () {
+    final editor = bracketedEthane()..clearSelection();
+    final frame = frameOf(editor);
+    final id = editor.setText(null, Point2(7.2, frame.bottomRight.y + 10), [
+      const TextRun('1'),
+    ])!;
+
+    expect(editor.document.texts[id]!.captionOf, isNotNull);
+    final (topLeft, _) = editor.metrics.textBox(
+      id,
+      editor.document.texts[id]!,
+    );
+    expect(topLeft.y, closeTo(frame.bottomRight.y + CaptionLayout.gap, 1e-6));
   });
 }

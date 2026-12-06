@@ -29,7 +29,7 @@ Molecule chain(List<Point2> points, {Molecule? onto}) {
   return molecule;
 }
 
-/// Ethane at the top left, its box from (-5, -5) to (19.4, 5).
+/// Ethane at the top left, its box [bareAtomHalfSize] around its atoms.
 final ethane = chain(const [Point2(0, 0), Point2(14.4, 0)]);
 
 /// Where the first caption of a structure whose box ends at [bottom] is
@@ -46,17 +46,20 @@ void main() {
   test('a text started under a structure is centred below it', () {
     final editor = editorWith(ethane);
 
-    final id = editor.setText(null, const Point2(12, 30), one)!;
+    final id = editor.setText(null, const Point2(12, 25), one)!;
 
     expect(editor.document.texts[id]!.captionOf, isNotNull);
-    expectPage(editor.pageAnchorOf(id), Point2(7.2, firstLine(5)));
+    expectPage(
+      editor.pageAnchorOf(id),
+      Point2(7.2, firstLine(bareAtomHalfSize)),
+    );
     editor.undo();
     expect(editor.document.texts, isEmpty);
   });
 
   test('with Shift, or away from structures, a text stays free', () {
     final editor = editorWith(ethane)..snaps = false;
-    final shifted = editor.setText(null, const Point2(12, 30), one)!;
+    final shifted = editor.setText(null, const Point2(12, 25), one)!;
     editor.snaps = true;
     final beside = editor.setText(null, const Point2(60, 30), one)!;
     final far = editor.setText(null, const Point2(7, 80), one)!;
@@ -64,12 +67,34 @@ void main() {
     for (final id in [shifted, beside, far]) {
       expect(editor.document.texts[id]!.captionOf, isNull);
     }
-    expectPage(editor.pageAnchorOf(shifted), const Point2(12, 30));
+    expectPage(editor.pageAnchorOf(shifted), const Point2(12, 25));
+  });
+
+  test('the box takes in hydrogens stacked above a label', () {
+    var molecule = chain(const [
+      Point2(0, 0),
+      Point2(14.4, 0),
+      Point2(28.8, 0),
+    ]);
+    molecule = molecule.replaceAtom(
+      1,
+      Atom(
+        ChemicalElement.parse('N'),
+        position: molecule.atoms[1]!.position,
+      ),
+    );
+    final editor = editorWith(molecule);
+
+    final box = structureBox(molecule, {0, 1, 2}, editor.metrics);
+
+    // The N's H is stacked above it, a font size up, its line a half cap
+    // height tall either way.
+    expect(box.topLeft.y, closeTo(-10 - 3.6, 1e-6));
   });
 
   test('a caption moves with its structure and stays centred as it grows', () {
     final editor = editorWith(ethane);
-    final id = editor.setText(null, const Point2(7, 30), one)!;
+    final id = editor.setText(null, const Point2(7, 25), one)!;
 
     editor
       ..press(const Point2(7.2, 0))
@@ -77,7 +102,10 @@ void main() {
     final dragged = editor.drawing.whereType<TextOp>().single;
     expect(dragged.anchor.x, closeTo(57.2, 1e-9));
     editor.release(const Point2(57.2, 0));
-    expectPage(editor.pageAnchorOf(id), Point2(57.2, firstLine(5)));
+    expectPage(
+      editor.pageAnchorOf(id),
+      Point2(57.2, firstLine(bareAtomHalfSize)),
+    );
 
     editor
       ..press(const Point2(64.4, 0))
@@ -100,7 +128,7 @@ void main() {
 
   test('captions stack in their order from top to bottom', () {
     final editor = editorWith(ethane);
-    final first = editor.setText(null, const Point2(7, 30), one)!;
+    final first = editor.setText(null, const Point2(7, 25), one)!;
     final formula = editor.setText(null, const Point2(7, 45), const [
       TextRun('C'),
       TextRun('2', script: TextScript.subscript),
@@ -118,7 +146,10 @@ void main() {
           editor.spanWidth,
         ),
     };
-    expect(tops[above]!.$1.y, closeTo(5 + CaptionLayout.gap, 1e-9));
+    expect(
+      tops[above]!.$1.y,
+      closeTo(bareAtomHalfSize + CaptionLayout.gap, 1e-9),
+    );
     expect(
       tops[first]!.$1.y,
       closeTo(tops[above]!.$2.y + CaptionLayout.spacing, 1e-9),
@@ -136,19 +167,27 @@ void main() {
     final short = editor.setText(null, const Point2(7, 20), one)!;
     final long = editor.setText(null, const Point2(100, 40), one)!;
 
-    expect(editor.pageAnchorOf(short).y, closeTo(firstLine(19.4), 1e-9));
-    expect(editor.pageAnchorOf(long).y, closeTo(firstLine(19.4), 1e-9));
+    expect(
+      editor.pageAnchorOf(short).y,
+      closeTo(firstLine(14.4 + bareAtomHalfSize), 1e-9),
+    );
+    expect(
+      editor.pageAnchorOf(long).y,
+      closeTo(firstLine(14.4 + bareAtomHalfSize), 1e-9),
+    );
   });
 
   test('a caption dragged away is freed, and dropped under one attaches', () {
     final editor = editorWith(
       chain(const [Point2(200, 0), Point2(214.4, 0)], onto: ethane),
     );
-    final id = editor.setText(null, const Point2(7, 30), one)!;
+    final id = editor.setText(null, const Point2(7, 25), one)!;
     final at = editor.pageAnchorOf(id);
 
+    // Held first, as a plain drag moves its structure along.
     editor
       ..press(at)
+      ..liftPress()
       ..move(at + const Point2(0, 80))
       ..release(at + const Point2(0, 80));
     expect(editor.document.texts[id]!.captionOf, isNull);
@@ -174,16 +213,46 @@ void main() {
     final caption = editor.pageAnchorOf(id);
     editor
       ..press(caption)
+      ..liftPress()
       ..move(caption + const Point2(0, 10))
       ..release(caption + const Point2(0, 10));
     expect(editor.document.texts[id]!.captionOf, isNull);
+  });
+
+  test('dragging a caption moves its structure along, still attached', () {
+    final editor = editorWith(ethane);
+    final id = editor.setText(null, const Point2(7, 25), one)!;
+    final at = editor.pageAnchorOf(id);
+
+    editor
+      ..press(at)
+      ..move(at + const Point2(50, 20))
+      ..release(at + const Point2(50, 20));
+
+    expect(editor.document.texts[id]!.captionOf, isNotNull);
+    expectPage(editor.pagePositionOf(0), const Point2(50, 20));
+    expectPage(editor.pageAnchorOf(id), at + const Point2(50, 20));
+  });
+
+  test('a held caption shows lifted until it moves', () {
+    final editor = editorWith(ethane);
+    final id = editor.setText(null, const Point2(7, 25), one)!;
+    final at = editor.pageAnchorOf(id);
+
+    editor.press(at);
+    expect(editor.drawing.whereType<SelectedTextOp>(), isEmpty);
+    editor.liftPress();
+    expect(editor.drawing.whereType<SelectedTextOp>(), hasLength(1));
+    editor.cancel();
+    expect(editor.drawing.whereType<SelectedTextOp>(), isEmpty);
+    expect(editor.document.texts[id]!.captionOf, isNotNull);
   });
 
   test('deleting an atom keeps the caption, deleting the structure not', () {
     final editor = editorWith(
       chain(const [Point2(0, 0), Point2(14.4, 0), Point2(28.8, 0)]),
     );
-    final id = editor.setText(null, const Point2(14, 30), one)!;
+    final id = editor.setText(null, const Point2(14, 25), one)!;
     final anchor = editor.document.texts[id]!.captionOf!;
 
     editor
@@ -200,7 +269,7 @@ void main() {
   test('a definition under a structure stays free', () {
     final editor = editorWith(ethane);
 
-    final id = editor.setText(null, const Point2(7, 30), const [
+    final id = editor.setText(null, const Point2(7, 25), const [
       TextRun('R'),
       TextRun('1', script: TextScript.superscript),
       TextRun(' = Me'),
@@ -211,7 +280,7 @@ void main() {
 
   test('copying copies only what is selected, captions staying captions', () {
     final editor = editorWith(ethane);
-    final id = editor.setText(null, const Point2(7, 30), one)!;
+    final id = editor.setText(null, const Point2(7, 25), one)!;
 
     editor
       ..press(const Point2(-10, -10))
@@ -243,7 +312,7 @@ void main() {
   group('formula captions', () {
     test('Add Formula captions what is selected, kept up to date', () {
       final editor = editorWith(ethane);
-      final number = editor.setText(null, const Point2(7, 30), one)!;
+      final number = editor.setText(null, const Point2(7, 25), one)!;
       editor.selectAll();
       expect(editor.canAddFormula, isTrue);
 
@@ -354,7 +423,7 @@ void main() {
       final editor = editorWith(
         chain(const [Point2(200, 0), Point2(214.4, 0)], onto: ethane),
       );
-      final id = editor.setText(null, const Point2(7, 30), one)!;
+      final id = editor.setText(null, const Point2(7, 25), one)!;
 
       editor.hover(editor.pageAnchorOf(id));
 
@@ -365,7 +434,7 @@ void main() {
     test('a free text shows nothing, nor does a structure', () {
       final editor = editorWith(ethane);
       final free = editor.setText(null, const Point2(100, 100), one)!;
-      editor.setText(null, const Point2(7, 30), one);
+      editor.setText(null, const Point2(7, 25), one);
 
       editor.hover(editor.pageAnchorOf(free));
       expect(editor.drawing.whereType<AtomHighlightOp>(), isEmpty);
@@ -376,7 +445,7 @@ void main() {
     test('a text being typed under a structure shows it', () {
       final editor = editorWith(ethane);
 
-      final ops = editor.editingTextOf(null, const Point2(7, 30), one);
+      final ops = editor.editingTextOf(null, const Point2(7, 25), one);
 
       expect(ops.whereType<AtomHighlightOp>(), hasLength(2));
     });

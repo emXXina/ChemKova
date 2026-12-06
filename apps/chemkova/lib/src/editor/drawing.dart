@@ -752,6 +752,13 @@ final class AtomFrame {
   final LabelOp? hydrogens;
 }
 
+/// A bare atom measures half a line width around its spot, the ink of its
+/// bond ends, so gaps, captions, brackets and middles measure to what's
+/// drawn, the same beside a vertex as beside a label. It measured the
+/// hover highlight's 5 pt at first, which stood a plus halfway between
+/// benzene and CH₃⁺ visibly nearer the CH₃⁺.
+const bareAtomHalfSize = AcsStyle.lineWidth / 2;
+
 /// Sizes of highlights in points.
 abstract final class HighlightLayout {
   /// Around a label's text, which is one line high and centred on the atom.

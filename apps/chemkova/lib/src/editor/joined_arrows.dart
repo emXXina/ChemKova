@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'attached_texts.dart';
+import 'brackets.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_items.dart';
@@ -67,27 +68,37 @@ Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
 /// The middle of [end]'s item, or with [alone] where an arrow joining it
-/// alone stands by, its atom, and how far from there in direction [d], a
-/// unit vector, an arrow's end goes: [gap] clear of a structure's atoms,
-/// labels, charges and bonds or of a text's box, or past every caption or
-/// number its line crosses if that's further, so an arrow down from a
-/// structure starts below its captions, while one beside it isn't kept off
-/// by captions underneath.
+/// alone stands by, its atom or [at], and how far from there in direction
+/// [d], a unit vector, an arrow's end goes: [gap] clear of a structure's
+/// atoms, labels, charges and bonds, the brackets around it with their
+/// corner texts, or of a text's box, or past every caption or number its
+/// line crosses if that's further, so an arrow down from a structure
+/// starts below its captions, while one beside it isn't kept off by
+/// captions underneath.
 (Point2, double) _middleAndEnd(
-  Molecule molecule,
+  Document document,
   _End end,
   Point2 d,
   LabelMetrics metrics,
   double gap, {
   bool alone = false,
+  Point2? at,
 }) {
   final box = end.item.box;
-  final from = alone ? end.anchor : end.item.middle;
+  final from = at ?? (alone ? end.anchor : end.item.middle);
   var distance =
-      clearDistance(molecule, end.atoms, from, d, metrics, gap) ??
-      (_farExit(box, from, d) ?? 0) + gap;
+      clearDistance(
+        document.molecule,
+        end.atoms,
+        from,
+        d,
+        metrics,
+        gap,
+        around: bracketBoxesAround(document, end.atoms, metrics),
+      ) ??
+      (boxExit(box, from, d) ?? 0) + gap;
   for (final caption in end.captions) {
-    if (_farExit(caption, from, d) case final far?) {
+    if (boxExit(caption, from, d) case final far?) {
       distance = math.max(distance, far + gap);
     }
   }
@@ -95,19 +106,20 @@ Box _boxOf((Point2, Point2) bounds) =>
 }
 
 /// How far a line from [from] in direction [d], a unit vector, runs until
-/// it's [gap] past the furthest part of [atoms]' boxes,
-/// with labels, and their bonds within [JoinedArrowLayout.corridor] of it,
-/// or null when nothing ahead is that near. Measured from the drawing
-/// rather than its box, as a slanted line leaves a large structure's box
-/// at a corner far from any of it.
+/// it's [gap] past the furthest part of [atoms]' boxes, with labels, their
+/// bonds, and the boxes [around] them, such as their brackets', within
+/// [JoinedArrowLayout.corridor] of it, or null when nothing ahead is that
+/// near. Measured from the drawing rather than its box, as a slanted line
+/// leaves a large structure's box at a corner far from any of it.
 double? clearDistance(
   Molecule molecule,
   Set<int> atoms,
   Point2 from,
   Point2 d,
   LabelMetrics metrics,
-  double gap,
-) {
+  double gap, {
+  List<Box> around = const [],
+}) {
   var last = double.negativeInfinity;
   void take(List<Point2> shape) {
     final t = _furthestNear(shape, from, d, JoinedArrowLayout.corridor);
@@ -130,6 +142,10 @@ double? clearDistance(
         modelToPage(molecule.atoms[bond.end]!.position),
       ]);
     }
+  }
+  for (final box in around) {
+    final (a, c) = (box.topLeft, box.bottomRight);
+    take([a, Point2(c.x, a.y), c, Point2(a.x, c.y)]);
   }
   return last > 0 ? last + gap : null;
 }
@@ -159,25 +175,6 @@ double? _furthestNear(
   return furthest.isFinite ? furthest : null;
 }
 
-/// How far a line from [from] in direction [d] runs until it leaves [box],
-/// or null when it misses it.
-double? _farExit(Box box, Point2 from, Point2 d) {
-  var near = 0.0;
-  var far = double.infinity;
-  for (final (start, low, high, step) in [
-    (from.x, box.topLeft.x, box.bottomRight.x, d.x),
-    (from.y, box.topLeft.y, box.bottomRight.y, d.y),
-  ]) {
-    if (step.abs() < 1e-9) {
-      if (start < low || start > high) return null;
-      continue;
-    }
-    final (a, b) = ((low - start) / step, (high - start) / step);
-    near = math.max(near, math.min(a, b));
-    far = math.min(far, math.max(a, b));
-  }
-  return far >= near ? far : null;
-}
 
 /// The gap of the reaction each item belongs to in [document], by the
 /// item's [JoinedItem.ref]: everything joined by reaction pluses and
@@ -242,6 +239,75 @@ double Function(ItemRef) reactionGap(
   };
 }
 
+/// Everything in the reactions of [atomIds], [textIds] and [arrowIds] in
+/// [document]: the structures, texts, reaction pluses and arrows joined to
+/// them by pluses and arrows, as [reactionGap] reads a reaction, with
+/// whole structures for their atoms. A plus or an arrow given joins in what
+/// it joins.
+({Set<int> atoms, Set<int> texts, Set<int> arrows}) reactionParts(
+  Document document, {
+  Set<int> atomIds = const {},
+  Set<int> textIds = const {},
+  Set<int> arrowIds = const {},
+}) {
+  final molecule = document.molecule;
+  final atoms = <int>{};
+  final texts = <int>{};
+  final arrows = <int>{};
+  bool has(ItemRef? ref) => switch (ref) {
+    ItemRef(:final atomId?) => atoms.contains(atomId),
+    ItemRef(:final textId?) => texts.contains(textId),
+    _ => false,
+  };
+  /// Whether it added anything.
+  bool add(ItemRef? ref) {
+    final atomId = ref?.atomId;
+    final textId = ref?.textId;
+    if (atomId != null && molecule.atoms.containsKey(atomId)) {
+      final before = atoms.length;
+      atoms.addAll(structureOf(molecule, atomId));
+      return atoms.length > before;
+    }
+    return textId != null &&
+        document.texts.containsKey(textId) &&
+        texts.add(textId);
+  }
+
+  for (final atomId in atomIds) {
+    add(ItemRef.atom(atomId));
+  }
+  for (final textId in textIds) {
+    add(ItemRef.text(textId));
+  }
+  arrows.addAll(arrowIds.where(document.arrows.containsKey));
+  var grew = true;
+  while (grew) {
+    grew = false;
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+      if (!arrows.contains(id) && !has(arrow.from) && !has(arrow.to)) {
+        continue;
+      }
+      if (arrows.add(id)) grew = true;
+      for (final end in [arrow.from, arrow.to]) {
+        if (add(end)) grew = true;
+      }
+    }
+    for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      if (!isReactionPlus(text)) continue;
+      if (!texts.contains(id) &&
+          !has(text.plusAfter) &&
+          !has(text.plusBefore)) {
+        continue;
+      }
+      if (texts.add(id)) grew = true;
+      for (final side in [text.plusAfter, text.plusBefore]) {
+        if (add(side)) grew = true;
+      }
+    }
+  }
+  return (atoms: atoms, texts: texts, arrows: arrows);
+}
+
 /// [document] with every arrow that joins structures or texts between
 /// them: on the line through their middles ([JoinedItem]), a structure's
 /// by its box with labels but without captions or charges, so it sits at
@@ -250,9 +316,10 @@ double Function(ItemRef) reactionGap(
 /// what they join as the reaction's pluses. An arrow joining an item at
 /// one end only keeps its direction and length, its line through the atom
 /// it stands by, or a text's middle ([anchorOf]), so it stays where it was
-/// put beside a large structure. Ends clear the captions their line
-/// crosses. The document
-/// itself when everything is in place already.
+/// put beside a large structure, or through the item's middle while it
+/// runs in the level band through it ([besideLine]), where the line
+/// between two items would run. Ends clear the captions their line
+/// crosses. The document itself when everything is in place already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
   final gapOf = reactionGap(document, metrics);
@@ -274,14 +341,14 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
       final between = to.item.middle - from.item.middle;
       if (between.length > 1e-9) d = between * (1 / between.length);
       final (fromMiddle, fromEnd) = _middleAndEnd(
-        molecule,
+        document,
         from,
         d,
         metrics,
         gap,
       );
       final (toMiddle, toEnd) = _middleAndEnd(
-        molecule,
+        document,
         to,
         d * -1,
         metrics,
@@ -301,23 +368,25 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
       }
     } else if (from != null) {
       final (middle, end) = _middleAndEnd(
-        molecule,
+        document,
         from,
         d,
         metrics,
         gap,
         alone: true,
+        at: _middleBandAnchor(document, arrow.from, tail, d, metrics),
       );
       placedTail = middle + d * end;
       placedHead = placedTail + d * length;
     } else {
       final (middle, end) = _middleAndEnd(
-        molecule,
+        document,
         to!,
         d * -1,
         metrics,
         gap,
         alone: true,
+        at: _middleBandAnchor(document, arrow.to, head, d, metrics),
       );
       placedHead = middle - d * end;
       placedTail = placedHead - d * length;
@@ -335,6 +404,22 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     );
   }
   return result;
+}
+
+/// Where an arrow joining [ref] alone stands by instead of its atom: the
+/// item's middle, for an arrow along the level band through it
+/// ([besideLine]), so a horizontal arrow at mid-height beside a tall ring
+/// runs level with its middle, or null for the atom as usual.
+Point2? _middleBandAnchor(
+  Document document,
+  ItemRef? ref,
+  Point2 end,
+  Point2 d,
+  LabelMetrics metrics,
+) {
+  final line = besideLine(document, ref, end, metrics);
+  if (line == null) return null;
+  return line.direction.dot(d).abs() >= 1 - 1e-9 ? line.anchor : null;
 }
 
 /// [document] with arrows [arrowIds] that join two items but were turned

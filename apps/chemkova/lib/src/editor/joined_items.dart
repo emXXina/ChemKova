@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'attached_texts.dart';
+import 'brackets.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'label_metrics.dart';
@@ -59,39 +60,56 @@ bool canJoin(int id, TextItem text) =>
     text.numberOf == null;
 
 /// An item a plus may stand beside or an arrow join, with its box on the
-/// page, with charges, and its middle: a structure's box's with labels but
-/// without charges, or a text's first line's, as an atom label's, so Na,
-/// Na⁺ and e⁻ with solv. below it stand level.
+/// page and its middle. The box is everything drawn: labels, charges,
+/// stacked hydrogens, and the brackets around a structure with their
+/// corner texts ([structureBounds]). The middle is the letters alone,
+/// without charges or subscripts' drop, and a text's first line's, as an
+/// atom label's, so Na, Na⁺, CH₄ and e⁻ with solv. below it stand level.
 typedef JoinedItem = ({ItemRef ref, Box box, Point2 middle});
 
 JoinedItem structureItem(
-  Molecule molecule,
+  Document document,
   int atomId,
   LabelMetrics metrics,
 ) {
+  final molecule = document.molecule;
   final atoms = structureOf(molecule, atomId);
   final (:topLeft, :bottomRight) = structureBox(
     molecule,
     atoms,
     metrics,
     withCharges: false,
+    withSubscripts: false,
   );
   return (
     ref: ItemRef.atom(atoms.reduce(math.min)),
-    box: structureBox(molecule, atoms, metrics),
+    box: structureBounds(document, atoms, metrics),
     middle: (topLeft + bottomRight) * 0.5,
+  );
+}
+
+/// The box of [text]'s first line of letters on the page: as wide as the
+/// text, one font size high and centred on its anchor, without
+/// subscripts' drop or the room above for a charge, so its middle is the
+/// line rows and Align's Middle run through, and lower lines hang below
+/// it.
+(Point2, Point2) textRowBox(int id, TextItem text, LabelMetrics metrics) {
+  final (topLeft, bottomRight) = metrics.textBox(id, text);
+  final anchor = modelToPage(text.position);
+  const half = AcsStyle.fontSize / 2;
+  return (
+    Point2(topLeft.x, anchor.y - half),
+    Point2(bottomRight.x, anchor.y + half),
   );
 }
 
 JoinedItem textItem(int id, TextItem text, LabelMetrics metrics) {
   final (topLeft, bottomRight) = metrics.textBox(id, text);
+  final (rowTopLeft, rowBottomRight) = textRowBox(id, text, metrics);
   return (
     ref: ItemRef.text(id),
     box: (topLeft: topLeft, bottomRight: bottomRight),
-    middle: Point2(
-      (topLeft.x + bottomRight.x) / 2,
-      modelToPage(text.position).y,
-    ),
+    middle: (rowTopLeft + rowBottomRight) * 0.5,
   );
 }
 
@@ -101,7 +119,7 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
     return document.molecule.atoms.containsKey(atomId)
-        ? structureItem(document.molecule, atomId, metrics)
+        ? structureItem(document, atomId, metrics)
         : null;
   }
   final id = ref.textId!;
@@ -125,7 +143,7 @@ List<JoinedItem> joinableItems(
   for (final atomId in molecule.atoms.keys) {
     if (seen.contains(atomId)) continue;
     seen.addAll(structureOf(molecule, atomId));
-    items.add(structureItem(molecule, atomId, metrics));
+    items.add(structureItem(document, atomId, metrics));
   }
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!skippedTexts.contains(id) && canJoin(id, text)) {
@@ -153,7 +171,7 @@ List<JoinedItem> movingItems(
     final atoms = structureOf(molecule, atomId);
     seen.addAll(atoms);
     if (atoms.every(movingAtoms.contains)) {
-      items.add(structureItem(molecule, atomId, metrics));
+      items.add(structureItem(document, atomId, metrics));
     }
   }
   for (final id in movingTexts) {
@@ -276,7 +294,8 @@ Nearby nearbyPart(
     }
   }
 
-  for (final id in structureOf(molecule, item.ref.atomId!)) {
+  final atoms = structureOf(molecule, item.ref.atomId!);
+  for (final id in atoms) {
     final atom = molecule.atoms[id]!;
     final position = modelToPage(atom.position);
     take(
@@ -295,6 +314,10 @@ Nearby nearbyPart(
         point.distanceTo(position) <= point.distanceTo(end) ? id : bond.end,
       );
     }
+  }
+  for (final box in bracketBoxesAround(document, atoms, metrics)) {
+    final point = _nearestInBox(at, box);
+    take(point, _nearestAtom(molecule, atoms, point));
   }
   return (
     item: item,
@@ -363,7 +386,8 @@ Iterable<(Point2, Point2, ItemRef, ItemRef)> _partsOf(
     return;
   }
   final molecule = document.molecule;
-  for (final id in structureOf(molecule, item.ref.atomId!)) {
+  final atoms = structureOf(molecule, item.ref.atomId!);
+  for (final id in atoms) {
     final atom = molecule.atoms[id]!;
     final position = modelToPage(atom.position);
     final ref = ItemRef.atom(id);
@@ -383,6 +407,32 @@ Iterable<(Point2, Point2, ItemRef, ItemRef)> _partsOf(
       );
     }
   }
+  for (final box in bracketBoxesAround(document, atoms, metrics)) {
+    final (a, c) = (box.topLeft, box.bottomRight);
+    final (b, d) = (Point2(c.x, a.y), Point2(a.x, c.y));
+    for (final (p, q) in [(a, b), (b, c), (c, d), (d, a)]) {
+      yield (
+        p,
+        q,
+        ItemRef.atom(_nearestAtom(molecule, atoms, p)),
+        ItemRef.atom(_nearestAtom(molecule, atoms, q)),
+      );
+    }
+  }
+}
+
+/// The atom of [atoms] whose spot is nearest [point].
+int _nearestAtom(Molecule molecule, Set<int> atoms, Point2 point) {
+  late int nearest;
+  var distance = double.infinity;
+  for (final id in atoms) {
+    final apart = modelToPage(molecule.atoms[id]!.position).distanceTo(point);
+    if (apart < distance) {
+      distance = apart;
+      nearest = id;
+    }
+  }
+  return nearest;
 }
 
 /// The point of the segment from [a] to [b] nearest [at] within
@@ -553,4 +603,59 @@ Point2? anchorOf(Document document, ItemRef? ref, LabelMetrics metrics) {
     return Point2((topLeft.x + bottomRight.x) / 2, position.y);
   }
   return joinedItem(document, ref, metrics)?.middle;
+}
+
+/// How far a line from [from] in direction [d], a unit vector, runs until
+/// it leaves [box], or null when it misses it.
+double? boxExit(Box box, Point2 from, Point2 d) {
+  var near = 0.0;
+  var far = double.infinity;
+  for (final (start, low, high, step) in [
+    (from.x, box.topLeft.x, box.bottomRight.x, d.x),
+    (from.y, box.topLeft.y, box.bottomRight.y, d.y),
+  ]) {
+    if (step.abs() < 1e-9) {
+      if (start < low || start > high) return null;
+      continue;
+    }
+    final (a, b) = ((low - start) / step, (high - start) / step);
+    near = math.max(near, math.min(a, b));
+    far = math.min(far, math.max(a, b));
+  }
+  return far >= near ? far : null;
+}
+
+/// The line a plus or an arrow beside [ref] alone stands on, from where
+/// towards where: level with the item's middle while [at] is in the level
+/// band through it, within [sideSnapOffset] up or down and more across
+/// than away, as a row reads, so it sits at mid-height beside a tall ring
+/// though no atom is there, where the line between two items would run.
+/// Else from the atom it stands by, or a text's middle ([anchorOf]),
+/// across, down or at 45° near one ([sideDirection], with [placed] for
+/// where one is put rather than laid out). Null when [ref] is gone or
+/// [at] is right on the anchor.
+({Point2 anchor, Point2 direction})? besideLine(
+  Document document,
+  ItemRef? ref,
+  Point2 at,
+  LabelMetrics metrics, {
+  bool placed = false,
+}) {
+  final item = joinedItem(document, ref, metrics);
+  if (item == null) return null;
+  if (item.ref.atomId != null) {
+    final away = at - item.middle;
+    if (away.length > 1e-9 &&
+        away.x.abs() >= away.y.abs() &&
+        away.y.abs() <= sideSnapOffset) {
+      return (
+        anchor: item.middle,
+        direction: Point2(away.x >= 0 ? 1 : -1, 0),
+      );
+    }
+  }
+  final anchor = anchorOf(document, ref, metrics)!;
+  final away = at - anchor;
+  if (away.length < 1e-9) return null;
+  return (anchor: anchor, direction: sideDirection(away, placed: placed));
 }

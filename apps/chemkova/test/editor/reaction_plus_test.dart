@@ -4,6 +4,7 @@
 import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/attached_texts.dart';
+import 'package:chemkova/src/editor/brackets.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -30,14 +31,14 @@ Molecule chain(List<Point2> points, {Molecule? onto}) {
   return molecule;
 }
 
-/// Ethane at the top left, its box from (-5, -5) to (19.4, 5), and another
-/// from (75, -5) to (99.4, 5).
+/// Ethane at the top left and another from (80, 0), their boxes
+/// [bareAtomHalfSize] around their atoms.
 final twoEthanes = chain(
   const [Point2(80, 0), Point2(94.4, 0)],
   onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
 );
 
-/// Ethanes from (0, 0) and (60, 0), their boxes 35.6 apart.
+/// Ethanes from (0, 0) and (60, 0).
 final twoEthanesCloser = chain(
   const [Point2(60, 0), Point2(74.4, 0)],
   onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
@@ -59,7 +60,7 @@ void main() {
     expect(editor.isPlus(id), isTrue);
     expect(plus.plusAfter, const ItemRef.atom(0));
     expect(plus.plusBefore, const ItemRef.atom(2));
-    expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 75) / 2, 0));
+    expectPage(editor.pageAnchorOf(id), const Point2((14.4 + 80) / 2, 0));
     editor.undo();
     expect(editor.document.texts, isEmpty);
   });
@@ -78,7 +79,7 @@ void main() {
         .where((x) => x > 50)
         .reduce((a, b) => a < b ? a : b);
     expect(left, greaterThan(80));
-    expectPage(editor.pageAnchorOf(id), Point2((19.4 + left - 5) / 2, 0));
+    expectPage(editor.pageAnchorOf(id), Point2((14.4 + left) / 2, 0));
   });
 
   test('a structure moved snaps level with what a plus joins it to', () {
@@ -123,6 +124,121 @@ void main() {
     expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(5, 1e-9));
   });
 
+  test('dragging a plus moves its whole reaction; held first, the plus '
+      'alone', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    final id = plusIn(editor);
+    final plus = editor.pageAnchorOf(id);
+    final before = editor.molecule;
+
+    editor
+      ..clearSelection()
+      ..press(plus)
+      ..move(plus + const Point2(0, 60))
+      ..release(plus + const Point2(0, 60));
+    for (final atomId in before.atoms.keys) {
+      expectPage(
+        modelToPage(editor.molecule.atoms[atomId]!.position),
+        modelToPage(before.atoms[atomId]!.position) + const Point2(0, 60),
+      );
+    }
+    expect(editor.document.texts[id]!.plusAfter, isNotNull);
+    expect(editor.document.texts[id]!.plusBefore, isNotNull);
+
+    final moved = editor.molecule;
+    final at = editor.pageAnchorOf(id);
+    editor
+      ..press(at)
+      ..liftPress()
+      ..move(at + const Point2(0, 80))
+      ..release(at + const Point2(0, 80));
+    expect(editor.molecule, same(moved));
+    expect(editor.document.texts[id]!.plusAfter, isNull);
+  });
+
+  test('a plus beside CH₄ stands level with its letters, not its 4', () {
+    final (methane, _) = chain(const [
+      Point2(0, 0),
+      Point2(14.4, 0),
+    ]).addAtom(Atom(carbon, position: pageToModel(const Point2(60, 0))));
+    final editor = editorWith(methane)..placePlus(const Point2(37, 3));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusBefore, isNotNull);
+
+    expect(editor.pageAnchorOf(id).y, closeTo(0, 1e-9));
+  });
+
+  test('a plus at mid-height beside a tall ring stands level with its '
+      'middle, and by a corner further up', () {
+    var molecule = Molecule();
+    final corners = <int>[];
+    const points = [
+      Point2(62.5, 57.2),
+      Point2(50, 64.4),
+      Point2(37.5, 57.2),
+      Point2(37.5, 42.8),
+      Point2(50, 35.6),
+      Point2(62.5, 42.8),
+    ];
+    for (final point in points) {
+      final int id;
+      (molecule, id) = molecule.addAtom(
+        Atom(carbon, position: pageToModel(point)),
+      );
+      corners.add(id);
+    }
+    for (var i = 0; i < corners.length; i++) {
+      (molecule, _) = molecule.addBond(
+        Bond(corners[i], corners[(i + 1) % corners.length]),
+      );
+    }
+    final editor = editorWith(molecule)..placePlus(const Point2(90, 52));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusAfter, isNotNull);
+    // The ring's middle, though no atom is at its height.
+    expect(editor.pageAnchorOf(id).y, closeTo(50, 1e-6));
+
+    editor.undo();
+    editor.placePlus(const Point2(90, 41));
+    // Out of the level band through the middle: by the corner atom.
+    expect(editor.pageAnchorOf(plusIn(editor)).y, closeTo(42.8, 1e-6));
+  });
+
+  test('a plus beside a bracketed structure stands clear of its '
+      'bracket', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
+      ..selectAll()
+      ..addBrackets()
+      ..clearSelection();
+    final frame = bracketFrame(
+      editor.document,
+      editor.document.brackets.keys.single,
+      editor.metrics,
+    )!;
+    final textId = editor.setText(null, const Point2(80, 0), const [
+      TextRun('B'),
+    ])!;
+    editor.placePlus(Point2(frame.bottomRight.x + 20, 2));
+    final id = plusIn(editor);
+    expect(editor.document.texts[id]!.plusAfter, isNotNull);
+    expect(editor.document.texts[id]!.plusBefore, ItemRef.text(textId));
+
+    final (plusTopLeft, plusBottomRight) = editor.metrics.textBox(
+      id,
+      editor.document.texts[id]!,
+    );
+    final (bTopLeft, _) = editor.metrics.textBox(
+      textId,
+      editor.document.texts[textId]!,
+    );
+    expect(plusTopLeft.x, greaterThan(frame.bottomRight.x));
+    // Halfway between the bracket and the text.
+    expect(
+      plusTopLeft.x - frame.bottomRight.x,
+      closeTo(bTopLeft.x - plusBottomRight.x, 1e-6),
+    );
+  });
+
   test('a plus beside one structure keeps a gap after it', () {
     final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]))
       ..placePlus(const Point2(30, 3));
@@ -136,7 +252,10 @@ void main() {
     expectPage(
       editor.pageAnchorOf(id),
       Point2(
-        19.4 + ReactionPlusLayout.gap + (bottomRight.x - topLeft.x) / 2,
+        14.4 +
+            bareAtomHalfSize +
+            ReactionPlusLayout.gap +
+            (bottomRight.x - topLeft.x) / 2,
         0,
       ),
     );
@@ -151,7 +270,7 @@ void main() {
     final plus = editor.document.texts[id]!;
     expect(plus.plusAfter, const ItemRef.atom(0));
     expect(plus.plusBefore, isNull);
-    expect(editor.pageAnchorOf(id).x, lessThan((19.4 + 75) / 2));
+    expect(editor.pageAnchorOf(id).x, lessThan((14.4 + 80) / 2));
   });
 
   test('a plus copied with both structures joins the copies', () {
@@ -184,7 +303,7 @@ void main() {
     );
     expectPage(
       editor.pageAnchorOf(plusIn(editor)),
-      Point2((19.4 + textLeft.x) / 2, 0),
+      Point2((14.4 + bareAtomHalfSize + textLeft.x) / 2, 0),
     );
   });
 
@@ -206,8 +325,10 @@ void main() {
     // By the atom it was placed beside, which it stood by alone.
     expect(editor.document.texts[id]!.plusAfter, const ItemRef.atom(1));
     expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
-    expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(0, 1e-9));
-    expectPage(editor.pageAnchorOf(id), const Point2((19.4 + 55) / 2, 0));
+    final landed = modelToPage(editor.molecule.atoms[2]!.position);
+    expect(landed.y, closeTo(0, 1e-9));
+    // Halfway between the boxes; the bare sizes cancel.
+    expectPage(editor.pageAnchorOf(id), Point2((14.4 + landed.x) / 2, 0));
   });
 
   test('a text dragged up to a plus snaps level and joins it', () {
@@ -325,7 +446,10 @@ void main() {
     expect(editor.document.texts[id]!.plusBefore, isNull);
     expectPage(
       editor.pageAnchorOf(id),
-      const Point2(14.4, 5 + ReactionPlusLayout.gap + AcsStyle.fontSize / 2),
+      const Point2(
+        14.4,
+        bareAtomHalfSize + ReactionPlusLayout.gap + AcsStyle.fontSize / 2,
+      ),
     );
   });
 
@@ -416,7 +540,8 @@ void main() {
       )..placePlus(const Point2(37, 3));
       final between = plusIn(editor);
       final half = plusHalfWidth(editor, between);
-      final gap = (55 - 19.4) / 2 - half;
+      final gap =
+          (60 - bareAtomHalfSize - (14.4 + bareAtomHalfSize)) / 2 - half;
 
       editor.placePlus(const Point2(95, 3));
       final beside = editor.document.texts.keys.singleWhere(
@@ -429,7 +554,7 @@ void main() {
       );
       expectPage(
         editor.pageAnchorOf(beside),
-        Point2(79.4 + gap + half, 0),
+        Point2(74.4 + bareAtomHalfSize + gap + half, 0),
       );
     });
 
@@ -443,7 +568,8 @@ void main() {
       )..placePlus(const Point2(30, 3));
       final id = plusIn(editor);
       final half = plusHalfWidth(editor, id);
-      final atom = 19.4 + 2 * (ReactionPlusLayout.gap + half) + 5;
+      final atom =
+          14.4 + 2 * bareAtomHalfSize + 2 * (ReactionPlusLayout.gap + half);
 
       editor
         ..clearSelection()
@@ -501,7 +627,8 @@ void main() {
       final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
       final id = plusIn(editor);
       final half = plusHalfWidth(editor, id);
-      final atom = 19.4 + 2 * (ReactionPlusLayout.gap + half) + 5;
+      final atom =
+          14.4 + 2 * bareAtomHalfSize + 2 * (ReactionPlusLayout.gap + half);
 
       editor
         ..clearSelection()
@@ -515,7 +642,7 @@ void main() {
       );
       expectPage(
         editor.pageAnchorOf(id),
-        Point2(19.4 + ReactionPlusLayout.gap + half, 0),
+        Point2(14.4 + bareAtomHalfSize + ReactionPlusLayout.gap + half, 0),
       );
     });
   });

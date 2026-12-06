@@ -82,13 +82,16 @@ Set<int> structureOf(Molecule molecule, int atomId) {
 
 /// The box around [atoms] on the page, with their labels and, unless
 /// [withCharges] is false, their charges, as [metrics] measures them,
-/// without the highlight's padding. Without charges, its middle is where
-/// arrows and pluses line up, so Na and Na⁺ stand level.
+/// without the highlight's padding. Without charges, and with
+/// [withSubscripts] false, its middle is where arrows and pluses line up,
+/// so Na and Na⁺ stand level, and a row runs through the middle of CH₄'s
+/// letters rather than lower, towards its 4.
 Box structureBox(
   Molecule molecule,
   Iterable<int> atoms,
   LabelMetrics metrics, {
   bool withCharges = true,
+  bool withSubscripts = true,
 }) {
   var left = double.infinity;
   var top = double.infinity;
@@ -100,6 +103,7 @@ Box structureBox(
       id,
       metrics,
       withCharges: withCharges,
+      withSubscripts: withSubscripts,
     );
     left = math.min(left, topLeft.x);
     top = math.min(top, topLeft.y);
@@ -109,24 +113,42 @@ Box structureBox(
   return (topLeft: Point2(left, top), bottomRight: Point2(right, bottom));
 }
 
-/// The box of atom [id] on the page, its label's or, without one, as large
-/// as the highlight of an unlabelled atom, taking in its charge unless
-/// [withCharges] is false, as [metrics] measures and draws them.
+/// The box of atom [id] on the page: its label's with the hydrogens
+/// stacked above or below it, as the highlight frames them, or without
+/// one [bareAtomHalfSize] around its spot. It takes in its charge unless
+/// [withCharges] is false, and its subscripts' drop below the letters
+/// unless [withSubscripts] is false, as [metrics] measures and draws
+/// them.
 Box atomBox(
   Molecule molecule,
   int id,
   LabelMetrics metrics, {
   bool withCharges = true,
+  bool withSubscripts = true,
 }) {
-  const half = Point2(
-    HighlightLayout.unlabelledHalfSize,
-    HighlightLayout.unlabelledHalfSize,
-  );
+  const half = Point2(bareAtomHalfSize, bareAtomHalfSize);
   final position = modelToPage(molecule.atoms[id]!.position);
   final label = atomLabel(molecule, id);
   var (topLeft, bottomRight) = label == null
       ? (position - half, position + half)
-      : labelBounds(label, metrics.widthOf);
+      : _lineBounds(label, metrics, withSubscripts: withSubscripts);
+  if (label != null) {
+    if (stackedHydrogens(molecule, id) case final hydrogens?) {
+      final (top, bottom) = _lineBounds(
+        hydrogens,
+        metrics,
+        withSubscripts: withSubscripts,
+      );
+      topLeft = Point2(
+        math.min(topLeft.x, top.x),
+        math.min(topLeft.y, top.y),
+      );
+      bottomRight = Point2(
+        math.max(bottomRight.x, bottom.x),
+        math.max(bottomRight.y, bottom.y),
+      );
+    }
+  }
   final charge = withCharges
       ? chargeOf(molecule, id, label, circled: metrics.circledCharges)
       : null;
@@ -144,9 +166,24 @@ Box atomBox(
   return (topLeft: topLeft, bottomRight: bottomRight);
 }
 
-/// The structures with captions, each with its atoms, its box, the middle
-/// of its box without charges, which captions are centred on, and its
-/// captions' ids.
+/// One line's box ([labelBounds]), its subscripts' drop below the letters
+/// cut off with [withSubscripts] false, so middles run through the
+/// letters.
+(Point2, Point2) _lineBounds(
+  LabelOp label,
+  LabelMetrics metrics, {
+  required bool withSubscripts,
+}) {
+  final (topLeft, bottomRight) = labelBounds(label, metrics.widthOf);
+  if (withSubscripts) return (topLeft, bottomRight);
+  const half = LabelLayout.capHeight * AcsStyle.fontSize / 2;
+  return (topLeft, Point2(bottomRight.x, label.anchor.y + half));
+}
+
+/// The structures with captions, each with its atoms, its box with the
+/// brackets around it ([structureBounds]), so captions stand below
+/// brackets, the middle of its box without charges, which captions are
+/// centred on, and its captions' ids.
 List<({Set<int> atoms, Box box, double middle, List<int> captions})>
 _captioned(
   Document document,
@@ -171,7 +208,7 @@ _captioned(
       );
       found.add((
         atoms: atoms,
-        box: structureBox(molecule, atoms, metrics),
+        box: structureBounds(document, atoms, metrics),
         middle: (topLeft.x + bottomRight.x) / 2,
         captions: [],
       ));

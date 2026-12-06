@@ -716,7 +716,7 @@ void main() {
         ),
       );
       drag(editor, modelToPage(const Point2(7.25, -3.4)), const Point2(0, -4));
-      const half = HighlightLayout.unlabelledHalfSize;
+      const half = bareAtomHalfSize;
       final previousRight = modelToPage(const Point2(4.3, -3.75)).x + half;
       expectOnPage(
         editor,

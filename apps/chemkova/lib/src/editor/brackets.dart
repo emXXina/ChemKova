@@ -80,18 +80,60 @@ Box? bracketedBox(Document document, int bracketId, LabelMetrics metrics) {
     for (final id in items.arrows) _boxOf(arrowBounds(document.arrows[id]!)),
   ];
   if (boxes.isEmpty) return null;
-  return boxes.reduce(
-    (a, b) => (
-      topLeft: Point2(
-        math.min(a.topLeft.x, b.topLeft.x),
-        math.min(a.topLeft.y, b.topLeft.y),
-      ),
-      bottomRight: Point2(
-        math.max(a.bottomRight.x, b.bottomRight.x),
-        math.max(a.bottomRight.y, b.bottomRight.y),
-      ),
-    ),
-  );
+  return boxes.reduce(_boxUnion);
+}
+
+Box _boxUnion(Box a, Box b) => (
+  topLeft: Point2(
+    math.min(a.topLeft.x, b.topLeft.x),
+    math.min(a.topLeft.y, b.topLeft.y),
+  ),
+  bottomRight: Point2(
+    math.max(a.bottomRight.x, b.bottomRight.x),
+    math.max(a.bottomRight.y, b.bottomRight.y),
+  ),
+);
+
+/// The frames of the brackets around [atoms], with the boxes of the texts
+/// at their corners, such as a complex ion's charge or a repeating unit's
+/// n. Only brackets whose atoms all lie in [atoms] count, so the brackets
+/// around several structures, as around resonance forms, follow none of
+/// them alone.
+List<Box> bracketBoxesAround(
+  Document document,
+  Set<int> atoms,
+  LabelMetrics metrics,
+) {
+  final boxes = <Box>[];
+  for (final id in document.brackets.keys) {
+    final enclosed = bracketItems(document, id).atoms;
+    if (enclosed.isEmpty || !atoms.containsAll(enclosed)) continue;
+    final frame = bracketFrame(document, id, metrics);
+    if (frame == null) continue;
+    boxes.add(frame);
+    for (final MapEntry(key: textId, value: text) in document.texts.entries) {
+      if (text.onBracket == id) {
+        boxes.add(_boxOf(metrics.textBox(textId, text)));
+      }
+    }
+  }
+  return boxes;
+}
+
+/// The box around [atoms] with their labels and charges
+/// ([structureBox]) and the brackets around them with the texts at their
+/// corners ([bracketBoxesAround]), so gaps and captions measure from the
+/// brackets rather than reaching into them.
+Box structureBounds(
+  Document document,
+  Set<int> atoms,
+  LabelMetrics metrics,
+) {
+  var box = structureBox(document.molecule, atoms, metrics);
+  for (final frame in bracketBoxesAround(document, atoms, metrics)) {
+    box = _boxUnion(box, frame);
+  }
+  return box;
 }
 
 Box _boxOf((Point2, Point2) bounds) =>

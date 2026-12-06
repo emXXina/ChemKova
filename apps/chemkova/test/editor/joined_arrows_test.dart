@@ -32,8 +32,8 @@ Molecule chain(List<Point2> points, {Molecule? onto}) {
   return molecule;
 }
 
-/// Ethane from (0, 0) to (14.4, 0), its box from (-5, -5) to (19.4, 5),
-/// and a second one from (100, 0), with its box from 95 to 119.4.
+/// Ethane from (0, 0) to (14.4, 0) and a second one from (100, 0), their
+/// boxes [bareAtomHalfSize] around their atoms.
 final twoEthanes = chain(
   const [Point2(100, 0), Point2(114.4, 0)],
   onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
@@ -41,8 +41,14 @@ final twoEthanes = chain(
 
 /// Where an arrow joining both of [twoEthanes] has its tail and head: a
 /// gap from each box.
-const joinedTail = Point2(19.4 + JoinedArrowLayout.gap, 0);
-const joinedHead = Point2(95 - JoinedArrowLayout.gap, 0);
+const joinedTail = Point2(
+  14.4 + bareAtomHalfSize + JoinedArrowLayout.gap,
+  0,
+);
+const joinedHead = Point2(
+  100 - bareAtomHalfSize - JoinedArrowLayout.gap,
+  0,
+);
 
 Editor editorWith(Molecule molecule) =>
     Editor()..load(Document(molecule: molecule));
@@ -102,7 +108,7 @@ void main() {
     );
     expectPage(
       headOf(editor, id),
-      const Point2(195 - JoinedArrowLayout.gap, -50),
+      const Point2(200 - bareAtomHalfSize - JoinedArrowLayout.gap, -50),
     );
   });
 
@@ -117,7 +123,7 @@ void main() {
     expectPage(tailOf(editor, id), joinedTail);
     expectPage(
       headOf(editor, id),
-      const Point2(145 - JoinedArrowLayout.gap, 0),
+      const Point2(150 - bareAtomHalfSize - JoinedArrowLayout.gap, 0),
     );
   });
 
@@ -247,19 +253,76 @@ void main() {
     expect(headOf(editor, down).x, closeTo(107.2, 1e-9));
   });
 
-  test('an arrow dragged away is free, and with Shift joins nothing', () {
+  test('an arrow held and dragged away is free, and with Shift joins '
+      'nothing', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     editor.clearSelection();
 
     // Beside the middle, whose handle would bend it.
-    drag(editor, const Point2(47.2, 0), const Point2(47.2, 80));
+    editor
+      ..press(const Point2(47.2, 0))
+      ..liftPress()
+      ..move(const Point2(47.2, 80))
+      ..release(const Point2(47.2, 80));
     expect(editor.document.arrows[id]!.fromAtom, isNull);
     expect(editor.document.arrows[id]!.toAtom, isNull);
 
     editor.snaps = false;
     final free = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     expect(editor.document.arrows[free]!.fromAtom, isNull);
+  });
+
+  test('dragging a joined arrow moves its whole reaction, still joined', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor.clearSelection();
+    final before = editor.molecule;
+
+    drag(editor, const Point2(47.2, 0), const Point2(47.2, 80));
+
+    for (final atomId in before.atoms.keys) {
+      expectPage(
+        modelToPage(editor.molecule.atoms[atomId]!.position),
+        modelToPage(before.atoms[atomId]!.position) + const Point2(0, 80),
+      );
+    }
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(editor.document.arrows[id]!.toAtom, isNotNull);
+    expect(editor.selectedAtomIds, isEmpty);
+  });
+
+  test('a horizontal arrow at mid-height beside a tall ring runs level '
+      'with its middle', () {
+    var molecule = Molecule();
+    final corners = <int>[];
+    const points = [
+      Point2(62.5, 57.2),
+      Point2(50, 64.4),
+      Point2(37.5, 57.2),
+      Point2(37.5, 42.8),
+      Point2(50, 35.6),
+      Point2(62.5, 42.8),
+    ];
+    for (final point in points) {
+      final int id;
+      (molecule, id) = molecule.addAtom(
+        Atom(carbon, position: pageToModel(point)),
+      );
+      corners.add(id);
+    }
+    for (var i = 0; i < corners.length; i++) {
+      (molecule, _) = molecule.addBond(
+        Bond(corners[i], corners[(i + 1) % corners.length]),
+      );
+    }
+    final editor = editorWith(molecule);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(95, 50));
+    editor.clearSelection();
+
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(tailOf(editor, id).y, closeTo(50, 1e-6));
+    expect(headOf(editor, id).y, closeTo(50, 1e-6));
   });
 
   test('bending an arrow frees it', () {
@@ -303,8 +366,8 @@ void main() {
       final arrow = editor.document.arrows[id]!;
       expect(arrow.fromAtom, 2);
       expect(arrow.toAtom, 0);
-      expectPage(tailOf(editor, id), Point2(95 - JoinedArrowLayout.gap, 0));
-      expectPage(headOf(editor, id), Point2(19.4 + JoinedArrowLayout.gap, 0));
+      expectPage(tailOf(editor, id), joinedHead);
+      expectPage(headOf(editor, id), joinedTail);
     });
 
     test('less than a quarter turn keeps it', () {
@@ -325,7 +388,7 @@ void main() {
       expect(editor.reflectSelection(), isTrue);
 
       expect(editor.document.arrows[id]!.fromAtom, 2);
-      expectPage(tailOf(editor, id), Point2(95 - JoinedArrowLayout.gap, 0));
+      expectPage(tailOf(editor, id), joinedHead);
     });
   });
 
@@ -353,11 +416,11 @@ void main() {
     expect(editor.document.arrows[id]!.toAtom, 2);
     expectPage(
       tailOf(editor, id),
-      const Point2(7.2, 5 + JoinedArrowLayout.gap),
+      const Point2(7.2, bareAtomHalfSize + JoinedArrowLayout.gap),
     );
     expectPage(
       headOf(editor, id),
-      const Point2(7.2, 75 - JoinedArrowLayout.gap),
+      const Point2(7.2, 80 - bareAtomHalfSize - JoinedArrowLayout.gap),
     );
   });
 
@@ -703,7 +766,7 @@ void main() {
     );
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
     final head = headOf(editor, id);
-    final atom = head.x + JoinedArrowLayout.gap + 5;
+    final atom = head.x + JoinedArrowLayout.gap + bareAtomHalfSize;
 
     editor
       ..clearSelection()
@@ -800,10 +863,16 @@ void main() {
         renderText(plus, editor.document.texts[plus]!),
         editor.spanWidth,
       );
-      final gap = plusLeft.x - 119.4;
+      final gap = plusLeft.x - 114.4 - bareAtomHalfSize;
       expect(gap, lessThan(ReactionPlusLayout.reach));
-      expectPage(tailOf(editor, id), Point2(19.4 + gap, 0));
-      expectPage(headOf(editor, id), Point2(95 - gap, 0));
+      expectPage(
+        tailOf(editor, id),
+        Point2(14.4 + bareAtomHalfSize + gap, 0),
+      );
+      expectPage(
+        headOf(editor, id),
+        Point2(100 - bareAtomHalfSize - gap, 0),
+      );
     });
 
     test('the tightest plus sets the gap, kept above a quarter of a bond '
@@ -819,7 +888,10 @@ void main() {
 
       expectPage(
         tailOf(editor, id),
-        const Point2(19.4 + ReactionPlusLayout.minGap, 0),
+        const Point2(
+          14.4 + bareAtomHalfSize + ReactionPlusLayout.minGap,
+          0,
+        ),
       );
     });
   });

@@ -2582,6 +2582,45 @@ void main() {
       expectPoint(positionOf(editor, 2), const Point2(1.5, -1.5));
     });
 
+    test('Middle lines up the letters of CH₄, as label and as text, not '
+        'their 4', () {
+      final editor = ethanes([origin]);
+      final (molecule, methane) = editor.molecule.addAtom(
+        Atom(carbon, position: const Point2(5, -2)),
+      );
+      editor.load(Document(molecule: molecule));
+      final text = editor.setText(
+        null,
+        modelToPage(const Point2(10, 3)),
+        const [
+          TextRun('CH'),
+          TextRun('4', script: TextScript.subscript),
+        ],
+      )!;
+      editor
+        ..selectAll()
+        ..alignSelection(ItemAlignment.middle);
+
+      final row = modelToPage(positionOf(editor, 0)).y;
+      expect(modelToPage(positionOf(editor, methane)).y, closeTo(row, 1e-9));
+      expect(editor.pageAnchorOf(text).y, closeTo(row, 1e-9));
+    });
+
+    test('Middle lines a text up by its first line, as rows do', () {
+      final editor = ethanes([origin]);
+      final id = editor.setText(null, modelToPage(const Point2(-6, 2)), const [
+        TextRun('A\nB'),
+      ])!;
+      editor
+        ..selectAll()
+        ..alignSelection(ItemAlignment.middle);
+
+      expect(
+        editor.pageAnchorOf(id).y,
+        closeTo(modelToPage(positionOf(editor, 0)).y, 1e-9),
+      );
+    });
+
     test('Distribute spaces items evenly in their order, keeping the ends', () {
       final editor = ethanes([
         origin,

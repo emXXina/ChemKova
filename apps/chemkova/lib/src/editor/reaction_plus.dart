@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'attached_texts.dart';
+import 'brackets.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
@@ -104,10 +105,11 @@ double? plusGap(
 /// [document] with every reaction plus that stands between two items put
 /// on the line between their middles, halfway between where it leaves
 /// their boxes, and one beside a single item by the atom it stands by, or
-/// a text's middle ([anchorOf]), on the side the plus is on, at its angle
-/// snapped near steps of 45° ([sideDirection]), its reaction's gap
-/// ([reactionGap]) clear of what's drawn that way, so it can be taken
-/// round an atom. Pluses beside nothing stay where they are.
+/// a text's middle, on the side the plus is on, at its angle snapped near
+/// steps of 45°, or level with the item's middle in the level band
+/// through it ([besideLine]), its reaction's gap ([reactionGap]) clear of
+/// what's drawn that way, brackets included, so it can be taken round an
+/// atom. Pluses beside nothing stay where they are.
 Document laidOutPluses(Document document, LabelMetrics metrics) {
   var result = document;
   double Function(ItemRef)? gapOf;
@@ -125,28 +127,35 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
       at = (start + end) * 0.5;
     } else if (after ?? before case final beside?) {
       final ref = (text.plusAfter ?? text.plusBefore)!;
-      final anchor = anchorOf(document, ref, metrics)!;
       final (topLeft, bottomRight) = metrics.textBox(id, text);
       final half = (bottomRight - topLeft) * 0.5;
-      final away = modelToPage(text.position) - anchor;
-      final d = away.length < 1e-9
-          ? Point2(after != null ? 1 : -1, 0)
-          : sideDirection(away);
+      final line = besideLine(
+        document,
+        ref,
+        modelToPage(text.position),
+        metrics,
+      );
+      final anchor = line?.anchor ?? anchorOf(document, ref, metrics)!;
+      final d = line?.direction ?? Point2(after != null ? 1 : -1, 0);
       gapOf ??= reactionGap(document, metrics);
       final gap = gapOf(ref);
-      final clear = switch (ref.atomId) {
-        final atomId? =>
-          clearDistance(
-            document.molecule,
-            structureOf(document.molecule, atomId),
-            anchor,
-            d,
-            metrics,
-            gap,
-          ) ??
-          gap,
-        null => exitDistance(beside.box, anchor, d) + gap,
-      };
+      final double clear;
+      if (ref.atomId case final atomId?) {
+        final atoms = structureOf(document.molecule, atomId);
+        clear =
+            clearDistance(
+              document.molecule,
+              atoms,
+              anchor,
+              d,
+              metrics,
+              gap,
+              around: bracketBoxesAround(document, atoms, metrics),
+            ) ??
+            gap;
+      } else {
+        clear = exitDistance(beside.box, anchor, d) + gap;
+      }
       at = anchor + d * (clear + d.x.abs() * half.x + d.y.abs() * half.y);
     } else {
       continue;
@@ -326,7 +335,7 @@ Document withPlusesJoiningMoved(
 /// free text among [movingTexts] that comes up to a plus on a side where it
 /// stands beside nothing, no further than [ReactionPlusLayout.reach] from
 /// it, lies on the plus's line, as it then joins it: on from the item it
-/// stands by on its other side ([anchorOf]), or, for a plus beside
+/// stands by on its other side ([besideLine]), or, for a plus beside
 /// nothing, across, down or at 45° from it ([sideDirection]). Every such
 /// shift within [distance]. Fragments of the legend [skippedAtoms] don't
 /// snap, as they join none.
@@ -347,9 +356,10 @@ List<LineSnap> freePlusSideShift(
         (
           at: modelToPage(text.position),
           other: text.plusAfter ?? text.plusBefore,
-          joined: anchorOf(
+          line: besideLine(
             document,
             text.plusAfter ?? text.plusBefore,
+            modelToPage(text.position),
             metrics,
           ),
           plusHalf: switch (metrics.textBox(id, text)) {
@@ -373,11 +383,11 @@ List<LineSnap> freePlusSideShift(
   )) {
     final middle = modelToPage(placed(pageToModel(item.middle)));
     final half = (item.box.bottomRight - item.box.topLeft) * 0.5;
-    for (final (:at, :other, :joined, :plusHalf) in pluses) {
+    for (final (:at, :other, :line, :plusHalf) in pluses) {
       if (sameItem(molecule, item.ref, other)) continue;
-      final away = joined == null ? middle - at : at - joined;
+      final away = line == null ? middle - at : at - line.anchor;
       if (away.length < 1e-9) continue;
-      final u = joined != null ? away.unit : sideDirection(away);
+      final u = line != null ? line.direction : sideDirection(away);
       final along = (middle - at).dot(u);
       final beyond = along - (u.x.abs() * half.x + u.y.abs() * half.y);
       if (along <= 0 || beyond < 0 || beyond > ReactionPlusLayout.reach) {

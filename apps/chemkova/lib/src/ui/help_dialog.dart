@@ -318,7 +318,11 @@ const List<HelpSection> helpSections = [
   (
     title: 'Empty canvas',
     entries: [
-      ('Hold, or right-click', 'Opens a popup with Paste and Text.'),
+      (
+        'Hold and let go, or right-click',
+        'Opens a popup with Paste and Text. Held, a dot shows where; drag '
+            'on to select instead.',
+      ),
       (
         'Ctrl+V',
         'Pastes at the pointer, or where there\'s room in view. The copy is '
@@ -334,8 +338,19 @@ const List<HelpSection> helpSections = [
         'Starts a text at the pointer, or edits the one under it, except '
             'over an atom.',
       ),
-      ('Click, double-click, right-click or hold a text', 'Edits it.'),
-      ('Drag a text', 'Moves it.'),
+      (
+        'Click, double-click or right-click a text, or hold and let go',
+        'Edits it.',
+      ),
+      (
+        'Drag a text',
+        'Moves it. A caption takes its structure along, with everything '
+            'joined to it by pluses and arrows.',
+      ),
+      (
+        'Hold a text, then drag',
+        'Moves only the text, such as a caption away from its structure.',
+      ),
       ('Shift+Enter', 'Starts a new line.'),
       ('Enter, or click elsewhere', 'Applies the text.'),
       ('Esc', 'Leaves the text as it was.'),
@@ -407,9 +422,16 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a plus',
-        'Joins it to what\'s beside it where it\'s dropped, highlighted as '
-            'you go; round an atom or text it stands at any angle, snapping '
-            'level, upright or at 45° near them. Dragged away, or with '
+        'Moves its whole reaction, everything joined to it by pluses and '
+            'arrows, so it all stays joined. A plus joining nothing moves '
+            'alone, as when held first.',
+      ),
+      (
+        'Hold a plus, then drag',
+        'Moves only the plus, joining it to what\'s beside it where it\'s '
+            'dropped, highlighted as you go; round an atom or text it stands '
+            'at any angle, snapping level, upright or at 45° near them, and '
+            'level with a tall structure\'s middle. Dragged away, or with '
             'Shift, it\'s free.',
       ),
       (
@@ -432,7 +454,7 @@ const List<HelpSection> helpSections = [
             'drawn there.',
       ),
       (
-        'Click, double-click, right-click or hold a plus',
+        'Click, double-click or right-click a plus, or hold and let go',
         'Opens its popup, to select or delete it.',
       ),
       (
@@ -468,7 +490,8 @@ const List<HelpSection> helpSections = [
     title: 'Arrows',
     entries: [
       (
-        'Hold or right-click empty canvas, then an arrow in its popup',
+        'Right-click empty canvas, or hold and let go, then an arrow in its '
+            'popup',
         'Places it there, joined to the structures or texts on either side, '
             'at any angle, so it snaps between them, or turned away from or '
             'towards the one nearest it, as a plus would join them.',
@@ -479,10 +502,16 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag an arrow',
-        'Moves it, joining and turning it to what\'s around it as you go, '
-            'as a plus does, at any angle round an atom or text, snapping '
-            'level, upright or at 45° near them; with Shift it moves as it '
-            'is.',
+        'Moves its whole reaction while it joins something, so it all stays '
+            'joined. An arrow joining nothing moves alone, as when held '
+            'first.',
+      ),
+      (
+        'Hold an arrow, then drag',
+        'Moves only the arrow, joining and turning it to what\'s around it '
+            'as you go, as a plus does, at any angle round an atom or text, '
+            'snapping level, upright or at 45° near them, and level with a '
+            'tall structure\'s middle; with Shift it moves as it is.',
       ),
       (
         'Drag an arrow\'s end',
@@ -502,7 +531,7 @@ const List<HelpSection> helpSections = [
             'middle handle. Bent arrows join no structures.',
       ),
       (
-        'Click, right-click or hold an arrow',
+        'Click or right-click an arrow, or hold and let go',
         'Opens its popup, to change its kind or delete it.',
       ),
       (
@@ -545,11 +574,11 @@ const List<HelpSection> helpSections = [
             'curly, then square again.',
       ),
       (
-        'Click, right-click or hold a bracket',
+        'Click or right-click a bracket, or hold and let go',
         'Opens its popup, to make the brackets round, square or curly, or '
             'delete them, leaving what they enclose.',
       ),
-      ('Drag a bracket', 'Moves what it encloses.'),
+      ('Drag a bracket, held first or not', 'Moves what it encloses.'),
       (
         'Type or drop text beside a bracket\'s top or bottom right corner',
         'Puts it there, such as a charge or the n of a repeating unit; '
