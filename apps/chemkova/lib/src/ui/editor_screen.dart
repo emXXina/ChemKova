@@ -706,6 +706,22 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     _showSelection();
+    unawaited(_takeInGroupsOf(document));
+  }
+
+  /// A template placed in any way, clicked, dragged or by a number key,
+  /// takes in the custom groups it carries, as opening or pasting a
+  /// drawing does: unknown ones are added, and one that means something
+  /// else here becomes the drawing's own, with Choose… in its warning.
+  Future<void> _takeInGroupsOf(Document document) async {
+    for (final section in _customSections) {
+      for (final template in section.templates) {
+        if (identical(template.document, document)) {
+          await _takeInGroups(template.definitions, template.fileName);
+          return;
+        }
+      }
+    }
   }
 
   /// A group clicked in the panel's Groups tab labels the selected atoms,
@@ -1300,7 +1316,11 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (customTemplatePath(id) case final path?) {
       final document = TemplateLibrary.find(_customSections, path)?.document;
-      return document != null && _editor.placeTemplateAtPointer(document);
+      if (document == null || !_editor.placeTemplateAtPointer(document)) {
+        return false;
+      }
+      unawaited(_takeInGroupsOf(document));
+      return true;
     }
     return false;
   }
@@ -2015,6 +2035,7 @@ class _EditorScreenState extends State<EditorScreen> {
         onPaste: _paste,
         onSaveAsTemplate: () => _saveAsTemplate(selection: true),
         onSaveAsGroup: _saveAsGroup,
+        onTemplateDropped: _takeInGroupsOf,
         canPaste: () async => await readCopiedPart() != null,
       ),
     );

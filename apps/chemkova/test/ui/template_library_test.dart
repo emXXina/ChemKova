@@ -209,6 +209,31 @@ void main() {
     expect((await TemplateLibrary.libraryFor(chosen)).path, chosen.path);
   });
 
+  test('a template keeps the group definitions it carries', () async {
+    final carbon = ChemicalElement.parse('C');
+    final group = Molecule(
+      atoms: {
+        0: Atom(carbon, alias: attachmentPointAlias),
+        1: Atom(carbon, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+    useDrawnGroups([drawnGroup('Qme', null, group)]);
+    final labelled = Molecule(atoms: {0: Atom(carbon, alias: 'Qme')});
+    await write(
+      'Reagents/Labelled.chemkova',
+      writeChemKovaFile(Document(molecule: labelled)),
+    );
+    useDrawnGroups(const []);
+
+    final template = (await TemplateLibrary(
+      estimateSpanWidth,
+    ).scan(library)).last.templates.single;
+
+    expect([for (final it in template.definitions) it.label], ['Qme']);
+    expect(template.fileName, 'Labelled.chemkova');
+  });
+
   test('a missing folder has no subfolders', () async {
     expect(await TemplateLibrary.subfolders(library), isEmpty);
   });

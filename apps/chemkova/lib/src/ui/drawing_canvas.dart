@@ -74,6 +74,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.canPaste,
     required this.onSaveAsTemplate,
     required this.onSaveAsGroup,
+    required this.onTemplateDropped,
   });
 
   final Editor editor;
@@ -107,6 +108,10 @@ class DrawingCanvas extends StatefulWidget {
   /// Save as Group… in the selection's popup, which the parent asks a label
   /// for and saves in the library.
   final VoidCallback onSaveAsGroup;
+
+  /// A custom template dragged in and dropped, so the parent takes in the
+  /// groups its file carries.
+  final ValueChanged<Document> onTemplateDropped;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -723,6 +728,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.ringDragOverCanvas.value = false;
     _editor.dropTemplate();
     widget.onChanged();
+    widget.onTemplateDropped(details.data);
   }
 
   /// A group dragged from the panel's Groups tab labels the atom it's

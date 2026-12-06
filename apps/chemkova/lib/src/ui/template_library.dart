@@ -4,7 +4,11 @@
 import 'dart:io';
 
 import 'package:chemkova_core/chemkova_core.dart'
-    show Document, writeChemKovaFile;
+    show
+        Document,
+        GroupDefinition,
+        readChemKovaGroupDefinitions,
+        writeChemKovaFile;
 
 import '../editor/drawing.dart' show SpanWidth;
 import '../editor/file_format.dart';
@@ -18,6 +22,7 @@ final class CustomTemplate {
     required this.pathInTemplates,
     this.document,
     this.error,
+    this.definitions = const [],
   });
 
   final String path;
@@ -36,6 +41,13 @@ final class CustomTemplate {
   /// Null if the file can't be read, as [error] says.
   final Document? document;
   final String? error;
+
+  /// The definitions of custom groups it carries, which placing it takes in
+  /// as opening or pasting a drawing does.
+  final List<GroupDefinition> definitions;
+
+  /// Its file's name, which groups added from it say they're new from.
+  String get fileName => pathInTemplates.split('/').last;
 }
 
 /// The templates directly in the Templates folder, or in one of its
@@ -289,7 +301,7 @@ final class TemplateLibrary {
       return known.template;
     }
     final name = _lastPart(file.path);
-    final (document, error) = await _document(file, format);
+    final (document, error, definitions) = await _document(file, format);
     final template = CustomTemplate(
       path: file.path,
       name: name.substring(0, name.lastIndexOf('.')),
@@ -297,6 +309,7 @@ final class TemplateLibrary {
       pathInTemplates: _inside(templates, file),
       document: document,
       error: error,
+      definitions: definitions,
     );
     _read[file.path] = (modified: modified, template: template);
     return template;
@@ -320,20 +333,26 @@ final class TemplateLibrary {
     return null;
   }
 
-  /// The drawing in [file], or why it can't be placed.
-  Future<(Document?, String?)> _document(File file, FileFormat format) async {
+  /// The drawing in [file], or why it can't be placed, and the group
+  /// definitions it carries.
+  Future<(Document?, String?, List<GroupDefinition>)> _document(
+    File file,
+    FileFormat format,
+  ) async {
     try {
-      final document = format.read(
-        await file.readAsString(),
-        widthOf: widthOf,
-      );
+      final text = await file.readAsString();
+      final document = format.read(text, widthOf: widthOf);
+      final definitions = format == FileFormat.chemkova
+          ? readChemKovaGroupDefinitions(text)
+          : const <GroupDefinition>[];
       return document.isEmpty
-          ? (null, 'The drawing is empty.')
-          : (document, null);
+          ? (null, 'The drawing is empty.', definitions)
+          : (document, null, definitions);
     } on FormatException catch (error) {
-      return (null, error.message);
+      return (null, error.message, const <GroupDefinition>[]);
     } on FileSystemException catch (error) {
-      return (null, (error.osError?.message ?? error.message).trim());
+      final reason = (error.osError?.message ?? error.message).trim();
+      return (null, reason, const <GroupDefinition>[]);
     }
   }
 
