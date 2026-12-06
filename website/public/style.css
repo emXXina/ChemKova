@@ -64,6 +64,9 @@ header.top .wrap {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: var(--green);
   font-weight: 700;
   font-size: 1.25rem;
