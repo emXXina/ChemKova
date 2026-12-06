@@ -41,6 +41,31 @@ void main() {
     expect(appVersion, version);
   });
 
+  test('the website tells older copies of this version', () {
+    final notices = Notices.decode(
+      File('../../website/public/notices.json').readAsStringSync(),
+    );
+    final version = Version.parse(appVersion);
+
+    expect(
+      notices.latestVersion,
+      version,
+      reason: 'latestVersion in website/public/notices.json',
+    );
+    // The first release has no older copies to tell.
+    if (version > Version.parse('0.1.0')) {
+      final notice = notices.notices.where((n) => n.id == appVersion);
+      expect(
+        notice,
+        hasLength(1),
+        reason:
+            'website/public/notices.json needs a notice with the id '
+            '$appVersion; tool\\release.ps1 writes it',
+      );
+      expect(notice.single.before, version);
+    }
+  });
+
   test('versions compare number by number', () {
     expect(Version.parse('0.9') < Version.parse('0.10'), isTrue);
     expect(Version.parse('1.2'), Version.parse('1.2.0'));

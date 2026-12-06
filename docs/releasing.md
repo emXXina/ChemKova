@@ -1,0 +1,48 @@
+# Releasing ChemKova
+
+How a version gets from the repository to people's computers. The order matters: copies of ChemKova learn of a release from `notices.json` on chemkova.com, so the server is updated last, once the download exists.
+
+## Before
+
+- `.\tool\check.ps1` passes in the Windows clone, and the app has been tried there and in the WSL clone.
+- `ROADMAP.md` is up to date.
+- Both clones are on `main` with nothing uncommitted, and pulled.
+
+## Steps
+
+1. **Version, notice and tag** (Windows clone, `apps/chemkova`):
+   ```powershell
+   .\tool\release.ps1
+   ```
+   - It suggests the version: the one in `pubspec.yaml` while that has no tag yet, so the first release is 0.1.0, and after that the next minor version, such as 0.2.0. Enter takes the suggestion, which the question names, as in "Version to release (Enter for 0.1.0)"; typing another, such as 0.1.1 for a bug fix, takes that, and so does passing it, as in `.\tool\release.ps1 0.1.1`.
+   - It sets `version:` in `pubspec.yaml`, raising the build number after the `+`, and `appVersion` in `lib/src/editor/notices.dart`.
+   - It asks for the notice's title and text in English and German, offering "ChemKova 0.2.0 is out" and "ChemKova 0.2.0 ist da" as titles, and adds it to `website/public/notices.json` with today's date, `before` set to the new version and a link to its GitHub release, and sets `latestVersion`. The first release gets no notice, as no older copies exist to tell.
+   - It shows the notice back, in case umlauts still arrive garbled, although `release.ps1` switches the console to UTF-8 for them. Fix them in `notices.json` before answering y; longer texts with line breaks (`\n`) go there too.
+   - Answering y commits "releases 0.2.0" and tags `v0.2.0`. Answering n leaves the changes uncommitted, to look at or undo with `git checkout -- .` from the repository root.
+2. **Check and build for Windows** (same place):
+   ```powershell
+   .\tool\check.ps1 -NoRun
+   .\tool\build-windows-release.ps1
+   ```
+   The test in `test/editor/notices_test.dart` fails if `appVersion`, `pubspec.yaml` and `notices.json` disagree. The build writes `dist\chemkova-0.2.0-windows-x64.zip` at the repository root, refusing uncommitted changes, so the zip is the tagged commit.
+3. **Push** the commit with its tag:
+   ```powershell
+   git push --follow-tags
+   ```
+4. **Build for Linux** (WSL clone, `apps/chemkova`):
+   ```bash
+   git pull && tool/build-linux-release.sh
+   ```
+   It builds the committed HEAD in an Ubuntu 22.04 container and writes `dist/chemkova-0.2.0-linux-x64.tar.gz`.
+5. **Publish on GitHub:** Releases → Draft a new release → choose the tag `v0.2.0`, title "ChemKova 0.2.0", and attach both files. The release notes say what's new, how to start it (unzip and run `chemkova.exe`; unpack and run `chemkova`), and that Windows SmartScreen warns about an unknown publisher until ChemKova is signed: More info → Run anyway.
+6. **Last, the server**, which tells older copies:
+   ```bash
+   git -C ~/ChemKova pull
+   curl -s https://chemkova.com/notices.json
+   ```
+   Copies see it within a day, when they next ask.
+
+## After
+
+- Raise the version only through `tool\release.ps1`, never by hand, so `pubspec.yaml`, `appVersion` and `notices.json` stay in step.
+- If something went wrong before pushing, the tag can still be removed with `git tag -d v0.2.0` and the commit undone with `git reset --hard HEAD~1`. Once pushed, release a fixed version instead.

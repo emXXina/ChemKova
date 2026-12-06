@@ -47,6 +47,7 @@ final class Version implements Comparable<Version> {
   }
 
   bool operator <(Version other) => compareTo(other) < 0;
+  bool operator >(Version other) => compareTo(other) > 0;
   bool operator >=(Version other) => compareTo(other) >= 0;
 
   @override

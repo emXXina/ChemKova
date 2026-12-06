@@ -109,6 +109,7 @@ There are two clones of the repository: one on Windows, and one in WSL's own fil
 The user runs these in the Windows clone. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
 
 - Check everything: `.\tool\check.ps1` runs analyze and test, then starts the app if both pass (`-NoRun` skips starting it). It writes all output to `apps/chemkova/build/check.log`, so read that log instead of asking the user to paste output.
+- Release: `.\tool\release.ps1` (running `tool/release.dart`) sets the version and writes the notice for older copies, then commits and tags; `.\tool\build-windows-release.ps1` writes `dist\chemkova-<version>-windows-x64.zip`. The whole order, with the Linux build and the server last, is in `docs/releasing.md`.
 - Install packages: `flutter pub get`
 - Run: `flutter run -d windows`
 - Analyze: `flutter analyze`
