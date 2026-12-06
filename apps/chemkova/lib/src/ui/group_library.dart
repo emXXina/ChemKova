@@ -226,6 +226,16 @@ final class GroupLibrary {
     return file;
   }
 
+  /// [group]'s file name when it isn't named after its label, such as
+  /// after renaming it in a file manager, which doesn't rename the group,
+  /// as the label saved inside counts; null when it is.
+  static String? otherFileName(CustomGroup group) {
+    final separator = Platform.pathSeparator;
+    final name = group.path.substring(group.path.lastIndexOf(separator) + 1);
+    final stem = name.substring(0, name.lastIndexOf('.'));
+    return stem == _fileStem(group.label) ? null : name;
+  }
+
   static String _fileStem(String label) {
     final name = groupFileName(label);
     return TemplateLibrary.nameProblem(name) == null ? name : '$name group';

@@ -555,6 +555,8 @@ class _LibraryDialogState extends State<LibraryDialog>
         drawnGroupProblem(group.document!.molecule) == null;
     final notes = [
       ?group.note,
+      if (GroupLibrary.otherFileName(group) case final name?)
+        'File name: $name',
       if (group.importedFrom case final from?) 'New, from $from',
       if (group.backwards case final backwards?)
         'Written backwards: ${shownLabel(backwards)}',

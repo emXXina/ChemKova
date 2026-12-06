@@ -63,6 +63,7 @@ void main() {
     expect(group.label, 'Qyx');
     expect(group.pathInGroups, 'Protecting/Qyx.chemkova');
     expect(group.group, isNotNull);
+    expect(GroupLibrary.otherFileName(group), isNull);
   });
 
   test('a new label renames a file named after the old one', () async {
@@ -88,6 +89,8 @@ void main() {
     );
     expect([for (final group in groups) group.label], ['Qyy', 'Qaz']);
     expect(groups[1].backwards, 'zaQ');
+    expect(GroupLibrary.otherFileName(groups[0]), 'Hand made.chemkova');
+    expect(GroupLibrary.otherFileName(groups[1]), isNull);
 
     await GroupLibrary.delete(groups[0]);
     expect(await reader.scan(library), hasLength(1));
