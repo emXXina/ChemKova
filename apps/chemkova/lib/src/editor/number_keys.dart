@@ -33,41 +33,6 @@ const defaultAtomKeys = {
 /// The keys in the order they lie on the keyboard.
 const numberKeyOrder = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 
-/// Groups offered for number keys over an atom, as typed into a label, in
-/// rough order of how often they're drawn.
-const commonGroups = [
-  'OH',
-  'NH2',
-  'SH',
-  'Me',
-  'Et',
-  'iPr',
-  'tBu',
-  'Ph',
-  'Bn',
-  'OMe',
-  'OEt',
-  'OAc',
-  'COOH',
-  'CO2Me',
-  'CO2Et',
-  'CHO',
-  'Ac',
-  'CN',
-  'NO2',
-  'CF3',
-  'NHAc',
-  'NMe2',
-  'Boc',
-  'Cbz',
-  'NHBoc',
-  'Ts',
-  'OTs',
-  'OTBS',
-  'OTMS',
-  'Bpin',
-];
-
 /// What names a template for number keys in the settings: `ring:6` for
 /// benzene, `ring:6:saturated` for cyclohexane, and `conformation:chair`,
 /// with `:mirrored` and `:bold` when they apply.

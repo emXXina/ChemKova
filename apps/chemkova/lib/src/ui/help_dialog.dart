@@ -184,6 +184,17 @@ const List<HelpSection> helpSections = [
             'name and a section: Custom, or a subfolder of its own.',
       ),
       (
+        'Drag a group from the panel\'s Groups tab onto an atom',
+        'Gives the atom that label, as typing it would. Dropped on empty '
+            'canvas, it goes there on its own.',
+      ),
+      (
+        'Click a group in the panel\'s Groups tab',
+        'Labels the selected atoms with it, or with nothing selected, places '
+            'it on its own where there\'s room. Its tooltip shows what it '
+            'stands for.',
+      ),
+      (
         'Save as Group… in the selection\'s popup',
         'Gives a part joined to the rest by one bond a label of your own, '
             'such as Fmoc, read like the groups ChemKova knows: typed into '

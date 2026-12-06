@@ -2782,4 +2782,32 @@ void main() {
       expect(editor.molecule.atoms, hasLength(3));
     });
   });
+
+  group('groups from the panel', () {
+    test('one placed on its own is labelled and selected in one step', () {
+      final editor = Editor();
+
+      expect(editor.placeLabel('OMe', const Point2(50, 50)), isTrue);
+
+      expect(editor.molecule.atoms.values.single.alias, 'OMe');
+      expect(editor.selectedAtomIds, hasLength(1));
+      editor.undo();
+      expect(editor.molecule.atoms, isEmpty);
+    });
+
+    test('one placed with room to find keeps clear of the drawing', () {
+      final editor = Editor()
+        ..visiblePage = (
+          topLeft: const Point2(-200, -150),
+          bottomRight: const Point2(400, 300),
+        );
+      click(editor, origin);
+      final atom = modelToPage(editor.molecule.atoms.values.single.position);
+
+      expect(editor.placeLabel('Ph', atom, findRoom: true), isTrue);
+
+      final placed = editor.molecule.atoms.values.last.position;
+      expect(modelToPage(placed).distanceTo(atom), greaterThan(10));
+    });
+  });
 }

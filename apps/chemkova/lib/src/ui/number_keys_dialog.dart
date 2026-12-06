@@ -3,6 +3,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/custom_groups.dart';
 import '../editor/number_keys.dart';
 import '../editor/ring_template.dart';
 import 'template_library.dart';
@@ -400,6 +401,14 @@ class _GroupPickerState extends State<_GroupPicker> {
     if (label.isNotEmpty) Navigator.pop(context, label);
   }
 
+  static Widget _heading(String title) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 4),
+    child: Text(
+      title,
+      style: const TextStyle(fontSize: 12, color: Color(0xFF666666)),
+    ),
+  );
+
   Widget _labels(List<String> labels) => Wrap(
     children: [
       for (final label in labels)
@@ -420,32 +429,31 @@ class _GroupPickerState extends State<_GroupPicker> {
       title: Text('Group for Key ${widget.digit}'),
       content: SizedBox(
         width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _labels(commonGroups),
-            if (widget.customGroups.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.only(top: 12, bottom: 4),
-                child: Text(
-                  'Your Groups',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF666666)),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final section in builtInGroupSections) ...[
+                _heading(section.title),
+                _labels(section.labels),
+              ],
+              if (widget.customGroups.isNotEmpty) ...[
+                _heading('Custom'),
+                _labels(widget.customGroups),
+              ],
+              const SizedBox(height: 12),
+              TextField(
+                controller: _typed,
+                decoration: const InputDecoration(
+                  labelText: 'Another label',
+                  helperText: 'As typed into an atom, such as SO2Ph or CH2OH.',
                 ),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _useTyped(),
               ),
-              _labels(widget.customGroups),
             ],
-            const SizedBox(height: 12),
-            TextField(
-              controller: _typed,
-              decoration: const InputDecoration(
-                labelText: 'Another label',
-                helperText: 'As typed into an atom, such as SO2Ph or CH2OH.',
-              ),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _useTyped(),
-            ),
-          ],
+          ),
         ),
       ),
       actions: [

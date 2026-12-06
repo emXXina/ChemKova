@@ -2840,6 +2840,32 @@ final class Editor {
     return true;
   }
 
+  /// Places an atom on its own labelled [label], as typing it would label
+  /// it, such as a group from the panel's Groups tab: at [pagePosition], or
+  /// with [findRoom] at the free space nearest to it, as a clicked template
+  /// goes. It's then a light selection, added in one undo step. Returns
+  /// whether the label could be applied.
+  bool placeLabel(String label, Point2 pagePosition, {bool findRoom = false}) {
+    if (_gesture != null) return false;
+    final before = _document;
+    const half = Point2(AcsStyle.bondLength, AcsStyle.bondLength / 2);
+    final at = findRoom ? _freeSpot(pagePosition, half) : pagePosition;
+    final (molecule, atomId) = _molecule.addAtom(
+      Atom(ChemicalElement.parse('C'), position: pageToModel(at)),
+    );
+    _molecule = molecule;
+    if (!_applyLabel(atomId, label)) {
+      _document = before;
+      return false;
+    }
+    _select((atoms: {atomId}, texts: const {}, arrows: const {}));
+    _lightSelection = true;
+    _placedRing = null;
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    return true;
+  }
+
   /// Moves [template] to [pagePosition], centred on it at first, and on as
   /// a dragged selection moves, snapping as one does, or takes it out for
   /// null, such as when the drag leaves the canvas.

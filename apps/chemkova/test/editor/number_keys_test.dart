@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova/src/editor/custom_groups.dart';
 import 'package:chemkova/src/editor/number_keys.dart';
 import 'package:chemkova/src/editor/ring_template.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -51,9 +52,13 @@ void main() {
     expect(customTemplatePath('ring:6'), isNull);
   });
 
-  test('the groups offered are ones ChemKova reads', () {
+  test('the default groups are ones ChemKova reads and the panel offers', () {
     const elementLabels = {'OH', 'NH2', 'SH'};
-    for (final label in {...commonGroups, ...defaultAtomKeys.values}) {
+    final offered = {
+      for (final section in builtInGroupSections) ...section.labels,
+    };
+    for (final label in defaultAtomKeys.values) {
+      expect(offered, contains(label));
       expect(
         elementLabels.contains(label) || findAbbreviation(label) != null,
         isTrue,

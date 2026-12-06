@@ -18,6 +18,7 @@ void main() {
       Settings(bondEnds: BondEnds.methyl),
       Settings(templatesSide: PanelSide.left),
       Settings(templatesSide: PanelSide.bottom),
+      Settings(groupsShown: true),
       Settings(closedTemplateSections: {'rings'}),
       Settings(closedFontWarning: '72.2,72.2'),
       Settings(libraryFolder: r'\\server\chemistry\ChemKova'),

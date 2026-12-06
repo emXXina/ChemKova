@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../editor/atom_label.dart' show keyedLabel;
+import '../editor/custom_groups.dart' show forgetGroupPictures;
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
@@ -483,6 +484,7 @@ class _EditorScreenState extends State<EditorScreen> {
       groups = const [];
     }
     useDrawnGroups([for (final group in groups) ?group.group]);
+    forgetGroupPictures();
     if (mounted) setState(() => _customGroups = groups);
   }
 
@@ -552,6 +554,21 @@ class _EditorScreenState extends State<EditorScreen> {
         (page.topLeft + page.bottomRight) * 0.5,
       ),
     );
+    _showSelection();
+  }
+
+  /// A group clicked in the panel's Groups tab labels the selected atoms,
+  /// as an element key does, or else goes on its own where there's room.
+  void _addGroup(String label) {
+    if (_editor.setSelectedElement(label)) {
+      setState(() {});
+      return;
+    }
+    final page = _editor.visiblePage;
+    if (page == null) return;
+    final middle = (page.topLeft + page.bottomRight) * 0.5;
+    if (!_editor.placeLabel(label, middle, findRoom: true)) return;
+    setState(() {});
     _showSelection();
   }
 
@@ -1785,6 +1802,20 @@ class _EditorScreenState extends State<EditorScreen> {
       customSections: _customSections,
       onCustomPressed: _addCustomTemplate,
       onOpenTemplatesFolder: _openTemplatesFolder,
+      showsGroups: _settings.groupsShown,
+      onShowGroups: (shown) =>
+          _changeSettings(_settings.copyWith(groupsShown: shown)),
+      groupKeys: {
+        for (final MapEntry(key: digit, value: label)
+            in _settings.atomKeys.entries)
+          label: digit,
+      },
+      customGroups: _customGroups,
+      onGroupPressed: _addGroup,
+      onOpenGroupsFolder: () => _openFolder(switch (_libraryFolder) {
+        final library? => GroupLibrary.groupsFolder(library),
+        null => null,
+      }),
       overCanvas: _ringDragOverCanvas,
       onMoveStarted: () => setState(() => _movingTemplates = true),
       onMoveEnded: () => setState(() {

@@ -45,3 +45,78 @@ String groupFileName(String label) {
       .replaceAll(RegExp(r'\.+$'), '');
   return name.isEmpty ? 'Group' : name;
 }
+
+/// The groups ChemKova knows that the panel's Groups tab offers, in
+/// sections, as typed into a label. Spellings of the same group, such as
+/// TBDMS beside TBS, are left out.
+const builtInGroupSections = [
+  (
+    id: 'groups/carbon',
+    title: 'Alkyl and Aryl',
+    labels: ['Me', 'Et', 'iPr', 'tBu', 'Cy', 'Ph', 'Bn', 'Tol', 'Mes'],
+  ),
+  (
+    id: 'groups/oxygen',
+    title: 'Oxygen and Sulfur',
+    labels: ['OH', 'OMe', 'OEt', 'OtBu', 'OPh', 'OBn', 'OAc', 'SH', 'SMe'],
+  ),
+  (
+    id: 'groups/nitrogen',
+    title: 'Nitrogen',
+    labels: ['NH2', 'NHMe', 'NMe2', 'NEt2', 'NHAc', 'NO2', 'N3', 'CN'],
+  ),
+  (
+    id: 'groups/carbonyl',
+    title: 'Carbonyls',
+    labels: [
+      'CHO', 'COOH', 'CO2Me', 'CO2Et', 'CO2tBu', 'CO2Bn', 'COMe', //
+      'COPh', 'CONH2', 'CONMe2',
+    ],
+  ),
+  (
+    id: 'groups/protecting',
+    title: 'Protecting Groups',
+    labels: [
+      'Boc', 'Cbz', 'Alloc', 'Troc', 'Ac', 'Piv', 'Bz', 'PMB', 'Tr', //
+      'MOM', 'SEM', 'THP', 'TMS', 'TES', 'TBS', 'TIPS', 'TBDPS',
+    ],
+  ),
+  (
+    id: 'groups/more',
+    title: 'Sulfonyls and More',
+    labels: [
+      'Ts', 'Ms', 'Tf', 'Ns', 'OTs', 'OTf', 'SO2Me', 'SO3H', 'CF3', //
+      'CCl3', 'Bpin', 'PPh2',
+    ],
+  ),
+];
+
+/// The id of the Groups tab's section of the user's own groups, for the
+/// setting that keeps sections closed.
+const customGroupsSection = 'groups/custom';
+
+/// [label]'s group drawn out from an attachment point, to show what it
+/// stands for, or null when ChemKova doesn't read it as a group.
+Document? groupPicture(String label) => _pictures.putIfAbsent(label, () {
+  final stub = Molecule(
+    atoms: {
+      0: Atom(ChemicalElement.parse('C'), alias: attachmentPointAlias),
+      1: Atom(
+        ChemicalElement.parse('C'),
+        position: const Point2(1.5, 0),
+        alias: label,
+      ),
+    },
+    bonds: {0: const Bond(0, 1)},
+  );
+  return switch (expandAbbreviation(stub, 1)) {
+    final expanded? => Document(molecule: expanded),
+    null => null,
+  };
+});
+
+/// Drawn groups can change, so [useDrawnGroups]'s caller clears this.
+final _pictures = <String, Document?>{};
+
+/// Forgets the pictures of groups, for when the user's own change.
+void forgetGroupPictures() => _pictures.clear();

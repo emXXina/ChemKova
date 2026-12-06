@@ -724,6 +724,36 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// A group dragged from the panel's Groups tab labels the atom it's
+  /// dropped on, as typing it would, or goes on its own in empty space.
+  Widget _groupDropTarget(Widget child) => DragTarget<GroupChoice>(
+    onMove: (details) => _hoverGroupDrag(details.offset),
+    onLeave: (_) {
+      _editor.hover(null);
+      widget.onChanged();
+    },
+    onAcceptWithDetails: (details) {
+      final position = _hoverGroupDrag(details.offset);
+      final label = details.data.label;
+      if (!_editor.setHoveredElement(label)) {
+        _editor.placeLabel(label, position);
+      }
+      widget.onChanged();
+    },
+    builder: (context, candidates, rejected) => child,
+  );
+
+  Point2 _hoverGroupDrag(Offset globalPosition) {
+    final box = context.findRenderObject()! as RenderBox;
+    if (_editedAtomId != null) _applyLabel();
+    if (_textAnchor != null) _applyText();
+    if (_editedBondId != null) _stopEditing();
+    final position = _toPage(box.globalToLocal(globalPosition));
+    _editor.hover(position);
+    widget.onChanged();
+    return position;
+  }
+
   void _startEditingArrow(int arrowId) {
     if (!mounted) return;
     _editor
@@ -1208,7 +1238,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     List<int>? editedRing,
     ({Point2 topLeft, Point2 bottomRight})? selectionBounds,
   ) {
-    return Stack(
+    final layers = Stack(
       children: [
         DragTarget<Document>(
           onMove: _onTemplateDragMove,
@@ -1304,6 +1334,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         Positioned(top: 8, right: 8, child: _viewControls()),
       ],
     );
+    return _groupDropTarget(layers);
   }
 
   /// In the upper right corner: Fit, which brings the whole drawing

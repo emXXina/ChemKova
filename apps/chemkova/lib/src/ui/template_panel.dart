@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:chemkova_core/chemkova_core.dart' show Document, Point2;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/custom_groups.dart';
 import '../editor/drawing.dart';
 import '../editor/export_layout.dart';
 import '../editor/number_keys.dart';
@@ -13,6 +14,7 @@ import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/settings.dart';
 import 'drawing_painter.dart';
+import 'group_library.dart';
 import 'template_library.dart';
 
 /// What the panel's heading carries while it's dragged to another edge.
@@ -20,9 +22,17 @@ final class TemplatePanelMove {
   const TemplatePanelMove();
 }
 
+/// A group dragged from the panel's Groups tab, by its label as typed.
+final class GroupChoice {
+  const GroupChoice(this.label);
+
+  final String label;
+}
+
 /// Templates to drag onto the drawing, or to click for one in empty space,
-/// docked to [side] of the window. There is no ring tool to switch to, so
-/// nothing has to be switched back.
+/// docked to [side] of the window, and on its Groups tab, groups to drag
+/// onto atoms. There is no ring tool to switch to, so nothing has to be
+/// switched back.
 class TemplatePanel extends StatelessWidget {
   const TemplatePanel({
     super.key,
@@ -35,6 +45,12 @@ class TemplatePanel extends StatelessWidget {
     this.customSections = const [],
     required this.onCustomPressed,
     required this.onOpenTemplatesFolder,
+    this.showsGroups = false,
+    required this.onShowGroups,
+    this.groupKeys = const {},
+    this.customGroups = const [],
+    required this.onGroupPressed,
+    required this.onOpenGroupsFolder,
     required this.overCanvas,
     required this.onMoveStarted,
     required this.onMoveEnded,
@@ -86,6 +102,19 @@ class TemplatePanel extends StatelessWidget {
   final ValueChanged<CustomTemplate> onCustomPressed;
   final VoidCallback onOpenTemplatesFolder;
 
+  /// Whether the Groups tab shows, rather than the templates.
+  final bool showsGroups;
+  final ValueChanged<bool> onShowGroups;
+
+  /// The number key that writes each group over an atom, by its label.
+  final Map<String, int> groupKeys;
+
+  /// The groups in the library's Groups folder; those that can't be used
+  /// are left out.
+  final List<CustomGroup> customGroups;
+  final ValueChanged<String> onGroupPressed;
+  final VoidCallback onOpenGroupsFolder;
+
   /// While true, the dragged ring is drawn in the canvas, so the
   /// picture under the pointer hides.
   final ValueNotifier<bool> overCanvas;
@@ -115,21 +144,7 @@ class TemplatePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sections = [
-      _section(ringsSection, 'Rings', _rings()),
-      _section(conformationsSection, 'Conformations', _conformations()),
-      for (final (index, section) in customSections.indexed)
-        // The Custom section explains where templates come from while there
-        // are none, and gives way to the subfolders' once there are some.
-        if (section.templates.isNotEmpty || customSections.length == 1)
-          _section(
-            section.id,
-            section.title,
-            index == 0 && section.templates.isEmpty
-                ? _noCustomTemplates()
-                : _customTemplates(section),
-          ),
-    ];
+    final sections = showsGroups ? _groupSections() : _templateSections();
     return ColoredBox(
       color: background,
       child: _vertical
@@ -137,7 +152,13 @@ class TemplatePanel extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [_heading(), ...sections],
+                children: [
+                  _heading(),
+                  // The tabs' line, as tabs sit on one.
+                  const Divider(height: 1, color: Color(0xFFDDDDDD)),
+                  const SizedBox(height: 4),
+                  ...sections,
+                ],
               ),
             )
           : SingleChildScrollView(
@@ -148,6 +169,158 @@ class TemplatePanel extends StatelessWidget {
                 children: [_heading(), ...sections],
               ),
             ),
+    );
+  }
+
+  List<Widget> _templateSections() => [
+    _section(ringsSection, 'Rings', _rings()),
+    _section(conformationsSection, 'Conformations', _conformations()),
+    for (final (index, section) in customSections.indexed)
+      // The Custom section explains where templates come from while there
+      // are none, and gives way to the subfolders' once there are some.
+      if (section.templates.isNotEmpty || customSections.length == 1)
+        _section(
+          section.id,
+          section.title,
+          index == 0 && section.templates.isEmpty
+              ? _noCustomTemplates()
+              : _customTemplates(section),
+        ),
+  ];
+
+  /// The groups ChemKova knows, then the user's own, which say where they
+  /// come from while there are none.
+  List<Widget> _groupSections() {
+    final custom = [
+      for (final group in customGroups)
+        if (group.group != null) group,
+    ];
+    return [
+      for (final section in builtInGroupSections)
+        _section(
+          section.id,
+          section.title,
+          _groupGrid([
+            for (final label in section.labels)
+              if (groupPicture(label) case final picture?)
+                _groupButton(label, picture),
+          ]),
+        ),
+      _section(
+        customGroupsSection,
+        'Custom',
+        custom.isEmpty
+            ? _hint(
+                'Parts of structures saved with Save as Group… show up '
+                'here.',
+                onOpenGroupsFolder,
+              )
+            : _groupGrid([
+                for (final group in custom)
+                  _groupButton(group.label, group.document!),
+              ]),
+      ),
+    ];
+  }
+
+  /// Wide enough for most labels, two side by side in an upright panel
+  /// that fits what it shows.
+  static const _groupButtonSize = Size(_buttonSize + 4, 28);
+
+  /// As many groups side by side as an upright panel's width has room for,
+  /// or above each other as the height of one along the top or bottom has.
+  Widget _groupGrid(List<Widget> buttons) {
+    final extent = this.extent;
+    final room = _vertical
+        ? ((extent ?? 2 * _buttonSize + 16) - 8) / _groupButtonSize.width
+        : ((extent ?? minHeight) - _titleHeight) / _groupButtonSize.height;
+    final perLine = math.max(1, room.floor());
+    final lines = [
+      for (var i = 0; i < buttons.length; i += perLine)
+        buttons.sublist(i, math.min(i + perLine, buttons.length)),
+    ];
+    return _vertical
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final line in lines)
+                Row(mainAxisSize: MainAxisSize.min, children: line),
+            ],
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final line in lines)
+                Column(mainAxisSize: MainAxisSize.min, children: line),
+            ],
+          );
+  }
+
+  /// A text button showing [label] as drawn, with [picture], the group
+  /// drawn out, in its tooltip. Clicking it changes the selected atoms or
+  /// places it on its own; dragging it onto an atom labels that atom.
+  Widget _groupButton(String label, Document picture) {
+    final text = Text(
+      shownLabel(label),
+      maxLines: 1,
+      style: const TextStyle(fontSize: 13, color: _headingColor),
+    );
+    final name = switch (groupKeys[label]) {
+      final key? => '${shownLabel(label)} ($key)',
+      null => shownLabel(label),
+    };
+    final button = Tooltip(
+      richMessage: WidgetSpan(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(name, style: const TextStyle(fontSize: 12)),
+            const SizedBox(height: 4),
+            SizedBox(
+              width: 120,
+              height: 64,
+              child: TemplatePicture(picture),
+            ),
+          ],
+        ),
+      ),
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFCCCCCC)),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      waitDuration: const Duration(milliseconds: 500),
+      child: Semantics(
+        label: label,
+        button: true,
+        child: InkWell(
+          onTap: () => onGroupPressed(label),
+          borderRadius: BorderRadius.circular(4),
+          child: SizedBox.fromSize(
+            size: _groupButtonSize,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Center(
+                child: FittedBox(fit: BoxFit.scaleDown, child: text),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Draggable<GroupChoice>(
+      data: GroupChoice(label),
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: FractionalTranslation(
+        translation: const Offset(-0.5, -0.5),
+        child: Material(
+          color: Colors.transparent,
+          child: Padding(padding: const EdgeInsets.all(4), child: text),
+        ),
+      ),
+      child: button,
     );
   }
 
@@ -305,9 +478,14 @@ class TemplatePanel extends StatelessWidget {
     );
   }
 
-  /// Lined up with the section's title, as wide as the rings, or as the
-  /// panel once it's given a width.
-  Widget _noCustomTemplates() => Padding(
+  Widget _noCustomTemplates() => _hint(
+    'Drawings in the Templates folder show up here.',
+    onOpenTemplatesFolder,
+  );
+
+  /// [text] with Open Folder below it, lined up with the section's title,
+  /// as wide as the rings, or as the panel once it's given a width.
+  Widget _hint(String text, VoidCallback onOpenFolder) => Padding(
     padding: const EdgeInsets.fromLTRB(22, 0, 4, 8),
     child: SizedBox(
       width: _narrowed
@@ -318,9 +496,9 @@ class TemplatePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Drawings in the Templates folder show up here.',
-            style: TextStyle(
+          Text(
+            text,
+            style: const TextStyle(
               fontSize: 12,
               height: 1.35,
               color: _subheadingColor,
@@ -328,7 +506,7 @@ class TemplatePanel extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           TextButton(
-            onPressed: onOpenTemplatesFolder,
+            onPressed: onOpenFolder,
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 4),
               minimumSize: Size.zero,
@@ -398,7 +576,41 @@ class TemplatePanel extends StatelessWidget {
     );
   }
 
-  /// Dragging the heading moves the panel to another edge of the window.
+  /// A tab in the heading, dark with a bar along its bottom while it's
+  /// [shown], as tabs look, and grey otherwise; clicking it shows the
+  /// groups for [show], or the templates. Both are as bold, so switching
+  /// doesn't change their widths.
+  Widget _tab(String title, {required bool shown, required bool show}) =>
+      GestureDetector(
+        onTap: () => onShowGroups(show),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Container(
+            height: _titleHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: shown ? _headingColor : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: shown ? _headingColor : _subheadingColor,
+              ),
+            ),
+          ),
+        ),
+      );
+
+  /// Dragging the heading moves the panel to another edge of the window,
+  /// and its tabs switch between templates and groups.
   Widget _heading() {
     final label = SizedBox(
       height: _titleHeight,
@@ -407,23 +619,14 @@ class TemplatePanel extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Transform.translate(
-              offset: const Offset(0, 1),
-              child: const Icon(
-                Icons.drag_indicator,
-                size: 16,
-                color: _subheadingColor,
-              ),
+            const Icon(
+              Icons.drag_indicator,
+              size: 16,
+              color: _subheadingColor,
             ),
             const SizedBox(width: 2),
-            const Text(
-              'Templates',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: _headingColor,
-              ),
-            ),
+            _tab('Templates', shown: !showsGroups, show: false),
+            _tab('Groups', shown: showsGroups, show: true),
           ],
         ),
       ),

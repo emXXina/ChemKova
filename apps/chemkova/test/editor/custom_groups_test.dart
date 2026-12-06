@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova/src/editor/custom_groups.dart';
+import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -39,5 +40,21 @@ void main() {
     expect(groupFileName('Fmoc'), 'Fmoc');
     expect(groupFileName('A/B:C'), 'A_B_C');
     expect(groupFileName('...'), 'Group');
+  });
+
+  test('every group the panel offers is one ChemKova reads', () {
+    final seen = <String>{};
+    for (final section in builtInGroupSections) {
+      for (final label in section.labels) {
+        expect(seen.add(label), isTrue, reason: label);
+        final picture = groupPicture(label);
+        expect(picture, isNotNull, reason: label);
+        expect(
+          picture!.molecule.atoms.values.where(isAttachmentPoint),
+          hasLength(1),
+          reason: label,
+        );
+      }
+    }
   });
 }

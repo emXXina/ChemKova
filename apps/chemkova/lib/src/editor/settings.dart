@@ -26,6 +26,7 @@ final class Settings {
     this.dashedDelocalisation = false,
     this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
+    this.groupsShown = false,
     this.closedTemplateSections = const {},
     this.closedFontWarning,
     this.libraryFolder,
@@ -63,6 +64,9 @@ final class Settings {
   /// canvas more than above it, so it starts on the right.
   final PanelSide templatesSide;
 
+  /// Whether the panel shows its Groups tab rather than its Templates.
+  final bool groupsShown;
+
   /// The sections of the Templates panel shown closed, such as "rings".
   final Set<String> closedTemplateSections;
 
@@ -95,6 +99,7 @@ final class Settings {
     bool? dashedDelocalisation,
     BondEnds? bondEnds,
     PanelSide? templatesSide,
+    bool? groupsShown,
     Set<String>? closedTemplateSections,
     String? closedFontWarning,
     Map<int, String>? canvasKeys,
@@ -108,6 +113,7 @@ final class Settings {
     dashedDelocalisation: dashedDelocalisation ?? this.dashedDelocalisation,
     bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
+    groupsShown: groupsShown ?? this.groupsShown,
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
     closedFontWarning: closedFontWarning ?? this.closedFontWarning,
@@ -127,6 +133,7 @@ final class Settings {
     dashedDelocalisation: dashedDelocalisation,
     bondEnds: bondEnds,
     templatesSide: templatesSide,
+    groupsShown: groupsShown,
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
     libraryFolder: libraryFolder,
@@ -145,6 +152,7 @@ final class Settings {
     dashedDelocalisation: dashedDelocalisation,
     bondEnds: bondEnds,
     templatesSide: templatesSide,
+    groupsShown: groupsShown,
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
     libraryFolder: folder,
@@ -164,6 +172,7 @@ final class Settings {
       other.dashedDelocalisation == dashedDelocalisation &&
       other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
+      other.groupsShown == groupsShown &&
       other.closedTemplateSections.length == closedTemplateSections.length &&
       other.closedTemplateSections.containsAll(closedTemplateSections) &&
       other.closedFontWarning == closedFontWarning &&
@@ -185,6 +194,7 @@ final class Settings {
     dashedDelocalisation,
     bondEnds,
     templatesSide,
+    groupsShown,
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
     libraryFolder,
@@ -207,6 +217,7 @@ final class Settings {
     'dashedDelocalisation': dashedDelocalisation,
     'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
+    'groupsShown': groupsShown,
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
     'libraryFolder': ?libraryFolder,
@@ -270,6 +281,10 @@ final class Settings {
       templatesSide:
           PanelSide.values.asNameMap()[document['templatesSide']] ??
           defaults.templatesSide,
+      groupsShown: switch (document['groupsShown']) {
+        final bool value => value,
+        _ => defaults.groupsShown,
+      },
       closedTemplateSections: switch (document['closedTemplateSections']) {
         final List<Object?> names => names.whereType<String>().toSet(),
         _ => defaults.closedTemplateSections,
