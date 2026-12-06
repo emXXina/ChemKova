@@ -441,6 +441,53 @@ Nearby? nearbyAhead(
   return nearest;
 }
 
+/// How far beside a line something drawn may lie and still lie across
+/// it, for an arrow's line running through an item.
+const acrossWidth = AcsStyle.bondLength / 4;
+
+/// Whether [item]'s drawn parts lie across the segment from [a] to [b],
+/// within [acrossWidth] of it, as an item an arrow is drawn through does.
+bool liesAcross(
+  Document document,
+  JoinedItem item,
+  Point2 a,
+  Point2 b,
+  LabelMetrics metrics,
+) {
+  final box = item.box;
+  if (_nearestInBox(a, box).distanceTo(a) > a.distanceTo(b) + acrossWidth) {
+    return false;
+  }
+  bool inside(Point2 p) =>
+      p.x >= box.topLeft.x &&
+      p.x <= box.bottomRight.x &&
+      p.y >= box.topLeft.y &&
+      p.y <= box.bottomRight.y;
+  if (item.ref.textId != null && (inside(a) || inside(b))) return true;
+  for (final (p, q, _, _) in _partsOf(document, item, metrics)) {
+    if (_segmentsApart(a, b, p, q) <= acrossWidth) return true;
+  }
+  return false;
+}
+
+/// How far apart the segments from [a] to [b] and from [p] to [q] come.
+double _segmentsApart(Point2 a, Point2 b, Point2 p, Point2 q) {
+  final ab = b - a;
+  final pq = q - p;
+  final denominator = ab.cross(pq);
+  if (denominator.abs() > 1e-12) {
+    final t = (p - a).cross(pq) / denominator;
+    final u = (p - a).cross(ab) / denominator;
+    if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
+  }
+  return [
+    _nearestOnSegment(p, a, b).distanceTo(p),
+    _nearestOnSegment(q, a, b).distanceTo(q),
+    _nearestOnSegment(a, p, q).distanceTo(a),
+    _nearestOnSegment(b, p, q).distanceTo(b),
+  ].reduce(math.min);
+}
+
 /// The two of [near] that [at] stands between, in reading order by their
 /// middles: one is drawn within [betweenTolerance] of straight away from
 /// where the other comes nearest, as a bent or slanting structure may come

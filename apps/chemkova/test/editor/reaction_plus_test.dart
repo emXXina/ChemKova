@@ -37,6 +37,12 @@ final twoEthanes = chain(
   onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
 );
 
+/// Ethanes from (0, 0) and (60, 0), their boxes 35.6 apart.
+final twoEthanesCloser = chain(
+  const [Point2(60, 0), Point2(74.4, 0)],
+  onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+);
+
 Editor editorWith(Molecule molecule) =>
     Editor()..load(Document(molecule: molecule));
 
@@ -449,6 +455,44 @@ void main() {
       expectPage(
         modelToPage(editor.molecule.atoms[2]!.position),
         Point2(atom, 0),
+      );
+    });
+
+    test('a selection dropped into a reaction takes its gap at its own '
+        'pluses', () {
+      // A + B +, and C + D spaced wider below.
+      final editor = editorWith(
+        chain(
+          const [Point2(80, 100), Point2(94.4, 100)],
+          onto: chain(
+            const [Point2(0, 100), Point2(14.4, 100)],
+            onto: twoEthanesCloser,
+          ),
+        ),
+      )..placePlus(const Point2(37, 3));
+      editor
+        ..placePlus(const Point2(95, 3))
+        ..placePlus(const Point2(47, 103));
+      final below = editor.document.texts.keys.last;
+      expect(editor.document.texts[below]!.plusAfter, const ItemRef.atom(4));
+      expectPage(
+        editor.pageAnchorOf(editor.document.texts.keys.elementAt(1)),
+        const Point2(97.2, 0),
+      );
+
+      editor
+        ..select(atoms: {4, 5, 6, 7}, texts: {below})
+        ..press(const Point2(7.2, 100))
+        ..move(const Point2(129.2, 2))
+        ..release(const Point2(129.2, 2));
+
+      expectPage(
+        modelToPage(editor.molecule.atoms[4]!.position),
+        const Point2(120, 0),
+      );
+      expectPage(
+        modelToPage(editor.molecule.atoms[6]!.position),
+        const Point2(180, 0),
       );
     });
 

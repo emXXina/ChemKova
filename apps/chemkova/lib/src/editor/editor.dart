@@ -751,9 +751,10 @@ final class Editor {
       return null;
     }
     if (existing == null) {
-      final (document, id) = _document.addText(
+      final (added, id) = _document.addText(
         TextItem(runs, position: pageToModel(anchor), autoFormat: autoFormat),
       );
+      final document = snaps ? _withTypedTextSnapped(added, id) : added;
       _document = _withJoiningMoved(
         before,
         withTextsAttachedWhereDropped(
@@ -782,6 +783,38 @@ final class Editor {
       _recordChangeFrom(before);
     }
     return textId;
+  }
+
+  /// [document] with text [id], just typed, snapped as a text dragged
+  /// there would be onto the line of an arrow's free end or a plus's free
+  /// side it's typed beside, at the reaction's gap. Only once it's typed,
+  /// as its width, and so its gap, changes while it is.
+  Document _withTypedTextSnapped(Document document, int id) {
+    final fragments = readLegend(document, spanWidth).fragmentAtomIds;
+    Point2 placed(Point2 point) => point;
+    final shift = combinedSnap([
+      ...freeArrowEndShift(
+        document,
+        placed,
+        const {},
+        {id},
+        snapDistance,
+        metrics,
+        excluded: fragments,
+      ),
+      ...freePlusSideShift(
+        document,
+        placed,
+        const {},
+        {id},
+        snapDistance,
+        metrics,
+        skippedAtoms: fragments,
+      ),
+    ], snapDistance);
+    if (shift == null) return document;
+    final text = document.texts[id]!;
+    return document.replaceText(id, text.movedTo(text.position + shift));
   }
 
   /// Whether text [textId] is a formula caption, worked out from its
@@ -4034,7 +4067,121 @@ final class Editor {
             metrics,
             attaches: snaps,
           );
-    return _withJoiningMoved(document, attached, parts);
+    return _withSelectionSpaced(
+      document,
+      _withJoiningMoved(document, attached, parts),
+      parts,
+    );
+  }
+
+  /// [document], with [parts] moved in it from [before], its items joined
+  /// to each other by pluses and arrows spaced to the gap of the reaction
+  /// that stays, once a plus or an arrow joins one of them to it, so a
+  /// selection dropped into a reaction takes its spacing ([reactionGap]):
+  /// from the item that joins, each next one goes along the line between
+  /// their middles, its gap at a plus that gap, or at an arrow, which
+  /// keeps its length, that gap at either end. Unless snapping is off.
+  Document _withSelectionSpaced(
+    Document before,
+    Document document,
+    _Parts parts,
+  ) {
+    if (!snaps) return document;
+    final joins = _newJoins(before, document);
+    if (joins.arrows.isEmpty && joins.pluses.isEmpty) return document;
+    final molecule = document.molecule;
+    bool? moves(ItemRef? ref) => ref == null
+        ? null
+        : movesWith(molecule, ref, parts.atoms, parts.texts);
+    final joined = [
+      for (final id in joins.arrows)
+        (document.arrows[id]!.from, document.arrows[id]!.to),
+      for (final id in joins.pluses)
+        (document.texts[id]!.plusAfter, document.texts[id]!.plusBefore),
+    ];
+    (ItemRef, ItemRef)? entry;
+    for (final (a, b) in joined) {
+      if (moves(a) == true && moves(b) == false) entry = (a!, b!);
+      if (moves(b) == true && moves(a) == false) entry = (b!, a!);
+      if (entry != null) break;
+    }
+    if (entry == null) return document;
+    final (start, staying) = entry;
+    final gap = reactionGap(before, metrics)(staying);
+
+    // Pluses and arrows joining two moved items, with how far apart along
+    // their line each would hold its two items' boxes beyond the gaps.
+    final links = <(ItemRef, ItemRef, double Function(Point2))>[];
+    for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      if (!isReactionPlus(text)) continue;
+      final (a, b) = (text.plusAfter, text.plusBefore);
+      if (moves(a) != true || moves(b) != true) continue;
+      final (topLeft, bottomRight) = metrics.textBox(id, text);
+      final half = (bottomRight - topLeft) * 0.5;
+      links.add((
+        a!,
+        b!,
+        (u) => 2 * (gap + u.x.abs() * half.x + u.y.abs() * half.y),
+      ));
+    }
+    for (final arrow in document.arrows.values) {
+      if (moves(arrow.from) != true || moves(arrow.to) != true) continue;
+      final length = modelToPage(arrow.tail).distanceTo(
+        modelToPage(arrow.head),
+      );
+      links.add((arrow.from!, arrow.to!, (_) => 2 * gap + length));
+    }
+    if (links.isEmpty) return document;
+
+    final items = _selectionItems();
+    _Parts? partsOf(ItemRef ref) {
+      final atoms = ref.atomId == null
+          ? const <int>{}
+          : structureOf(molecule, ref.atomId!);
+      for (final item in items) {
+        if (item.texts.contains(ref.textId) ||
+            atoms.any(item.atoms.contains)) {
+          return item;
+        }
+      }
+      return null;
+    }
+
+    final origin = pageToModel(const Point2(0, 0));
+    var result = document;
+    final placed = <ItemRef>[start];
+    bool isPlaced(ItemRef ref) =>
+        placed.any((other) => sameItem(molecule, other, ref));
+    for (var grew = true; grew;) {
+      grew = false;
+      for (final (a, b, between) in links) {
+        final ItemRef from;
+        final ItemRef to;
+        if (isPlaced(a) && !isPlaced(b)) {
+          (from, to) = (a, b);
+        } else if (isPlaced(b) && !isPlaced(a)) {
+          (from, to) = (b, a);
+        } else {
+          continue;
+        }
+        placed.add(to);
+        grew = true;
+        final fixed = joinedItem(result, from, metrics);
+        final moved = joinedItem(result, to, metrics);
+        final toParts = partsOf(to);
+        if (fixed == null || moved == null || toParts == null) continue;
+        final apart = moved.middle - fixed.middle;
+        if (apart.length < 1e-9) continue;
+        final u = apart.unit;
+        final target =
+            exitDistance(fixed.box, fixed.middle, u) +
+            between(u) +
+            exitDistance(moved.box, moved.middle, u * -1);
+        final shift = pageToModel(u * (target - apart.dot(u))) - origin;
+        result = _transformed(result, toParts, (point) => point + shift, 0);
+      }
+    }
+    return result;
   }
 
   /// [document], a change from [before] moving [parts], with the free

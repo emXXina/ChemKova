@@ -719,6 +719,50 @@ void main() {
     expectPage(headOf(editor, id), head);
   });
 
+  test('a text typed beyond an arrow\'s free end snaps so the arrow keeps '
+      'its length', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    final head = headOf(editor, id);
+
+    final textId = editor.setText(null, head + const Point2(12, 2), const [
+      TextRun('e'),
+    ])!;
+
+    expect(editor.document.arrows[id]!.to, ItemRef.text(textId));
+    expect(editor.pageAnchorOf(textId).y, closeTo(0, 1e-9));
+    final (left, _) = editor.metrics.textBox(
+      textId,
+      editor.document.texts[textId]!,
+    );
+    expect(left.x, closeTo(head.x + JoinedArrowLayout.gap, 1e-9));
+    expectPage(headOf(editor, id), head);
+  });
+
+  test('a structure dropped onto an arrow near its free end joins it, the '
+      'end going past it', () {
+    final editor = editorWith(chain(const [Point2(0, 60), Point2(14.4, 60)]))
+      ..snaps = false;
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(100, 0));
+    editor
+      ..snaps = true
+      ..clearSelection();
+    expect(
+      tailOf(editor, id).x,
+      closeTo(100 - ArrowLayout.defaultLength / 2, 1e-9),
+    );
+
+    editor
+      ..press(const Point2(7.2, 60))
+      ..move(const Point2(88, 1))
+      ..release(const Point2(88, 1));
+
+    expect(editor.document.arrows[id]!.from, isNotNull);
+    expect(editor.document.arrows[id]!.to, isNull);
+    expect(tailOf(editor, id).x, greaterThan(95.2 + 5));
+    expect(tailOf(editor, id).y, closeTo(0, 1e-9));
+  });
+
   test('an arrow end deep inside a large structure\'s box doesn\'t join '
       'it', () {
     final editor = editorWith(

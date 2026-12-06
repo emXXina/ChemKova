@@ -444,8 +444,14 @@ const List<HelpSection> helpSections = [
             'comes up to the same way.',
       ),
       (
-        'Type a text beyond an arrow\'s free end',
-        'Joins it there, as a dragged text does.',
+        'Type a text beyond an arrow\'s free end or a plus\'s free side',
+        'Joins it there, as a dragged text does, and once typed snaps it '
+            'onto the line at the reaction\'s gap.',
+      ),
+      (
+        'Drag a selection holding pluses or arrows into a reaction',
+        'Spaces the items inside it to the reaction\'s gap as soon as it '
+            'would join, so both match; Shift keeps its own spacing.',
       ),
       ('Shift while dropping an arrow', 'Joins nothing.'),
     ],
