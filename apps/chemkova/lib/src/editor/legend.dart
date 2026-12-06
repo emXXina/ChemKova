@@ -141,22 +141,38 @@ List<String?> _definedLabels(TextItem text, int end) {
 const _lineReach = AcsStyle.bondLength;
 const _textReach = 10 * AcsStyle.bondLength;
 
+/// The placeholders [text] defines and the labels written after its equals
+/// sign, from its first line, or null when it isn't a definition's text.
+({List<String> labels, List<String> written})? _definitionParts(
+  TextItem text,
+) {
+  final firstLine = text.text.split(RegExp('\r\n|\r|\n')).first;
+  final match = _definitionText.firstMatch(firstLine);
+  if (match == null) return null;
+  final labels = _definedLabels(text, firstLine.indexOf('='));
+  if (labels.isEmpty || labels.contains(null)) return null;
+  return (
+    labels: labels.nonNulls.toList(),
+    written: [
+      for (final part in match[2]!.split(','))
+        if (part.trim().isNotEmpty) part.trim(),
+    ],
+  );
+}
+
+/// Whether [text] is a definition's text, such as "R¹ =" or "X = Cl".
+bool isDefinitionText(TextItem text) => _definitionParts(text) != null;
+
 Legend readLegend(Document document, SpanWidth widthOf) {
   final texts = <(int, List<String>, List<String>, Point2, Point2)>[];
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
-    final firstLine = text.text.split(RegExp('\r\n|\r|\n')).first;
-    final match = _definitionText.firstMatch(firstLine);
-    if (match == null) continue;
-    final labels = _definedLabels(text, firstLine.indexOf('='));
-    if (labels.isEmpty || labels.contains(null)) continue;
+    final parts = _definitionParts(text);
+    if (parts == null) continue;
     final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
     texts.add((
       id,
-      labels.nonNulls.toList(),
-      [
-        for (final part in match[2]!.split(','))
-          if (part.trim().isNotEmpty) part.trim(),
-      ],
+      parts.labels,
+      parts.written,
       topLeft,
       Point2(bottomRight.x, modelToPage(text.position).y),
     ));
@@ -223,12 +239,18 @@ List<FragmentOption> _fragments(Molecule molecule) {
 
 /// How far to move the fragment [atomIds], once its atoms are at [placed]
 /// on the page, to snap it into place in a definition, as Add Definition
-/// and opening an RGfile lay them out: its first attachment point on the
-/// line of a definition's text, half a bond length after the text, or its
-/// box a bond length after another of the definition's fragments, the
-/// nearest such place within [reach]. Failing that, onto the line alone,
-/// where it's within [reach] of it and after the text. Null when
-/// [atomIds] isn't a fragment or nothing is within reach.
+/// and opening an RGfile lay them out ([documentFromRGroupFile]): its
+/// first attachment point on the line of a definition's text, wherever it
+/// would belong to it (within a bond length of the line, from [reach]
+/// before the text's end to the text reach after it), slid along the line
+/// into the nearest place, half a bond length after the text, as Add
+/// Definition places it, or a bond length after another of the
+/// definition's fragments' box, as a structure slides along a plus's line
+/// to the reaction's gap. It used
+/// to keep its own distance on the line unless it was dropped right at a
+/// place, which left a large fragment, grabbed far from its attachment
+/// point, level with its text but a stray gap after it. Null when
+/// [atomIds] isn't a fragment or no line is within reach.
 Point2? fragmentSnapShift(
   Document document,
   Set<int> atomIds,
@@ -242,28 +264,10 @@ Point2? fragmentSnapShift(
       option.atomIds.containsAll(atomIds);
   final fragment = _fragments(molecule).where(isDragged).firstOrNull;
   if (fragment == null) return null;
-  final moved = Molecule(
-    atoms: {
-      ...molecule.atoms,
-      for (final id in atomIds)
-        id: _movedAtom(
-          molecule.atoms[id]!,
-          pageToModel(placed[id]!),
-          chargeAngle: molecule.atoms[id]!.chargeAngle,
-        ),
-    },
-    bonds: molecule.bonds,
-  );
   final attachment = placed[fragment.attachmentPoints.first]!;
-  final left = math.min(
-    attachment.x,
-    atomIds.map((id) => _atomBox(moved, id).$1.x).reduce(math.min),
-  );
 
   Point2? slot;
-  var nearest = reach;
-  Point2? line;
-  var nearestLine = reach;
+  var nearestAlong = double.infinity;
   for (final definition in readLegend(document, widthOf).definitions) {
     final text = document.texts[definition.textId]!;
     final textEnd = textBounds(
@@ -271,34 +275,117 @@ Point2? fragmentSnapShift(
       widthOf,
     ).$2.x;
     final dy = modelToPage(text.position).y - attachment.y;
-    final shifts = [
-      Point2(textEnd + AcsStyle.bondLength / 2 - attachment.x, dy),
+    final gap = attachment.x - textEnd;
+    if (dy.abs() > _lineReach || gap < -reach || gap > _textReach) continue;
+    final along = [
+      textEnd + AcsStyle.bondLength / 2 - attachment.x,
       for (final option in definition.options)
         if (option is FragmentOption && !isDragged(option))
-          Point2(
-            option.atomIds
-                    .map((id) => _atomBox(molecule, id).$2.x)
-                    .reduce(math.max) +
-                AcsStyle.bondLength -
-                left,
-            dy,
-          ),
+          option.atomIds
+                  .map((id) => _atomBox(molecule, id).$2.x)
+                  .reduce(math.max) +
+              AcsStyle.bondLength -
+              attachment.x,
     ];
-    for (final shift in shifts) {
-      final distance = shift.length;
-      if (distance < nearest &&
-          attachment.x + shift.x - textEnd <= _textReach) {
-        nearest = distance;
-        slot = shift;
+    for (final dx in along) {
+      if (dx.abs() < nearestAlong &&
+          attachment.x + dx - textEnd <= _textReach) {
+        nearestAlong = dx.abs();
+        slot = Point2(dx, dy);
       }
     }
-    final gap = attachment.x - textEnd;
-    if (dy.abs() < nearestLine && gap >= 0 && gap <= _textReach) {
-      nearestLine = dy.abs();
-      line = Point2(0, dy);
+  }
+  return slot;
+}
+
+/// [document] with the fragments of definition [textId] that are among
+/// [atomIds] laid out along its line as Add Definition and RGfiles lay
+/// them out ([documentFromRGroupFile]): each on the line by its first
+/// attachment point, the first's half a bond length after the text, as
+/// Add Definition places it, and each next a bond length after the one
+/// before's box, in their order,
+/// so a definition dragged into the legend's layout brings its fragments'
+/// gaps with it, and two definitions end up alike. Fragments of other
+/// definitions it passes over aren't among [atomIds], so they stay.
+Document withDefinitionLaidOut(
+  Document document,
+  int textId,
+  Set<int> atomIds,
+  SpanWidth widthOf,
+) {
+  final definition = readLegend(document, widthOf).definitions
+      .where((definition) => definition.textId == textId)
+      .firstOrNull;
+  if (definition == null) return document;
+  final text = document.texts[textId]!;
+  final textEnd = textBounds(renderText(textId, text), widthOf).$2.x;
+  final line = modelToPage(text.position).y;
+  var molecule = document.molecule;
+  var cursor = textEnd + AcsStyle.bondLength / 2;
+  for (final option in definition.options) {
+    if (option is! FragmentOption || !atomIds.containsAll(option.atomIds)) {
+      continue;
+    }
+    final at = modelToPage(
+      molecule.atoms[option.attachmentPoints.first]!.position,
+    );
+    final boxes = [for (final id in option.atomIds) _atomBox(molecule, id)];
+    final shift = Point2(cursor - at.x, line - at.y);
+    if (shift.length > 1e-9) {
+      final by = pageToModel(shift) - pageToModel(const Point2(0, 0));
+      for (final id in option.atomIds) {
+        final atom = molecule.atoms[id]!;
+        molecule = molecule.replaceAtom(
+          id,
+          _movedAtom(atom, atom.position + by, chargeAngle: atom.chargeAngle),
+        );
+      }
+    }
+    cursor =
+        boxes.map((box) => box.$2.x).reduce(math.max) +
+        shift.x +
+        AcsStyle.bondLength;
+  }
+  return document.withMolecule(molecule);
+}
+
+/// How far to move the definition's text [moved] (text [textId] where the
+/// drag has it, on its own, without its fragments) to stand before an
+/// attachment point as Add Definition places it: the point half a bond
+/// length after the text's end, on its line. Any fragment's first
+/// attachment point counts, its own fragment's or another definition's,
+/// so a legend can be put together from any text and any fragment, and the
+/// nearest along the line wins, wherever the fragment would then belong to
+/// the text: within a bond length of its line, from [reach] before the
+/// text's end to the text reach after it. Null for a text that isn't a
+/// definition's, such as a caption, or with no attachment point in reach.
+Point2? definitionTextSnapShift(
+  Document document,
+  int textId,
+  TextItem moved,
+  SpanWidth widthOf, {
+  required double reach,
+}) {
+  if (!isDefinitionText(moved)) return null;
+  final textEnd = textBounds(renderText(textId, moved), widthOf).$2.x;
+  final line = modelToPage(moved.position).y;
+  final molecule = document.molecule;
+  Point2? shift;
+  var nearestAlong = double.infinity;
+  for (final fragment in _fragments(molecule)) {
+    final at = modelToPage(
+      molecule.atoms[fragment.attachmentPoints.first]!.position,
+    );
+    final dy = at.y - line;
+    final gap = at.x - textEnd;
+    if (dy.abs() > _lineReach || gap < -reach || gap > _textReach) continue;
+    final dx = gap - AcsStyle.bondLength / 2;
+    if (dx.abs() < nearestAlong) {
+      nearestAlong = dx.abs();
+      shift = Point2(dx, dy);
     }
   }
-  return slot ?? line;
+  return shift;
 }
 
 /// How far to move definition [textId] with its fragments, once moved by
@@ -823,8 +910,10 @@ const _betweenRows = AcsStyle.bondLength / 2;
 /// The drawing of an opened RGfile: its structure, with its definitions
 /// below it, as Add Definition writes them, so they're read as a legend
 /// again: a text such as R¹ =, followed on its line by the fragments, each
-/// turned so its first attachment point is on the left, on the line, and
-/// its bond, or for a linker its second attachment point, points right.
+/// turned so its first attachment point is on the left, on the line, half
+/// a bond length after the text as Add Definition places it, or a bond
+/// length after the fragment before's box, and its bond, or for a linker
+/// its second attachment point, points right.
 /// Fragments that don't fit within reach of the text start a row of their
 /// own with the text again.
 Document documentFromRGroupFile(RGroupFile file, SpanWidth widthOf) {
@@ -882,8 +971,7 @@ Document documentFromRGroupFile(RGroupFile file, SpanWidth widthOf) {
         final boxes = [
           for (final id in fragment.atoms.keys) _atomBox(fragment, id),
         ];
-        final fragmentLeft = boxes.map((box) => box.$1.x).reduce(math.min);
-        final shiftX = cursor - math.min(fragmentLeft, at.x);
+        final shiftX = cursor - at.x;
         if (row.isNotEmpty &&
             at.x + shiftX - textEnd > _textReach - AcsStyle.bondLength) {
           break;

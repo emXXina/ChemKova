@@ -51,6 +51,7 @@ void main() {
 
     // Sections start closed, so the headings give an overview.
     expect(find.byType(HelpDialog), findsOneWidget);
+    expect(inHelp(find.text(HelpDialog.rule)), findsOneWidget);
     for (final section in helpSections) {
       expect(inHelp(find.text(section.title)), findsOneWidget);
     }

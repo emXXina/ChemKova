@@ -292,6 +292,28 @@ void main() {
     expect(editor.selectedAtomIds, isEmpty);
   });
 
+  test('with Shift, dragging a joined arrow still moves its whole '
+      'reaction, landing where dropped', () {
+    final editor = editorWith(twoEthanes);
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    editor
+      ..clearSelection()
+      ..extendsSelection = true
+      ..snaps = false;
+    final before = editor.molecule;
+
+    drag(editor, const Point2(47.2, 0), const Point2(50.2, 81));
+
+    for (final atomId in before.atoms.keys) {
+      expectPage(
+        modelToPage(editor.molecule.atoms[atomId]!.position),
+        modelToPage(before.atoms[atomId]!.position) + const Point2(3, 81),
+      );
+    }
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(editor.document.arrows[id]!.toAtom, isNotNull);
+  });
+
   test('a horizontal arrow at mid-height beside a tall ring runs level '
       'with its middle', () {
     var molecule = Molecule();

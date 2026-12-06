@@ -156,6 +156,30 @@ void main() {
     expect(editor.document.texts[id]!.plusAfter, isNull);
   });
 
+  test('with Shift, dragging a plus still moves its whole reaction, '
+      'landing where dropped', () {
+    final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
+    final id = plusIn(editor);
+    final plus = editor.pageAnchorOf(id);
+    final before = editor.molecule;
+
+    editor
+      ..clearSelection()
+      ..extendsSelection = true
+      ..snaps = false
+      ..press(plus)
+      ..move(plus + const Point2(7, 61))
+      ..release(plus + const Point2(7, 61));
+    for (final atomId in before.atoms.keys) {
+      expectPage(
+        modelToPage(editor.molecule.atoms[atomId]!.position),
+        modelToPage(before.atoms[atomId]!.position) + const Point2(7, 61),
+      );
+    }
+    expect(editor.document.texts[id]!.plusAfter, isNotNull);
+    expect(editor.document.texts[id]!.plusBefore, isNotNull);
+  });
+
   test('a plus beside CH₄ stands level with its letters, not its 4', () {
     final (methane, _) = chain(const [
       Point2(0, 0),

@@ -234,6 +234,23 @@ void main() {
     expectPage(editor.pageAnchorOf(id), at + const Point2(50, 20));
   });
 
+  test('with Shift, dragging a caption still moves its structure, landing '
+      'where dropped', () {
+    final editor = editorWith(ethane);
+    final id = editor.setText(null, const Point2(7, 25), one)!;
+    final at = editor.pageAnchorOf(id);
+    editor
+      ..extendsSelection = true
+      ..snaps = false
+      ..press(at)
+      ..move(at + const Point2(51, 21))
+      ..release(at + const Point2(51, 21));
+
+    expect(editor.document.texts[id]!.captionOf, isNotNull);
+    expectPage(editor.pagePositionOf(0), const Point2(51, 21));
+    expectPage(editor.pageAnchorOf(id), at + const Point2(51, 21));
+  });
+
   test('a held caption shows lifted until it moves', () {
     final editor = editorWith(ethane);
     final id = editor.setText(null, const Point2(7, 25), one)!;

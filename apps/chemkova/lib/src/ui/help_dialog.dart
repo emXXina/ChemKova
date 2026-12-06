@@ -68,10 +68,14 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Shift while drawing a bond',
-        'Lets it point anywhere, joining only an atom right under the '
-            'pointer.',
+        'Turns snapping off, so the bond points anywhere and only an atom '
+            'right under the pointer joins.',
       ),
-      ('Shift+drag a bond', 'Moves its whole structure without snapping.'),
+      (
+        'Shift+drag a bond',
+        'Moves its whole structure with snapping off, so it lands just '
+            'where it\'s dropped.',
+      ),
     ],
   ),
   (
@@ -111,12 +115,16 @@ const List<HelpSection> helpSections = [
       (
         'Drag a definition\'s text, such as "R¹ = Me"',
         'Moves it with the fragments it defines, lining it up with the other '
-            'definitions. Shift moves the text alone.',
+            'definitions and its fragments into their places after it. Hold '
+            'it first to move the text alone; dragged near any attachment '
+            'point, it snaps before it, as Add Definition places it. Shift '
+            'turns snapping off, so it\'s placed freely.',
       ),
       (
         'Drag a fragment near a definition',
-        'Snaps it onto the definition\'s line, after its text or its other '
-            'fragments.',
+        'Snaps it onto the definition\'s line and along it into place, '
+            'after its text or its other fragments, from anywhere on the '
+            'line.',
       ),
     ],
   ),
@@ -163,7 +171,8 @@ const List<HelpSection> helpSections = [
       ('Click a template', 'Places it where there\'s room.'),
       (
         'Shift while placing',
-        'Places it around the pointer, without snapping onto the drawing.',
+        'Turns snapping off, so the template stays around the pointer, '
+            'joining only atoms its corners land right on.',
       ),
       (
         'Click inside a ring',
@@ -254,7 +263,11 @@ const List<HelpSection> helpSections = [
         'Drag from empty canvas',
         'Selects atoms, texts and arrows inside the rectangle.',
       ),
-      ('Shift+drag from inside a ring', 'Selects instead of moving the ring.'),
+      (
+        'Shift+drag from inside a ring',
+        'Adds what\'s inside the rectangle to the selection, as a drag from '
+            'empty space does.',
+      ),
       (
         'Shift+click',
         'Adds an atom, bond, text or arrow to the selection, or takes it out.',
@@ -278,11 +291,16 @@ const List<HelpSection> helpSections = [
         'Moves it, snapping onto the drawing; atoms dropped onto atoms merge '
             'with them.',
       ),
-      ('Shift while dragging', 'Puts it down where it\'s dropped.'),
+      (
+        'Shift while dragging',
+        'Turns snapping off, so the selection lands just where it\'s '
+            'dropped and merges with nothing.',
+      ),
       ('Arrow keys', 'Nudge it by a point.'),
       (
         'Drag the curved arrow above it',
-        'Turns it in 15° steps, or freely with Shift.',
+        'Turns it in 15° steps; Shift turns snapping off, so it turns '
+            'freely.',
       ),
       (
         'Its popup',
@@ -345,11 +363,13 @@ const List<HelpSection> helpSections = [
       (
         'Drag a text',
         'Moves it. A caption takes its structure along, with everything '
-            'joined to it by pluses and arrows.',
+            'joined to it by pluses and arrows; Shift turns snapping off, '
+            'so it all lands just where it\'s dropped.',
       ),
       (
         'Hold a text, then drag',
-        'Moves only the text, such as a caption away from its structure.',
+        'Moves only the text, such as a caption away from its structure or '
+            'a definition\'s text away from its fragments.',
       ),
       ('Shift+Enter', 'Starts a new line.'),
       ('Enter, or click elsewhere', 'Applies the text.'),
@@ -413,7 +433,10 @@ const List<HelpSection> helpSections = [
         'Drop a text beside an arrow',
         'Puts it on the arrow, as reagents or conditions.',
       ),
-      ('Shift while dropping a text', 'Keeps it free.'),
+      (
+        'Shift while dropping a text',
+        'Turns snapping off, so it joins nothing and stays free.',
+      ),
       (
         '+ over empty canvas, or the + in its popup',
         'Places a plus, as in A + B → C, joined to the structures or texts '
@@ -423,30 +446,31 @@ const List<HelpSection> helpSections = [
       (
         'Drag a plus',
         'Moves its whole reaction, everything joined to it by pluses and '
-            'arrows, so it all stays joined. A plus joining nothing moves '
-            'alone, as when held first.',
+            'arrows, so it all stays joined; Shift turns snapping off, so '
+            'it all lands just where it\'s dropped. A plus joining nothing '
+            'moves alone, as when held first.',
       ),
       (
         'Hold a plus, then drag',
         'Moves only the plus, joining it to what\'s beside it where it\'s '
             'dropped, highlighted as you go; round an atom or text it stands '
             'at any angle, snapping level, upright or at 45° near them, and '
-            'level with a tall structure\'s middle. Dragged away, or with '
-            'Shift, it\'s free.',
+            'level with a tall structure\'s middle. Dragged away it\'s '
+            'free, and Shift turns snapping off, so it joins nothing.',
       ),
       (
         'Drag a structure or text a plus joins',
         'Snaps it level, or at a 15° step, with the item on the plus\'s '
             'other side, and as far from the plus as the reaction\'s other '
-            'pluses are from theirs; Shift turns it off.',
+            'pluses are from theirs; Shift turns snapping off.',
       ),
       (
         'Drag a structure or text up to a plus',
         'Snaps it onto the plus\'s line, as far from it as the item on its '
             'other side, and joins it, if nothing is on that side yet, '
-            'highlighting the plus; Shift drops it where it is. A '
-            'plus carried along by what it joins, or in the selection, '
-            'joins what it comes up to the same way.',
+            'highlighting the plus; Shift turns snapping off, so it joins '
+            'nothing. A plus carried along by what it joins, or in the '
+            'selection, joins what it comes up to the same way.',
       ),
       (
         'Click beside a plus or an arrow\'s free end',
@@ -503,27 +527,30 @@ const List<HelpSection> helpSections = [
       (
         'Drag an arrow',
         'Moves its whole reaction while it joins something, so it all stays '
-            'joined. An arrow joining nothing moves alone, as when held '
-            'first.',
+            'joined; Shift turns snapping off, so it all lands just where '
+            'it\'s dropped. An arrow joining nothing moves alone, as when '
+            'held first.',
       ),
       (
         'Hold an arrow, then drag',
         'Moves only the arrow, joining and turning it to what\'s around it '
             'as you go, as a plus does, at any angle round an atom or text, '
             'snapping level, upright or at 45° near them, and level with a '
-            'tall structure\'s middle; with Shift it moves as it is.',
+            'tall structure\'s middle; Shift turns snapping off, so it '
+            'moves as it is and joins nothing.',
       ),
       (
         'Drag an arrow\'s end',
-        'Stretches and turns it in 15° steps, or freely with Shift, '
-            'joining what it ends up pointing at, while the other end keeps '
-            'what it joins.',
+        'Stretches and turns it in 15° steps, joining what it ends up '
+            'pointing at, while the other end keeps what it joins; Shift '
+            'turns snapping off, so it turns freely and joins nothing.',
       ),
       (
         'Drag the handle in the middle of an arrow',
         'Bends it into a curve, or straightens it near the line between '
-            'its ends; Shift keeps it from snapping straight. Short arrows '
-            'have no middle handle: stretch one to bend it, then shorten it.',
+            'its ends; Shift turns snapping off, so it stays curved. Short '
+            'arrows have no middle handle: stretch one to bend it, then '
+            'shorten it.',
       ),
       (
         'Fishhook arrow in the popup of empty canvas',
@@ -547,7 +574,8 @@ const List<HelpSection> helpSections = [
       (
         'Drag a structure or text up to an arrow\'s free end',
         'Snaps it onto the arrow\'s line, where the arrow keeps its length, '
-            'and joins it there, highlighting the arrow; Shift drops it where it is. An arrow carried along by '
+            'and joins it there, highlighting the arrow; Shift turns '
+            'snapping off, so it joins nothing. An arrow carried along by '
             'what it joins, or in the selection, joins what its free end '
             'comes up to the same way.',
       ),
@@ -559,9 +587,13 @@ const List<HelpSection> helpSections = [
       (
         'Drag a selection holding pluses or arrows into a reaction',
         'Spaces the items inside it to the reaction\'s gap as soon as it '
-            'would join, so both match; Shift keeps its own spacing.',
+            'would join, so both match; Shift turns snapping off, so it '
+            'keeps its own spacing.',
       ),
-      ('Shift while dropping an arrow', 'Joins nothing.'),
+      (
+        'Shift while dropping an arrow',
+        'Turns snapping off, so it joins nothing.',
+      ),
     ],
   ),
   (
@@ -582,7 +614,7 @@ const List<HelpSection> helpSections = [
       (
         'Type or drop text beside a bracket\'s top or bottom right corner',
         'Puts it there, such as a charge or the n of a repeating unit; '
-            'with Shift it stays free.',
+            'Shift turns snapping off, so it stays free.',
       ),
     ],
   ),
@@ -660,11 +692,17 @@ List<HelpSection> matchingHelp(String query) {
 
 /// Lists every way to work with ChemKova, with a search field above, as
 /// the list is long. Sections start closed, so the headings give an
-/// overview; a search opens every section it finds something in.
+/// overview; a search opens every section it finds something in. The rule
+/// behind it all stands above the list in one sentence ([HelpDialog.rule]).
 class HelpDialog extends StatefulWidget {
   const HelpDialog({super.key});
 
   static const title = 'How to Do What?';
+
+  static const rule =
+      'Dragging an atom draws, dragging anything else moves what it grabs, '
+      'holding first moves just that piece, and dragging from empty space '
+      'selects.';
 
   @override
   State<HelpDialog> createState() => _HelpDialogState();
@@ -708,9 +746,19 @@ class _HelpDialogState extends State<HelpDialog> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 24, 24, 12),
               child: CopyableArea(
-                child: Text(
-                  HelpDialog.title,
-                  style: theme.textTheme.headlineSmall,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      HelpDialog.title,
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      HelpDialog.rule,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
                 ),
               ),
             ),

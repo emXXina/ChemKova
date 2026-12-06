@@ -2374,7 +2374,6 @@ final class Editor {
       dragMoves: lightParts ?? _dragMovesFrom(item, position, extending),
       keepsSelection: lightParts != null,
       carriesDefinition:
-          !extending &&
           lightParts == null &&
           textId != null &&
           _fragmentsOfDefinition(textId) != null,
@@ -2417,10 +2416,12 @@ final class Editor {
   /// with its group, and a definition's text with its fragments, even
   /// without any, so it lines up with the other definitions. Null for a
   /// text or arrow moving alone, and for everything else. With Shift
-  /// ([extending]), a drag from a bond moves its structure freely, as Shift
-  /// turns snapping off, while one from anything else does what it would
-  /// without the structure, such as selecting from inside a ring, as from
-  /// empty space.
+  /// ([extending]), a drag from a bond moves its structure freely, one
+  /// from a caption, a joined plus or a joined arrow still takes its whole
+  /// reaction, and one from a definition's text its fragments, only placed
+  /// freely, as Shift turns snapping off and holding first is what moves
+  /// them alone; one from anything else does what it would without the
+  /// structure, such as selecting from inside a ring, as from empty space.
   _Parts? _dragMovesFrom(_Item item, Point2 position, bool extending) {
     final atomId = switch (item) {
       _Item(:final bondId?) => _molecule.bonds[bondId]!.begin,
@@ -2435,8 +2436,7 @@ final class Editor {
         arrows: const {},
       ));
     }
-    if (extending) return null;
-    if (item.bracketId case final bracketId?) {
+    if (item.bracketId case final bracketId? when !extending) {
       return _withGroups(_document, bracketItems(_document, bracketId));
     }
     if (_reactionMovedBy(item) case final reaction?) {
@@ -2446,6 +2446,7 @@ final class Editor {
       final textId? => _fragmentsOfDefinition(textId),
       null => null,
     };
+    if (extending && fragments == null) return null;
     final _Parts? alone = switch (item) {
       _Item(:final textId?) => (
         atoms: fragments ?? {},
@@ -2469,7 +2470,8 @@ final class Editor {
   /// What a drag from a caption, a reaction plus or an arrow joined to
   /// something takes along, so everything stays joined: its whole reaction
   /// ([reactionParts]), with a caption's structure, or null for anything
-  /// else. Holding it first moves it alone (see [liftPress]).
+  /// else. Holding it first moves it alone (see [liftPress]); Shift only
+  /// turns the move's snapping off.
   _Parts? _reactionMovedBy(_Item item) {
     if (item.textId case final textId?) {
       final text = _document.texts[textId]!;
@@ -2514,9 +2516,10 @@ final class Editor {
   /// Lifts what the current press is on once it's been held, before the
   /// pointer moves: a text, an arrow, a bracket or empty canvas. It's shown
   /// lifted, and a drag from a text or an arrow then moves it alone,
-  /// without its group or the reaction it's in, while one from a bracket
-  /// moves what it encloses and one from empty canvas selects, as without
-  /// holding. Letting go is left to the canvas, which opens its popup.
+  /// without its group, a definition's fragments or the reaction it's in,
+  /// while one from a bracket moves what it encloses and one from empty
+  /// canvas selects, as without holding. Letting go is left to the canvas,
+  /// which opens its popup.
   void liftPress() {
     final gesture = _gesture;
     if (gesture == null ||
@@ -4380,8 +4383,13 @@ final class Editor {
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
     final (:move, :turn) = _selectionTransform(gesture);
     final parts = _selectedPartsIn(document);
-    final moved = _transformed(document, parts, move, turn);
+    var moved = _transformed(document, parts, move, turn);
     if (gesture.kind == _PressKind.rotationHandle) return moved;
+    if (gesture.carriesDefinition && snaps) {
+      if (_carriedDefinition(document) case final textId?) {
+        moved = withDefinitionLaidOut(moved, textId, parts.atoms, spanWidth);
+      }
+    }
     final attached = parts.atoms.isNotEmpty
         ? moved
         : parts.arrows.isNotEmpty
@@ -4711,7 +4719,10 @@ final class Editor {
 
   /// [document] with text [_Gesture.textId] moved by the drag, lined up
   /// with what a plus joins it to as a dragged selection is, and kept on
-  /// the page in view.
+  /// the page in view. A definition's text, such as R¹ =, snaps before an
+  /// attachment point it comes to, its own fragment's or any other, as Add
+  /// Definition places it ([definitionTextSnapShift]), so a legend can be
+  /// put together from any text and any fragment.
   Document _withTextMoved(Document document, _Gesture gesture) {
     final id = gesture.textId!;
     final text = document.texts[id];
@@ -4721,7 +4732,17 @@ final class Editor {
     var position = text.position + offset;
     if (snaps) {
       Point2 placed(Point2 point) => point + offset;
-      if (combinedSnap([
+      final toPoint = definitionTextSnapShift(
+        document,
+        id,
+        text.movedTo(position),
+        spanWidth,
+        reach: snapDistance * AcsStyle.bondLength / modelBondLength,
+      );
+      if (toPoint != null) {
+        position =
+            position + pageToModel(toPoint) - pageToModel(const Point2(0, 0));
+      } else if (combinedSnap([
             ...joinedArrowShift(
               document,
               placed,
@@ -4880,6 +4901,15 @@ final class Editor {
     ], snapDistance);
   }
 
+  /// The selected text that's a definition in [document], carried with its
+  /// fragments, or null.
+  int? _carriedDefinition(Document document) {
+    final legend = readLegend(document, spanWidth);
+    return _selectedTexts
+        .where((id) => legend.definitions.any((it) => it.textId == id))
+        .firstOrNull;
+  }
+
   /// How far to shift the selection, once [placed], in molfile
   /// coordinates, for the legend: a definition carried with its fragments
   /// lines up with the other definitions, even when that's no shift, as it
@@ -4891,12 +4921,7 @@ final class Editor {
     Point2 toModel(Point2 shift) =>
         pageToModel(shift) - pageToModel(const Point2(0, 0));
     if (gesture.carriesDefinition) {
-      final legend = readLegend(_document, spanWidth);
-      final textId = _selectedTexts
-          .where(
-            (id) => legend.definitions.any((it) => it.textId == id),
-          )
-          .firstOrNull;
+      final textId = _carriedDefinition(_document);
       if (textId == null) return const Point2(0, 0);
       final from = gesture.pressedAt;
       return toModel(

@@ -592,28 +592,166 @@ void main() {
     void expectAt(Editor editor, int atomId, Point2 position) =>
         expect(at(editor, atomId).distanceTo(position), lessThan(1e-9));
 
-    test('its fragment moves with its text', () {
+    void expectOnPage(Editor editor, int atomId, Point2 page) => expect(
+      modelToPage(at(editor, atomId)).distanceTo(page),
+      lessThan(1e-9),
+    );
+
+    /// Where the definition's first attachment point sits on the page once
+    /// it's laid out: half a bond length after the text, on its line, as
+    /// Add Definition places it.
+    Point2 slotOf(Editor editor) {
+      final item = editor.document.texts[0]!;
+      final (_, right) = textBounds(renderText(0, item), estimateSpanWidth);
+      return Point2(
+        right.x + AcsStyle.bondLength / 2,
+        modelToPage(item.position).y,
+      );
+    }
+
+    test('its fragment moves with its text, laid out after it', () {
       final editor = editorWith(drawing());
       final to = text + modelToPage(const Point2(0, -6));
       editor
         ..press(text)
         ..move(to)
         ..release(to);
-      expectAt(editor, 10, const Point2(1.5, -9));
-      expectAt(editor, 12, const Point2(4.3, -9.75));
+      expectOnPage(editor, 10, slotOf(editor));
+      expectAt(editor, 12, at(editor, 10) + const Point2(2.8, -0.75));
       expect(at(editor, 1), const Point2(1.5, 0));
       expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
     });
 
-    test('with Shift, its text moves alone', () {
-      final editor = editorWith(drawing())..extendsSelection = true;
+    test('dropped into the layout, a stray fragment settles into place', () {
+      final document = drawing();
+      final editor = editorWith(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              for (final MapEntry(key: id, value: atom)
+                  in document.molecule.atoms.entries)
+                id: id < 10
+                    ? atom
+                    : Atom(
+                        atom.element,
+                        alias: atom.alias,
+                        position: atom.position + const Point2(3, 0),
+                      ),
+            },
+            bonds: document.molecule.bonds,
+          ),
+          texts: document.texts,
+        ),
+      );
+      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
       final to = text + modelToPage(const Point2(0, -6));
       editor
         ..press(text)
         ..move(to)
         ..release(to);
+      expectOnPage(editor, 10, slotOf(editor));
+      expectAt(editor, 12, at(editor, 10) + const Point2(2.8, -0.75));
+    });
+
+    test('held first, its text moves alone', () {
+      final editor = editorWith(drawing());
+      final to = text + modelToPage(const Point2(0, -6));
+      editor
+        ..press(text)
+        ..liftPress()
+        ..move(to)
+        ..release(to);
       expect(at(editor, 10), const Point2(1.5, -3));
       expect(editor.legend.optionsFor('R1'), isEmpty);
+    });
+
+    /// The text's right edge and line on the page.
+    (double, double) endAndLineOf(Editor editor, int textId) {
+      final item = editor.document.texts[textId]!;
+      return (
+        textBounds(renderText(textId, item), estimateSpanWidth).$2.x,
+        modelToPage(item.position).y,
+      );
+    }
+
+    test('held and dragged near an attachment point, its text snaps before '
+        'it, as Add Definition places it', () {
+      final editor = editorWith(drawing());
+      final near = text + modelToPage(const Point2(0.4, -0.5));
+      editor
+        ..press(text)
+        ..liftPress()
+        ..move(text + modelToPage(const Point2(0, -6)))
+        ..move(near)
+        ..release(near);
+      final (end, line) = endAndLineOf(editor, 0);
+      final point = modelToPage(at(editor, 10));
+      expect(end, closeTo(point.x - AcsStyle.bondLength / 2, 1e-6));
+      expect(line, closeTo(point.y, 1e-6));
+      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+    });
+
+    test('with Shift, its held text stays where it\'s dropped', () {
+      final editor = editorWith(drawing());
+      final near = text + modelToPage(const Point2(0.4, -0.5));
+      editor
+        ..press(text)
+        ..liftPress()
+        ..move(text + modelToPage(const Point2(0, -6)));
+      editor.snaps = false;
+      editor
+        ..move(near)
+        ..release(near);
+      expect(
+        editor.document.texts[0]!.position.distanceTo(
+          const Point2(0.4, -3.5),
+        ),
+        lessThan(1e-9),
+      );
+    });
+
+    test('any definition\'s text snaps before any attachment point', () {
+      final document = drawing();
+      final editor = editorWith(
+        Document(
+          molecule: document.molecule,
+          texts: {
+            0: document.texts[0]!.movedTo(const Point2(0, -12)),
+            1: TextItem(
+              [const TextRun('X = Cl')],
+              position: const Point2(-0.5, -3.4),
+            ),
+          },
+        ),
+      );
+      final from = modelToPage(const Point2(-0.5, -3.4));
+      final to = from + modelToPage(const Point2(0.5, 0.5));
+      editor
+        ..press(from)
+        ..liftPress()
+        ..move(to)
+        ..release(to);
+      final (end, line) = endAndLineOf(editor, 1);
+      final point = modelToPage(at(editor, 10));
+      expect(end, closeTo(point.x - AcsStyle.bondLength / 2, 1e-6));
+      expect(line, closeTo(point.y, 1e-6));
+      expect(
+        editor.legend.optionsFor('X').whereType<FragmentOption>(),
+        hasLength(1),
+      );
+    });
+
+    test('with Shift, its fragment still moves with it, placed freely', () {
+      final editor = editorWith(drawing())
+        ..extendsSelection = true
+        ..snaps = false;
+      final to = text + modelToPage(const Point2(0.4, -6.2));
+      editor
+        ..press(text)
+        ..move(to)
+        ..release(to);
+      expectAt(editor, 10, const Point2(1.9, -9.2));
+      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
     });
 
     test('its fragment neither snaps nor merges onto atoms it passes', () {
@@ -623,7 +761,7 @@ void main() {
         ..press(text)
         ..move(near);
       editor.release(near);
-      expectAt(editor, 10, const Point2(1.5, -0.1));
+      expectOnPage(editor, 10, slotOf(editor));
       expect(editor.document.molecule.atoms, hasLength(5));
     });
 
@@ -721,12 +859,13 @@ void main() {
       expectOnPage(
         editor,
         point,
-        Point2(previousRight + AcsStyle.bondLength + half, lineOf(editor, 0)),
+        Point2(previousRight + AcsStyle.bondLength, lineOf(editor, 0)),
       );
       expect(editor.legend.optionsFor('R1'), hasLength(2));
     });
 
-    test('a fragment far along the line snaps onto it alone', () {
+    test('a fragment far along the line slides into place after the '
+        'text', () {
       final document = drawing();
       final editor = editorWith(
         Document(
@@ -751,7 +890,10 @@ void main() {
       expectOnPage(
         editor,
         10,
-        Point2(modelToPage(const Point2(6, 0)).x + 4, lineOf(editor, 0)),
+        Point2(
+          boundsOf(editor, 0).$2.x + AcsStyle.bondLength / 2,
+          lineOf(editor, 0),
+        ),
       );
     });
 
