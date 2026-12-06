@@ -101,6 +101,32 @@ void main() {
       expect(legend.optionsFor("R'"), hasLength(1));
     });
 
+    test('a lowered number counts R groups rather than numbering one', () {
+      Legend legendOf(List<TextRun> runs) => readLegend(
+        Document(
+          molecule: drawing().molecule,
+          texts: {0: TextItem(runs, position: const Point2(0, -3))},
+        ),
+        estimateSpanWidth,
+      );
+      final two = legendOf(const [
+        TextRun('R'),
+        TextRun('2', script: TextScript.subscript),
+        TextRun(' = Me'),
+      ]);
+      expect(two.definitionsOf('R'), hasLength(1));
+      expect(two.definitionsOf('R2'), isEmpty);
+      final twoSecond = legendOf(const [
+        TextRun('R'),
+        TextRun('2', script: TextScript.superscript),
+        TextRun('2', script: TextScript.subscript),
+        TextRun(' = H'),
+      ]);
+      expect(twoSecond.definitionsOf('R2'), hasLength(1));
+      final plain = legendOf(const [TextRun('R2 = H')]);
+      expect(plain.definitionsOf('R2'), hasLength(1));
+    });
+
     test('leaves out other texts and fragments far from a definition', () {
       final document = Document(
         molecule: drawing().molecule,

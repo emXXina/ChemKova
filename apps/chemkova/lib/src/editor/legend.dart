@@ -102,6 +102,40 @@ final class Legend {
 /// perhaps labels, separated by commas.
 final _definitionText = RegExp(r'^\s*([^=]+?)\s*=\s*(.*?)\s*$');
 
+/// The placeholders named before the equals sign at [end] of [text]'s
+/// first line, one for each part between commas, as labels read them:
+/// digits raised, as in R¹, or on the line, as in R1, are the number, and
+/// digits lowered are a count, as in R₂ for two R groups, so R₂ = Me
+/// defines R and R₂² = Me defines R². Null for a part that names none.
+List<String?> _definedLabels(TextItem text, int end) {
+  final scripts = [
+    for (final run in text.runs)
+      for (var i = 0; i < run.text.length; i++) run.script,
+  ];
+  final labels = <String?>[];
+  var start = 0;
+  for (final part in text.text.substring(0, end).split(',')) {
+    final base = StringBuffer();
+    final raised = StringBuffer();
+    final lowered = StringBuffer();
+    final from = part.length - part.trimLeft().length;
+    for (var i = from; i < part.trimRight().length; i++) {
+      switch (scripts[start + i]) {
+        case TextScript.normal:
+          base.write(part[i]);
+        case TextScript.superscript:
+          raised.write(part[i]);
+        case TextScript.subscript:
+          lowered.write(part[i]);
+      }
+    }
+    start += part.length + 1;
+    final label = '$base$raised${lowered.isEmpty ? '' : '_$lowered'}';
+    labels.add(findPlaceholders(label)?.placeholder.label);
+  }
+  return labels;
+}
+
 /// How far above or below a definition's line a fragment's attachment
 /// point may lie, and how far after the text it may start, in points.
 const _lineReach = AcsStyle.bondLength;
@@ -113,10 +147,7 @@ Legend readLegend(Document document, SpanWidth widthOf) {
     final firstLine = text.text.split(RegExp('\r\n|\r|\n')).first;
     final match = _definitionText.firstMatch(firstLine);
     if (match == null) continue;
-    final labels = [
-      for (final part in match[1]!.split(','))
-        findPlaceholder(part.trim())?.label,
-    ];
+    final labels = _definedLabels(text, firstLine.indexOf('='));
     if (labels.isEmpty || labels.contains(null)) continue;
     final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
     texts.add((
