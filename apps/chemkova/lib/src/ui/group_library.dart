@@ -21,6 +21,7 @@ final class CustomGroup {
     this.group,
     this.problem,
     this.importedFrom,
+    this.note,
   });
 
   final String path;
@@ -44,6 +45,10 @@ final class CustomGroup {
   /// The name of the drawing it was added from, until the Library dialog
   /// has shown it as new.
   final String? importedFrom;
+
+  /// Why it isn't used, when that's no problem, such as a later ChemKova
+  /// knowing the same group.
+  final String? note;
 }
 
 /// Reads the Groups folder of a library, every `.chemkova` file at any
@@ -131,6 +136,12 @@ final class GroupLibrary {
     } on FormatException catch (error) {
       return unusable(error.message, spelling: spelling);
     }
+    if (drawnGroupProblem(document.molecule) == null) {
+      if (_builtInNow(file, pathInGroups, spelling, document, importedFrom)
+          case final superseded?) {
+        return superseded;
+      }
+    }
     final problem =
         drawnGroupProblem(document.molecule) ??
         groupLabelProblem(spelling.label, taken: taken) ??
@@ -150,6 +161,44 @@ final class GroupLibrary {
           : null,
       problem: problem,
       importedFrom: importedFrom,
+    );
+  }
+
+  /// A group whose label ChemKova reads as a built-in group, as a later
+  /// version may add one, or a file made by hand may take one: one
+  /// that's the same drops out quietly, with a grey note, and its file is
+  /// kept, as it's the user's; one that differs says so in orange, and
+  /// drawings with the user's, which carry its definition, ask what to do
+  /// when they're opened. Null for any other label.
+  static CustomGroup? _builtInNow(
+    File file,
+    String pathInGroups,
+    GroupSpelling spelling,
+    Document document,
+    String? importedFrom,
+  ) {
+    final builtIn = findBuiltInAbbreviation(spelling.label);
+    if (builtIn == null) return null;
+    final label = spelling.label;
+    final same = definesSame((
+      label: label,
+      backwards: spelling.backwards,
+      drawing: document.molecule,
+    ), builtIn);
+    return CustomGroup(
+      path: file.path,
+      pathInGroups: pathInGroups,
+      label: label,
+      backwards: spelling.backwards,
+      document: document,
+      importedFrom: importedFrom,
+      note: same
+          ? 'ChemKova knows $label already, so this file isn\'t needed.'
+          : null,
+      problem: same
+          ? null
+          : 'ChemKova reads $label differently. Drawings with yours ask '
+                'what to do when they\'re opened.',
     );
   }
 

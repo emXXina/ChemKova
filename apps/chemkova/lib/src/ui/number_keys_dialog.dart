@@ -448,6 +448,7 @@ class _GroupPickerState extends State<_GroupPicker> {
                 decoration: const InputDecoration(
                   labelText: 'Another label',
                   helperText: 'As typed into an atom, such as SO2Ph or CH2OH.',
+                  helperMaxLines: 2,
                 ),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _useTyped(),

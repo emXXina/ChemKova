@@ -160,6 +160,7 @@ class _TemplatePlaceDialogState extends State<TemplatePlaceDialog> {
                   helperText:
                       'Its section is called after it, as in '
                       'Reagents – Custom.',
+                  helperMaxLines: 2,
                 ),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _act(),

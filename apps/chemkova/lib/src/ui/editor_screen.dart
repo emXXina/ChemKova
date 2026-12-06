@@ -131,6 +131,11 @@ class _EditorScreenState extends State<EditorScreen> {
   final _ringDragOverCanvas = ValueNotifier(false);
   final _templateLibrary = TemplateLibrary(DrawingPainter.spanWidth);
   final _groupLibrary = GroupLibrary();
+
+  /// Counts the times the library was read, whatever made it: the window
+  /// getting the focus back, a save, or a change in the Library dialog, so
+  /// that dialog shows what the panel does at the same moment.
+  final _libraryRead = ValueNotifier(0);
   var _customGroups = <CustomGroup>[];
   var _customSections = <TemplateSection>[];
 
@@ -238,6 +243,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _sessionTimer?.cancel();
     _elementKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
+    _libraryRead.dispose();
     super.dispose();
   }
 
@@ -505,7 +511,9 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     useDrawnGroups([for (final group in groups) ?group.group]);
     forgetGroupPictures();
-    if (mounted) setState(() => _customGroups = groups);
+    if (!mounted) return;
+    setState(() => _customGroups = groups);
+    _libraryRead.value++;
   }
 
   /// Adds the custom groups a drawing opened, pasted or restored carries
@@ -678,7 +686,9 @@ class _EditorScreenState extends State<EditorScreen> {
     } on FileSystemException {
       sections = const [];
     }
-    if (mounted) setState(() => _customSections = sections);
+    if (!mounted) return;
+    setState(() => _customSections = sections);
+    _libraryRead.value++;
   }
 
   void _addCustomTemplate(CustomTemplate template) {
@@ -849,6 +859,8 @@ class _EditorScreenState extends State<EditorScreen> {
           return _libraryView();
         },
         onOpenFolder: _openFolder,
+        libraryRead: _libraryRead,
+        shownLibrary: _shownLibrary,
       ),
     );
     // Groups added from drawings are marked new until shown here once.
@@ -862,6 +874,11 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<LibraryView> _libraryView() async {
     await _scanLibrary();
+    return _shownLibrary();
+  }
+
+  /// The library as last read, as the panel shows it.
+  Future<LibraryView> _shownLibrary() async {
     return (
       library: _libraryFolder,
       usesDefault: _settings.libraryFolder == null,

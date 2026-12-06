@@ -103,6 +103,7 @@ class _SaveGroupDialogState extends State<SaveGroupDialog> {
               decoration: const InputDecoration(
                 labelText: 'Label',
                 helperText: 'As typed into an atom, such as Fmoc or CO2Bn.',
+                helperMaxLines: 2,
               ),
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _save(),
@@ -115,6 +116,7 @@ class _SaveGroupDialogState extends State<SaveGroupDialog> {
                 helperText:
                     'For a bond from the right, such as BnO2C. Left '
                     'empty, the label ends at its atom.',
+                helperMaxLines: 3,
               ),
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _save(),

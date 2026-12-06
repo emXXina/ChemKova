@@ -130,7 +130,7 @@ void main() {
       'E',
     ]);
     expect(groups[0].problem, contains('attachment point'));
-    expect(groups[1].problem, contains('already'));
+    expect(groups[1].problem, contains('reads OMe differently'));
     expect(groups[2].problem, isNull);
     expect(groups[3].problem, contains('Another'));
     expect(groups[4].problem, isNotNull);
@@ -163,5 +163,47 @@ void main() {
     groups = await GroupLibrary().scan(library);
     expect(groups.single.importedFrom, isNull);
     expect(groups.single.backwards, 'rpQ');
+  });
+
+  test('a label ChemKova now reads as built-in drops out', () async {
+    // Benzyl: the attachment point, the CH2, then a Kekulé benzene ring.
+    final benzyl = Molecule(
+      atoms: {
+        0: Atom(carbon, alias: attachmentPointAlias),
+        for (var i = 1; i <= 7; i++)
+          i: Atom(carbon, position: Point2(1.5 * i, i.isEven ? 1.0 : 0.0)),
+      },
+      bonds: {
+        0: const Bond(0, 1),
+        1: const Bond(1, 2),
+        for (var i = 2; i <= 7; i++)
+          i: Bond(
+            i,
+            i == 7 ? 2 : i + 1,
+            order: i.isEven ? BondOrder.double : BondOrder.single,
+          ),
+      },
+    );
+    for (final (name, drawing) in [('Same', benzyl), ('Other', ethyl)]) {
+      await write(
+        '$name.chemkova',
+        writeChemKovaFile(
+          Document(molecule: drawing),
+          group: (label: 'Bn', backwards: null),
+        ),
+      );
+    }
+
+    final groups = await GroupLibrary().scan(library);
+
+    expect([for (final group in groups) group.pathInGroups], [
+      'Other.chemkova',
+      'Same.chemkova',
+    ]);
+    expect(groups[0].problem, contains('reads Bn differently'));
+    expect(groups[0].group, isNull);
+    expect(groups[1].problem, isNull);
+    expect(groups[1].note, contains('knows Bn already'));
+    expect(groups[1].group, isNull);
   });
 }

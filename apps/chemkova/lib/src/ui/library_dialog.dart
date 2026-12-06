@@ -42,6 +42,8 @@ class LibraryDialog extends StatefulWidget {
     required this.onTemplateMoved,
     required this.onGroupChanged,
     required this.onOpenFolder,
+    required this.libraryRead,
+    required this.shownLibrary,
   });
 
   final LibraryView view;
@@ -75,6 +77,13 @@ class LibraryDialog extends StatefulWidget {
   /// Opens the Templates or Groups folder, made if it's missing.
   final void Function(Directory folder) onOpenFolder;
 
+  /// Notifies whenever the window reads the library, whatever made it,
+  /// such as getting the focus back after files were changed in a file
+  /// manager, so the dialog shows what the panel does, then taken from
+  /// [shownLibrary], which reads nothing itself.
+  final Listenable libraryRead;
+  final Future<LibraryView> Function() shownLibrary;
+
   @override
   State<LibraryDialog> createState() => _LibraryDialogState();
 }
@@ -84,9 +93,17 @@ class _LibraryDialogState extends State<LibraryDialog>
   late var _view = widget.view;
   late final _tabs = TabController(length: 2, vsync: this)
     ..addListener(() => setState(() {}));
+  @override
+  void initState() {
+    super.initState();
+    widget.libraryRead.addListener(_read);
+  }
+
+  void _read() => _show(widget.shownLibrary());
 
   @override
   void dispose() {
+    widget.libraryRead.removeListener(_read);
     _tabs.dispose();
     super.dispose();
   }
@@ -316,48 +333,52 @@ class _LibraryDialogState extends State<LibraryDialog>
   static Widget _heading(String title) =>
       Text(title, style: const TextStyle(fontWeight: FontWeight.w600));
 
+  /// The path with Change… and Use Default on its right, as every button
+  /// that changes something in the dialog is on the right.
   List<Widget> _folder(Directory library) => [
     _heading('Folder'),
     const SizedBox(height: 2),
-    CopyableArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'The library holds your templates in its Templates folder and '
-            'your groups in its Groups folder.',
-            style: TextStyle(color: _subtle),
-          ),
-          const SizedBox(height: 8),
-          Text(library.path),
-          if (!_view.readable) ...[
-            const SizedBox(height: 8),
-            const Text(
-              'ChemKova can\'t read this folder, so there are no custom '
-              'templates or groups.',
-              style: TextStyle(color: warningText),
-            ),
-          ],
-        ],
+    const CopyableArea(
+      child: Text(
+        'The library holds your templates in its Templates folder and '
+        'your groups in its Groups folder.',
+        style: TextStyle(color: _subtle),
       ),
     ),
-    if (widget.canChangeFolder || !_view.usesDefault) ...[
-      const SizedBox(height: 4),
-      Wrap(
-        children: [
-          if (widget.canChangeFolder)
-            TextButton(
-              onPressed: () => _show(widget.onChangeFolder()),
-              child: const Text('Change…'),
+    const SizedBox(height: 4),
+    Row(
+      children: [
+        Expanded(
+          child: CopyableArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(library.path),
+                if (!_view.readable) ...[
+                  const SizedBox(height: 4),
+                  const Text(
+                    'ChemKova can\'t read this folder, so there are no '
+                    'custom templates or groups.',
+                    style: TextStyle(color: warningText),
+                  ),
+                ],
+              ],
             ),
-          if (!_view.usesDefault)
-            TextButton(
-              onPressed: () => _show(widget.onUseDefaultFolder()),
-              child: const Text('Use Default'),
-            ),
-        ],
-      ),
-    ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        if (!_view.usesDefault)
+          TextButton(
+            onPressed: () => _show(widget.onUseDefaultFolder()),
+            child: const Text('Use Default'),
+          ),
+        if (widget.canChangeFolder)
+          TextButton(
+            onPressed: () => _show(widget.onChangeFolder()),
+            child: const Text('Change…'),
+          ),
+      ],
+    ),
   ];
 
   /// A tab's explanation, with Open Folder after it, which closes the
@@ -437,24 +458,28 @@ class _LibraryDialogState extends State<LibraryDialog>
     required bool problem,
     required int? key,
     required List<Widget> buttons,
+    bool faded = false,
   }) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(
       children: [
-        SizedBox(
-          width: 80,
-          height: 40,
-          child: switch (document) {
-            final document? => Padding(
-              padding: const EdgeInsets.all(4),
-              child: TemplatePicture(document),
-            ),
-            null => const Icon(
-              Icons.broken_image_outlined,
-              size: 20,
-              color: _subtle,
-            ),
-          },
+        _faded(
+          faded,
+          SizedBox(
+            width: 80,
+            height: 40,
+            child: switch (document) {
+              final document? => Padding(
+                padding: const EdgeInsets.all(4),
+                child: TemplatePicture(document),
+              ),
+              null => const Icon(
+                Icons.broken_image_outlined,
+                size: 20,
+                color: _subtle,
+              ),
+            },
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -462,11 +487,15 @@ class _LibraryDialogState extends State<LibraryDialog>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, overflow: TextOverflow.ellipsis),
+                _faded(
+                  faded,
+                  Text(name, overflow: TextOverflow.ellipsis),
+                ),
+                // Wrapped rather than cut short, as it says why a file
+                // isn't used.
                 if (note != null)
                   Text(
                     note,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
                       color: problem ? warningText : _subtle,
@@ -485,6 +514,11 @@ class _LibraryDialogState extends State<LibraryDialog>
       ],
     ),
   );
+
+  /// Only the picture and the name, so the note stays readable and the
+  /// buttons don't look greyed out, as they still work.
+  static Widget _faded(bool faded, Widget child) =>
+      faded ? Opacity(opacity: 0.5, child: child) : child;
 
   Widget _row(CustomTemplate template) => _itemRow(
     document: template.document,
@@ -520,31 +554,30 @@ class _LibraryDialogState extends State<LibraryDialog>
         group.document != null &&
         drawnGroupProblem(group.document!.molecule) == null;
     final notes = [
+      ?group.note,
       if (group.importedFrom case final from?) 'New, from $from',
       if (group.backwards case final backwards?)
         'Written backwards: ${shownLabel(backwards)}',
     ];
-    return Opacity(
-      opacity: group.group == null ? 0.6 : 1,
-      child: _itemRow(
-        document: group.document,
-        name: shownLabel(group.label),
-        note: group.problem ?? (notes.isEmpty ? null : notes.join(' · ')),
-        problem: group.problem != null,
-        key: group.group == null ? null : widget.groupKeyFor(group),
-        buttons: [
-          TextButton(
-            onPressed: editable ? () => _edit(group) : null,
-            style: _rowButton,
-            child: const Text('Edit…'),
-          ),
-          TextButton(
-            onPressed: () => _deleteGroup(group),
-            style: _rowButton,
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    return _itemRow(
+      faded: group.group == null,
+      document: group.document,
+      name: shownLabel(group.label),
+      note: group.problem ?? (notes.isEmpty ? null : notes.join(' · ')),
+      problem: group.problem != null,
+      key: group.group == null ? null : widget.groupKeyFor(group),
+      buttons: [
+        TextButton(
+          onPressed: editable ? () => _edit(group) : null,
+          style: _rowButton,
+          child: const Text('Edit…'),
+        ),
+        TextButton(
+          onPressed: () => _deleteGroup(group),
+          style: _rowButton,
+          child: const Text('Delete'),
+        ),
+      ],
     );
   }
 }
