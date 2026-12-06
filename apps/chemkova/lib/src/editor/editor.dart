@@ -1982,6 +1982,25 @@ final class Editor {
     return true;
   }
 
+  /// Draws every atom labelled with [group]'s label, either way round, out
+  /// as [group]'s atoms, in one undo step, as Draw It Out in a warning does
+  /// with a drawing's own definition of a group. Returns whether there was
+  /// one.
+  bool drawOut(Abbreviation group) {
+    final labels = {group.name, group.reversed};
+    final before = _document;
+    var molecule = _molecule;
+    for (final MapEntry(key: id, value: atom) in _molecule.atoms.entries) {
+      if (atom.charge != 0 || !labels.contains(atom.alias)) continue;
+      molecule = expandAbbreviation(molecule, id, as: group) ?? molecule;
+    }
+    if (identical(molecule, _molecule)) return false;
+    _molecule = molecule;
+    _clearHover();
+    _recordChangeFrom(before);
+    return true;
+  }
+
   /// The R-group definitions written beside the drawing.
   Legend get legend => readLegend(_document, spanWidth);
 

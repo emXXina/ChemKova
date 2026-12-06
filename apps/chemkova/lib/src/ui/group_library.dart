@@ -251,7 +251,7 @@ final class GroupLibrary {
       final labels = [definition.label, ?definition.backwards];
       if (labels.any(
             (label) =>
-                findAbbreviation(label) != null ||
+                findLibraryAbbreviation(label) != null ||
                 tableSpellingIgnoringCase(label) != null,
           ) ||
           drawnGroupProblem(definition.drawing) != null ||

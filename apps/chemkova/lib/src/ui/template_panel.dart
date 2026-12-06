@@ -833,26 +833,42 @@ class _RingPainter extends CustomPainter {
 
 /// A drawing scaled down to fit, as it will be placed.
 class TemplatePicture extends StatelessWidget {
-  const TemplatePicture(this.document, {super.key});
+  const TemplatePicture(
+    this.document, {
+    super.key,
+    this.maxScale = 1,
+    this.sameScaleAs,
+  });
 
   final Document document;
 
+  /// How far a small drawing is blown up at most: print size for the
+  /// panel's buttons, which stay as large as the ring pictures, more where
+  /// a picture is there to be looked at closely.
+  final double maxScale;
+
+  /// Another drawing shown beside it in a frame of the same size, which it
+  /// takes the same scale as, so the larger one looks larger, as when two
+  /// versions of a group are compared.
+  final Document? sameScaleAs;
+
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _TemplatePainter(document), size: Size.infinite);
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _TemplatePainter(document, maxScale, sameScaleAs),
+    size: Size.infinite,
+  );
 }
 
 class _TemplatePainter extends CustomPainter {
-  _TemplatePainter(this.document);
+  _TemplatePainter(this.document, this.maxScale, this.sameScaleAs);
 
   final Document document;
+  final double maxScale;
+  final Document? sameScaleAs;
 
   /// Laid out once for each drawing, as the panel is built again whenever
   /// the drawing changes.
   static final _layouts = Expando<ExportLayout>();
-
-  /// Small drawings aren't blown up beyond the size of the ring pictures.
-  static const _maxScale = 1.0;
 
   /// Lines stay this wide in pixels however far the drawing is scaled down,
   /// as the ring pictures' are.
@@ -860,14 +876,17 @@ class _TemplatePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final layout = _layouts[document] ??= ExportLayout(
-      renderDocument(document, widthOf: DrawingPainter.spanWidth),
-      DrawingPainter.spanWidth,
-    );
+    final layout = _layoutOf(document);
     if (layout.width <= 0 || layout.height <= 0) return;
+    double fit(ExportLayout layout) => layout.width <= 0 || layout.height <= 0
+        ? double.infinity
+        : math.min(size.width / layout.width, size.height / layout.height);
     final scale = math.min(
-      _maxScale,
-      math.min(size.width / layout.width, size.height / layout.height),
+      maxScale,
+      math.min(fit(layout), switch (sameScaleAs) {
+        final other? => fit(_layoutOf(other)),
+        null => double.infinity,
+      }),
     );
     final minWidth = _minLineWidth / scale;
     final ops = [
@@ -893,7 +912,15 @@ class _TemplatePainter extends CustomPainter {
     canvas.restore();
   }
 
+  static ExportLayout _layoutOf(Document document) =>
+      _layouts[document] ??= ExportLayout(
+        renderDocument(document, widthOf: DrawingPainter.spanWidth),
+        DrawingPainter.spanWidth,
+      );
+
   @override
   bool shouldRepaint(_TemplatePainter oldDelegate) =>
-      !identical(document, oldDelegate.document);
+      !identical(document, oldDelegate.document) ||
+      maxScale != oldDelegate.maxScale ||
+      !identical(sameScaleAs, oldDelegate.sameScaleAs);
 }

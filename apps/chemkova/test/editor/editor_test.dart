@@ -2810,4 +2810,33 @@ void main() {
       expect(modelToPage(placed).distanceTo(atom), greaterThan(10));
     });
   });
+
+  test('draws a drawing\'s own group out with its definition', () {
+    final c = ChemicalElement.parse('C');
+    final ethyl = Molecule(
+      atoms: {
+        0: Atom(c, alias: attachmentPointAlias),
+        1: Atom(c, position: const Point2(1.5, 0)),
+        2: Atom(c, position: const Point2(2.25, 1.299)),
+      },
+      bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+    );
+    final editor = Editor();
+    click(editor, origin);
+    drag(editor, origin, const Point2(modelBondLength, 0));
+    editor
+      ..placeLabel('Qet', const Point2(200, 200))
+      ..clearSelection();
+    expect(editor.molecule.atoms, hasLength(3));
+
+    expect(editor.drawOut(drawnGroup('Qet', null, ethyl)), isTrue);
+
+    expect(editor.molecule.atoms, hasLength(4));
+    expect(
+      editor.molecule.atoms.values.where((atom) => atom.alias != null),
+      isEmpty,
+    );
+    editor.undo();
+    expect(editor.molecule.atoms, hasLength(3));
+  });
 }

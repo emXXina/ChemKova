@@ -96,24 +96,39 @@ const builtInGroupSections = [
 const customGroupsSection = 'groups/custom';
 
 /// [label]'s group drawn out from an attachment point, to show what it
-/// stands for, or null when ChemKova doesn't read it as a group.
+/// stands for, or null when the user's library doesn't read it as a group.
 Document? groupPicture(String label) => _pictures.putIfAbsent(label, () {
+  final group = findLibraryAbbreviation(label);
+  return group == null ? null : Document(molecule: _drawnOut(group));
+});
+
+/// [group]'s atoms bonded to an attachment point.
+Molecule _drawnOut(Abbreviation group) {
   final stub = Molecule(
     atoms: {
       0: Atom(ChemicalElement.parse('C'), alias: attachmentPointAlias),
       1: Atom(
         ChemicalElement.parse('C'),
         position: const Point2(1.5, 0),
-        alias: label,
+        alias: group.name,
       ),
     },
     bonds: {0: const Bond(0, 1)},
   );
-  return switch (expandAbbreviation(stub, 1)) {
-    final expanded? => Document(molecule: expanded),
-    null => null,
-  };
-});
+  return expandAbbreviation(stub, 1, as: group)!;
+}
+
+/// Whether [definition], which a drawing carries, stands for the same atoms
+/// as [group], however either is drawn, so it changes nothing.
+bool definesSame(GroupDefinition definition, Abbreviation group) {
+  final mine = group.drawing ?? _drawnOut(group);
+  return sameStructure(
+    definition.drawing,
+    definition.drawing.atoms.keys,
+    mine,
+    mine.atoms.keys,
+  );
+}
 
 /// Drawn groups can change, so [useDrawnGroups]'s caller clears this.
 final _pictures = <String, Document?>{};

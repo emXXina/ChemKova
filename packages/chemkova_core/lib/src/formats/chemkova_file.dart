@@ -66,10 +66,6 @@ GroupSpelling? readChemKovaGroupSpelling(String text) {
   );
 }
 
-/// A custom group as a drawing carries it: its label, how it's written
-/// backwards, and the drawing it's made of, with its attachment point.
-typedef GroupDefinition = ({String label, String? backwards, Molecule drawing});
-
 /// A document's part of a ChemKova file, for embedding documents in other
 /// JSON documents, such as the app's saved session. Texts, arrows, groups
 /// and brackets are left out when there are none.
@@ -80,14 +76,14 @@ typedef GroupDefinition = ({String label, String? backwards, Molecule drawing});
 /// they need no new version.
 Map<String, Object?> chemKovaDocumentToJson(Document document) => {
   'molecule': chemKovaMoleculeToJson(document.molecule),
-  if (drawnGroupsUsedIn(document.molecule) case final used
+  if (groupDefinitionsUsedIn(document.molecule) case final used
       when used.isNotEmpty)
     'groupDefinitions': [
-      for (final group in used)
+      for (final definition in used)
         {
-          'label': group.name,
-          'writtenBackwards': ?group.backwards,
-          'molecule': chemKovaMoleculeToJson(group.drawing!),
+          'label': definition.label,
+          'writtenBackwards': ?definition.backwards,
+          'molecule': chemKovaMoleculeToJson(definition.drawing),
         },
     ],
   if (document.texts.isNotEmpty)

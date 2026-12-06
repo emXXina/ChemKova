@@ -50,6 +50,7 @@ import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/text_format.dart';
 import '../editor/view.dart';
+import '../editor/warnings.dart';
 import 'arrow_picture.dart';
 import 'bond_picture.dart';
 import 'bracket_picture.dart';
@@ -2540,9 +2541,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: top,
       onAtom: onAtom,
       color: warningBackground,
-      lines: [for (final warning in warnings) warning.message],
+      lines: [for (final warning in warnings) _withFix(warning)],
     );
   }
+
+  /// A warning's buttons are in the warnings panel, as the card goes away
+  /// when the pointer leaves the atom, so the card points there.
+  static String _withFix(AtomWarning warning) => switch (warning.actions) {
+    [] => warning.message,
+    [final action, ...] =>
+      '${warning.message} ${action.title} in the warnings panel below fixes '
+          'it.',
+  };
 
   Widget _hoverCard(
     Point2 anchor, {

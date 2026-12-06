@@ -81,7 +81,10 @@ Molecule onMethyl(Molecule group) {
 }
 
 void main() {
-  tearDown(() => useDrawnGroups(const []));
+  tearDown(() {
+    useDrawnGroups(const []);
+    useDrawingGroups(const []);
+  });
 
   test('a group needs exactly one attachment point with one bond', () {
     expect(drawnGroupProblem(decalinGroup()), isNull);
@@ -215,5 +218,37 @@ void main() {
     final plain = writeChemKovaFile(Document(molecule: molecule));
     expect(readChemKovaGroupDefinitions(plain), isEmpty);
     expect(readChemKovaGroupDefinitions('not json'), isEmpty);
+  });
+
+  test('a drawing\'s own definition makes its label read as nothing', () {
+    useDrawnGroups([drawnGroup('Dec', null, decalinGroup())]);
+    final theirs = (
+      label: 'Dec',
+      backwards: 'ceD',
+      drawing: butanolGroup(),
+    );
+    useDrawingGroups([theirs]);
+
+    expect(findAbbreviation('Dec'), isNull);
+    expect(findAbbreviation('ceD'), isNull);
+    expect(findLibraryAbbreviation('Dec'), isNotNull);
+    expect(drawingGroupFor('ceD'), theirs);
+    expect(drawingGroups, [theirs]);
+    expect(expandAbbreviations(methylWith('Dec')).atoms, hasLength(2));
+
+    final text = writeChemKovaFile(Document(molecule: methylWith('Dec')));
+    final carried = readChemKovaGroupDefinitions(text).single;
+    expect(carried.backwards, 'ceD');
+    expect(carried.drawing.atoms, hasLength(5));
+
+    final drawnOut = expandAbbreviation(
+      methylWith('Dec'),
+      1,
+      as: drawnGroup(theirs.label, theirs.backwards, theirs.drawing),
+    )!;
+    expect(drawnOut.atoms, hasLength(5));
+
+    useDrawingGroups(const []);
+    expect(findAbbreviation('Dec')!.isDrawn, isTrue);
   });
 }

@@ -13,7 +13,12 @@ import 'package:chemkova_core/chemkova_core.dart'
         GroupDefinition,
         GroupSpelling,
         Point2,
+        drawingGroupFor,
+        drawingGroups,
+        drawnGroup,
+        findLibraryAbbreviation,
         readChemKovaGroupDefinitions,
+        useDrawingGroups,
         useDrawnGroups,
         writeSmiles;
 import 'package:file_selector/file_selector.dart';
@@ -22,7 +27,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../editor/atom_label.dart' show keyedLabel;
-import '../editor/custom_groups.dart' show forgetGroupPictures;
+import '../editor/custom_groups.dart' show definesSame, forgetGroupPictures;
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
@@ -40,6 +45,7 @@ import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'help_dialog.dart';
+import 'group_choice_dialog.dart';
 import 'group_library.dart';
 import 'label_font.dart';
 import 'library_dialog.dart';
@@ -214,7 +220,11 @@ class _EditorScreenState extends State<EditorScreen> {
     );
     _scanLibrary();
     if (widget.session case final session?) {
-      _importGroups(session.groupDefinitions, session.baseName);
+      _takeInGroups(
+        session.groupDefinitions,
+        session.baseName,
+        replacing: true,
+      );
     }
     for (final error in [?widget.restoreError, ?widget.settingsError]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
@@ -519,6 +529,104 @@ class _EditorScreenState extends State<EditorScreen> {
       // A library that can't be written keeps what it has; the drawing
       // shows its labels as unknown, as on any other computer.
     }
+  }
+
+  /// Adds what [definitions] define that the library doesn't know, unless
+  /// the setting is off, and keeps the rest that the library doesn't read
+  /// the same way as the drawing's own, so their labels read as neither
+  /// until the user chooses in their warnings, and saving keeps them.
+  /// [replacing] forgets those of the drawing shown before, as for a
+  /// drawing opened rather than pasted.
+  Future<void> _takeInGroups(
+    List<GroupDefinition> definitions,
+    String source, {
+    bool replacing = false,
+  }) async {
+    await _importGroups(definitions, source);
+    bool known(GroupDefinition definition) =>
+        switch (findLibraryAbbreviation(definition.label)) {
+          final group? => definesSame(definition, group),
+          null => false,
+        };
+    useDrawingGroups(
+      {
+        if (!replacing)
+          for (final definition in drawingGroups)
+            definition.label: definition,
+        for (final definition in definitions)
+          if (!known(definition)) definition.label: definition,
+      }.values,
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// Choose… in the warning about a drawing's own definition of a group,
+  /// which shows both versions and the choices.
+  Future<void> _fixGroup(WarningAction action) async {
+    final theirs = drawingGroupFor(action.label);
+    if (theirs == null) return;
+    final fix = await showDialog<GroupFix>(
+      context: context,
+      builder: (context) => GroupChoiceDialog(
+        theirs: theirs,
+        mine: findLibraryAbbreviation(theirs.label),
+      ),
+    );
+    if (fix == null || !mounted) return;
+    switch (fix) {
+      case GroupFix.useMine:
+        break;
+      case GroupFix.drawOut:
+        // The definition stays, so undoing brings its warning back.
+        setState(
+          () => _editor.drawOut(
+            drawnGroup(theirs.label, theirs.backwards, theirs.drawing),
+          ),
+        );
+        return;
+      case GroupFix.addFromFile:
+        final library = _libraryFolder;
+        if (library == null) {
+          _showMessage('ChemKova keeps no library on this system yet.');
+          return;
+        }
+        try {
+          await GroupLibrary.import(library, [theirs], _fileName);
+        } on FileSystemException catch (error) {
+          final reason = (error.osError?.message ?? error.message).trim();
+          _showMessage('Couldn\'t add ${theirs.label}: $reason');
+          return;
+        }
+      case GroupFix.replaceMine:
+        if (!await _replaceGroup(theirs)) return;
+    }
+    useDrawingGroups([
+      for (final definition in drawingGroups)
+        if (definition.label != theirs.label) definition,
+    ]);
+    await _scanGroups();
+  }
+
+  /// Overwrites the user's group's file with [theirs], which the choice
+  /// dialog has said changes it in all drawings. Returns whether it did.
+  Future<bool> _replaceGroup(GroupDefinition theirs) async {
+    final label = findLibraryAbbreviation(theirs.label)?.name;
+    CustomGroup? mine;
+    for (final group in _customGroups) {
+      if (group.group != null && group.label == label) mine = group;
+    }
+    if (mine == null) return false;
+    try {
+      await GroupLibrary.save(File(mine.path), theirs.drawing, (
+        label: mine.label,
+        backwards: theirs.backwards,
+      ));
+    } on FileSystemException catch (error) {
+      final reason = (error.osError?.message ?? error.message).trim();
+      _showMessage('Couldn\'t replace ${mine.label}: $reason');
+      return false;
+    }
+    return true;
   }
 
   /// Saves the selection as a group of the user's own, asking for its
@@ -1284,7 +1392,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _paste([Point2? at]) async {
     final copied = await readCopiedPart();
     if (copied == null || !mounted) return;
-    await _importGroups(copied.definitions, 'a pasted drawing');
+    await _takeInGroups(copied.definitions, 'a pasted drawing');
     if (!mounted) return;
     setState(() => _editor.paste(copied.part, at: at));
     _showSelection();
@@ -1336,6 +1444,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _new() async {
     if (!await _saveOrDiscardFirst()) return;
+    useDrawingGroups(const []);
     _show(Document(), baseName: 'Untitled');
     setState(() => _editor.view = const CanvasView());
   }
@@ -1351,11 +1460,17 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     try {
       final text = await file.readAsString();
-      if (format == FileFormat.chemkova) {
-        await _importGroups(readChemKovaGroupDefinitions(text), file.name);
-      }
+      final document = format.read(text, widthOf: DrawingPainter.spanWidth);
+      await _takeInGroups(
+        format == FileFormat.chemkova
+            ? readChemKovaGroupDefinitions(text)
+            : const [],
+        file.name,
+        replacing: true,
+      );
+      if (!mounted) return;
       _show(
-        format.read(text, widthOf: DrawingPainter.spanWidth),
+        document,
         path: format == FileFormat.chemkova ? file.path : null,
         importedFrom: format == FileFormat.chemkova ? null : file.name,
         baseName: _withoutExtension(file.name),
@@ -1722,6 +1837,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   display: _warningDisplay,
                   onDisplayChanged: _setWarningDisplay,
                   onLinkOpened: _openLink,
+                  onAction: _fixGroup,
                 ),
               ],
             ],
@@ -2794,9 +2910,11 @@ class _WarningPanel extends StatelessWidget {
     required this.onLinkOpened,
     required this.display,
     required this.onDisplayChanged,
+    required this.onAction,
   });
 
   final List<AtomWarning> warnings;
+  final ValueChanged<WarningAction> onAction;
   final WarningDisplay display;
   final ValueChanged<WarningDisplay> onDisplayChanged;
   final ValueChanged<WarningLink> onLinkOpened;
@@ -2873,6 +2991,8 @@ class _WarningPanel extends StatelessWidget {
     ),
     // Outside the line, so cutting a long message short never hides it.
     if (warnings.first.link case final link? when !full) _link(link),
+    if (!full)
+      for (final action in warnings.first.actions) _fixButton(action),
     if (full)
       _action('Show less', WarningDisplay.compact)
     else if (warnings.length > 1)
@@ -2888,24 +3008,47 @@ class _WarningPanel extends StatelessWidget {
   );
 
   Widget _wrappedLine(AtomWarning warning) {
-    final link = warning.link;
-    if (link == null) return _line(warning.message, wrap: true);
+    final buttons = [
+      if (warning.link case final link?) _link(link),
+      for (final action in warning.actions) _fixButton(action),
+    ];
+    if (buttons.isEmpty) return _line(warning.message, wrap: true);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Text.rich(
         TextSpan(
           children: [
             TextSpan(text: '${warning.message} '),
-            WidgetSpan(
-              alignment: PlaceholderAlignment.baseline,
-              baseline: TextBaseline.alphabetic,
-              child: _link(link),
-            ),
+            for (final button in buttons)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.baseline,
+                baseline: TextBaseline.alphabetic,
+                child: button,
+              ),
           ],
         ),
       ),
     );
   }
+
+  /// A button that settles the warning, such as Use My Fmoc, bold so it
+  /// stands apart from the panel's own Show all and Turn off.
+  Widget _fixButton(WarningAction action) => SelectionContainer.disabled(
+    child: TextButton(
+      onPressed: () => onAction(action),
+      style: TextButton.styleFrom(
+        foregroundColor: _textColor,
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        textStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.underline,
+        ),
+      ),
+      child: Text(action.title),
+    ),
+  );
 
   Widget _link(WarningLink link) =>
       SelectionContainer.disabled(child: _linkButton(link));

@@ -57,4 +57,28 @@ void main() {
       }
     }
   });
+
+  test('a definition the same as the library\'s group changes nothing', () {
+    final c = ChemicalElement.parse('C');
+    final drawnFar = Molecule(
+      atoms: {
+        0: Atom(c, alias: attachmentPointAlias),
+        1: Atom(c, position: const Point2(7, 3)),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+    final methyl = findLibraryAbbreviation('Me')!;
+
+    expect(
+      definesSame((label: 'Me', backwards: null, drawing: drawnFar), methyl),
+      isTrue,
+    );
+    expect(
+      definesSame(
+        (label: 'Me', backwards: null, drawing: drawnFar),
+        findLibraryAbbreviation('Et')!,
+      ),
+      isFalse,
+    );
+  });
 }

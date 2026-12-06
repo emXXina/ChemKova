@@ -206,6 +206,12 @@ const List<HelpSection> helpSections = [
             'that you don\'t have yet, so groups spread through a team.',
       ),
       (
+        'Choose… in a warning about a group from an opened drawing',
+        'Shows your version and the drawing\'s side by side, then reads the '
+            'label as yours, draws the drawing\'s atoms out, or makes the '
+            'drawing\'s yours in all your drawings.',
+      ),
+      (
         'Settings → Library…',
         'Shows where templates and groups are read from, or picks another '
             'folder, such as one a team shares. Renames custom templates, '

@@ -413,4 +413,62 @@ void main() {
       expect(findWarnings(ring), isEmpty);
     });
   });
+
+  group('a drawing\'s own groups', () {
+    final c = ChemicalElement.parse('C');
+    final ethyl = Molecule(
+      atoms: {
+        0: Atom(c, alias: attachmentPointAlias),
+        1: Atom(c, position: const Point2(1.5, 0)),
+        2: Atom(c, position: const Point2(2.25, 1.299)),
+      },
+      bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+    );
+    final methyl = Molecule(
+      atoms: {
+        0: Atom(c, alias: attachmentPointAlias),
+        1: Atom(c, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    tearDown(() {
+      useDrawnGroups(const []);
+      useDrawingGroups(const []);
+    });
+
+    List<String> titles(AtomWarning warning) => [
+      for (final action in warning.actions) action.title,
+    ];
+
+    test('one the library doesn\'t know can be added or drawn out', () {
+      useDrawingGroups([(label: 'Qet', backwards: null, drawing: ethyl)]);
+
+      final warning = findWarnings(withEnd(Atom(c, alias: 'Qet'))).single;
+
+      expect(warning.message, contains('another library'));
+      expect(warning.aboutExports, isTrue);
+      expect(titles(warning), ['Choose…']);
+      expect(warning.actions.single.label, 'Qet');
+    });
+
+    test('one that means another of the user\'s reads as neither', () {
+      useDrawnGroups([drawnGroup('Qet', null, methyl)]);
+      useDrawingGroups([(label: 'Qet', backwards: null, drawing: ethyl)]);
+
+      final warning = findWarnings(withEnd(Atom(c, alias: 'Qet'))).single;
+
+      expect(warning.message, startsWith("Qet in this drawing isn't your Qet"));
+      expect(titles(warning), ['Choose…']);
+    });
+
+    test('one that means a built-in group says so', () {
+      useDrawingGroups([(label: 'Bn', backwards: null, drawing: ethyl)]);
+
+      final warning = findWarnings(withEnd(Atom(c, alias: 'Bn'))).single;
+
+      expect(warning.message, startsWith("Bn in this drawing isn't Chem"));
+      expect(titles(warning), ['Choose…']);
+    });
+  });
 }

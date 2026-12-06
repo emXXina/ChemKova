@@ -59,18 +59,33 @@ final class Abbreviation {
   String? get backwards => reversed == name ? null : reversed;
 }
 
-/// The user's own groups that [molecule]'s labels name, each once, in the
-/// order their atoms come, as files carry their definitions.
-List<Abbreviation> drawnGroupsUsedIn(Molecule molecule) {
-  final used = <Abbreviation>{};
+/// A custom group as a drawing carries it: its label, how it's written
+/// backwards, and the drawing it's made of, with its attachment point.
+typedef GroupDefinition = ({String label, String? backwards, Molecule drawing});
+
+/// The definitions of the custom groups that [molecule]'s labels name, each
+/// once, in the order their atoms come, as files carry them: a drawing's
+/// own (see [useDrawingGroups]) where it has one, or else the user's.
+List<GroupDefinition> groupDefinitionsUsedIn(Molecule molecule) {
+  final used = <String, GroupDefinition>{};
   for (final atom in molecule.atoms.values) {
     final alias = atom.alias;
     if (alias == null || atom.charge != 0) continue;
-    if (findAbbreviation(alias) case final group? when group.isDrawn) {
-      used.add(group);
+    final definition =
+        _fromDrawing[alias] ??
+        switch (findAbbreviation(alias)) {
+          final group? when group.isDrawn => (
+            label: group.name,
+            backwards: group.backwards,
+            drawing: group.drawing!,
+          ),
+          _ => null,
+        };
+    if (definition != null) {
+      used.putIfAbsent(definition.label, () => definition);
     }
   }
-  return used.toList();
+  return used.values.toList();
 }
 
 /// Why [molecule] can't be a group of its own, as Save as Group… draws one,
@@ -166,6 +181,27 @@ Abbreviation drawnGroup(String label, String? backwards, Molecule molecule) {
 }
 
 var _drawn = <String, Abbreviation>{};
+var _fromDrawing = <String, GroupDefinition>{};
+
+/// Keeps [definitions], which a drawing carries but the user's library
+/// doesn't hold, such as one whose label means something else there, in
+/// place of those kept before. Their labels then read as nothing, neither
+/// the library's group nor the drawing's, so nothing wrong reaches exports
+/// until the user chooses, and files written meanwhile keep carrying them.
+void useDrawingGroups(Iterable<GroupDefinition> definitions) {
+  _fromDrawing = {
+    for (final definition in definitions)
+      for (final text in {definition.label, ?definition.backwards})
+        text: definition,
+  };
+}
+
+/// The definition a drawing carries for [text], which [useDrawingGroups]
+/// kept, or null.
+GroupDefinition? drawingGroupFor(String text) => _fromDrawing[text];
+
+/// The definitions [useDrawingGroups] keeps, each once.
+List<GroupDefinition> get drawingGroups => {..._fromDrawing.values}.toList();
 var _drawnByLowerCase = <String, String>{};
 
 /// Reads [groups], made by [drawnGroup], as labels from now on, in place of
@@ -203,6 +239,13 @@ Abbreviation? findBuiltInAbbreviation(String text, {int charge = 0}) {
 /// hydrogens takes a double bond where its atom has room for one, as in
 /// CHO or SO₂Ph. Formulas are only read without a charge.
 Abbreviation? findAbbreviation(String text, {int charge = 0}) =>
+    charge == 0 && _fromDrawing.containsKey(text)
+    ? null
+    : findLibraryAbbreviation(text, charge: charge);
+
+/// [findAbbreviation] as the user's library reads [text], leaving out what
+/// a drawing's own definitions of it suspend.
+Abbreviation? findLibraryAbbreviation(String text, {int charge = 0}) =>
     findBuiltInAbbreviation(text, charge: charge) ??
     (charge == 0 ? _drawn[text] : null);
 
@@ -526,11 +569,12 @@ Molecule? expandAbbreviation(
   Molecule molecule,
   int atomId, {
   double onwardOffset = 0,
+  Abbreviation? as,
 }) {
   final atom = molecule.atoms[atomId]!;
   final alias = atom.alias;
   if (alias == null) return null;
-  final abbreviation = findAbbreviation(alias, charge: atom.charge);
+  final abbreviation = as ?? findAbbreviation(alias, charge: atom.charge);
   if (abbreviation == null) return null;
 
   final fragment = abbreviation._fragment;

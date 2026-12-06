@@ -15,13 +15,15 @@ final class AtomWarning {
     this.bondIds = const [],
     this.link,
     this.aboutExports = false,
+    this.actions = const [],
   }) : textId = null;
 
   const AtomWarning.onText(int this.textId, this.message)
     : atomId = null,
       bondIds = const [],
       link = null,
-      aboutExports = false;
+      aboutExports = false,
+      actions = const [];
 
   /// Null for a warning on a text.
   final int? atomId;
@@ -38,6 +40,35 @@ final class AtomWarning {
   /// Whether SMILES or molfile exports differ from the drawing because of
   /// it, such as free text written as its element, so Export As shows it.
   final bool aboutExports;
+
+  /// Buttons after [message] that settle it, such as Use My Fmoc.
+  final List<WarningAction> actions;
+}
+
+/// What the user chooses for a custom group that a drawing carries a
+/// definition of, which the library doesn't read as that drawing does.
+enum GroupFix {
+  /// Reads the label as the library does, forgetting the drawing's.
+  useMine,
+
+  /// Makes the drawing's the library's, in place of the user's own.
+  replaceMine,
+
+  /// Adds the drawing's to the library, for a label it doesn't know.
+  addFromFile,
+
+  /// Draws every atom with the label out as the drawing's group.
+  drawOut,
+}
+
+/// A button after a warning's message: Choose… for a drawing's own
+/// definition of the group [label], which shows both versions and the
+/// choices, so they're seen without hovering, as on a tablet.
+final class WarningAction {
+  const WarningAction(this.title, this.label);
+
+  final String title;
+  final String label;
 }
 
 final class WarningLink {
@@ -77,7 +108,9 @@ List<AtomWarning> findWarnings(Molecule molecule) {
     for (final atomId in molecule.atoms.keys) ...[
       // It's a bond short until it has the charge, which its ring's warning
       // asks for already.
-      if (!chargeNeeded.containsKey(atomId))
+      if (_drawingGroupWarning(molecule, atomId) case final warning?)
+        warning
+      else if (!chargeNeeded.containsKey(atomId))
         if (_message(molecule, atomId)
             case (final message, :final aboutExports)?)
           AtomWarning(atomId, message, aboutExports: aboutExports),
@@ -100,6 +133,31 @@ List<AtomWarning> findWarnings(Molecule molecule) {
           aboutExports: true,
         ),
   ];
+}
+
+/// For a label the drawing carries its own definition of, which reads as
+/// nothing until the user chooses (see `useDrawingGroups`), as the library
+/// reads it as something else, or doesn't know it with the setting to add
+/// groups from drawings off. Its Choose… shows the versions and choices.
+AtomWarning? _drawingGroupWarning(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  final alias = atom.alias;
+  if (alias == null || atom.charge != 0) return null;
+  final theirs = drawingGroupFor(alias);
+  if (theirs == null) return null;
+  final symbol = atom.element.symbol;
+  final mine = findLibraryAbbreviation(alias);
+  final whose = mine?.isDrawn ?? false ? 'your' : 'ChemKova\'s';
+  return AtomWarning(
+    atomId,
+    mine == null
+        ? '"$alias" is a custom group from another library, so SMILES and '
+              'molfile exports write it as $symbol.'
+        : '$alias in this drawing isn\'t $whose $alias, so it\'s read as '
+              'neither, and SMILES and molfile exports write it as $symbol.',
+    aboutExports: true,
+    actions: [WarningAction('Choose…', theirs.label)],
+  );
 }
 
 /// That SMILES and molfiles leave the dashed bonds out, which hold only
