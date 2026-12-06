@@ -147,14 +147,44 @@ final class GroupLibrary {
   static Future<File> newFile(Directory library, String label) async {
     final folder = groupsFolder(library).path;
     final separator = Platform.pathSeparator;
-    var name = groupFileName(label);
-    if (TemplateLibrary.nameProblem(name) != null) name = '$name group';
+    final name = _fileStem(label);
     var file = File('$folder$separator$name.chemkova');
     for (var n = 2; await file.exists(); n++) {
       file = File('$folder$separator$name $n.chemkova');
     }
     return file;
   }
+
+  static String _fileStem(String label) {
+    final name = groupFileName(label);
+    return TemplateLibrary.nameProblem(name) == null ? name : '$name group';
+  }
+
+  /// Writes [spelling] into [group]'s file, keeping its drawing, which must
+  /// have been read. A file named after the old label is renamed after the
+  /// new one, unless another file has that name.
+  static Future<void> relabel(CustomGroup group, GroupSpelling spelling) async {
+    final file = File(group.path);
+    final separator = Platform.pathSeparator;
+    final name = group.path.substring(group.path.lastIndexOf(separator) + 1);
+    final stem = name.substring(0, name.lastIndexOf('.'));
+    await file.writeAsString(
+      writeChemKovaFile(group.document!, group: spelling),
+      flush: true,
+    );
+    if (stem != _fileStem(group.label)) return;
+    final renamed = File(
+      '${file.parent.path}$separator${_fileStem(spelling.label)}.chemkova',
+    );
+    if (renamed.path == file.path) return;
+    if (renamed.path.toLowerCase() != file.path.toLowerCase() &&
+        await renamed.exists()) {
+      return;
+    }
+    await file.rename(renamed.path);
+  }
+
+  static Future<void> delete(CustomGroup group) => File(group.path).delete();
 
   /// Writes [group], with its attachment point, as a `.chemkova` file at
   /// [file], its label beside the drawing.

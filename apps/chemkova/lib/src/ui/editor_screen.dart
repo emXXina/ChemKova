@@ -555,8 +555,11 @@ class _EditorScreenState extends State<EditorScreen> {
     _showSelection();
   }
 
-  Future<void> _openTemplatesFolder() async {
-    final folder = _templatesFolder;
+  Future<void> _openTemplatesFolder() => _openFolder(_templatesFolder);
+
+  /// Makes [folder] if it's missing, as Templates and Groups are only made
+  /// when something is saved in them.
+  Future<void> _openFolder(Directory? folder) async {
     if (folder == null) {
       _showMessage('ChemKova keeps no library on this system yet.');
       return;
@@ -673,6 +676,7 @@ class _EditorScreenState extends State<EditorScreen> {
         view: view,
         canChangeFolder: widget.defaultLibraryFolder != null,
         keyFor: _keyForTemplate,
+        groupKeyFor: _keyForGroup,
         onChangeFolder: _changeLibraryFolder,
         onUseDefaultFolder: () async {
           await _changeSettings(_settings.withLibraryFolder(null));
@@ -682,19 +686,23 @@ class _EditorScreenState extends State<EditorScreen> {
           await _templateMoved(oldPath, newPath);
           return _libraryView();
         },
-        onOpenFolder: _openTemplatesFolder,
+        onGroupChanged: (group, spelling) async {
+          await _groupChanged(group, spelling);
+          return _libraryView();
+        },
+        onOpenFolder: _openFolder,
       ),
     );
   }
 
   Future<LibraryView> _libraryView() async {
-    await _scanTemplates();
+    await _scanLibrary();
     return (
-      templates: _templatesFolder,
       library: _libraryFolder,
       usesDefault: _settings.libraryFolder == null,
       readable: await _libraryReadable(),
       sections: _customSections,
+      groups: _customGroups,
     );
   }
 
@@ -725,6 +733,35 @@ class _EditorScreenState extends State<EditorScreen> {
     return null;
   }
 
+  int? _keyForGroup(CustomGroup group) {
+    for (final key in numberKeyOrder) {
+      final label = _settings.atomKeys[key];
+      if (label == group.label || label == group.backwards) return key;
+    }
+    return null;
+  }
+
+  /// Number keys over an atom follow a group the Library gave another
+  /// label, and write nothing once it's deleted, for [spelling] null.
+  Future<void> _groupChanged(CustomGroup group, GroupSpelling? spelling) async {
+    await _reloadSettings();
+    final keys = _settings.atomKeys;
+    bool wasGroup(String label) =>
+        label == group.label || label == group.backwards;
+    if (!keys.values.any(wasGroup)) return;
+    await _changeSettings(
+      _settings.copyWith(
+        atomKeys: {
+          for (final MapEntry(:key, :value) in keys.entries)
+            if (!wasGroup(value))
+              key: value
+            else if (spelling != null)
+              key: spelling.label,
+        },
+      ),
+    );
+  }
+
   /// Number keys follow a template the Library renamed or moved, and place
   /// nothing once it's deleted, for [newPath] null.
   Future<void> _templateMoved(String oldPath, String? newPath) async {
@@ -749,9 +786,9 @@ class _EditorScreenState extends State<EditorScreen> {
   /// A folder that doesn't exist yet counts as readable, as it's made when
   /// opened.
   Future<bool> _libraryReadable() async {
-    final templates = _templatesFolder;
-    if (templates == null || !await templates.exists()) return true;
-    return _canList(templates);
+    final library = _libraryFolder;
+    if (library == null || !await library.exists()) return true;
+    return _canList(library);
   }
 
   static Future<bool> _canList(Directory folder) async {

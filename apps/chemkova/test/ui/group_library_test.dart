@@ -65,6 +65,34 @@ void main() {
     expect(group.group, isNotNull);
   });
 
+  test('a new label renames a file named after the old one', () async {
+    final file = await GroupLibrary.newFile(library, 'Qet');
+    await GroupLibrary.save(file, ethyl, (label: 'Qet', backwards: null));
+    await write(
+      'Hand made.chemkova',
+      writeChemKovaFile(
+        Document(molecule: ethyl),
+        group: (label: 'Qyx', backwards: null),
+      ),
+    );
+    final reader = GroupLibrary();
+    var groups = await reader.scan(library);
+
+    await GroupLibrary.relabel(groups[1], (label: 'Qaz', backwards: 'zaQ'));
+    await GroupLibrary.relabel(groups[0], (label: 'Qyy', backwards: null));
+    groups = await reader.scan(library);
+
+    expect(
+      [for (final group in groups) group.pathInGroups],
+      ['Hand made.chemkova', 'Qaz.chemkova'],
+    );
+    expect([for (final group in groups) group.label], ['Qyy', 'Qaz']);
+    expect(groups[1].backwards, 'zaQ');
+
+    await GroupLibrary.delete(groups[0]);
+    expect(await reader.scan(library), hasLength(1));
+  });
+
   test('groups that can\'t be used say why', () async {
     final noPoint = ethyl.replaceAtom(0, Atom(carbon));
     await write('A.chemkova', writeChemKovaFile(Document(molecule: noPoint)));

@@ -9,20 +9,37 @@ import '../editor/number_keys.dart' show shownLabel;
 import 'copyable_area.dart';
 
 /// Asks for a group's label and how it's written when its bond comes from
-/// the right, showing both as they'll be drawn.
+/// the right, showing both as they'll be drawn: for Save as Group…, and for
+/// Edit… in the Library, which fills them in and greys out its action until
+/// one changes.
 class SaveGroupDialog extends StatefulWidget {
-  const SaveGroupDialog({super.key, required this.taken});
+  const SaveGroupDialog({
+    super.key,
+    required this.taken,
+    this.title = 'Save as Group',
+    this.action = 'Save',
+    this.spelling,
+    this.note,
+  });
 
   /// The labels of the user's other groups.
   final List<String> taken;
+  final String title;
+  final String action;
+  final GroupSpelling? spelling;
+
+  /// Shown above the fields.
+  final String? note;
 
   @override
   State<SaveGroupDialog> createState() => _SaveGroupDialogState();
 }
 
 class _SaveGroupDialogState extends State<SaveGroupDialog> {
-  final _label = TextEditingController();
-  final _backwards = TextEditingController();
+  late final _label = TextEditingController(text: widget.spelling?.label);
+  late final _backwards = TextEditingController(
+    text: widget.spelling?.backwards,
+  );
 
   @override
   void dispose() {
@@ -42,7 +59,15 @@ class _SaveGroupDialogState extends State<SaveGroupDialog> {
       ? null
       : groupLabelProblem(_backwardsText, taken: [...widget.taken, _labelText]);
 
-  String? get _problem => _labelProblem ?? _backwardsProblem;
+  String? get _problem =>
+      _labelProblem ??
+      _backwardsProblem ??
+      (_chosen == widget.spelling ? 'Unchanged.' : null);
+
+  GroupSpelling get _chosen => (
+    label: _labelText,
+    backwards: _backwardsText.isEmpty ? null : _backwardsText,
+  );
 
   /// Only once something is typed, so an empty field doesn't start out
   /// with an error.
@@ -51,10 +76,7 @@ class _SaveGroupDialogState extends State<SaveGroupDialog> {
 
   void _save() {
     if (_problem != null) return;
-    Navigator.pop<GroupSpelling>(context, (
-      label: _labelText,
-      backwards: _backwardsText.isEmpty ? null : _backwardsText,
-    ));
+    Navigator.pop<GroupSpelling>(context, _chosen);
   }
 
   @override
@@ -64,13 +86,17 @@ class _SaveGroupDialogState extends State<SaveGroupDialog> {
         ? label
         : shownLabel(_backwardsText);
     return AlertDialog(
-      title: const Text('Save as Group'),
+      title: Text(widget.title),
       content: SizedBox(
         width: 340,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (widget.note case final note?) ...[
+              CopyableArea(child: Text(note)),
+              const SizedBox(height: 8),
+            ],
             TextField(
               controller: _label,
               autofocus: true,
@@ -121,7 +147,7 @@ class _SaveGroupDialogState extends State<SaveGroupDialog> {
         ),
         TextButton(
           onPressed: _problem == null ? _save : null,
-          child: const Text('Save'),
+          child: Text(widget.action),
         ),
       ],
     );
