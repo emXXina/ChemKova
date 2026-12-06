@@ -56,6 +56,41 @@ void main() {
     expect(read.warningDisplay, WarningDisplay.off);
   });
 
+  test('carries the definitions of the custom groups it uses', () {
+    final group = Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('C'), alias: attachmentPointAlias),
+        1: Atom(ChemicalElement.parse('C'), position: const Point2(1.5, 0)),
+      },
+      bonds: {0: Bond(0, 1)},
+    );
+    useDrawnGroups([drawnGroup('Qme', null, group)]);
+    addTearDown(() => useDrawnGroups(const []));
+    final labelled = ethane.replaceAtom(
+      1,
+      Atom(
+        ChemicalElement.parse('C'),
+        position: const Point2(1.5, 0),
+        alias: 'Qme',
+      ),
+    );
+    final encoded = Session(
+      history: [Document(molecule: labelled), Document(molecule: labelled)],
+      historyIndex: 1,
+      savedIndex: null,
+      path: null,
+      importedFrom: null,
+      baseName: 'Untitled',
+      warningDisplay: WarningDisplay.compact,
+    ).encode();
+    useDrawnGroups(const []);
+
+    final definitions = Session.decode(encoded).groupDefinitions;
+
+    expect([for (final it in definitions) it.label], ['Qme']);
+    expect(Session.decode(session().encode()).groupDefinitions, isEmpty);
+  });
+
   test('round-trips the view, and falls back to the default without one', () {
     final viewed = Session(
       history: [Document(molecule: methane)],

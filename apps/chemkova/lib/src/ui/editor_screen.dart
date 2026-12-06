@@ -8,7 +8,14 @@ import 'dart:math' as math;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova_core/chemkova_core.dart'
-    show Document, GroupSpelling, Point2, useDrawnGroups, writeSmiles;
+    show
+        Document,
+        GroupDefinition,
+        GroupSpelling,
+        Point2,
+        readChemKovaGroupDefinitions,
+        useDrawnGroups,
+        writeSmiles;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -206,6 +213,9 @@ class _EditorScreenState extends State<EditorScreen> {
       onResume: _onResume,
     );
     _scanLibrary();
+    if (widget.session case final session?) {
+      _importGroups(session.groupDefinitions, session.baseName);
+    }
     for (final error in [?widget.restoreError, ?widget.settingsError]) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _showMessage(error));
     }
@@ -488,6 +498,29 @@ class _EditorScreenState extends State<EditorScreen> {
     if (mounted) setState(() => _customGroups = groups);
   }
 
+  /// Adds the custom groups a drawing opened, pasted or restored carries
+  /// that the library doesn't know, unless the setting is off, so groups
+  /// spread through a team; the Library dialog marks them as new, from
+  /// [source].
+  Future<void> _importGroups(
+    List<GroupDefinition> definitions,
+    String source,
+  ) async {
+    final library = _libraryFolder;
+    if (definitions.isEmpty || library == null) return;
+    await _reloadSettings();
+    if (!_settings.addGroupsFromDrawings) return;
+    await _scanGroups();
+    try {
+      if (await GroupLibrary.import(library, definitions, source)) {
+        await _scanGroups();
+      }
+    } on FileSystemException {
+      // A library that can't be written keeps what it has; the drawing
+      // shows its labels as unknown, as on any other computer.
+    }
+  }
+
   /// Saves the selection as a group of the user's own, asking for its
   /// label, so typing the label into an atom reads it from then on.
   Future<void> _saveAsGroup() async {
@@ -710,6 +743,13 @@ class _EditorScreenState extends State<EditorScreen> {
         onOpenFolder: _openFolder,
       ),
     );
+    // Groups added from drawings are marked new until shown here once.
+    try {
+      await GroupLibrary.markSeen(view.groups);
+    } on FileSystemException {
+      return;
+    }
+    await _scanGroups();
   }
 
   Future<LibraryView> _libraryView() async {
@@ -1242,9 +1282,11 @@ class _EditorScreenState extends State<EditorScreen> {
   /// [at] is where the canvas's popup was opened; without it, the copy goes
   /// to the pointer, or where a ring chosen without a place does.
   Future<void> _paste([Point2? at]) async {
-    final part = await readCopiedPart();
-    if (part == null || !mounted) return;
-    setState(() => _editor.paste(part, at: at));
+    final copied = await readCopiedPart();
+    if (copied == null || !mounted) return;
+    await _importGroups(copied.definitions, 'a pasted drawing');
+    if (!mounted) return;
+    setState(() => _editor.paste(copied.part, at: at));
     _showSelection();
   }
 
@@ -1308,11 +1350,12 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
     try {
+      final text = await file.readAsString();
+      if (format == FileFormat.chemkova) {
+        await _importGroups(readChemKovaGroupDefinitions(text), file.name);
+      }
       _show(
-        format.read(
-          await file.readAsString(),
-          widthOf: DrawingPainter.spanWidth,
-        ),
+        format.read(text, widthOf: DrawingPainter.spanWidth),
         path: format == FileFormat.chemkova ? file.path : null,
         importedFrom: format == FileFormat.chemkova ? null : file.name,
         baseName: _withoutExtension(file.name),
@@ -1643,6 +1686,10 @@ class _EditorScreenState extends State<EditorScreen> {
                     _settings.askAboutUnsavedChangesWhenClosing,
                 onAskAboutUnsavedChangesWhenClosingChanged:
                     _setAskAboutUnsavedChangesWhenClosing,
+                addGroupsFromDrawings: _settings.addGroupsFromDrawings,
+                onAddGroupsFromDrawingsChanged: (add) => _changeSettings(
+                  _settings.copyWith(addGroupsFromDrawings: add),
+                ),
                 onUndo: _editor.canUndo ? _undo : null,
                 onRedo: _editor.canRedo ? _redo : null,
                 warningsOn: _warningDisplay != WarningDisplay.off,
@@ -2473,6 +2520,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onSaveAsTemplate,
     required this.onExportAs,
     required this.askAboutUnsavedChangesWhenClosing,
+    required this.addGroupsFromDrawings,
+    required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
     required this.onUndo,
     required this.onRedo,
@@ -2502,6 +2551,8 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback? onSaveAsTemplate;
   final VoidCallback onExportAs;
   final bool askAboutUnsavedChangesWhenClosing;
+  final bool addGroupsFromDrawings;
+  final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
 
   /// Null while there is nothing to undo, which disables the command.
@@ -2656,6 +2707,12 @@ class _AppMenuBar extends StatelessWidget {
                     leadingIcon: const SizedBox(width: Checkbox.width),
                     onPressed: onLibrary,
                     child: const Text('Library…'),
+                  ),
+                  CheckboxMenuButton(
+                    value: addGroupsFromDrawings,
+                    onChanged: (add) =>
+                        onAddGroupsFromDrawingsChanged(add ?? false),
+                    child: const Text('Add Custom Groups from Opened Drawings'),
                   ),
                   CheckboxMenuButton(
                     value: askAboutUnsavedChangesWhenClosing,

@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../abbreviations.dart';
 import '../chemical_element.dart';
 import '../document.dart';
 import '../molecule.dart';
@@ -65,11 +66,30 @@ GroupSpelling? readChemKovaGroupSpelling(String text) {
   );
 }
 
+/// A custom group as a drawing carries it: its label, how it's written
+/// backwards, and the drawing it's made of, with its attachment point.
+typedef GroupDefinition = ({String label, String? backwards, Molecule drawing});
+
 /// A document's part of a ChemKova file, for embedding documents in other
 /// JSON documents, such as the app's saved session. Texts, arrows, groups
 /// and brackets are left out when there are none.
+///
+/// The definitions of the user's own groups that its labels use go along,
+/// only so another library can add them (see
+/// [chemKovaGroupDefinitionsFromJson]); readers ignore them otherwise, so
+/// they need no new version.
 Map<String, Object?> chemKovaDocumentToJson(Document document) => {
   'molecule': chemKovaMoleculeToJson(document.molecule),
+  if (drawnGroupsUsedIn(document.molecule) case final used
+      when used.isNotEmpty)
+    'groupDefinitions': [
+      for (final group in used)
+        {
+          'label': group.name,
+          'writtenBackwards': ?group.backwards,
+          'molecule': chemKovaMoleculeToJson(group.drawing!),
+        },
+    ],
   if (document.texts.isNotEmpty)
     'texts': [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
@@ -331,6 +351,51 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
       },
   ],
 };
+
+/// The definitions of custom groups that [json], a document's part of a
+/// ChemKova file, carries. Damaged ones are left out, as they're only
+/// offered to the library.
+List<GroupDefinition> chemKovaGroupDefinitionsFromJson(Object? json) {
+  if (json is! Map<String, Object?>) return const [];
+  final definitions = json['groupDefinitions'];
+  if (definitions is! List<Object?>) return const [];
+  return [for (final definition in definitions) ?_definition(definition)];
+}
+
+GroupDefinition? _definition(Object? json) {
+  if (json is! Map<String, Object?>) return null;
+  final label = json['label'];
+  final molecule = json['molecule'];
+  final backwards = json['writtenBackwards'];
+  if (label is! String || label.isEmpty || molecule == null) return null;
+  final drawing = _definitionMolecule(molecule);
+  if (drawing == null) return null;
+  return (
+    label: label,
+    backwards: backwards is String && backwards.isNotEmpty ? backwards : null,
+    drawing: drawing,
+  );
+}
+
+Molecule? _definitionMolecule(Object json) {
+  try {
+    return chemKovaMoleculeFromJson(json);
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+}
+
+/// [chemKovaGroupDefinitionsFromJson] for a whole file's [text], or none if
+/// it isn't a ChemKova file.
+List<GroupDefinition> readChemKovaGroupDefinitions(String text) {
+  try {
+    return chemKovaGroupDefinitionsFromJson(jsonDecode(text));
+  } on FormatException {
+    return const [];
+  }
+}
 
 /// Throws a [FormatException] if [text] isn't a ChemKova file, is damaged, or
 /// was written by a newer version of ChemKova.

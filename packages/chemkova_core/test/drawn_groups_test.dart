@@ -196,4 +196,24 @@ void main() {
       (label: 'Dec', backwards: null),
     );
   });
+
+  test('a drawing carries the definitions of the drawn groups it uses', () {
+    useDrawnGroups([drawnGroup('Dec', 'ceD', decalinGroup())]);
+    final (molecule, _) = methylWith(
+      'Dec',
+    ).addAtom(Atom(carbon, position: const Point2(5, 5), alias: 'ceD'));
+
+    final text = writeChemKovaFile(Document(molecule: molecule));
+    useDrawnGroups(const []);
+    final definitions = readChemKovaGroupDefinitions(text);
+
+    expect(definitions, hasLength(1));
+    expect(definitions.single.label, 'Dec');
+    expect(definitions.single.backwards, 'ceD');
+    expect(drawnGroupProblem(definitions.single.drawing), isNull);
+    expect(readChemKovaFile(text).molecule.atoms, hasLength(3));
+    final plain = writeChemKovaFile(Document(molecule: molecule));
+    expect(readChemKovaGroupDefinitions(plain), isEmpty);
+    expect(readChemKovaGroupDefinitions('not json'), isEmpty);
+  });
 }

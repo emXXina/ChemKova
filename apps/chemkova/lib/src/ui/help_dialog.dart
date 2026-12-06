@@ -201,6 +201,11 @@ const List<HelpSection> helpSections = [
             'any atom, expanded, and exported as its atoms.',
       ),
       (
+        'Settings → Add Custom Groups from Opened Drawings',
+        'On, opening or pasting a drawing adds the custom groups it uses '
+            'that you don\'t have yet, so groups spread through a team.',
+      ),
+      (
         'Settings → Library…',
         'Shows where templates and groups are read from, or picks another '
             'folder, such as one a team shares. Renames custom templates, '

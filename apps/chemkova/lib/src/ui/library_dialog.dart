@@ -519,17 +519,17 @@ class _LibraryDialogState extends State<LibraryDialog>
     final editable =
         group.document != null &&
         drawnGroupProblem(group.document!.molecule) == null;
+    final notes = [
+      if (group.importedFrom case final from?) 'New, from $from',
+      if (group.backwards case final backwards?)
+        'Written backwards: ${shownLabel(backwards)}',
+    ];
     return Opacity(
       opacity: group.group == null ? 0.6 : 1,
       child: _itemRow(
         document: group.document,
         name: shownLabel(group.label),
-        note:
-            group.problem ??
-            switch (group.backwards) {
-              final backwards? => 'Written backwards: ${shownLabel(backwards)}',
-              null => null,
-            },
+        note: group.problem ?? (notes.isEmpty ? null : notes.join(' · ')),
         problem: group.problem != null,
         key: group.group == null ? null : widget.groupKeyFor(group),
         buttons: [

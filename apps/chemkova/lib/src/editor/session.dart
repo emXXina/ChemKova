@@ -32,6 +32,7 @@ final class Session {
     required this.baseName,
     required this.warningDisplay,
     this.view = const CanvasView(),
+    this.groupDefinitions = const [],
   }) {
     RangeError.checkValidIndex(historyIndex, history, 'historyIndex');
     if (savedIndex case final saved?) {
@@ -52,6 +53,10 @@ final class Session {
   final String baseName;
   final WarningDisplay warningDisplay;
   final CanvasView view;
+
+  /// The definitions of custom groups its drawings carry, each label once,
+  /// read only so a library that lost them can add them back.
+  final List<GroupDefinition> groupDefinitions;
 
   /// An empty drawing with no file and nothing to undo or redo, as in a
   /// newly started ChemKova, so there is nothing worth reopening.
@@ -101,9 +106,18 @@ final class Session {
     if (version < 1) throw FormatException('Unknown session version $version');
 
     try {
+      final entries = _field<List<Object?>>(document, 'history');
+      final definitions = <String, GroupDefinition>{};
+      if (version >= 3) {
+        for (final entry in entries) {
+          for (final definition in chemKovaGroupDefinitionsFromJson(entry)) {
+            definitions.putIfAbsent(definition.label, () => definition);
+          }
+        }
+      }
       return Session(
         history: [
-          for (final entry in _field<List<Object?>>(document, 'history'))
+          for (final entry in entries)
             // Before version 3, each entry was a molecule on its own.
             version < 3
                 ? Document(molecule: chemKovaMoleculeFromJson(entry))
@@ -118,6 +132,7 @@ final class Session {
             WarningDisplay.values.asNameMap()[document['warnings']] ??
             WarningDisplay.compact,
         view: CanvasView.fromJson(document['view']),
+        groupDefinitions: definitions.values.toList(),
       );
     } on RangeError catch (error) {
       throw FormatException('${error.message}');

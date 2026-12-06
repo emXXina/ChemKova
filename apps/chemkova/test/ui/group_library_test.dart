@@ -135,4 +135,33 @@ void main() {
     expect(groups[3].problem, contains('Another'));
     expect(groups[4].problem, isNotNull);
   });
+
+  test('a drawing\'s unknown groups are added, marked new', () async {
+    useDrawnGroups([drawnGroup('Qet', null, ethyl)]);
+    addTearDown(() => useDrawnGroups(const []));
+    final (withAtom, _) = ethyl.addAtom(
+      Atom(carbon, position: const Point2(3.75, 1.299)),
+    );
+    final (propyl, _) = withAtom.addBond(const Bond(2, 3));
+
+    final added = await GroupLibrary.import(library, [
+      (label: 'Qet', backwards: null, drawing: ethyl),
+      (label: 'OMe', backwards: null, drawing: ethyl),
+      (label: 'Qpr', backwards: 'rpQ', drawing: propyl),
+      (label: 'Qpr', backwards: null, drawing: ethyl),
+      (label: 'Qno', backwards: null, drawing: ethyl.removeAtom(0)),
+    ], 'Ester.chemkova');
+    var groups = await GroupLibrary().scan(library);
+
+    expect(added, isTrue);
+    expect([for (final group in groups) group.label], ['Qpr']);
+    expect(groups.single.backwards, 'rpQ');
+    expect(groups.single.importedFrom, 'Ester.chemkova');
+    expect(groups.single.group, isNotNull);
+
+    await GroupLibrary.markSeen(groups);
+    groups = await GroupLibrary().scan(library);
+    expect(groups.single.importedFrom, isNull);
+    expect(groups.single.backwards, 'rpQ');
+  });
 }

@@ -17,6 +17,7 @@ final class Abbreviation {
     this._fragment,
     this.charge, {
     this.reversedLead,
+    this.drawing,
   });
 
   /// As written when its bond comes from the left, such as "CO2Me".
@@ -48,6 +49,28 @@ final class Abbreviation {
   /// Whether it's one of the user's own, drawn and saved rather than in
   /// ChemKova's table or read as a formula.
   bool get isDrawn => _fragment.drawn;
+
+  /// For one of the user's own, the drawing it was made from, with its
+  /// attachment point, which files carry so it can be added elsewhere.
+  final Molecule? drawing;
+
+  /// As written when its bond comes from the right, or null when that's
+  /// [name] itself, as for a drawn group without a backwards spelling.
+  String? get backwards => reversed == name ? null : reversed;
+}
+
+/// The user's own groups that [molecule]'s labels name, each once, in the
+/// order their atoms come, as files carry their definitions.
+List<Abbreviation> drawnGroupsUsedIn(Molecule molecule) {
+  final used = <Abbreviation>{};
+  for (final atom in molecule.atoms.values) {
+    final alias = atom.alias;
+    if (alias == null || atom.charge != 0) continue;
+    if (findAbbreviation(alias) case final group? when group.isDrawn) {
+      used.add(group);
+    }
+  }
+  return used.toList();
 }
 
 /// Why [molecule] can't be a group of its own, as Save as Group… draws one,
@@ -138,6 +161,7 @@ Abbreviation drawnGroup(String label, String? backwards, Molecule molecule) {
     backwards ?? label,
     _Fragment.drawn(Molecule(atoms: atoms, bonds: bonds), layout),
     0,
+    drawing: molecule,
   );
 }
 

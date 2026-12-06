@@ -80,9 +80,10 @@ Future<void> copyPart(
   }
 }
 
-/// What a ChemKova window last copied, or null if the clipboard holds
-/// something else.
-Future<Document?> readCopiedPart() async {
+/// What a ChemKova window last copied, with the definitions of custom
+/// groups it carries, or null if the clipboard holds something else.
+Future<({Document part, List<GroupDefinition> definitions})?>
+readCopiedPart() async {
   String? text;
   try {
     text = await clipboardChannel.invokeMethod<String>('readDrawing');
@@ -91,7 +92,10 @@ Future<Document?> readCopiedPart() async {
   }
   if (text == null) return null;
   try {
-    return readChemKovaFile(text);
+    return (
+      part: readChemKovaFile(text),
+      definitions: readChemKovaGroupDefinitions(text),
+    );
   } on FormatException {
     return null;
   } on ArgumentError {

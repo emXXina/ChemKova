@@ -19,6 +19,7 @@ void main() {
       Settings(templatesSide: PanelSide.left),
       Settings(templatesSide: PanelSide.bottom),
       Settings(groupsShown: true),
+      Settings(addGroupsFromDrawings: false),
       Settings(closedTemplateSections: {'rings'}),
       Settings(closedFontWarning: '72.2,72.2'),
       Settings(libraryFolder: r'\\server\chemistry\ChemKova'),

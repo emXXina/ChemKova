@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:chemkova_core/chemkova_core.dart';
@@ -19,6 +20,7 @@ final class CustomGroup {
     this.document,
     this.group,
     this.problem,
+    this.importedFrom,
   });
 
   final String path;
@@ -38,6 +40,10 @@ final class CustomGroup {
   /// says.
   final Abbreviation? group;
   final String? problem;
+
+  /// The name of the drawing it was added from, until the Library dialog
+  /// has shown it as new.
+  final String? importedFrom;
 }
 
 /// Reads the Groups folder of a library, every `.chemkova` file at any
@@ -115,6 +121,10 @@ final class GroupLibrary {
     }
     final spelling =
         readChemKovaGroupSpelling(text) ?? (label: stem, backwards: null);
+    final importedFrom = switch (_json(text)) {
+      {_importedFromKey: final String from} => from,
+      _ => null,
+    };
     final Document document;
     try {
       document = readChemKovaFile(text);
@@ -139,7 +149,19 @@ final class GroupLibrary {
           ? drawnGroup(spelling.label, spelling.backwards, document.molecule)
           : null,
       problem: problem,
+      importedFrom: importedFrom,
     );
+  }
+
+  /// Written into a group's file beside its label while it's new.
+  static const _importedFromKey = 'groupImportedFrom';
+
+  static Object? _json(String text) {
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// A file for a new group called [label] in the Groups folder, named
@@ -187,16 +209,85 @@ final class GroupLibrary {
   static Future<void> delete(CustomGroup group) => File(group.path).delete();
 
   /// Writes [group], with its attachment point, as a `.chemkova` file at
-  /// [file], its label beside the drawing.
+  /// [file], its label beside the drawing, and the name of the drawing it
+  /// was [importedFrom], if any.
   static Future<void> save(
     File file,
     Molecule group,
-    GroupSpelling spelling,
-  ) async {
+    GroupSpelling spelling, {
+    String? importedFrom,
+  }) async {
+    var text = writeChemKovaFile(Document(molecule: group), group: spelling);
+    if (importedFrom != null) {
+      text = _withJson(text, (json) => json[_importedFromKey] = importedFrom);
+    }
     await file.parent.create(recursive: true);
-    await file.writeAsString(
-      writeChemKovaFile(Document(molecule: group), group: spelling),
-      flush: true,
-    );
+    await file.writeAsString(text, flush: true);
+  }
+
+  static String _withJson(
+    String text,
+    void Function(Map<String, Object?> json) change,
+  ) {
+    final json = jsonDecode(text) as Map<String, Object?>;
+    change(json);
+    return '${const JsonEncoder.withIndent('  ').convert(json)}\n';
+  }
+
+  /// Adds the groups [definitions] define that the library doesn't know
+  /// yet, such as those of a drawing opened or pasted, marked as coming
+  /// from [source]. A definition whose label the library reads already is
+  /// left out: as the same group it changes nothing, and otherwise the
+  /// label keeps its meaning. So are those with a label ChemKova couldn't
+  /// save, or a drawing that makes no group. Returns whether any was added.
+  static Future<bool> import(
+    Directory library,
+    List<GroupDefinition> definitions,
+    String source,
+  ) async {
+    var added = false;
+    final taken = <String>[];
+    for (final definition in definitions) {
+      final labels = [definition.label, ?definition.backwards];
+      if (labels.any(
+            (label) =>
+                findAbbreviation(label) != null ||
+                tableSpellingIgnoringCase(label) != null,
+          ) ||
+          drawnGroupProblem(definition.drawing) != null ||
+          groupLabelProblem(definition.label, taken: taken) != null ||
+          (definition.backwards != null &&
+              groupLabelProblem(
+                    definition.backwards!,
+                    taken: [...taken, definition.label],
+                  ) !=
+                  null)) {
+        continue;
+      }
+      final file = await newFile(library, definition.label);
+      await save(file, definition.drawing, (
+        label: definition.label,
+        backwards: definition.backwards,
+      ), importedFrom: source);
+      taken.addAll(labels);
+      added = true;
+    }
+    return added;
+  }
+
+  /// Takes the mark of new groups off, once the Library dialog has shown
+  /// them.
+  static Future<void> markSeen(Iterable<CustomGroup> groups) async {
+    for (final group in groups) {
+      if (group.importedFrom == null) continue;
+      final file = File(group.path);
+      await file.writeAsString(
+        _withJson(
+          await file.readAsString(),
+          (json) => json.remove(_importedFromKey),
+        ),
+        flush: true,
+      );
+    }
   }
 }

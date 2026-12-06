@@ -27,6 +27,7 @@ final class Settings {
     this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
     this.groupsShown = false,
+    this.addGroupsFromDrawings = true,
     this.closedTemplateSections = const {},
     this.closedFontWarning,
     this.libraryFolder,
@@ -67,6 +68,11 @@ final class Settings {
   /// Whether the panel shows its Groups tab rather than its Templates.
   final bool groupsShown;
 
+  /// Whether opening or pasting a drawing adds the custom groups it
+  /// carries that the library doesn't know, so groups spread through a
+  /// team.
+  final bool addGroupsFromDrawings;
+
   /// The sections of the Templates panel shown closed, such as "rings".
   final Set<String> closedTemplateSections;
 
@@ -100,6 +106,7 @@ final class Settings {
     BondEnds? bondEnds,
     PanelSide? templatesSide,
     bool? groupsShown,
+    bool? addGroupsFromDrawings,
     Set<String>? closedTemplateSections,
     String? closedFontWarning,
     Map<int, String>? canvasKeys,
@@ -114,6 +121,7 @@ final class Settings {
     bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
     groupsShown: groupsShown ?? this.groupsShown,
+    addGroupsFromDrawings: addGroupsFromDrawings ?? this.addGroupsFromDrawings,
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
     closedFontWarning: closedFontWarning ?? this.closedFontWarning,
@@ -134,6 +142,7 @@ final class Settings {
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     groupsShown: groupsShown,
+    addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
     libraryFolder: libraryFolder,
@@ -153,6 +162,7 @@ final class Settings {
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     groupsShown: groupsShown,
+    addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
     libraryFolder: folder,
@@ -173,6 +183,7 @@ final class Settings {
       other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
       other.groupsShown == groupsShown &&
+      other.addGroupsFromDrawings == addGroupsFromDrawings &&
       other.closedTemplateSections.length == closedTemplateSections.length &&
       other.closedTemplateSections.containsAll(closedTemplateSections) &&
       other.closedFontWarning == closedFontWarning &&
@@ -195,6 +206,7 @@ final class Settings {
     bondEnds,
     templatesSide,
     groupsShown,
+    addGroupsFromDrawings,
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
     libraryFolder,
@@ -218,6 +230,7 @@ final class Settings {
     'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
     'groupsShown': groupsShown,
+    'addGroupsFromDrawings': addGroupsFromDrawings,
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
     'libraryFolder': ?libraryFolder,
@@ -284,6 +297,10 @@ final class Settings {
       groupsShown: switch (document['groupsShown']) {
         final bool value => value,
         _ => defaults.groupsShown,
+      },
+      addGroupsFromDrawings: switch (document['addGroupsFromDrawings']) {
+        final bool value => value,
+        _ => defaults.addGroupsFromDrawings,
       },
       closedTemplateSections: switch (document['closedTemplateSections']) {
         final List<Object?> names => names.whereType<String>().toSet(),
