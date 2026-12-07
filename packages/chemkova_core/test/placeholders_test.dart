@@ -35,6 +35,21 @@ void main() {
       expect(findPlaceholder('Ar')?.kind, PlaceholderKind.aryl);
     });
 
+    test('reads a metal in brackets with its oxidation state', () {
+      final palladium = findPlaceholder('[Pd^{II}]')!;
+      expect(palladium.kind, PlaceholderKind.metal);
+      expect(palladium.symbol, 'Pd');
+      expect(palladium.oxidationState, 'II');
+      expect(findPlaceholder('[Pd^{0}]')?.label, '[Pd^0]');
+      expect(findPlaceholder('[Fe^{III}]')?.label, '[Fe^{III}]');
+      expect(findPlaceholder('[Cu]')?.oxidationState, isNull);
+      expect(findPlaceholder('[M^I]')?.symbol, 'M');
+      for (final label in ['[O]', '[Pd^II]', '[Pd^{9}]', '[Pd', 'Pd^0', '[Q]']) {
+        expect(findPlaceholder(label), isNull, reason: label);
+      }
+      expect(writeSmiles(chainWith(['[Pd^0]'])), 'C*');
+    });
+
     test('leaves out other labels', () {
       for (final label in ['R0', 'R01', 'Rb', 'RX', 'r', 'OR', 'XH', null]) {
         expect(findPlaceholder(label), isNull, reason: label);

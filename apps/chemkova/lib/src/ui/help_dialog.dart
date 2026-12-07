@@ -116,6 +116,13 @@ const List<HelpSection> helpSections = [
             'Definition, and Expand to a label, such as Me₂.',
       ),
       (
+        'A metal in square brackets, such as [Pd^0] or [Pd^{II}]',
+        'Makes [Pd⁰] or [Pdᴵᴵ], the metal with its ligands left out, as in '
+            'catalytic cycles, with Pd on the atom and no warning. [M] is '
+            'any metal. Add Definition says what it stands for, such as '
+            '[Pd⁰] = Pd(PPh₃)₂.',
+      ),
+      (
         'Left and Right arrow keys in a label',
         'Move the caret, which is small and raised or lowered with what it '
             'stands in. A stacked pair, as in R2_2, is walked as in a text: '

@@ -279,7 +279,9 @@ final class Editor {
 
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
-    _molecule = withValidDelocalisation(withRingChargesPlaced(_molecule));
+    _molecule = withValidDelocalisation(
+      withRingChargesPlaced(_withRoomForNewBonds(before.molecule, _molecule)),
+    );
     // New items, such as an atom placed with a click or a pasted
     // structure, are written on an arrow they're beside as structures
     // dropped there are, and join free arrow ends and plus sides beside
@@ -3593,14 +3595,55 @@ final class Editor {
   /// and angle. A ring through the label can't move apart, so there the
   /// bond changes instead.
   Molecule _withRoomForLabel(Molecule before, Molecule after, int atomId) {
-    final shift =
-        farLabelOffset(after, atomId, spanWidth) -
-        farLabelOffset(before, atomId, spanWidth);
-    final bondId = farBond(after, atomId) ?? farBond(before, atomId);
-    if (shift.abs() < 1e-6 || bondId == null) return after;
-    final side = _beyond(after, atomId, after.bonds[bondId]!.otherAtom(atomId));
-    final dx = pageToModel(Point2(shift, 0)).x;
     var result = after;
+    for (final (bondOf, offsetOf) in [
+      (farBond, farLabelOffset),
+      (farLeftBond, farLeftLabelOffset),
+    ]) {
+      final shift =
+          offsetOf(result, atomId, spanWidth) -
+          offsetOf(before, atomId, spanWidth);
+      final bondId = bondOf(result, atomId) ?? bondOf(before, atomId);
+      if (shift.abs() < 1e-6 || bondId == null) continue;
+      result = _movedAlong(
+        result,
+        _beyond(result, atomId, result.bonds[bondId]!.otherAtom(atomId)),
+        shift,
+      );
+    }
+    return result;
+  }
+
+  /// A bond drawn out from a label past its end, such as a second bond
+  /// from COOH or one from [Pdᴵᴵ], starts at the label's far letter, as it
+  /// would had it been there when the label was typed, so its new atom
+  /// moves along and the bond keeps its length.
+  Molecule _withRoomForNewBonds(Molecule before, Molecule after) {
+    var result = after;
+    for (final MapEntry(key: bondId, value: bond) in after.bonds.entries) {
+      if (before.bonds.containsKey(bondId)) continue;
+      for (final atomId in [bond.begin, bond.end]) {
+        final other = bond.otherAtom(atomId);
+        if (!before.atoms.containsKey(atomId) ||
+            before.atoms.containsKey(other)) {
+          continue;
+        }
+        final shift = farBond(result, atomId) == bondId
+            ? farLabelOffset(result, atomId, spanWidth)
+            : farLeftBond(result, atomId) == bondId
+            ? farLeftLabelOffset(result, atomId, spanWidth)
+            : 0.0;
+        if (shift == 0) continue;
+        result = _movedAlong(result, _beyond(result, atomId, other), shift);
+      }
+    }
+    return result;
+  }
+
+  /// [molecule] with the atoms of [side] moved [shift] points to the right.
+  static Molecule _movedAlong(Molecule molecule, Set<int> side, double shift) {
+    final dx = pageToModel(Point2(shift, 0)).x;
+    var result = molecule;
     for (final id in side) {
       final atom = result.atoms[id]!;
       result = result.replaceAtom(

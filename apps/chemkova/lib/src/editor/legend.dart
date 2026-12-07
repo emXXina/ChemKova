@@ -123,7 +123,8 @@ Set<String> _unknownLabels(Molecule molecule) => {
 /// digits lowered are a count, as in R₂ for two R groups, so R₂ = Me
 /// defines R and R₂² = Me defines R². Any other part names one of the
 /// [unknown] labels, as typed, whatever its formatting, so Pol₂ names the
-/// Pol2 an atom holds. Null for a part that names none.
+/// Pol2 an atom holds, or a metal in brackets, as in [Pdᴵᴵ]. Null for a
+/// part that names none.
 List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
   final scripts = [
     for (final run in text.runs)
@@ -135,9 +136,23 @@ List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
     final base = StringBuffer();
     final raised = StringBuffer();
     final lowered = StringBuffer();
+    // As a label would be typed, with ^{…} and _{…}, as in [Pd^{II}].
+    final marked = StringBuffer();
+    TextScript? previous;
     final from = part.length - part.trimLeft().length;
     for (var i = from; i < part.trimRight().length; i++) {
-      switch (scripts[start + i]) {
+      final script = scripts[start + i];
+      if (script != previous) {
+        if (previous != null && previous != TextScript.normal) {
+          marked.write('}');
+        }
+        if (script != TextScript.normal) {
+          marked.write(script == TextScript.superscript ? '^{' : '_{');
+        }
+        previous = script;
+      }
+      marked.write(part[i]);
+      switch (script) {
         case TextScript.normal:
           base.write(part[i]);
         case TextScript.superscript:
@@ -146,11 +161,13 @@ List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
           lowered.write(part[i]);
       }
     }
+    if (previous != null && previous != TextScript.normal) marked.write('}');
     start += part.length + 1;
     final label = '$base$raised${lowered.isEmpty ? '' : '_$lowered'}';
     final written = part.trim();
     labels.add(
       findPlaceholders(label)?.placeholder.label ??
+          findPlaceholder('$marked')?.label ??
           (unknown.contains(written)
               ? written
               : unknown.contains(label)

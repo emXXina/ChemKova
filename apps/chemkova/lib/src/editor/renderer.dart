@@ -474,18 +474,28 @@ Map<int, Point2> _endsOf(
     if (!_needsLabel(molecule, atomId)) continue;
     final at = positions[atomId]!;
     final other = positions[bond.otherAtom(atomId)]!;
-    if (farBond(molecule, atomId) == bondId) {
-      final offset = _farLetterOffset(molecule, atomId, widthOf);
+    final leftward = farLeftBond(molecule, atomId) == bondId;
+    final far = leftward || farBond(molecule, atomId) == bondId;
+    if (far) {
+      final (:offset, :letter, :width) = _farLetter(
+        molecule,
+        atomId,
+        widthOf,
+        leftward: leftward ? true : null,
+      );
       // From the far letter while the bond still goes on past it.
       if ((other.x - at.x - offset) * offset.sign > _labelClearance) {
-        ends[atomId] = Point2(at.x + offset, at.y);
+        final start = Point2(at.x + offset, at.y);
+        ends[atomId] = _brackets.contains(letter)
+            ? _fromBracket(start, other, width)
+            : start;
         continue;
       }
     }
     // Otherwise from where it leaves the label's box, or for other bonds
     // its letters with the margin, where that's further than the usual
     // clearance, which then starts from there.
-    final exit = farBond(molecule, atomId) == bondId
+    final exit = far
         ? _boxExit(molecule, atomId, at, other, widthOf)
         : _labelExit(molecule, atomId, at, other, widthOf);
     if (exit <= _labelClearance) continue;
@@ -493,6 +503,28 @@ Map<int, Point2> _endsOf(
     ends[atomId] = at + direction * (exit - _labelClearance);
   }
   return ends;
+}
+
+const _brackets = '()[]{}';
+
+/// Where a bond leaving a bracket centred on [start], [width] wide, such as
+/// the ] of [Pdᴵᴵ], starts before it stops [_labelClearance] short, so it
+/// keeps the ACS margin from the bracket's own outline: a bracket is tall
+/// and narrow, so the round clearance around a letter left a wide gap
+/// beside it, where a bond drawn by hand reaches its corner.
+Point2 _fromBracket(Point2 start, Point2 other, double width) {
+  const fontSize = AcsStyle.fontSize;
+  final baseline = start.y + LabelLayout.capHeight * fontSize / 2;
+  final length = start.distanceTo(other);
+  if (length == 0) return start;
+  final direction = (other - start) * (1 / length);
+  final exit = _farExit(start, direction, length, (
+    start.x - width / 2,
+    baseline - LabelLayout.capHeight * fontSize,
+    start.x + width / 2,
+    baseline + _descent * fontSize,
+  ));
+  return start + direction * (exit - _labelClearance);
 }
 
 /// How far from [at] towards [other] a line leaves the box around
@@ -562,9 +594,11 @@ double _labelExit(
       reach = math.max(reach, x + widthOf(span));
       continue;
     }
-    final scale = span.subscript ? LabelLayout.subscriptScale : 1.0;
+    final scale = span.small ? LabelLayout.subscriptScale : 1.0;
     final line = span.subscript
         ? baseline + LabelLayout.subscriptDrop * fontSize
+        : span.small
+        ? baseline - LabelLayout.superscriptRise * fontSize
         : baseline;
     for (final character in span.text.split('')) {
       final width = widthOf(span.withText(character));
@@ -671,8 +705,9 @@ int? farBond(Molecule molecule, int atomId) {
   if (onwardBond(molecule, atomId) case final onward?) return onward;
   final atom = molecule.atoms[atomId]!;
   final bondIds = molecule.bondIdsOf(atomId);
-  if (atom.alias == null || bondIds.length < 2) return null;
-  final backwards = labelWrittenBackwards(molecule, atomId);
+  final metal = _isMetal(atom);
+  if (atom.alias == null || bondIds.length < (metal ? 1 : 2)) return null;
+  final backwards = !metal && labelWrittenBackwards(molecule, atomId);
   int? far;
   var furthest = 0.6;
   for (final bondId in bondIds) {
@@ -685,9 +720,56 @@ int? farBond(Molecule molecule, int atomId) {
   return far;
 }
 
+/// A metal in brackets, such as [Pdᴵᴵ], also starts a bond that goes off
+/// to the left at its [, as its symbol stays on the atom: the bond that
+/// goes off furthest that way, unless it's so steep that it clears the
+/// text anyway. Null for other atoms, whose labels end at the atom on the
+/// side their bonds go.
+int? farLeftBond(Molecule molecule, int atomId) {
+  final atom = molecule.atoms[atomId]!;
+  if (!_isMetal(atom)) return null;
+  int? far;
+  var furthest = 0.6;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final other = molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!;
+    final offset = other.position - atom.position;
+    if (offset.length == 0) continue;
+    if (-offset.unit.x > furthest) (far, furthest) = (bondId, -offset.unit.x);
+  }
+  return far;
+}
+
+/// How far, in points to the right, so negative, the [ of a metal in
+/// brackets lies from its atom, where its [farLeftBond] starts, or 0
+/// without one.
+double farLeftLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
+    farLeftBond(molecule, atomId) == null
+    ? 0
+    : _farLetterOffset(molecule, atomId, widthOf, leftward: true);
+
+/// Whether [atom] is a metal in brackets, such as [Pdᴵᴵ], whose symbol
+/// stays on the atom, so even with one bond its label runs on past it to
+/// the right rather than ending there as other free text would.
+bool _isMetal(Atom atom) => placeholderOf(atom)?.kind == PlaceholderKind.metal;
+
 /// How far, in points to the right, the far letter of [atomId]'s label
 /// lies from the atom, or 0 when the atom's own letter is the far one.
-double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) {
+double _farLetterOffset(
+  Molecule molecule,
+  int atomId,
+  SpanWidth widthOf, {
+  bool? leftward,
+}) => _farLetter(molecule, atomId, widthOf, leftward: leftward).offset;
+
+/// [_farLetterOffset] with the far letter and its width, or an empty
+/// letter when the atom's own letter is the far one.
+({double offset, String letter, double width}) _farLetter(
+  Molecule molecule,
+  int atomId,
+  SpanWidth widthOf, {
+  bool? leftward,
+}) {
+  const none = (offset: 0.0, letter: '', width: 0.0);
   final label = fullLabel(molecule, atomId);
   // Each character with its span's index, its left and its width, where a
   // stacked span starts over the one before it.
@@ -699,7 +781,7 @@ double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) {
     x = index > 0 && span.stacked ? spanStarts.last : reach;
     spanStarts.add(x);
     for (final character in span.text.split('')) {
-      final width = widthOf(LabelSpan(character, subscript: span.subscript));
+      final width = widthOf(span.withText(character));
       characters.add((index, x, width));
       x += width;
     }
@@ -710,13 +792,20 @@ double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) {
     return !span.subscript && !span.stacked;
   }
 
-  final far = labelWrittenBackwards(molecule, atomId)
+  final far =
+      leftward ??
+          (!_isMetal(molecule.atoms[atomId]!) &&
+              labelWrittenBackwards(molecule, atomId))
       ? characters.indexWhere(onLine)
       : characters.lastIndexWhere(onLine);
-  if (far < 0 || characters[far].$1 == label.leadIndex) return 0;
+  if (far < 0 || characters[far].$1 == label.leadIndex) return none;
   final (_, farLeft, farWidth) = characters[far];
   final leadCentre = spanStarts[label.leadIndex] + widthOf(label.lead) / 2;
-  return farLeft + farWidth / 2 - leadCentre;
+  return (
+    offset: farLeft + farWidth / 2 - leadCentre,
+    letter: [for (final span in label.spans) span.text].join()[far],
+    width: farWidth,
+  );
 }
 
 /// Null for atoms drawn without a label, such as carbons with bonds.
@@ -904,7 +993,11 @@ LabelOp _aliasLabel(
   String alias,
 ) {
   if (findPlaceholders(alias) case (:final placeholder, :final count)?) {
-    return LabelOp(anchor, placeholderSpans(placeholder, count: count));
+    return LabelOp(
+      anchor,
+      placeholderSpans(placeholder, count: count),
+      leadIndex: placeholder.kind == PlaceholderKind.metal ? 1 : 0,
+    );
   }
   final atEnd = labelWrittenBackwards(molecule, atomId);
   final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
@@ -1054,6 +1147,13 @@ List<LabelSpan> placeholderSpans(Placeholder placeholder, {int count = 1}) => [
     PlaceholderKind.rGroup => [LabelSpan('R${'′' * placeholder.primes}')],
     PlaceholderKind.halogen => const [LabelSpan('X')],
     PlaceholderKind.aryl => const [LabelSpan('Ar')],
+    PlaceholderKind.metal => [
+      const LabelSpan('['),
+      LabelSpan(placeholder.symbol!),
+      if (placeholder.oxidationState case final state?)
+        LabelSpan(state, raised: true),
+      const LabelSpan(']'),
+    ],
     PlaceholderKind.unknown => _aliasSpans(placeholder.label),
   },
   if (placeholder.number case final number?)

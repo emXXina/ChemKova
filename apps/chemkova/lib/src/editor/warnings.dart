@@ -536,11 +536,24 @@ String placeholderName(Placeholder placeholder) {
           '${'′' * placeholder.primes}',
     PlaceholderKind.halogen => 'X',
     PlaceholderKind.aryl => 'Ar',
+    PlaceholderKind.metal =>
+      '[${placeholder.symbol}${_raised(placeholder.oxidationState ?? '')}]',
     PlaceholderKind.unknown => placeholder.label,
   };
 }
 
 const _superscriptDigits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+
+/// Oxidation states raised, with Roman numerals as modifier letters.
+final _superscripts = {
+  for (final (i, digit) in _superscriptDigits.split('').indexed) '$i': digit,
+  'I': 'ᴵ',
+  'V': 'ⱽ',
+  'X': 'ˣ',
+};
+
+String _raised(String text) =>
+    [for (final c in text.split('')) _superscripts[c] ?? c].join();
 
 String _bonds(int count) => count == 1 ? '1 bond' : '$count bonds';
 

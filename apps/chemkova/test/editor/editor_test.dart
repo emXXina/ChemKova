@@ -770,6 +770,62 @@ void main() {
       expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
     });
 
+    test('a metal in brackets moves even its one bond along', () {
+      final carbon = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon),
+                1: Atom(carbon, position: const Point2(1.299, 0.75)),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ),
+        );
+
+      editor.setAtomLabel(0, '[Pd^{II}]');
+      expect(editor.molecule.atoms[0]!.alias, '[Pd^{II}]');
+      expect(editor.labelLead(0), 'Pd');
+      expect(editor.molecule.atoms[1]!.position.x, greaterThan(1.299 + 0.5));
+
+      // A bond drawn out to the left leaves from the [, its atom moved out.
+      drag(editor, origin, const Point2(-1.299, -0.75));
+      final added = editor.molecule.atoms.keys.firstWhere((id) => id > 1);
+      expect(positionOf(editor, added).x, lessThan(-1.299 - 0.1));
+    });
+
+    test('a bond drawn out past a label\'s end starts at its far letter', () {
+      final carbon = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, position: const Point2(-1.299, 0.75)),
+                1: Atom(carbon),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ),
+        );
+      editor.setAtomLabel(1, 'COOH');
+      final before = editor.molecule;
+
+      drag(editor, origin, const Point2(1.299, 0.75));
+
+      final added = editor.molecule.atoms.keys.firstWhere((id) => id > 1);
+      expect(
+        positionOf(editor, added).x,
+        greaterThan(1.299 + 1.5),
+        reason: 'past the whole label, as typing it would have moved it',
+      );
+      expect(positionOf(editor, 0).x, -1.299);
+      editor.undo();
+      expect(editor.molecule, same(before));
+    });
+
     test('reads labels typed in lower case as they are meant', () {
       final editor = chainEnd()..setAtomLabel(1, 'ome');
       expect(editor.molecule.atoms[1]!.alias, 'OMe');

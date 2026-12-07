@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'abbreviations.dart';
+import 'chemical_element.dart';
 import 'molecule.dart';
 
 enum PlaceholderKind {
@@ -14,6 +15,11 @@ enum PlaceholderKind {
   /// Ar, for an aryl group, as in Ar–B(OH)2.
   aryl,
 
+  /// A metal in square brackets, perhaps with its oxidation state raised,
+  /// as in [Pd⁰] or [Pdᴵᴵ]: the metal with its ligands left out, as
+  /// catalytic cycles draw it so its changes stand out. [M] is any metal.
+  metal,
+
   /// Free text that's neither an element nor a group ChemKova knows, such
   /// as Pol, which stands for whatever the drawing defines it as.
   unknown,
@@ -22,7 +28,14 @@ enum PlaceholderKind {
 /// A label that stands for a part of the structure left open, such as R¹,
 /// rather than for atoms, with as many bonds as it's drawn with.
 final class Placeholder {
-  const Placeholder._(this.kind, this.label, {this.number, this.primes = 0});
+  const Placeholder._(
+    this.kind,
+    this.label, {
+    this.number,
+    this.primes = 0,
+    this.symbol,
+    this.oxidationState,
+  });
 
   final PlaceholderKind kind;
 
@@ -35,16 +48,57 @@ final class Placeholder {
 
   /// 1 for R′, 2 for R″.
   final int primes;
+
+  /// Pd for [Pdᴵᴵ], or M for any metal.
+  final String? symbol;
+
+  /// 0 for [Pd⁰] and II for [Pdᴵᴵ], as written, or null for [Pd].
+  final String? oxidationState;
+}
+
+/// The ^ raises one digit or letter, or what's in braces, as labels read
+/// it, so [Pd^II] would raise only the first I.
+final _metal = RegExp(
+  r'^\[(M|[A-Z][a-z]?)(?:\^(?:\{(0|[1-8]|[IVX]+)\}|(\d|[IVX])))?\]$',
+);
+
+/// Elements that aren't metals, which brackets don't make one, as in [O]
+/// for an oxidant.
+final _nonmetals = {
+  ...'H He B C N O F Ne Si P S Cl Ar As Se Br Kr Te I Xe At Rn'.split(' '),
+};
+
+Placeholder? _findMetal(String label) {
+  final match = _metal.firstMatch(label);
+  if (match == null) return null;
+  final symbol = match[1]!;
+  if (symbol != 'M' &&
+      (ChemicalElement.tryParse(symbol) == null ||
+          _nonmetals.contains(symbol))) {
+    return null;
+  }
+  final state = match[2] ?? match[3];
+  return Placeholder._(
+    PlaceholderKind.metal,
+    '[$symbol${switch (state) {
+      null => '',
+      _ when state.length == 1 => '^$state',
+      _ => '^{$state}',
+    }}]',
+    symbol: symbol,
+    oxidationState: state,
+  );
 }
 
 final _rGroup = RegExp(r"^R(?:([1-9]\d?)|('{1,3}|′|″|‴))?$");
 
-/// The placeholder [label] names, such as R, R1, R' or X, or null for any
-/// other label. Primes may be typed as apostrophes or as ′ and ″.
+/// The placeholder [label] names, such as R, R1, R', X or [Pd^{II}], or
+/// null for any other label. Primes may be typed as apostrophes or as ′ and ″.
 Placeholder? findPlaceholder(String? label) {
   if (label == null) return null;
   if (label == 'X') return const Placeholder._(PlaceholderKind.halogen, 'X');
   if (label == 'Ar') return const Placeholder._(PlaceholderKind.aryl, 'Ar');
+  if (_findMetal(label) case final metal?) return metal;
   final match = _rGroup.firstMatch(label);
   if (match == null) return null;
   final primes = switch (match[2]) {

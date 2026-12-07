@@ -550,7 +550,9 @@ String _symbol(Atom atom) => switch (placeholderOf(atom)?.kind) {
   null => atom.element.symbol,
   PlaceholderKind.rGroup => 'R#',
   PlaceholderKind.halogen => 'X',
-  PlaceholderKind.aryl || PlaceholderKind.unknown => '*',
+  PlaceholderKind.aryl ||
+  PlaceholderKind.metal ||
+  PlaceholderKind.unknown => '*',
 };
 
 /// Whether the atom's [symbol], with its R-group number, already says

@@ -650,7 +650,30 @@ void main() {
     });
 
     test('a raised part names it as drawn, typed or added', () {
+      for (final (label, raised) in [('Pol^a', 'a'), ('Pol^{ab}', 'ab')]) {
+        final typed = editorWith(
+          labelled(
+            label,
+            texts: {
+              0: TextItem([
+                const TextRun('Pol'),
+                TextRun(raised, script: TextScript.superscript),
+                const TextRun(' = Me'),
+              ], position: const Point2(0, -3)),
+            },
+          ),
+        );
+        expect(typed.legend.optionsFor(label), hasLength(1));
+        expect(typed.warnings, isEmpty);
+        final added = editorWith(labelled(label))..addDefinition(1, '');
+        expect(added.legend.optionsFor(label), hasLength(1));
+        expect(added.warnings, isEmpty);
+      }
+    });
+
+    test('a metal in brackets has no warning and is defined as drawn', () {
       for (final (label, raised) in [('[Pd^0]', '0'), ('[Pd^{II}]', 'II')]) {
+        expect(editorWith(labelled(label)).warnings, isEmpty);
         final typed = editorWith(
           labelled(
             label,
@@ -666,9 +689,19 @@ void main() {
         expect(typed.legend.optionsFor(label), hasLength(1));
         expect(typed.warnings, isEmpty);
         final added = editorWith(labelled(label))..addDefinition(1, '');
+        expect(added.document.texts.values.single.text, '[Pd$raised] =');
         expect(added.legend.optionsFor(label), hasLength(1));
-        expect(added.warnings, isEmpty);
       }
+    });
+
+    test('a metal in brackets is drawn with the metal on its atom', () {
+      final label = atomLabel(labelled('[Pd^{II}]').molecule, 1)!;
+      expect(
+        [for (final span in label.spans) span.text],
+        ['[', 'Pd', 'II', ']'],
+      );
+      expect(label.leadIndex, 1);
+      expect(label.spans[2].raised, isTrue);
     });
 
     test('an RGfile keeps its definition', () {
