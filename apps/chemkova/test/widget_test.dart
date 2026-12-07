@@ -2552,16 +2552,6 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      bool enabled(String name) =>
-          tester
-              .widget<TextButton>(find.widgetWithText(TextButton, name))
-              .onPressed !=
-          null;
-
-      // One structure: nothing to group, no group to split, nothing to
-      // line up with.
-      expect(enabled('Group'), isFalse);
-      expect(enabled('Ungroup'), isFalse);
       bool pictureEnabled(String tooltip) =>
           tester
               .widget<IconButton>(
@@ -2572,6 +2562,11 @@ void main() {
               )
               .onPressed !=
           null;
+
+      // One structure: nothing to group, no group to split, nothing to
+      // line up with.
+      expect(pictureEnabled(DrawingCanvasState.groupTooltip), isFalse);
+      expect(pictureEnabled(DrawingCanvasState.ungroupTooltip), isFalse);
       expect(pictureEnabled('Align left edges'), isFalse);
       expect(
         pictureEnabled(
@@ -2579,11 +2574,12 @@ void main() {
         ),
         isFalse,
       );
-      expect(enabled('Add Formula'), isTrue);
+      const addFormula = DrawingCanvasState.addFormulaTooltip;
+      expect(pictureEnabled(addFormula), isTrue);
 
-      await tester.tap(find.text('Add Formula'));
+      await tester.tap(find.byTooltip(addFormula));
       await tester.pump();
-      expect(enabled('Add Formula'), isFalse);
+      expect(pictureEnabled(addFormula), isFalse);
       expect(find.byTooltip('Mirror'), findsOneWidget);
     });
 
@@ -2650,7 +2646,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      await tester.tap(find.text('Copy'));
+      await tester.tap(find.byTooltip(DrawingCanvasState.copyTooltip));
       await waitFor(tester, () => clipboard != null);
       expect(clipboard!['emf'], isNotNull);
       expect(clipboard!['png'], isNotNull);
@@ -2663,10 +2659,13 @@ void main() {
         buttons: kSecondaryMouseButton,
       );
       await tester.pump();
-      final button = find.widgetWithText(TextButton, 'Paste');
+      final button = find.ancestor(
+        of: find.byTooltip(DrawingCanvasState.pasteTooltip),
+        matching: find.byType(IconButton),
+      );
       await waitFor(
         tester,
-        () => tester.widget<TextButton>(button).onPressed != null,
+        () => tester.widget<IconButton>(button).onPressed != null,
       );
       await tester.tap(button);
       await waitFor(tester, () => editor.molecule.atoms.length == 4);
@@ -2712,8 +2711,11 @@ void main() {
         buttons: kSecondaryMouseButton,
       );
       await waitFor(tester, () => false, tries: 10);
-      final button = find.widgetWithText(TextButton, 'Paste');
-      expect(tester.widget<TextButton>(button).onPressed, isNull);
+      final button = find.ancestor(
+        of: find.byTooltip(DrawingCanvasState.pasteTooltip),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
     });
 
     testWidgets('a click away clears it without drawing', (tester) async {
@@ -2837,7 +2839,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.widgetWithText(TextButton, 'Text'));
+      await tester.tap(find.byTooltip(DrawingCanvasState.textTooltip));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '1');
       // With nothing selected, it's for what's typed next, until the caret
@@ -3023,7 +3025,9 @@ void main() {
 
       await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add Number'));
+      await tester.tap(
+        find.byTooltip(DrawingCanvasState.addTextNumberTooltip),
+      );
       await tester.pumpAndSettle();
 
       final number = editor.document.texts.values.singleWhere(
@@ -3050,7 +3054,9 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      await tester.tap(find.text('Add Brackets'));
+      await tester.tap(
+        find.byTooltip(DrawingCanvasState.addBracketsTooltip),
+      );
       await tester.pumpAndSettle();
       final editor = editorOf(tester);
       final id = editor.document.brackets.keys.single;

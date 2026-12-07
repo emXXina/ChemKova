@@ -1571,20 +1571,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Below the selection, so it can be copied, cut, grouped, mirrored,
-  /// aligned and deleted without a keyboard. Its buttons go from the
-  /// clipboard to what's drawn, what belongs together and where things
-  /// sit, with the trash can last. The rotation handle is above
-  /// it. It keeps its shape, as the ring popup does, so buttons don't jump
-  /// as the selection changes: Group is greyed out for fewer than two
-  /// items, Ungroup for a selection without a group, Add Number for
-  /// structures that all have a number, Add Formula for structures that
-  /// all have a formula caption, Delocalise for selections without
-  /// conjugated bonds that aren't delocalised yet, becoming Localise where
-  /// they all are,
-  /// Add Brackets for a selection of texts at brackets alone, and Mirror
-  /// for selections without atoms or arrows, as texts stay readable.
-  /// Pictures after Mirror
-  /// align and distribute.
+  /// aligned and deleted without a keyboard. All pictures, as in the bond
+  /// popup, going from what takes it out of the drawing (the clipboard,
+  /// then templates and groups) to what's added to it, Mirror, and what
+  /// belongs together and where things sit, with the trash can last. The
+  /// rotation handle is above it. It keeps its shape, as the ring popup does, so
+  /// buttons don't jump as the selection changes: the number for
+  /// structures that all have a number, the formula for structures that
+  /// all have a formula caption, the delocalised picture for selections
+  /// without conjugated bonds, marked where they're all delocalised, the
+  /// brackets for a selection of texts at brackets alone, Group for fewer
+  /// than two items, Ungroup for a selection without a group, and Mirror
+  /// for selections without atoms or arrows, as texts stay readable, are
+  /// greyed out, Save as Group… with why in its tooltip.
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) {
     // Clear of the rotation handle too, which sits above the selection, or
     // below it when there's no room above.
@@ -1595,60 +1594,55 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top = math.min(top, handle.y - reach);
       bottom = math.max(bottom, handle.y + reach);
     }
+    final delocalised = _editor.isSelectionDelocalised;
     return _actionBar(
       _toScreen(
         Point2((bounds.topLeft.x + bounds.bottomRight.x) / 2, bottom),
       ),
       _popupGap(HighlightLayout.bandWidth / 2),
       [
-        _action('Copy', widget.onCopy, shortcut: 'Ctrl+C'),
-        _action('Cut', widget.onCut, shortcut: 'Ctrl+X'),
-        _action(
-          'Save as Template…',
+        // The clipboard's icons, which every program shows.
+        _pictureAction(
+          const Icon(Icons.content_copy, size: 18, color: Colors.black),
+          copyTooltip,
+          widget.onCopy,
+        ),
+        _pictureAction(
+          const Icon(Icons.content_cut, size: 18, color: Colors.black),
+          cutTooltip,
+          widget.onCut,
+        ),
+        _actionDivider,
+        _pictureAction(
+          const _SavePicture(group: false),
+          saveAsTemplateTooltip,
           widget.onSaveAsTemplate,
-          tooltip: 'Adds it to the Templates panel, under Custom',
         ),
         _saveAsGroupAction(),
         _actionDivider,
-        _action(
-          'Add Number',
+        // Pictures of what they add, as in the bond and bracket popups.
+        _pictureAction(
+          const _CaptionPicture.number(),
+          addNumberTooltip,
           _editor.canAddNumber ? _addNumber : null,
-          tooltip: 'Compound number, the same for the same compound',
         ),
-        _action(
-          'Add Formula',
+        _pictureAction(
+          const _CaptionPicture.formula(),
+          addFormulaTooltip,
           _editor.canAddFormula ? _addFormula : null,
-          tooltip: 'Formula and molar mass for the entire molecule',
         ),
-        // One place for both, so the popup keeps its shape.
-        if (_editor.isSelectionDelocalised)
-          _action(
-            'Localise',
-            () => _setSelectionDelocalised(false),
-            tooltip: 'Shows the selected bonds\' double bonds again',
-          )
-        else
-          _action(
-            'Delocalise',
-            _editor.canDelocaliseSelection
-                ? () => _setSelectionDelocalised(true)
-                : null,
-            tooltip:
-                'Draws the selected conjugated bonds with a curve, or a '
-                'whole aromatic ring with a circle',
-          ),
-        _action(
-          'Add Brackets',
+        _pictureAction(
+          const DelocalisedPicture(),
+          delocaliseTooltip,
+          delocalised || _editor.canDelocaliseSelection
+              ? () => _setSelectionDelocalised(!delocalised)
+              : null,
+          selected: delocalised,
+        ),
+        _pictureAction(
+          const BracketPicture(BracketKind.square),
+          addBracketsTooltip,
           _editor.canAddBrackets ? _addBrackets : null,
-          tooltip:
-              'Square brackets, which follow what they enclose; again for '
-              'round, then curly',
-        ),
-        _actionDivider,
-        _action('Group', _editor.canGroupSelection ? _groupSelection : null),
-        _action(
-          'Ungroup',
-          _editor.canUngroupSelection ? _ungroupSelection : null,
         ),
         _actionDivider,
         // ⟵|⟶, a mirror with an arrow out to either side, says it better
@@ -1662,6 +1656,24 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _editor.canReflectSelection ? _reflectSelection : null,
         ),
         _actionDivider,
+        // Next to aligning, which takes a group as one item.
+        _pictureAction(
+          const CustomPaint(
+            size: Size.square(20),
+            painter: _GroupIconPainter(grouped: true),
+          ),
+          groupTooltip,
+          _editor.canGroupSelection ? _groupSelection : null,
+        ),
+        _pictureAction(
+          const CustomPaint(
+            size: Size.square(20),
+            painter: _GroupIconPainter(grouped: false),
+          ),
+          ungroupTooltip,
+          _editor.canUngroupSelection ? _ungroupSelection : null,
+        ),
+        _actionDivider,
         ..._arrangeActions(),
         _actionDivider,
         _deleteAction(_deleteSelection),
@@ -1669,6 +1681,39 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: top,
     );
   }
+
+  static const saveAsGroupTooltip =
+      'Save as group…: a label of your own for it, such as Fmoc, read as the '
+      'groups ChemKova knows are';
+
+  static const addTextNumberTooltip =
+      'Add number: compound number under the text, the same for the same '
+      'name';
+
+  static const copyTooltip = 'Copy (Ctrl+C)';
+
+  static const saveAsTemplateTooltip =
+      'Save as template…: adds it to the Templates panel, under Custom';
+
+  static const cutTooltip = 'Cut (Ctrl+X)';
+
+  static const addNumberTooltip =
+      'Add number: compound number, the same for the same compound';
+
+  static const addFormulaTooltip =
+      'Add formula: formula and molar mass for the entire molecule';
+
+  static const groupTooltip = 'Group: moves as one';
+
+  static const ungroupTooltip = 'Ungroup';
+
+  static const delocaliseTooltip =
+      'Delocalise: the selected conjugated bonds with a curve, or a whole '
+      'aromatic ring with a circle (click again to show the double bonds)';
+
+  static const addBracketsTooltip =
+      'Add brackets: square brackets, which follow what they enclose '
+      '(click again for round, then curly)';
 
   /// The selection popup's buttons that line items up and space them
   /// evenly: pictures, like the bond and ring popups', of what each does,
@@ -1731,24 +1776,33 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ];
   }
 
+  static const pasteTooltip = 'Paste (Ctrl+V)';
+
+  static const textTooltip = 'Text (T)';
+
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
   /// clipboard holds no drawing, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
-  /// shortcut. The plus, the minus and the arrows are pictures of what they
-  /// place there, joined to what's beside it, with the keys that place
-  /// them at the pointer in their tooltips.
+  /// shortcut. All are pictures: Paste's and Text's the usual icons, the
+  /// plus, the minus and the arrows what they place there, joined to what's
+  /// beside it, with the keys that place them at the pointer in their
+  /// tooltips.
   Widget _pasteActions(Point2 position) =>
       _actionBar(_toScreen(position), _popupGap(0), [
-        _action(
-          'Paste',
+        _pictureAction(
+          const Icon(Icons.content_paste, size: 18, color: Colors.black),
+          pasteTooltip,
           _canPaste ? () => _pasteHere(position) : null,
-          shortcut: 'Ctrl+V',
         ),
-        _action('Text', () {
-          _stopEditing();
-          _startEditingText(null, position);
-        }, shortcut: 'T'),
+        _pictureAction(
+          const Icon(Icons.text_fields, size: 20, color: Colors.black),
+          textTooltip,
+          () {
+            _stopEditing();
+            _startEditingText(null, position);
+          },
+        ),
         _actionDivider,
         _pictureAction(
           const TextStylePicture('+'),
@@ -1865,13 +1919,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         TapRegion(
           groupId: _labelTapGroup,
-          child: _action(
-            'Add Number',
+          child: _pictureAction(
+            const _CaptionPicture.number(),
+            addTextNumberTooltip,
             editedTextId != null && _editor.canAddNumberTo(editedTextId)
                 ? _addTextNumber
                 : null,
-            tooltip:
-                'Compound number under the text, the same for the same name',
           ),
         ),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
@@ -1880,10 +1933,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// Below a formula caption, saying it's worked out from its structure,
-  /// which tells it from a typed text that looks the same. Unlink and Edit
+  static const unlinkTooltip =
+      'Unlink and edit: worked out from its structure and updated as it '
+      'changes, it becomes text of its own to edit';
+
+  /// Below a formula caption, whose popup without style buttons tells it
+  /// from a typed text that looks the same. Unlink and Edit, a broken link,
   /// makes it typed text to change, and the style buttons come with that,
   /// as the formula is styled as it's worked out.
+
   Widget _formulaActions(int textId) {
     final (topLeft, bottomRight) = textBounds(
       renderText(textId, _editor.document.texts[textId]!),
@@ -1895,15 +1953,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _selectAction(() => _selectItems(texts: {textId})),
         _actionDivider,
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 10),
-          child: Text(
-            'Formula of its structure, updated as it changes',
-            style: TextStyle(fontSize: 13, color: Colors.black54),
-          ),
+        _pictureAction(
+          const Icon(Icons.link_off, size: 20, color: Colors.black),
+          unlinkTooltip,
+          () => _editFormulaAsText(textId),
         ),
         _actionDivider,
-        _action('Unlink and Edit', () => _editFormulaAsText(textId)),
         _deleteAction(_deleteText),
       ],
       takesFocus: true,
@@ -2773,13 +2828,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// joined to the rest of its structure by exactly one bond.
   Widget _saveAsGroupAction() {
     final problem = _editor.selectionAsGroup.problem;
-    return _action(
-      'Save as Group…',
+    return _pictureAction(
+      const _SavePicture(group: true),
+      problem == null ? saveAsGroupTooltip : 'Save as group…\n$problem',
       problem == null ? widget.onSaveAsGroup : null,
-      tooltip:
-          problem ??
-          'A label of your own for it, such as Fmoc, read as the groups '
-              'ChemKova knows are',
     );
   }
 
@@ -2787,7 +2839,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     String label,
     VoidCallback? onPressed, {
     bool selected = false,
-    String? shortcut,
     String? tooltip,
   }) {
     final button = TextButton(
@@ -2801,10 +2852,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ),
       child: Text(label),
     );
-    final message = tooltip ?? shortcut;
-    return message == null
+    return tooltip == null
         ? button
-        : Tooltip(message: message, child: button);
+        : Tooltip(message: tooltip, child: button);
   }
 
   /// A picture instead of text, for bonds, whose names students often
@@ -3428,6 +3478,230 @@ class _SelectIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SelectIconPainter oldDelegate) => false;
+}
+
+/// A short zigzag chain with what Add Number or Add Formula puts under
+/// it: a bold 1, or propane's formula, C₃H₈.
+class _CaptionPicture extends StatelessWidget {
+  const _CaptionPicture.number() : formula = false;
+
+  const _CaptionPicture.formula() : formula = true;
+
+  final bool formula;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(26, 22),
+    painter: _CaptionPainter(formula: formula),
+  );
+}
+
+class _CaptionPainter extends CustomPainter {
+  const _CaptionPainter({required this.formula});
+
+  final bool formula;
+
+  static final _line = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.3
+    ..strokeJoin = StrokeJoin.round;
+
+  /// In logical pixels, the caption under a chain this small.
+  static const _fontSize = 10.0;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const halfWidth = 7.0;
+    const rise = 4.5;
+    final middle = size.width / 2;
+    canvas.drawPath(
+      Path()
+        ..moveTo(middle - 2 * halfWidth, 1 + rise)
+        ..lineTo(middle - halfWidth, 1)
+        ..lineTo(middle, 1 + rise)
+        ..lineTo(middle + halfWidth, 1)
+        ..lineTo(middle + 2 * halfWidth, 1 + rise),
+      _line,
+    );
+    final parts = formula
+        ? const [('C', false), ('3', true), ('H', false), ('8', true)]
+        : const [('1', false)];
+    final painters = [
+      for (final (text, script) in parts)
+        (
+          TextPainter(
+            text: TextSpan(
+              text: text,
+              style: TextStyle(
+                color: Colors.black,
+                fontFamily: AcsStyle.fontFamily,
+                fontFamilyFallback: AcsStyle.fontFamilyFallback,
+                fontSize: script
+                    ? _fontSize * LabelLayout.subscriptScale
+                    : _fontSize,
+                fontWeight: formula ? FontWeight.normal : FontWeight.bold,
+                height: 1,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout(),
+          script,
+        ),
+    ];
+    final width = painters.fold(0.0, (sum, part) => sum + part.$1.width);
+    // Each part's baseline on the caption's, subscripts dropped below it.
+    const baseline = 19.0;
+    var x = middle - width / 2;
+    for (final (painter, script) in painters) {
+      final ascent = painter.computeDistanceToActualBaseline(
+        TextBaseline.alphabetic,
+      );
+      final drop = script ? _fontSize * LabelLayout.subscriptDrop : 0.0;
+      painter.paint(canvas, Offset(x, baseline + drop - ascent));
+      x += painter.width;
+      painter.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CaptionPainter oldDelegate) =>
+      formula != oldDelegate.formula;
+}
+
+/// What Save as Template… or Save as Group… keeps: a ring, as the
+/// Templates panel shows its templates, or a group's label, Boc, with a
+/// round + at its lower right for adding it there.
+class _SavePicture extends StatelessWidget {
+  const _SavePicture({required this.group});
+
+  final bool group;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(26, 20),
+    painter: _SavePainter(group: group),
+  );
+}
+
+class _SavePainter extends CustomPainter {
+  const _SavePainter({required this.group});
+
+  final bool group;
+
+  static final _line = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.3
+    ..strokeJoin = StrokeJoin.round;
+  static final _badge = Paint()..color = Colors.black;
+  static final _cross = Paint()
+    ..color = Colors.white
+    ..strokeWidth = 1.4;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const centre = Offset(10, 10);
+    if (group) {
+      final painter = TextPainter(
+        text: const TextSpan(
+          text: 'Boc',
+          style: TextStyle(
+            color: Colors.black,
+            fontFamily: AcsStyle.fontFamily,
+            fontFamilyFallback: AcsStyle.fontFamilyFallback,
+            fontSize: 11,
+            height: 1,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(
+        canvas,
+        centre - Offset(painter.width / 2, painter.height / 2),
+      );
+      painter.dispose();
+    } else {
+      const radius = 8.0;
+      canvas.drawPath(
+        Path()..addPolygon([
+          for (var i = 0; i < 6; i++)
+            centre +
+                Offset.fromDirection(math.pi / 6 + i * math.pi / 3, radius),
+        ], true),
+        _line,
+      );
+    }
+    const badge = Offset(21, 15);
+    const arm = 2.6;
+    canvas
+      ..drawCircle(badge, 4.6, _badge)
+      ..drawLine(
+        badge - const Offset(arm, 0),
+        badge + const Offset(arm, 0),
+        _cross,
+      )
+      ..drawLine(
+        badge - const Offset(0, arm),
+        badge + const Offset(0, arm),
+        _cross,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_SavePainter oldDelegate) => group != oldDelegate.group;
+}
+
+/// Two grey blocks, the items, in one frame with handles at its corners,
+/// as drawing programs show a group, or each in a frame of its own.
+class _GroupIconPainter extends CustomPainter {
+  const _GroupIconPainter({required this.grouped});
+
+  final bool grouped;
+
+  static final _frame = Paint()
+    ..color = Colors.black
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1;
+  static final _handle = Paint()..color = Colors.black;
+  static final _block = Paint()..color = const Color(0xFF8A8A8A);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final unit = size.width / 20;
+    canvas
+      ..save()
+      ..scale(unit);
+    const blocks = [
+      Rect.fromLTRB(3.5, 3.5, 9, 9),
+      Rect.fromLTRB(11, 11, 16.5, 16.5),
+    ];
+    for (final block in blocks) {
+      canvas.drawRect(block, _block);
+    }
+    final frames = grouped
+        ? const [Rect.fromLTRB(1.5, 1.5, 18.5, 18.5)]
+        : [for (final block in blocks) block.inflate(2)];
+    for (final frame in frames) {
+      canvas.drawRect(frame, _frame);
+      for (final corner in [
+        frame.topLeft,
+        frame.topRight,
+        frame.bottomLeft,
+        frame.bottomRight,
+      ]) {
+        canvas.drawRect(
+          Rect.fromCenter(center: corner, width: 2.6, height: 2.6),
+          _handle,
+        );
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GroupIconPainter oldDelegate) =>
+      grouped != oldDelegate.grouped;
 }
 
 /// What a picture in the selection popup's second row shows.

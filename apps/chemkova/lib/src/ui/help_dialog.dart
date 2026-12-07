@@ -306,9 +306,10 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Add Number, Add Formula, Delocalise, '
-            'Add Brackets, Group, Ungroup, Mirror, aligning, distributing '
-            'and the trash can.',
+        'Pictures, named by their tooltips: Copy, Cut, Save as Template…, '
+            'Save as Group…, number, formula, delocalised bonds, brackets, '
+            'Mirror, Group, Ungroup, aligning, distributing and the trash '
+            'can.',
       ),
       (
         'Align pictures in its popup',
@@ -325,10 +326,10 @@ const List<HelpSection> helpSections = [
             'or an arrow match the rest.',
       ),
       (
-        'Delocalise in its popup',
+        'Delocalised picture in its popup',
         'Draws the selected conjugated bonds with a curve, as in an '
             'allyl cation, an enolate or a carboxylate, or a whole aromatic '
-            'ring with a circle. Localise draws them as their orders say '
+            'ring with a circle. Again draws them as their orders say '
             'again.',
       ),
       ('Ctrl+C, Ctrl+X', 'Copy or cut it.'),
@@ -340,8 +341,8 @@ const List<HelpSection> helpSections = [
     entries: [
       (
         'Hold and let go, or right-click',
-        'Opens a popup with Paste and Text. Held, a dot shows where; drag '
-            'on to select instead.',
+        'Opens a popup with Paste, Text, a plus, a minus and arrows. '
+            'Held, a dot shows where; drag on to select instead.',
       ),
       (
         'Ctrl+V',
@@ -506,13 +507,13 @@ const List<HelpSection> helpSections = [
         'Opens its popup, to select or delete it.',
       ),
       (
-        'Add Number in the selection\'s popup',
+        'Number picture in the selection\'s popup (a bold 1)',
         'Adds a bold compound number under the structure, or under a '
             'selected text such as NADH: the number of the same compound '
             'elsewhere in the drawing, or the next free one.',
       ),
       (
-        'Add Number in a text\'s popup',
+        'Number picture in a text\'s popup (a bold 1)',
         'Adds a compound number under the text, such as a reagent too large '
             'to draw. Texts with the same name, without a + or − in front, '
             'get the same number.',
@@ -528,7 +529,7 @@ const List<HelpSection> helpSections = [
             'new one.',
       ),
       (
-        'Add Formula in the selection\'s popup',
+        'Formula picture in the selection\'s popup (C₃H₈)',
         'Adds the formula and molar mass under the structure, updated as it '
             'changes.',
       ),
@@ -630,7 +631,7 @@ const List<HelpSection> helpSections = [
     title: 'Brackets',
     entries: [
       (
-        'Add Brackets in the selection\'s popup',
+        'Brackets picture in the selection\'s popup',
         'Puts square brackets around it, which follow what they enclose as '
             'it moves and changes; clicking again makes them round, then '
             'curly, then square again.',

@@ -19,17 +19,17 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
 - **Keyboard shortcuts:** these speed up the workflow but stay optional, so everything must also work without them.
 - **No tool modes,** such as an eraser: users shouldn't have to keep track of which mode they're in.
 - **Quiet interface:** no messages or popups confirming that something worked. Show them only for errors or when the user has to decide something, such as discarding unsaved changes.
-- **Text labels:** commands show their names as text, for example in menus. Icons alone aren't enough, and hover tooltips don't count as an explanation. The only exceptions are things everyone knows and looks for:
+- **Popups use pictures:** buttons in the popups on the canvas are pictures by default, as a picture is quicker to find at a glance than a word, and the popups stay short instead of growing too wide for a laptop screen as text buttons did. Each picture shows what it does or makes, where possible drawn by the renderer as the drawing would show it (bonds, rings, arrows, brackets, captions, text styles), or else the icon every program uses (copy, cut, paste, text, broken link, trash can). Its tooltip names it, with a short explanation and its shortcut, such as "Copy (Ctrl+C)", and tests find it by that tooltip. Pictures that don't apply are usually greyed out rather than left out, so a popup keeps its shape. Text stays only where a picture can't say it:
+  - names that are the point, such as the atom popup's readings of Ac as the acetyl group or actinium,
+  - commands whose result differs every time, such as the atom popup's Expand and Add Definition.
+- **Text labels elsewhere:** outside the popups, commands show their names as text, for example in menus. Icons alone aren't enough there, and hover tooltips don't count as an explanation. The only exceptions are things everyone knows and looks for:
   - the undo and redo arrows,
   - the bell beside them, which lists notices such as new versions,
-  - the red trash can for deleting,
   - the − and + buttons beside the zoom percentage,
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
-  - the selection's rotation handle, and the Mirror button in its popup, ⟵|⟶, a mirror with an arrow out to either side, with Mirror as its tooltip,
-  - the Select button first in the popups of atoms, bonds, rings, texts, arrows and brackets, a dashed rectangle with a pointer, as image editors show selecting, with Select in its tooltip,
+  - the selection's rotation handle,
   - the ⌄ button that scrolls a list down,
-  - the bond pictures in the bond's popup, which show the bond they make, as students often don't know names such as Hash, nor tell a wedge from a perspective bond by name, and likewise the arrow, ring and bracket popups' pictures, the text popup's styles shown as what they make (a bold B, a serif italic I, Kk in small capitals, X₂, X², and co2 as typed for turning auto-formatting off, marked while it's off), the atom popup's charges (the atom's element with a raised + or −), the empty canvas popup's plus and arrows (a + and each kind of arrow), and the selection popup's align and distribute pictures (bars lined up against an edge or the middle, and a block between two lines with arrows showing equal gaps), with tooltips naming them and their shortcuts,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.

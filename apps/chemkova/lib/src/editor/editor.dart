@@ -1832,7 +1832,7 @@ final class Editor {
   }
 
   /// Whether the selection holds conjugated bonds, all drawn delocalised,
-  /// so its popup offers Localise instead.
+  /// so its popup marks its delocalised picture, which then localises them.
   bool get isSelectionDelocalised {
     final bonds = _selectedConjugatedBonds;
     return bonds.isNotEmpty && delocalisedBonds(_molecule).containsAll(bonds);
