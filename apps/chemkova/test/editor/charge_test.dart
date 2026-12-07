@@ -351,6 +351,26 @@ void main() {
       expect(chargeCentre().distanceTo(suggested), closeTo(0, 1e-9));
     });
 
+    test('Shift keeps a dragged charge from snapping back', () {
+      editor.setCharge(1, 1);
+      final suggested = chargeCentre();
+      final below = modelToPage(const Point2(0, -1));
+      editor
+        ..press(suggested)
+        ..move(below)
+        ..release(below);
+
+      final near = suggested + const Point2(1, 1);
+      editor
+        ..snaps = false
+        ..press(chargeCentre())
+        ..move(near)
+        ..release(near);
+
+      expect(middle().chargeAngle, isNotNull);
+      expect(chargeCentre().distanceTo(suggested), greaterThan(1));
+    });
+
     test('clicking a charge changes nothing', () {
       editor.setCharge(1, 1);
       final before = editor.molecule;

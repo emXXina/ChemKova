@@ -62,7 +62,8 @@ const List<HelpSection> helpSections = [
         'Drag a charge or electron pair back near where it first sat, or '
             'towards it from further out',
         'Snaps it there, so it\'s placed by itself again, such as inside '
-            'the curve or circle of a delocalised charge.',
+            'the curve or circle of a delocalised charge; Shift turns '
+            'snapping off, so it stays where it\'s dropped.',
       ),
       (
         'Delete or Backspace',

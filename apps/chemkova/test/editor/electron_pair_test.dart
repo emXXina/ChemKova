@@ -335,6 +335,26 @@ void main() {
       expect(pairCentre().distanceTo(suggested), closeTo(0, 1e-9));
     });
 
+    test('Shift keeps a dragged pair from snapping back', () {
+      editor.addElectronPair(1);
+      final suggested = pairCentre();
+      final below = modelToPage(const Point2(0, -1));
+      editor
+        ..press(suggested)
+        ..move(below)
+        ..release(below);
+
+      final near = suggested + const Point2(1, 1);
+      editor
+        ..snaps = false
+        ..press(pairCentre())
+        ..move(near)
+        ..release(near);
+
+      expect(middle().electronPairs.single.angle, isNotNull);
+      expect(pairCentre().distanceTo(suggested), greaterThan(1));
+    });
+
     test('clicking a pair changes nothing', () {
       editor.addElectronPair(1);
       final before = editor.molecule;

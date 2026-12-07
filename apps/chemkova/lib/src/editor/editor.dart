@@ -5814,7 +5814,8 @@ final class Editor {
 
   /// Turns the charge or electron pair of [atomId] that [gesture] drags
   /// towards the pointer at [position], in molfile coordinates, or snaps it
-  /// back to [automatic], the page centre where it's placed by itself.
+  /// back to [automatic], the page centre where it's placed by itself,
+  /// unless [snaps] is off.
   void _dragMark(
     _Gesture gesture,
     int atomId,
@@ -5830,9 +5831,10 @@ final class Editor {
         (offset.angle - (suggested - atomPosition).angle).abs() %
         (2 * math.pi);
     gesture.markAutomatic =
-        suggested.distanceTo(position) <= _markSnapDistance ||
-        (offset.length > _markSnapDistance &&
-            math.min(turn, 2 * math.pi - turn) <= _markSnapTurn);
+        snaps &&
+        (suggested.distanceTo(position) <= _markSnapDistance ||
+            (offset.length > _markSnapDistance &&
+                math.min(turn, 2 * math.pi - turn) <= _markSnapTurn));
     if (offset.length > 0) {
       // Whole degrees keep files tidy, and finer steps can't be seen.
       gesture.markAngle = (offset.angle * 180 / math.pi).roundToDouble();
