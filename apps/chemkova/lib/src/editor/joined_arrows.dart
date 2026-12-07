@@ -444,13 +444,9 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
 }
 
 /// Whether [arrow] is one arc of a circle, as Make Round and [Arrow.arc]
-/// shape them, rather than straight or shaped by hand.
-bool _isArc(Arrow arrow) =>
-    arrow.points.isEmpty &&
-    arrow.tailReach == null &&
-    arrow.headReach == null &&
-    arrow.headAngle.abs() > 1e-6 &&
-    (arrow.tailAngle + arrow.headAngle).abs() < 1e-9;
+/// shape them, with any points added on it, rather than straight or shaped
+/// by hand.
+bool _isArc(Arrow arrow) => arcPointShares(arrow) != null;
 
 /// How far [arrow], an arc, turns from tail to head, clockwise as seen for
 /// more than 0. Its angles are anticlockwise in molfile coordinates, which

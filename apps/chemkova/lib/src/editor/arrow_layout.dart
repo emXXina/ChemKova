@@ -94,6 +94,81 @@ List<Point2> arrowControls(Arrow arrow) {
   return controls;
 }
 
+/// Where the points on [arrow] lie along it, as shares of its turn from
+/// tail to head, when it's one arc of a circle, as Make Round and the arc
+/// snap leave it and as Add Point and sliding a point keep it: its ends'
+/// angles equal and opposite, and its points and tangents where
+/// [arcWithPointsAt] puts them. Null for any other curve, and for a
+/// straight arrow.
+List<double>? arcPointShares(Arrow arrow) {
+  if (arrow.headAngle.abs() <= 1e-6 ||
+      (arrow.tailAngle + arrow.headAngle).abs() > 1e-9) {
+    return null;
+  }
+  final bend = arrow.headAngle - arrow.tailAngle;
+  final shares = [
+    for (final point in arrow.points) (point.angle - arrow.tailAngle) / bend,
+  ];
+  for (var i = 0; i < shares.length; i++) {
+    if (shares[i] <= (i == 0 ? 0 : shares[i - 1]) || shares[i] >= 1) {
+      return null;
+    }
+  }
+  final arc = arcWithPointsAt(arrow, shares);
+  bool near(double a, double b) => (a - b).abs() < 1e-7;
+  bool sameReach(double? a, double? b, double angle) => near(
+    a ?? defaultArrowReach(angle),
+    b ?? defaultArrowReach(angle),
+  );
+  if (!sameReach(arrow.tailReach, arc.tailReach, arrow.tailAngle) ||
+      !sameReach(arrow.headReach, arc.headReach, arrow.headAngle)) {
+    return null;
+  }
+  for (var i = 0; i < shares.length; i++) {
+    final (point, want) = (arrow.points[i], arc.points[i]);
+    if (!near(point.along, want.along) ||
+        !near(point.across, want.across) ||
+        !near(point.backReach, want.backReach) ||
+        !near(point.forwardReach, want.forwardReach)) {
+      return null;
+    }
+  }
+  return shares;
+}
+
+/// [arrow], an arc ([arcPointShares]), with its points at [shares] of its
+/// turn from tail to head, in order, each piece between them one arc
+/// again, so the curve stays as it is.
+Arrow arcWithPointsAt(Arrow arrow, List<double> shares) {
+  final start = arrow.tailAngle;
+  final bend = arrow.headAngle - start;
+  final half = math.sin(bend / 2);
+  // A piece's chord is a share of the whole arc's, as sines of their half
+  // turns.
+  double reach(double from, double to) {
+    final turn = bend * (to - from);
+    return defaultArrowReach(turn / 2) * math.sin(turn / 2) / half;
+  }
+
+  final ends = [0.0, ...shares, 1.0];
+  return arrow.copyWith(
+    tailReach: () => shares.isEmpty ? null : reach(0, ends[1]),
+    headReach: () => shares.isEmpty ? null : reach(ends[ends.length - 2], 1),
+    points: [
+      for (var i = 1; i + 1 < ends.length; i++)
+        ArrowPoint(
+          along:
+              (math.sin(start + bend * ends[i]) - math.sin(start)) / (2 * half),
+          across:
+              (math.cos(start) - math.cos(start + bend * ends[i])) / (2 * half),
+          angle: start + bend * ends[i],
+          backReach: reach(ends[i - 1], ends[i]),
+          forwardReach: reach(ends[i], ends[i + 1]),
+        ),
+    ],
+  );
+}
+
 /// The line of an arrow on the page, from [tail] to [head]: cubic Bézier
 /// pieces, one, or one more for each point added on it, which is straight
 /// when its controls lie on the line between its ends. Distances along it

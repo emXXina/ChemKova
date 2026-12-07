@@ -495,6 +495,67 @@ void main() {
     expect(straight.document.arrows[0]!.toAtom, isNull);
   });
 
+  test('an arc joining two structures stays on its circle as points are '
+      'added on it, slid along it and taken off', () {
+    final editor = Editor()
+      ..load(
+        Document(
+          molecule: twoEthanes,
+          arrows: {
+            0: Arrow.arc(
+              pageToModel(const Point2(30, 0)),
+              pageToModel(const Point2(85, 0)),
+              bend: -math.pi / 2,
+              from: const ItemRef.atom(1),
+              to: const ItemRef.atom(2),
+            ),
+          },
+        ),
+      );
+    final before = ArrowPath(
+      laidOutJoinedArrows(editor.document, editor.metrics).arrows[0]!,
+    );
+    void expectSameCurve() {
+      final arrow = editor.document.arrows[0]!;
+      final after = ArrowPath(arrow);
+      expect(after.tail.distanceTo(before.tail), lessThan(1e-6));
+      expect(after.head.distanceTo(before.head), lessThan(1e-6));
+      for (final share in [0.2, 0.5, 0.8]) {
+        expect(
+          after.at(after.length * share).distanceTo(
+            before.at(before.length * share),
+          ),
+          lessThan(0.05),
+        );
+      }
+    }
+
+    editor.addArrowPoint(0);
+    expect(editor.document.arrows[0]!.points, hasLength(1));
+    expectSameCurve();
+    editor.addArrowPoint(0);
+    expect(editor.document.arrows[0]!.points, hasLength(2));
+    expectSameCurve();
+
+    final target = before.at(before.length * 0.4) + const Point2(0, 1);
+    editor
+      ..startShapingArrow(
+        0,
+        (part: ArrowShapePart.point, index: 0),
+        editor.arrowPointAt(0, 0)!,
+      )
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+    expect(editor.arrowPointAt(0, 0)!.distanceTo(target), lessThan(1.5));
+    expectSameCurve();
+
+    editor
+      ..deleteArrowPoint(0, 0)
+      ..deleteArrowPoint(0, 0);
+    expect(editor.document.arrows[0]!.points, isEmpty);
+    expectSameCurve();
+  });
+
   group('a selected arrow joining two structures', () {
     Editor selectedArrow() =>
         editorWith(twoEthanes)

@@ -1449,10 +1449,32 @@ final class Editor {
 
   /// Adds a point on arrow [arrowId]'s curve, in one undo step, halfway
   /// along its longest piece, which splits that piece in two without
-  /// changing the curve, so the point only shapes it once it's dragged.
+  /// changing the curve, so the point only shapes it once it's dragged. An
+  /// arc stays one ([arcPointShares]), so one joining structures stays on
+  /// its circle.
   void addArrowPoint(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return;
+    if (arcPointShares(arrow) case final shares?) {
+      final ends = [0.0, ...shares, 1.0];
+      var longest = 0;
+      for (var i = 1; i + 1 < ends.length; i++) {
+        if (ends[i + 1] - ends[i] > ends[longest + 1] - ends[longest]) {
+          longest = i;
+        }
+      }
+      final before = _document;
+      _document = _document.replaceArrow(
+        arrowId,
+        arcWithPointsAt(arrow, [
+          ...shares.take(longest),
+          (ends[longest] + ends[longest + 1]) / 2,
+          ...shares.skip(longest),
+        ]),
+      );
+      _recordChangeFrom(before);
+      return;
+    }
     final controls = arrowControls(arrow);
     final pieces = (controls.length - 1) ~/ 3;
     double span(int piece) => controls[3 * piece].distanceTo(
@@ -1524,14 +1546,20 @@ final class Editor {
   }
 
   /// Takes point [index] off arrow [arrowId], on its curve or a branch
-  /// ([_pointSlot]), in one undo step.
+  /// ([_pointSlot]), in one undo step. An arc stays one, its pieces either
+  /// side of the point joined into one arc again.
   void deleteArrowPoint(int arrowId, int index) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return;
     final slot = _pointSlot(arrow, index);
     if (slot == null) return;
+    final shares = arcPointShares(arrow);
     final before = _document;
     _document = _document.replaceArrow(arrowId, switch (slot.branch) {
+      null when shares != null => arcWithPointsAt(
+        arrow,
+        [...shares]..removeAt(slot.at),
+      ),
       null => arrow.copyWith(points: [...arrow.points]..removeAt(slot.at)),
       final int branch => _withBranch(
         arrow,
@@ -2100,7 +2128,8 @@ final class Editor {
   /// when that's further than [_slideSnap]: kept between the points either
   /// side of it, its tangent along the curve there, reaching a third of
   /// the way to each, as a piece split there would, so the curve keeps
-  /// close to its shape.
+  /// close to its shape. On an arc, the point slides along the arc itself,
+  /// so the arrow stays one ([arcPointShares]).
   static Arrow? _slidAlong(
     Arrow arrow,
     int index,
@@ -2115,6 +2144,16 @@ final class Editor {
     if (after - before < 1e-6) return null;
     final margin = 1e-3 * (after - before);
     along = along.clamp(before + margin, after - margin);
+    if (arcPointShares(arrow) case final shares? when track.length > 0) {
+      final ends = [0.0, ...shares, 1.0];
+      final gap = 1e-3 * (ends[index + 2] - ends[index]);
+      // Along an arc, distance grows with the turn.
+      final share = (along / track.length).clamp(
+        ends[index] + gap,
+        ends[index + 2] - gap,
+      );
+      return arcWithPointsAt(arrow, [...shares]..[index] = share);
+    }
     final chord = arrow.head - arrow.tail;
     final length = chord.length;
     final pageChord = track.head.distanceTo(track.tail);
