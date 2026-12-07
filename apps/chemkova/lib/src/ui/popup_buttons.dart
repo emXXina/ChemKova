@@ -29,7 +29,7 @@ typedef PopupButtonSection = ({String title, List<PopupButton> buttons});
 abstract final class PopupButtons {
   static const select = (
     picture: CustomPaint(size: Size.square(20), painter: SelectIconPainter()),
-    tooltip: 'Select, for the selection\'s popup: Copy, Mirror, Align and more',
+    tooltip: 'Select',
   );
 
   static const deleteTooltip = 'Delete';
@@ -60,8 +60,8 @@ abstract final class PopupButtons {
   static const saveAsGroup = (
     picture: SavePicture(group: true),
     tooltip:
-        'Save as group…: a label of your own for it, such as Fmoc, read as '
-        'the groups ChemKova knows are',
+        'Save as group…: makes it a group of your own with a label that can '
+        'be typed and expanded like the groups ChemKova knows',
   );
 
   static const addNumber = (
@@ -77,15 +77,14 @@ abstract final class PopupButtons {
   static const delocalise = (
     picture: DelocalisedPicture(),
     tooltip:
-        'Delocalise: the selected conjugated bonds with a curve, or a whole '
-        'aromatic ring with a circle (click again to show the double bonds)',
+        'Delocalise: shows the selected conjugated bonds and aromatic rings '
+        'as delocalised (click again to return to double bonds)',
   );
 
   static const addBrackets = (
     picture: BracketPicture(BracketKind.square),
     tooltip:
-        'Add brackets: square brackets, which follow what they enclose '
-        '(click again for round, then curly)',
+        'Add brackets: square brackets (click again for round, then curly)',
   );
 
   static const mirror = (
@@ -142,12 +141,13 @@ abstract final class PopupButtons {
 
   static const plus = (
     picture: TextStylePicture('+'),
-    tooltip: 'Plus, as in A + B → C (+)',
+    tooltip: 'Plus, before a species that is added, as in A + B → C (+)',
   );
 
   static const minus = (
     picture: TextStylePicture('−'),
-    tooltip: 'Minus, before a reagent an arrow removes, as in − H₂O (−)',
+    tooltip:
+        'Minus, before a species that is removed, as in − H₂O on an arrow (−)',
   );
 
   /// With the key that places a reaction arrow, as the empty canvas's
@@ -200,14 +200,14 @@ abstract final class PopupButtons {
     picture: CaptionPicture.number(),
     tooltip:
         'Add number: compound number under the text, the same for the same '
-        'name',
+        'text',
   );
 
   static const unlink = (
     picture: Icon(Icons.link_off, size: 20, color: Colors.black),
     tooltip:
-        'Unlink and edit: worked out from its structure and updated as it '
-        'changes, it becomes text of its own to edit',
+        'Unlink and edit: turns the formula into plain text to edit, which no '
+        'longer follows changes to its structure',
   );
 
   // Atoms
@@ -250,9 +250,8 @@ abstract final class PopupButtons {
   static const delocalisedBond = (
     picture: DelocalisedPicture(),
     tooltip:
-        'Delocalised: this bond with a curve along it, as in an allyl '
-        'cation or a carboxylate; for several bonds, select them and choose '
-        'Delocalise (click again for its order)',
+        'Delocalised bond: part of a delocalised system (click again to '
+        'return to a single or double bond)',
   );
 
   static PopupButton bondStereo(BondStereo stereo) => (
@@ -267,8 +266,8 @@ abstract final class PopupButtons {
       BondStereo.wavy =>
         'Wavy bond, for stereochemistry: configuration unknown or mixed',
       BondStereo.unwedgedHash =>
-        'Plain hashed bond: in a ring, a back edge for depth; elsewhere, '
-            'for stereochemistry',
+        'Plain hashed bond, for depth or stereochemistry: back edge of a '
+            'ring drawn in perspective, or a bond pointing away from you',
       BondStereo.bold =>
         'Bold bond, for depth without stereochemistry: front edge of a ring '
             'drawn in perspective',
@@ -319,8 +318,8 @@ abstract final class PopupButtons {
       circled: true,
     ),
     tooltip:
-        'Aromatise: alternating double bonds if needed, drawn as a circle '
-        '(Hückel: 4n + 2 π electrons)',
+        'Aromatise: adds alternating double bonds if needed, drawn as a '
+        'circle',
   );
 
   // Arrows
@@ -338,8 +337,8 @@ abstract final class PopupButtons {
   static const makeRound = (
     picture: CyclePicture(),
     tooltip:
-        'Make Round: its structures evenly on a circle, in the order of '
-        'its arrows, joined by arcs',
+        'Make Round: places its structures evenly on a circle, in the order '
+        'of its arrows, which bend into arcs',
   );
 
   // Brackets
