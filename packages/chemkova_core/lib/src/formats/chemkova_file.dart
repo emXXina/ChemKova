@@ -160,6 +160,7 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (arrow.tailStretch != 1) 'tailStretch': arrow.tailStretch,
           if (arrow.headStretch != 1) 'headStretch': arrow.headStretch,
           if (arrow.otherSide) 'otherSide': true,
+          if (arrow.otherBarb) 'otherBarb': true,
           if (arrow.reagents.isNotEmpty)
             'reagents': arrow.reagents.toList()..sort(),
         },
@@ -306,6 +307,7 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     tailStretch: _readReach(arrow, 'tailStretch', where) ?? 1,
     headStretch: _readReach(arrow, 'headStretch', where) ?? 1,
     otherSide: _field<bool?>(arrow, 'otherSide', where) ?? false,
+    otherBarb: _field<bool?>(arrow, 'otherBarb', where) ?? false,
     reagents: _ids(arrow, 'reagents', where),
   );
 }

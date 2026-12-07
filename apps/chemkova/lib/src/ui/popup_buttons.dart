@@ -152,12 +152,16 @@ abstract final class PopupButtons {
 
   /// With the key that places a reaction arrow, as the empty canvas's
   /// popup places them; the arrow's own popup changes its kind, which no
-  /// key does, so [withKey] is false there.
+  /// key does, so [withKey] is false there, and there a fishhook chosen
+  /// again puts its barb on the other side.
   static PopupButton arrow(ArrowKind kind, {bool withKey = false}) => (
     picture: ArrowPicture(kind, width: BondPicture.size.width),
-    tooltip: withKey && kind == ArrowKind.reaction
-        ? '${arrowName(kind)} (A)'
-        : arrowName(kind),
+    tooltip: switch (kind) {
+      ArrowKind.reaction when withKey => '${arrowName(kind)} (A)',
+      ArrowKind.fishhook when !withKey =>
+        '${arrowName(kind)} (click again to put the barb on the other side)',
+      _ => arrowName(kind),
+    },
   );
 
   // Texts

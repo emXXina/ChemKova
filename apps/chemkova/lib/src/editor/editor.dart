@@ -1689,11 +1689,22 @@ final class Editor {
     );
   }
 
+  /// Choosing a fishhook again puts its barb on the other side
+  /// ([Arrow.otherBarb]), as choosing a double bond again moves its second
+  /// line; any other kind chosen again changes nothing.
   void setArrowKind(int arrowId, ArrowKind kind) {
     final arrow = _document.arrows[arrowId];
-    if (arrow == null || arrow.kind == kind) return;
+    if (arrow == null) return;
+    final Arrow changed;
+    if (arrow.kind != kind) {
+      changed = arrow.copyWith(kind: kind, otherBarb: false);
+    } else if (kind == ArrowKind.fishhook) {
+      changed = arrow.copyWith(otherBarb: !arrow.otherBarb);
+    } else {
+      return;
+    }
     final before = _document;
-    _document = _document.replaceArrow(arrowId, arrow.copyWith(kind: kind));
+    _document = _document.replaceArrow(arrowId, changed);
     _recordChangeFrom(before);
   }
 

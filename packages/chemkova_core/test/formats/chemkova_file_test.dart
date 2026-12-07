@@ -536,6 +536,7 @@ void main() {
           ],
           tailStretch: 1.5,
           otherSide: true,
+          otherBarb: true,
         ),
         1: const Arrow(Point2(0, 1), Point2(1, 1)),
       },
@@ -552,6 +553,9 @@ void main() {
     expect(read[0]!.otherSide, isTrue);
     expect(read[1]!.otherSide, isFalse);
     expect((arrows[1] as Map).containsKey('otherSide'), isFalse);
+    expect(read[0]!.otherBarb, isTrue);
+    expect(read[1]!.otherBarb, isFalse);
+    expect((arrows[1] as Map).containsKey('otherBarb'), isFalse);
     final point = read[0]!.points.single;
     expect(point.along, 0.5);
     expect(point.across, 0.75);

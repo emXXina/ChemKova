@@ -338,8 +338,11 @@ List<DrawOp> arrowOps(Arrow arrow) {
       ];
     case ArrowKind.fishhook:
       // The barb on the outside of a curve, where it's clear of the line,
-      // and on the left of a straight one, as on the upper line of ⇌.
-      final outward = leftOf(d) * (path.turnAtHead < 0 ? -1 : 1);
+      // and on the left of a straight one, as on the upper line of ⇌,
+      // unless it's been put on the other side.
+      final outward =
+          leftOf(d) *
+          ((path.turnAtHead < 0) != arrow.otherBarb ? -1 : 1);
       return [
         ...along(0, end - (length - notch), stop: back(tip, d)),
         halfHead(tip, d, outward),

@@ -356,6 +356,7 @@ final class Arrow {
     this.tailStretch = 1,
     this.headStretch = 1,
     this.otherSide = false,
+    this.otherBarb = false,
     this.reagents = const {},
   });
 
@@ -381,6 +382,7 @@ final class Arrow {
        tailStretch = 1,
        headStretch = 1,
        otherSide = false,
+       otherBarb = false,
        reagents = const {};
 
   final Point2 tail;
@@ -449,6 +451,10 @@ final class Arrow {
   /// left.
   final bool otherSide;
 
+  /// Whether a fishhook's barb is on the other side from where it's drawn
+  /// by default, outside its curve or on the left of a straight one.
+  final bool otherBarb;
+
   bool get isAnchored => tailPart != null || headPart != null;
 
   /// The structures written on this arrow as reagents, such as H₂O added
@@ -477,6 +483,7 @@ final class Arrow {
     double? tailStretch,
     double? headStretch,
     bool? otherSide,
+    bool? otherBarb,
   }) => Arrow(
     tail ?? this.tail,
     head ?? this.head,
@@ -495,12 +502,15 @@ final class Arrow {
     tailStretch: tailStretch ?? this.tailStretch,
     headStretch: headStretch ?? this.headStretch,
     otherSide: otherSide ?? this.otherSide,
+    otherBarb: otherBarb ?? this.otherBarb,
     reagents: reagents,
   );
 
   /// Mirrored across the line from tail to head, as a reflection of the
-  /// whole drawing leaves it.
+  /// whole drawing leaves it. A curve's barb stays outside it, while a
+  /// straight one's goes to the other side.
   Arrow get reflectedShape => copyWith(
+    otherBarb: isStraight && !isAnchored ? !otherBarb : otherBarb,
     tailAngle: -tailAngle,
     headAngle: -headAngle,
     points: [for (final point in points) point.reflected],
@@ -528,6 +538,7 @@ final class Arrow {
     tailStretch: tailStretch,
     headStretch: headStretch,
     otherSide: otherSide,
+    otherBarb: otherBarb,
     reagents: reagents,
   );
 
@@ -555,6 +566,7 @@ final class Arrow {
       tailStretch: anchored ? tailStretch : 1,
       headStretch: anchored ? headStretch : 1,
       otherSide: anchored && otherSide,
+      otherBarb: otherBarb,
       reagents: reagents,
     );
   }
@@ -579,6 +591,7 @@ final class Arrow {
     tailStretch: tailStretch,
     headStretch: headStretch,
     otherSide: otherSide,
+    otherBarb: otherBarb,
     reagents: reagents,
   );
 }

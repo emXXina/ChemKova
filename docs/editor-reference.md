@@ -780,7 +780,7 @@ A structure can stand on an arrow as a reagent, as H₂O drawn rather than writt
   - equilibrium: two lines with one barb each on the outside;
   - resonance: heads at both ends;
   - retrosynthesis: two lines into an open chevron;
-  - fishhook: a line and a head with one barb, on the left of a straight one, as on the upper line of an equilibrium arrow, and outside the curve of a curved one, as it turns into its head.
+  - fishhook: a line and a head with one barb, on the left of a straight one, as on the upper line of an equilibrium arrow, and outside the curve of a curved one, as it turns into its head. Choosing Fishhook arrow again in its popup puts the barb on the other side (`Arrow.otherBarb`, written as `otherBarb` only when set), as choosing a double bond again moves its second line; changing it to another kind sets it back. A reflection of the drawing moves a straight one's barb across and leaves a curved one's outside its curve.
 
 ### Editing
 
@@ -788,7 +788,7 @@ A structure can stand on an arrow as a reagent, as H₂O drawn rather than writt
 - Dragging the arrow moves it, with the move cursor.
 - Dragging an end's handle, with the precise cursor, stretches and turns it around the other end, in 15° steps unless Shift is held, never shorter than a bond along its curve. A curved one keeps its shape.
 - Dragging works the same, straight or curved: there's no handle in the middle, which sat where an arrow is grabbed to move it, so an arrow is curved in its popup instead (see "Curved arrows").
-- A click, double-click, hold or right-click opens its popup, with the arrow's shaping handles (see "Curved arrows"), laid out like the bond's: one row with Select and a thin line, a picture of each kind, drawn as the popup of empty canvas draws them (`ArrowPicture`), with tooltips naming them and the current kind marked, then a thin line and the trash can.
+- A click, double-click, hold or right-click opens its popup, with the arrow's shaping handles (see "Curved arrows"), laid out like the bond's: one row with Select and a thin line, a picture of each kind, drawn as the popup of empty canvas draws them (`ArrowPicture`), with tooltips naming them and the current kind marked (Fishhook arrow chosen again puts its barb on the other side, see "Drawing"), then a thin line and the trash can.
 - Delete over an arrow, or with its popup open, deletes it.
 
 ### Curved arrows

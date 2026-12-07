@@ -199,6 +199,44 @@ void main() {
       expect(hook.points[1].x, greaterThan(hook.points[2].x));
     });
 
+    test('a fishhook chosen again puts its barb on the other side', () {
+      final editor = Editor();
+      final id = editor.addArrow(ArrowKind.fishhook, at: page);
+      Point2 barbTip() => arrowOps(
+        editor.document.arrows[id]!,
+      ).whereType<PolygonOp>().single.points[1];
+      expect(barbTip().y, lessThan(page.y));
+
+      editor.setArrowKind(id, ArrowKind.fishhook);
+      expect(editor.document.arrows[id]!.otherBarb, isTrue);
+      expect(barbTip().y, greaterThan(page.y));
+
+      editor.setArrowKind(id, ArrowKind.reaction);
+      editor.setArrowKind(id, ArrowKind.fishhook);
+      expect(editor.document.arrows[id]!.otherBarb, isFalse);
+
+      editor.setArrowKind(id, ArrowKind.fishhook);
+      editor.undo();
+      expect(editor.document.arrows[id]!.otherBarb, isFalse);
+    });
+
+    test('a reflection moves a straight fishhook\'s barb, not a curved '
+        'one\'s', () {
+      const straight = Arrow(
+        Point2(0, 0),
+        Point2(1, 0),
+        kind: ArrowKind.fishhook,
+      );
+      expect(straight.reflectedShape.otherBarb, isTrue);
+      final curved = Arrow.arc(
+        const Point2(0, 0),
+        const Point2(1, 0),
+        kind: ArrowKind.fishhook,
+        bend: 1,
+      );
+      expect(curved.reflectedShape.otherBarb, isFalse);
+    });
+
     test('uneven angles leave and arrive as given, smoothly', () {
       // Leaving 60° up from its line on the page, arriving level.
       final path = ArrowPath(

@@ -650,6 +650,10 @@ const List<HelpSection> helpSections = [
             'handles at its ends with its popup open.',
       ),
       (
+        'Fishhook arrow again in a fishhook\'s popup',
+        'Puts its barb on the other side.',
+      ),
+      (
         'Click or right-click an arrow, or hold and let go',
         'Opens its popup, to change its kind, curve it, add points to it '
             'or delete it.',
