@@ -100,25 +100,33 @@ class SelectIconPainter extends CustomPainter {
 }
 
 /// A short zigzag chain with what Add Number or Add Formula puts under
-/// it: a bold 1, or propane's formula, C₃H₈.
+/// it: a bold 1, a bold I for a Roman number, or propane's formula, C₃H₈.
 class CaptionPicture extends StatelessWidget {
-  const CaptionPicture.number({super.key}) : formula = false;
+  const CaptionPicture.number({super.key}) : formula = false, roman = false;
 
-  const CaptionPicture.formula({super.key}) : formula = true;
+  const CaptionPicture.romanNumber({super.key})
+    : formula = false,
+      roman = true;
+
+  const CaptionPicture.formula({super.key}) : formula = true, roman = false;
 
   final bool formula;
+
+  final bool roman;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     size: const Size(26, 22),
-    painter: CaptionPainter(formula: formula),
+    painter: CaptionPainter(formula: formula, roman: roman),
   );
 }
 
 class CaptionPainter extends CustomPainter {
-  const CaptionPainter({required this.formula});
+  const CaptionPainter({required this.formula, this.roman = false});
 
   final bool formula;
+
+  final bool roman;
 
   static final _line = Paint()
     ..color = Colors.black
@@ -145,7 +153,7 @@ class CaptionPainter extends CustomPainter {
     );
     final parts = formula
         ? const [('C', false), ('3', true), ('H', false), ('8', true)]
-        : const [('1', false)];
+        : [(roman ? 'I' : '1', false)];
     final painters = [
       for (final (text, script) in parts)
         (
@@ -185,7 +193,7 @@ class CaptionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(CaptionPainter oldDelegate) =>
-      formula != oldDelegate.formula;
+      formula != oldDelegate.formula || roman != oldDelegate.roman;
 }
 
 /// What Save as Template… or Save as Group… keeps: a ring, as the

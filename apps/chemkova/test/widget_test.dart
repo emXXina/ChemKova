@@ -3372,6 +3372,33 @@ void main() {
       expect(number.text, '1');
       expect(find.byType(TextField), findsNothing);
     });
+
+    testWidgets('Add Roman Number in a text\'s popup numbers it I', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      final page = editor.view.toPage(
+        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
+      );
+      final textId = editor.setText(null, page, const [TextRun('NADH')])!;
+      await tester.pump();
+
+      await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byTooltip(PopupButtons.addTextRomanNumber.tooltip),
+      );
+      await tester.pumpAndSettle();
+
+      final number = editor.document.texts.values.singleWhere(
+        (text) => text.numberOf == textId,
+      );
+      expect(number.text, 'I');
+    });
   });
 
   group('brackets', () {

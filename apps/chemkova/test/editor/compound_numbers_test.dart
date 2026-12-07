@@ -92,6 +92,18 @@ void main() {
       expect(numbersOf(editor, [0, 2]), ['4', '']);
     });
 
+    test('counts Roman numbers apart from whole numbers', () {
+      final editor = editorWith(
+        ethaneAt(200, 0, onto: propaneAt(100, 0, onto: ethaneAt(0, 0))),
+      );
+      caption(editor, 0, '3');
+      caption(editor, 100, 'I');
+      editor.selectAll();
+
+      expect(editor.addNumber(roman: true), isTrue);
+      expect(numbersOf(editor, [0, 2, 5]), ['3', 'I', 'II']);
+    });
+
     test('starts at 1 in a drawing without numbers', () {
       final editor = editorWith(ethaneAt(0, 0))..selectAll();
       editor.addNumber();
@@ -169,6 +181,32 @@ void main() {
         ..typeOnHoveredNumber(1, continues: true)
         ..typeOnHoveredNumber(0, continues: true);
       expect(numbersOf(editor, [0]), ['10']);
+    });
+
+    test('keeps a Roman number Roman', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final number = caption(editor, 0, 'II');
+      editor.hover(editor.pageAnchorOf(number));
+      expect(editor.isOverNumber, isTrue);
+
+      editor
+        ..typeOnHoveredNumber(1, continues: false)
+        ..typeOnHoveredNumber(3, continues: true);
+      expect(numbersOf(editor, [0]), ['XIII']);
+      expect(editor.document.texts[number]!.runs.single.bold, isTrue);
+    });
+
+    test('skips 50 on a Roman number, which would read as a letter', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final number = caption(editor, 0, 'I');
+      editor.hover(editor.pageAnchorOf(number));
+
+      editor
+        ..typeOnHoveredNumber(5, continues: false)
+        ..typeOnHoveredNumber(0, continues: true);
+      expect(numbersOf(editor, [0]), ['V']);
+      editor.typeOnHoveredNumber(1, continues: true);
+      expect(numbersOf(editor, [0]), ['LI']);
     });
 
     test('leaves other texts and numbers such as 3a alone', () {
@@ -255,6 +293,33 @@ void main() {
       expect(numberOf(editor, free).value.text, '1');
     });
 
+    test('can be Roman, counted apart', () {
+      final editor = editorWithArrow();
+      final first = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('NADH'),
+      ])!;
+      final second = editor.setText(null, const Point2(200, 100), const [
+        TextRun('ATP'),
+      ])!;
+      editor.addNumberTo(first);
+      editor.addNumberTo(second, roman: true);
+
+      expect(numberOf(editor, first).value.text, '1');
+      expect(numberOf(editor, second).value.text, 'I');
+    });
+
+    test('a Roman numeral typed under a text becomes its number', () {
+      final editor = Editor();
+      final name = editor.setText(null, const Point2(100, 100), const [
+        TextRun('NAD'),
+      ])!;
+      final number = editor.setText(null, const Point2(100, 112), const [
+        TextRun('IV', bold: true),
+      ])!;
+
+      expect(editor.document.texts[number]!.numberOf, name);
+    });
+
     test('a whole number typed under a text becomes its number', () {
       final editor = Editor();
       final name = editor.setText(null, const Point2(100, 100), const [
@@ -302,13 +367,30 @@ void main() {
     });
   });
 
-  test('only whole-number captions are compound numbers', () {
+  test('write and read Roman numerals', () {
+    expect(romanNumeral(4), 'IV');
+    expect(romanNumeral(13), 'XIII');
+    expect(romanNumeral(999), 'CMXCIX');
+    for (var value = 1; value < 1000; value++) {
+      if (const {50, 100, 500}.contains(value)) continue;
+      expect(romanValue(romanNumeral(value)), value);
+    }
+    expect(romanValue('L'), isNull);
+    expect(romanValue('VX'), isNull);
+    expect(romanValue(''), isNull);
+  });
+
+  test('only whole-number and Roman captions are compound numbers', () {
     TextItem captionWith(String text) =>
         TextItem([TextRun(text)], position: const Point2(0, 0), captionOf: 0);
 
-    expect(compoundNumber(captionWith('12')), 12);
+    expect(compoundNumber(captionWith('12')), (value: 12, roman: false));
+    expect(compoundNumber(captionWith('XIV')), (value: 14, roman: true));
     expect(compoundNumber(captionWith('3a')), isNull);
     expect(compoundNumber(captionWith('0')), isNull);
+    expect(compoundNumber(captionWith('IIII')), isNull);
+    expect(compoundNumber(captionWith('ii')), isNull);
+    expect(compoundNumber(captionWith('C')), isNull);
     expect(
       compoundNumber(
         TextItem([const TextRun('2')], position: const Point2(0, 0)),
@@ -323,7 +405,7 @@ void main() {
           numberOf: 3,
         ),
       ),
-      2,
+      (value: 2, roman: false),
     );
   });
 }

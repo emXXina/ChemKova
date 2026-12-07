@@ -37,7 +37,6 @@ Curved arrows for electron pushing: full-headed for an electron pair, fishhooks 
 
 A cycle is built from what's already there: structures and texts joined by arrows. Nothing about it is stored, so arrows in a cycle stay ordinary arrows.
 
-- [ ] **Roman numerals** for any structure or text: Add Number in the selection's popup gets two pictures, **1** and **I**, and the two series are counted apart, so compounds 1, 2, 3 and intermediates I, II, III can share a figure. Pointing at a Roman number and typing 13 makes it XIII, and a Roman numeral typed under a structure becomes its number, as a whole number does.
 - [ ] Arrows leading into or out of a cycle, such as from a precatalyst, are ordinary joined arrows with their reagents and conditions.
 
 ## Later
@@ -149,6 +148,7 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Texts beside an upright arrow keep their lines centred, where ChemDraw lines them up against the arrow.
 - An arrow joining two structures too close for its texts reaches into them, as the layout doesn't push structures apart.
+- A lone C, D, L or M isn't read as a Roman numeral, as compounds are also labelled A, B, C, D and ligands L. So Add Roman Number skips 50, 100 and 500, and typing those on a Roman number changes nothing.
 - Brackets around several structures, as around resonance forms, count towards none of them alone, so a plus beside the pair can still reach into them.
 
 ### Files and export
@@ -179,6 +179,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 7 December 2026
 
+- [x] Roman numerals for any structure or text: Add Roman Number, a bold I, beside Add Number's bold 1 in the selection's popup and a text's, and the two series are counted apart, so compounds 1, 2, 3 and intermediates I, II, III can share a figure. Pointing at a Roman number and typing 13 makes it XIII, and a Roman numeral typed under a structure or text becomes its number, as a whole number does
 - [x] Branched arrows, as substrates come into catalytic cycles and products leave them: four pictures in a reaction arrow's popup, no branch, a branch out with a head of its own, a branch in, and both, greyed out for other kinds. Each branch leaves the curve at its own junction, tangent to it, which a diamond slides along the curve; its free end has a handle that moves it and a tangent handle that curves it, and joins a structure or text, which stands where the branch puts it. A point slid along the curve past a junction moves onto the branch if that's nearer the pointer, and back the same way, both lines keeping their shape, and shapes the branch as points shape the curve
 - [x] Metals in square brackets as labels, such as [Pd⁰] or [Pdᴵᴵ] typed [Pd^0] or [Pd^{II}], read as the metal with its ligands left out: no warning, the metal on the atom, and definitions such as [Pd⁰] = Pd(PPh₃)₂, with what's bonded past the ] moved along to make room, also for one bond
 - [x] A bond drawn out from a label past its end, such as a second bond from COOH, starts at its far letter, its new atom moved along as typing the label would have

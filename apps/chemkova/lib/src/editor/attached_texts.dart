@@ -57,8 +57,8 @@ abstract final class ArrowTextLayout {
 }
 
 abstract final class TextNumberLayout {
-  /// How far below a text a whole number still becomes its compound
-  /// number.
+  /// How far below a text a whole number or Roman numeral still becomes
+  /// its compound number.
   static const reach = 0.75 * AcsStyle.bondLength;
 
   /// How far a text narrower than this reaches to either side of its
@@ -948,11 +948,11 @@ Document withArrowTextsCarried(Document from, Document to) {
   return result;
 }
 
-/// The text that text [numberId], a whole number, would be the compound
-/// number of, or null when it's under none: one that can take a number or
-/// has this one, not one of [definitions], with the middle of the number's
-/// box within its width and the number's top no further than
-/// [TextNumberLayout.reach] below it. The nearest wins.
+/// The text that text [numberId], a whole number or a Roman numeral,
+/// would be the compound number of, or null when it's under none: one that
+/// can take a number or has this one, not one of [definitions], with the
+/// middle of the number's box within its width and the number's top no
+/// further than [TextNumberLayout.reach] below it. The nearest wins.
 int? _numberTarget(
   Document document,
   int numberId,
@@ -1001,15 +1001,15 @@ TextItem _onSideSnapped(
 }
 
 /// [document] with texts [textIds] attached where they are: at a corner of
-/// the bracket they're beside, or else, for a whole number, the compound
-/// number of the text it's under, or else written on the arrow they're
-/// beside or made captions of the structure they're under, whichever is
-/// nearer, or free where they're near none or [attaches] is false. Definitions
-/// such as R¹ = Me stay free, as their fragments are placed after them,
-/// and the fragments get no captions. A + or − away from brackets becomes
-/// the sign of a reagent on an arrow it's dropped before
-/// ([reagentSignTarget]), and a + elsewhere a reaction plus joining the
-/// items beside it ([plusNeighboursAt]); a − elsewhere stays free.
+/// the bracket they're beside, or else, for a number such as 4 or IV, the
+/// compound number of the text it's under, or else written on the arrow
+/// they're beside or made captions of the structure they're under,
+/// whichever is nearer, or free where they're near none or [attaches] is
+/// false. Definitions such as R¹ = Me stay free, as their fragments are
+/// placed after them, and the fragments get no captions. A + or − away
+/// from brackets becomes the sign of a reagent on an arrow it's dropped
+/// before ([reagentSignTarget]), and a + elsewhere a reaction plus joining
+/// the items beside it ([plusNeighboursAt]); a − elsewhere stays free.
 Document withTextsAttachedWhereDropped(
   Document document,
   Iterable<int> textIds,
@@ -1067,7 +1067,7 @@ Document withTextsAttachedWhereDropped(
       }
       continue;
     }
-    if (attaches && !definitions.contains(id) && isWholeNumber(text)) {
+    if (attaches && !definitions.contains(id) && isNumeral(text)) {
       if (_numberTarget(result, id, definitions, metrics) case final named?) {
         if (text.numberOf != named) {
           result = result.replaceText(id, text.numbering(named));
@@ -1172,7 +1172,7 @@ Document withLiveAttachedTexts(Document before, Document document) {
         named.captionOf != null ||
         named.onBracket != null ||
         named.numberOf != null ||
-        isWholeNumber(named)) {
+        isNumeral(named)) {
       result = result.replaceText(id, text.numbering(null));
     }
   }

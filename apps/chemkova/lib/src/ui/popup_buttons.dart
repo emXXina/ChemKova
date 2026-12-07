@@ -69,6 +69,13 @@ abstract final class PopupButtons {
     tooltip: 'Add number: compound number, the same for the same compound',
   );
 
+  static const addRomanNumber = (
+    picture: CaptionPicture.romanNumber(),
+    tooltip:
+        'Add Roman number: I, II, III, as for intermediates, counted apart '
+        'from 1, 2, 3',
+  );
+
   static const addFormula = (
     picture: CaptionPicture.formula(),
     tooltip: 'Add formula: formula and molar mass for the entire molecule',
@@ -205,6 +212,13 @@ abstract final class PopupButtons {
     tooltip:
         'Add number: compound number under the text, the same for the same '
         'text',
+  );
+
+  static const addTextRomanNumber = (
+    picture: CaptionPicture.romanNumber(),
+    tooltip:
+        'Add Roman number: I, II, III under the text, counted apart from 1, '
+        '2, 3',
   );
 
   static const unlink = (
@@ -443,6 +457,7 @@ List<PopupButtonSection> popupButtonSections() => [
       PopupButtons.autoFormat(on: true),
       PopupButtons.autoFormat(on: false),
       PopupButtons.addTextNumber,
+      PopupButtons.addTextRomanNumber,
     ],
   ),
   (title: 'Formula caption', buttons: [PopupButtons.unlink]),
@@ -472,6 +487,7 @@ List<PopupButtonSection> popupButtonSections() => [
       PopupButtons.saveAsTemplate,
       PopupButtons.saveAsGroup,
       PopupButtons.addNumber,
+      PopupButtons.addRomanNumber,
       PopupButtons.addFormula,
       PopupButtons.delocalise,
       PopupButtons.addBrackets,

@@ -9,16 +9,85 @@ import 'attached_texts.dart';
 
 final _wholeNumber = RegExp(r'^[1-9][0-9]*$');
 
-/// Whether [text] reads as a whole number, such as 12.
-bool isWholeNumber(TextItem text) => _wholeNumber.hasMatch(text.text.trim());
+final _romanNumeral = RegExp(
+  r'^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$',
+);
+
+const _romanDigits = [
+  (1000, 'M'),
+  (900, 'CM'),
+  (500, 'D'),
+  (400, 'CD'),
+  (100, 'C'),
+  (90, 'XC'),
+  (50, 'L'),
+  (40, 'XL'),
+  (10, 'X'),
+  (9, 'IX'),
+  (5, 'V'),
+  (4, 'IV'),
+  (1, 'I'),
+];
+
+/// [value], from 1 to 3999, as a Roman numeral, such as XIII for 13.
+String romanNumeral(int value) {
+  final written = StringBuffer();
+  var left = value;
+  for (final (digitValue, digit) in _romanDigits) {
+    while (left >= digitValue) {
+      written.write(digit);
+      left -= digitValue;
+    }
+  }
+  return written.toString();
+}
+
+/// The value of [written] as a Roman numeral in its usual form, such as
+/// 4 for IV but not IIII, or null when it isn't one. A lone C, D, L or M
+/// reads as a letter, as compounds are also labelled A, B, C, D.
+int? romanValue(String written) {
+  if (written.isEmpty ||
+      const {'C', 'D', 'L', 'M'}.contains(written) ||
+      !_romanNumeral.hasMatch(written)) {
+    return null;
+  }
+  var value = 0;
+  var rest = written;
+  for (final (digitValue, digit) in _romanDigits) {
+    while (rest.startsWith(digit)) {
+      value += digitValue;
+      rest = rest.substring(digit.length);
+    }
+  }
+  return value;
+}
+
+/// Whether [text] reads as a number: a whole number, such as 12, or a
+/// Roman numeral, such as XII.
+bool isNumeral(TextItem text) {
+  final written = text.text.trim();
+  return _wholeNumber.hasMatch(written) || romanValue(written) != null;
+}
+
+/// A compound number's [value] and whether it's written as a Roman
+/// numeral, as intermediates in a cycle are, counted apart from 1, 2, 3.
+typedef CompoundNumber = ({int value, bool roman});
 
 /// The compound number [text] shows, or null when it isn't one: a caption
-/// or a text's number that is a whole number, so numbers such as 3a, typed
-/// for a compound related to 3, are left as they are.
-int? compoundNumber(TextItem text) {
+/// or a text's number that is a whole number or a Roman numeral, so
+/// numbers such as 3a, typed for a compound related to 3, are left as
+/// they are.
+CompoundNumber? compoundNumber(TextItem text) {
   final numbers = text.numberOf != null || text.captionOf != null;
-  if (!numbers || text.showsFormula || !isWholeNumber(text)) return null;
-  return int.parse(text.text.trim());
+  if (!numbers || text.showsFormula) return null;
+  final written = text.text.trim();
+  if (_wholeNumber.hasMatch(written)) {
+    return (value: int.parse(written), roman: false);
+  }
+  if (romanValue(written) case final value?) {
+    return (value: value, roman: true);
+  }
+  return null;
 }
 
 final _sign = RegExp(r'^[+\-−–\s]+');
@@ -53,14 +122,14 @@ bool canTakeNumber(Document document, int textId) {
       text.captionOf == null &&
       text.onBracket == null &&
       text.numberOf == null &&
-      !isWholeNumber(text) &&
+      !isNumeral(text) &&
       compoundName(text).isNotEmpty &&
       numberOfText(document, textId) == null;
 }
 
 /// A structure, by its [atoms], or a text, by [textId], with its compound
 /// [number].
-typedef _Numbered = ({Set<int> atoms, int? textId, int number});
+typedef _Numbered = ({Set<int> atoms, int? textId, CompoundNumber number});
 
 /// Whether the structure of [atomsA] or text [textA] is the same compound
 /// as that of [atomsB] or [textB]: structures drawn alike or texts with
@@ -125,16 +194,24 @@ bool hasCompoundNumber(Document document, int atomId) {
 /// [document] with a bold compound number caption above the other captions
 /// of the structure of each of [atomIds], and under each of texts
 /// [textIds]: the number of the same compound drawn or written elsewhere,
-/// or else the next after the highest in the drawing.
+/// or else the next after the highest in the drawing. With [roman], they
+/// are Roman numerals, counted apart from whole numbers, so compounds 1,
+/// 2, 3 and intermediates I, II, III can share a figure.
 Document withCompoundNumbers(
   Document document,
   Iterable<int> atomIds, {
   Iterable<int> textIds = const [],
+  bool roman = false,
 }) {
   final molecule = document.molecule;
-  final known = _numberedItems(document);
+  final known = [
+    for (final (:atoms, :textId, :number) in _numberedItems(document))
+      if (number.roman == roman)
+        (atoms: atoms, textId: textId, number: number.value),
+  ];
   var next =
       known.fold(0, (highest, other) => math.max(highest, other.number)) + 1;
+  String written(int number) => roman ? romanNumeral(number) : '$number';
   int numberFor(Set<int> atoms, int? textId) {
     for (final other in known) {
       if (_sameCompound(document, (atoms, textId), (
@@ -143,6 +220,10 @@ Document withCompoundNumbers(
       ))) {
         return other.number;
       }
+    }
+    // L, C and D alone would read as letters.
+    while (roman && romanValue(written(next)) == null) {
+      next++;
     }
     known.add((atoms: atoms, textId: textId, number: next));
     return next++;
@@ -164,7 +245,7 @@ Document withCompoundNumbers(
         : captionHeights.reduce(math.max) + 1;
     (result, _) = result.addText(
       TextItem(
-        [TextRun('$number', bold: true)],
+        [TextRun(written(number), bold: true)],
         position: Point2(molecule.atoms[atomId]!.position.x, y),
         captionOf: atomId,
       ),
@@ -174,7 +255,7 @@ Document withCompoundNumbers(
     final number = numberFor(const <int>{}, textId);
     (result, _) = result.addText(
       TextItem(
-        [TextRun('$number', bold: true)],
+        [TextRun(written(number), bold: true)],
         position: document.texts[textId]!.position,
         numberOf: textId,
       ),

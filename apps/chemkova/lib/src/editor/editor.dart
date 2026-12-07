@@ -5379,13 +5379,20 @@ final class Editor {
   /// share in that has none, above its other captions, and under each
   /// selected text that can take one, such as NADH on an arrow, in one undo
   /// step: the number of the same compound elsewhere in the drawing, or
-  /// the next free one. Returns whether it added any.
-  bool addNumber() {
+  /// the next free one. With [roman], the numbers are Roman numerals, as
+  /// for intermediates, counted apart from whole numbers. Returns whether
+  /// it added any.
+  bool addNumber({bool roman = false}) {
     final atomIds = _structuresWithoutNumber;
     final textIds = _textsWithoutNumber;
     if (atomIds.isEmpty && textIds.isEmpty) return false;
     final before = _document;
-    _document = withCompoundNumbers(_document, atomIds, textIds: textIds);
+    _document = withCompoundNumbers(
+      _document,
+      atomIds,
+      textIds: textIds,
+      roman: roman,
+    );
     _recordChangeFrom(before);
     return true;
   }
@@ -5397,11 +5404,17 @@ final class Editor {
       !legend.definitions.any((definition) => definition.textId == textId);
 
   /// Adds a bold compound number under text [textId], such as NADH on an
-  /// arrow, as Add Number does for a selection. Returns whether it did.
-  bool addNumberTo(int textId) {
+  /// arrow, as Add Number does for a selection, a Roman numeral with
+  /// [roman]. Returns whether it did.
+  bool addNumberTo(int textId, {bool roman = false}) {
     if (!canAddNumberTo(textId)) return false;
     final before = _document;
-    _document = withCompoundNumbers(_document, const [], textIds: [textId]);
+    _document = withCompoundNumbers(
+      _document,
+      const [],
+      textIds: [textId],
+      roman: roman,
+    );
     _recordChangeFrom(before);
     return true;
   }
@@ -5422,7 +5435,9 @@ final class Editor {
   /// [continues] and nothing has changed since the last digit on it, adds
   /// [digit] to the digits typed so far, up to three, in their undo step.
   /// A number doesn't start with 0, so a first 0 changes nothing. Keeps
-  /// the number's style. Returns whether the pointer was over a number.
+  /// the number's style, and a Roman number stays Roman, so 13 makes it
+  /// XIII; 50, 100 and 500 change nothing there, as a lone L, C or D reads
+  /// as a letter. Returns whether the pointer was over a number.
   bool typeOnHoveredNumber(int digit, {required bool continues}) {
     final textId = _hoveredNumberId;
     if (textId == null) return false;
@@ -5435,6 +5450,9 @@ final class Editor {
         step.digits.length < 3;
     final digits = '${extending ? step.digits : ''}$digit';
     if (digits == '0') return true;
+    final roman = compoundNumber(_document.texts[textId]!)!.roman;
+    final written = roman ? romanNumeral(int.parse(digits)) : digits;
+    if (roman && romanValue(written) == null) return true;
     if (extending) {
       if (!identical(step.before, step.after)) {
         if (_undoStack.isEmpty || !identical(_undoStack.last, step.before)) {
@@ -5451,7 +5469,7 @@ final class Editor {
       textId,
       text.withRuns([
         TextRun(
-          digits,
+          written,
           bold: first?.bold ?? false,
           italic: first?.italic ?? false,
           smallCaps: first?.smallCaps ?? false,

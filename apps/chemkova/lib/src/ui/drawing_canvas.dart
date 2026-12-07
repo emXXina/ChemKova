@@ -1201,11 +1201,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Keeps what was typed, then numbers the text, as Add Number does for
-  /// a selected one.
-  void _addTextNumber() {
+  /// a selected one, with a Roman numeral for [roman].
+  void _addTextNumber({bool roman = false}) {
     final textId = _editedTextId;
     _applyText();
-    if (textId != null) _editor.addNumberTo(textId);
+    if (textId != null) _editor.addNumberTo(textId, roman: roman);
     widget.onChanged();
   }
 
@@ -1481,8 +1481,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _addNumber() {
-    _editor.addNumber();
+  void _addNumber({bool roman = false}) {
+    _editor.addNumber(roman: roman);
     widget.onChanged();
   }
 
@@ -1929,6 +1929,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _editor.canAddNumber ? _addNumber : null,
         ),
         _button(
+          PopupButtons.addRomanNumber,
+          _editor.canAddNumber ? () => _addNumber(roman: true) : null,
+        ),
+        _button(
           PopupButtons.addFormula,
           _editor.canAddFormula ? _addFormula : null,
         ),
@@ -2122,15 +2126,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         // Inside the field's group, so a click on it isn't a click away.
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
-        TapRegion(
-          groupId: _labelTapGroup,
-          child: _button(
-            PopupButtons.addTextNumber,
-            editedTextId != null && _editor.canAddNumberTo(editedTextId)
-                ? _addTextNumber
-                : null,
+        for (final roman in [false, true])
+          TapRegion(
+            groupId: _labelTapGroup,
+            child: _button(
+              roman
+                  ? PopupButtons.addTextRomanNumber
+                  : PopupButtons.addTextNumber,
+              editedTextId != null && _editor.canAddNumberTo(editedTextId)
+                  ? () => _addTextNumber(roman: roman)
+                  : null,
+            ),
           ),
-        ),
         TapRegion(groupId: _labelTapGroup, child: _deleteAction(_deleteText)),
       ],
       top: topLeft.y,

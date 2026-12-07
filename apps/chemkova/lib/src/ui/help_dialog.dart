@@ -551,14 +551,22 @@ const List<HelpSection> helpSections = [
             'get the same number.',
       ),
       (
+        'Roman number picture in the selection\'s or a text\'s popup (a bold '
+            'I)',
+        'Adds a Roman number, as for intermediates in a cycle: I, II, III, '
+            'counted apart from 1, 2, 3, so both can share a figure.',
+      ),
+      (
         'Type a number under a text',
-        'Makes it the text\'s compound number, which moves with it.',
+        'Makes it the text\'s compound number, which moves with it, a Roman '
+            'numeral such as IV too.',
       ),
       (
         'Point at a compound number and type up to three digits',
-        'Changes it to that number. Digits typed within a second of each '
-            'other make one number, such as 12; after a pause, they start a '
-            'new one.',
+        'Changes it to that number, written as a Roman numeral on a Roman '
+            'number, so 13 makes it XIII. Digits typed within a second of '
+            'each other make one number, such as 12; after a pause, they '
+            'start a new one.',
       ),
       (
         'Formula picture in the selection\'s popup (C₃H₈)',
