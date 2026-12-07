@@ -725,6 +725,11 @@ const List<HelpSection> helpSections = [
         'Keeps the arc as curved as it was, with its ends on the circle '
             'through the middles of what it joins.',
       ),
+      (
+        'Drag a structure or text of a round cycle near its circle',
+        'Snaps it onto the circle, and into its place there, evenly spaced '
+            'from the others. Shift turns snapping off.',
+      ),
     ],
   ),
   (

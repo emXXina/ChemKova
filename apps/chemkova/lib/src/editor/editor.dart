@@ -2127,6 +2127,9 @@ final class Editor {
       };
       result = _transformed(result, parts, (point) => point + shift, 0);
     }
+    // Captions follow first, as the arcs' ends keep clear of those they
+    // cross, so a second Make Round finds nothing to change.
+    result = laidOutAttachedTexts(result, metrics);
     for (final id in cycle.arrows) {
       final arrow = result.arrows[id]!;
       final arc = arcJoining(result, arrow, placement.sweep, metrics);
@@ -6026,10 +6029,19 @@ final class Editor {
         spanWidth,
         reach: snapDistance * AcsStyle.bondLength / modelBondLength,
       );
+      final round = roundCycleShift(
+        document,
+        placed,
+        const {},
+        {id},
+        snapDistance,
+        metrics,
+      );
       if (toPoint != null) {
         position =
             position + pageToModel(toPoint) - pageToModel(const Point2(0, 0));
       } else if (combinedSnap([
+            ...round.snaps,
             ...joinedArrowShift(
               document,
               placed,
@@ -6037,6 +6049,7 @@ final class Editor {
               {id},
               snapDistance,
               metrics,
+              skippedArrows: round.arrows,
             ),
             ...joinedPlusShift(
               document,
@@ -6149,7 +6162,16 @@ final class Editor {
     final fragments = _document.arrows.isEmpty && _document.texts.isEmpty
         ? const <int>{}
         : readLegend(_document, spanWidth).fragmentAtomIds;
+    final round = roundCycleShift(
+      _document,
+      placed,
+      atoms,
+      texts,
+      snapDistance,
+      metrics,
+    );
     return combinedSnap([
+      ...round.snaps,
       ...joinedArrowShift(
         _document,
         placed,
@@ -6157,6 +6179,7 @@ final class Editor {
         texts,
         snapDistance,
         metrics,
+        skippedArrows: round.arrows,
       ),
       ...joinedPlusShift(
         _document,

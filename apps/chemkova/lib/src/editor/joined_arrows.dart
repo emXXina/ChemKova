@@ -705,19 +705,21 @@ LineSnap? angleStepShift(Point2 anchor, Point2 middle) {
 /// joining both, which stays: the line between their middles in a 15°
 /// step, such as level, so the arrow is too. Only whole structures moved
 /// count, as a structure partly moved changes shape. Every such shift
-/// within [distance].
+/// within [distance], except along [skippedArrows].
 List<LineSnap> joinedArrowShift(
   Document document,
   Point2 Function(Point2) placed,
   Set<int> movingAtoms,
   Set<int> movingTexts,
   double distance,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  Set<int> skippedArrows = const {},
+}) {
   bool? moves(ItemRef ref) =>
       movesWith(document.molecule, ref, movingAtoms, movingTexts);
   final snaps = <LineSnap>[];
-  for (final arrow in document.arrows.values) {
+  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+    if (skippedArrows.contains(id)) continue;
     final from = joinedItem(document, arrow.from, metrics);
     final to = joinedItem(document, arrow.to, metrics);
     if (from == null || to == null) continue;

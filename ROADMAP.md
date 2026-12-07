@@ -37,7 +37,6 @@ Curved arrows for electron pushing: full-headed for an electron pair, fishhooks 
 
 A cycle is built from what's already there: structures and texts joined by arrows. Nothing about it is stored, so arrows in a cycle stay ordinary arrows.
 
-- [ ] **Keeping it round:** a member dragged near the circle through the others snaps onto it and to even spacing, as structures snap level with arrows, rather than the circle being kept by layout. Shift turns it off.
 - [ ] **Branched arrows,** for any reaction arrow, in a cycle or not, as substrates come in and products leave in catalytic cycles. The arrow's popup gets four pictures, like single, double and triple bonds: no branch, a branch out, a branch in, and both. Equilibrium, resonance, retrosynthesis and fishhook arrows have them greyed out.
   - A branch leaves or joins the main curve at a junction, tangent to it there, on the outer side of its bulge, or the side Other Side gives a straight one. Each branch has its own junction, both at the middle at first, with a handle while the popup is open that slides it along the main curve, so a product can leave above where a substrate comes in.
   - A branch's free end has a tangent handle like the main ends, with the same snapping, and the junction only sets how far the branch keeps the main curve's way. Added points can sit on a branch too, and a point dragged past a junction moves onto the piece nearest the pointer.
@@ -185,6 +184,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 7 December 2026
 
+- [x] A member of a round reaction cycle dragged near its circle snaps onto it, and into its place evenly spaced from the others, as structures snap level with arrows, rather than the circle being kept by layout. Shift turns it off
 - [x] Charges, electron pairs and radical electrons have a small popup of their own, as a point on an arrow does, opened by a click, double-click, right-click, or holding and letting go: the trash can, which takes off that one mark, as Delete does while it's open. A click on one did nothing before, and a right-click opened the atom's popup, which could only delete the whole atom
 - [x] A round reaction cycle's circle resized by a handle on it while the cycle's popup is open, its members staying evenly spaced round it and the arcs following
 - [x] Reaction cycles recognised from joined arrows leading round and back to the first item, equilibrium arrows either way, with nothing stored. Pointing along the inside of a cycle highlights it, and its popup has Select and Make Round, which places its structures evenly on a circle in the order of its arrows and makes the arrows arcs of it, in one undo step. Arcs joining two items keep how far they turn as those move, with their ends on the circle through their middles. Steps are added or removed with the tools there are, then made round again

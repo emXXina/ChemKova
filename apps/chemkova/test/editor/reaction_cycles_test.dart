@@ -152,6 +152,28 @@ void main() {
       }
     });
 
+    test('is done in one go with a caption under a member', () {
+      final document = triangle();
+      final editor = editorWith(
+        Document(
+          molecule: document.molecule,
+          arrows: document.arrows,
+          texts: {
+            0: TextItem(
+              [TextRun('C2H6')],
+              position: pageToModel(const Point2(0, 20)),
+              captionOf: 0,
+            ),
+          },
+        ),
+      );
+      final cycle = reactionCycles(editor.document).single;
+
+      editor.makeRound(cycle);
+
+      expect(editor.canMakeRound(cycle), isFalse);
+    });
+
     test('keeps the way the members run round', () {
       final editor = editorWith(triangle());
       final cycle = reactionCycles(editor.document).single;
@@ -312,6 +334,133 @@ void main() {
           greaterThanOrEqualTo(ArrowLayout.minLength),
         );
       }
+    });
+  });
+
+  group('keeping it round', () {
+    (Point2, double) circleOf(Editor editor, ReactionCycle cycle) {
+      final middles = middlesOf(editor, cycle);
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+      return (centre, middles.first.distanceTo(centre));
+    }
+
+    /// Drags the second ethane by its bond, by [offset] on the page.
+    void dragSecond(Editor editor, Point2 offset) {
+      final atoms = editor.document.molecule.atoms;
+      final from =
+          (modelToPage(atoms[2]!.position) +
+              modelToPage(atoms[3]!.position)) *
+          0.5;
+      editor
+        ..press(from)
+        ..move(from + offset)
+        ..release(from + offset);
+    }
+
+    test('a member dragged near its place snaps back into it', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final placed = middlesOf(editor, cycle);
+
+      dragSecond(editor, const Point2(3, -2));
+
+      final middles = middlesOf(editor, cycle);
+      for (var i = 0; i < 3; i++) {
+        expect(middles[i].distanceTo(placed[i]), lessThan(1e-6));
+      }
+      expect(editor.canMakeRound(cycle), isFalse);
+    });
+
+    test('a member dragged along the circle stays on it', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final (centre, radius) = circleOf(editor, cycle);
+      final second = middlesOf(editor, cycle)[1];
+      final along = (second - centre).unit.perpendicular * 20;
+
+      dragSecond(editor, along);
+
+      final moved = middlesOf(editor, cycle)[1];
+      expect(moved.distanceTo(centre), closeTo(radius, 1e-6));
+      expect(moved.distanceTo(second), greaterThan(15));
+    });
+
+    test('Shift turns it off', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final second = middlesOf(editor, cycle)[1];
+
+      editor.snaps = false;
+      dragSecond(editor, const Point2(3, -2));
+      editor.snaps = true;
+
+      final moved = middlesOf(editor, cycle)[1];
+      expect(moved.distanceTo(second + const Point2(3, -2)), lessThan(1e-6));
+    });
+
+    test("a cycle that isn't round keeps no circle", () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+
+      dragSecond(editor, const Point2(3, -2));
+
+      expect(editor.canMakeRound(cycle), isTrue);
+    });
+
+    test('a fourth member snaps into the place left for it', () {
+      // Four ethanes round a square, the last pulled out of place.
+      final editor = editorWith(
+        Document(
+          molecule: ethanes(const [
+            Point2(0, 0),
+            Point2(100, 0),
+            Point2(100, 100),
+            Point2(0, 100),
+          ]),
+          arrows: {
+            0: joining(0, 2),
+            1: joining(2, 4),
+            2: joining(4, 6),
+            3: joining(6, 0),
+          },
+        ),
+      );
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final placed = middlesOf(editor, cycle);
+
+      final atoms = editor.document.molecule.atoms;
+      final from =
+          (modelToPage(atoms[6]!.position) +
+              modelToPage(atoms[7]!.position)) *
+          0.5;
+      editor
+        ..press(from)
+        ..move(from + const Point2(-30, 10))
+        ..release(from + const Point2(-30, 10));
+      expect(
+        middlesOf(editor, cycle)[3].distanceTo(placed[3]),
+        greaterThan(20),
+      );
+
+      final pulled = middlesOf(editor, cycle)[3];
+      final back = placed[3] - pulled + const Point2(2, 3);
+      final at =
+          (modelToPage(editor.document.molecule.atoms[6]!.position) +
+              modelToPage(editor.document.molecule.atoms[7]!.position)) *
+          0.5;
+      editor
+        ..press(at)
+        ..move(at + back)
+        ..release(at + back);
+
+      expect(
+        middlesOf(editor, cycle)[3].distanceTo(placed[3]),
+        lessThan(1e-6),
+      );
     });
   });
 

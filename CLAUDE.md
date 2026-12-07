@@ -196,5 +196,5 @@ A pure Dart package with no Flutter dependency.
 
 Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
 
-Next comes the rest of alignment, planned step by step in `ROADMAP.md`: mechanism arrows that belong to the structure, now that electron pairs and radicals on atoms are in, and reaction cycles, built on the curved arrows' arcs: cycles are recognised from joined arrows, with a popup and Make Round, while snapping onto the circle, branched arrows and Roman numerals are still to come. Smart guides were tried and dropped, as the plan explains.
+Next comes the rest of alignment, planned step by step in `ROADMAP.md`: mechanism arrows that belong to the structure, now that electron pairs and radicals on atoms are in, and reaction cycles, built on the curved arrows' arcs: cycles are recognised from joined arrows, with a popup, Make Round and members snapping back onto their circle, while branched arrows and Roman numerals are still to come. Smart guides were tried and dropped, as the plan explains.
 

@@ -9,6 +9,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'attached_texts.dart';
+import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'joined_items.dart';
@@ -22,6 +23,10 @@ abstract final class ReactionCycleLayout {
   /// The shortest an arc of a cycle made round gets between what it joins,
   /// so it reads as an arrow rather than a head.
   static const minArc = 2 * AcsStyle.bondLength;
+
+  /// How near its place on a circle each of a cycle's other members has to
+  /// be for a member dragged near it to snap onto that circle.
+  static const roundTolerance = 0.1 * AcsStyle.bondLength;
 }
 
 /// Structures and texts joined by arrows leading from one to the next and
@@ -328,4 +333,129 @@ bool _nearEdge(
     ],
     sweep: step,
   );
+}
+
+/// How far to shift the items moving, once [placed], in molfile
+/// coordinates, so that a member of a cycle, a structure among
+/// [movingAtoms] moved whole or a text among [movingTexts], whose other
+/// members stay and stand evenly spaced on a circle, as Make Round leaves
+/// them, lies on that circle, and in its own place on it, evenly spaced
+/// from the others: one snap onto the circle, along it, and one onto the
+/// line out from its middle through that place, so they combine. Every
+/// such shift within [distance], with the arrows of the cycles they keep
+/// round, whose own steps of 15° would pull the member off its circle.
+({List<LineSnap> snaps, Set<int> arrows}) roundCycleShift(
+  Document document,
+  Point2 Function(Point2) placed,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+  double distance,
+  LabelMetrics metrics,
+) {
+  final snaps = <LineSnap>[];
+  final arrows = <int>{};
+  if (document.arrows.length < 2) return (snaps: snaps, arrows: arrows);
+  final origin = pageToModel(const Point2(0, 0));
+  Point2 toModel(Point2 v) => pageToModel(v) - origin;
+  for (final cycle in reactionCycles(document)) {
+    if (cycle.length < 3) continue;
+    int? moved;
+    var others = true;
+    for (final (i, ref) in cycle.members.indexed) {
+      switch (movesWith(document.molecule, ref, movingAtoms, movingTexts)) {
+        case true when moved == null:
+          moved = i;
+        case false:
+          break;
+        default:
+          others = false;
+      }
+    }
+    if (moved == null || !others) continue;
+    final middles = [
+      for (final ref in cycle.members) joinedItem(document, ref, metrics),
+    ];
+    if (middles.any((item) => item == null)) continue;
+    final at = modelToPage(placed(pageToModel(middles[moved]!.middle)));
+    final place = _evenPlace(
+      [for (final item in middles) item!.middle],
+      moved,
+      at,
+    );
+    if (place == null) continue;
+    final (centre, radius, slot) = place;
+    final out = at - centre;
+    if (out.length < 1e-9) continue;
+    final onCircle = toModel(centre + out.unit * radius - at);
+    if (onCircle.length >= distance) continue;
+    final u = (slot - centre).unit;
+    final spaced = toModel(centre + u * out.dot(u) - at);
+    if (out.dot(u) > 0 && spaced.length < distance) {
+      // Near its place the circle is its tangent there, which crosses the
+      // line out through the place right on it, where the tangent through
+      // the member would cross it a little off the circle.
+      final tangent = u.perpendicular;
+      snaps
+        ..add((
+          shift: toModel(u * (slot - at).dot(u)),
+          along: toModel(tangent).unit,
+        ))
+        ..add((shift: spaced, along: toModel(u).unit));
+    } else {
+      snaps.add((shift: onCircle, along: toModel(out.perpendicular).unit));
+    }
+    arrows.addAll(cycle.arrows);
+  }
+  return (snaps: snaps, arrows: arrows);
+}
+
+/// The circle that [middles] other than the one at [moved] stand evenly
+/// spaced on, in their order round it, with the place on it of the one at
+/// [moved], as its middle, radius and that place: of the two ways round,
+/// the one placing it nearer [at]. Null when they don't stand so.
+(Point2, double, Point2)? _evenPlace(
+  List<Point2> middles,
+  int moved,
+  Point2 at,
+) {
+  final n = middles.length;
+  final others = [
+    for (var i = 0; i < n; i++)
+      if (i != moved) i,
+  ];
+  final (a, b) = (others[0], others[1]);
+  (Point2, double, Point2)? best;
+  for (final way in const [1.0, -1.0]) {
+    final step = way * 2 * math.pi / n;
+    // The middle c turning a's middle onto b's by (b - a) steps, as complex
+    // numbers: c = (B - wA) / (1 - w).
+    final turn = (b - a) * step;
+    final (cos, sin) = (math.cos(turn), math.sin(turn));
+    final (pa, pb) = (middles[a], middles[b]);
+    final wa = Point2(cos * pa.x - sin * pa.y, sin * pa.x + cos * pa.y);
+    final top = pb - wa;
+    final bottom = Point2(1 - cos, -sin);
+    final d = bottom.dot(bottom);
+    if (d < 1e-12) continue;
+    final centre = Point2(
+      (top.x * bottom.x + top.y * bottom.y) / d,
+      (top.y * bottom.x - top.x * bottom.y) / d,
+    );
+    final radius = pa.distanceTo(centre);
+    if (radius < 1e-9) continue;
+    final start = (pa - centre).angle - a * step;
+    Point2 placeOf(int i) => centre + unitAt(start + i * step) * radius;
+    if (others.any(
+      (i) =>
+          placeOf(i).distanceTo(middles[i]) >
+          ReactionCycleLayout.roundTolerance,
+    )) {
+      continue;
+    }
+    final slot = placeOf(moved);
+    if (best == null || slot.distanceTo(at) < best.$3.distanceTo(at)) {
+      best = (centre, radius, slot);
+    }
+  }
+  return best;
 }

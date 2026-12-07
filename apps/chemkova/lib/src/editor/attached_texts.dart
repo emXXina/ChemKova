@@ -546,7 +546,9 @@ double _extent(Point2 half, Point2 direction) =>
 /// side, no further than [ArrowTextLayout.reach] beyond the outermost
 /// other block on that side, texts and reagents alike, leaving out text
 /// [exceptText] and the structure of [exceptAtoms] themselves. The nearest
-/// arrow wins. Arrows anchored to parts of structures carry none.
+/// arrow wins. Arrows anchored to parts of structures carry none, and an
+/// arrow joining that text or structure carries neither, as a member of a
+/// reaction cycle slid along its circle comes beside its own arcs.
 (int, double)? arrowSideTarget(
   Document document,
   Point2 centre,
@@ -559,6 +561,13 @@ double _extent(Point2 half, Point2 direction) =>
     // Mechanism arrows, anchored to parts of structures, sit over their
     // structures, which would otherwise stand on them.
     if (arrow.isAnchored) continue;
+    if ([?arrow.from, ?arrow.to].any(
+      (ref) =>
+          (exceptText != null && ref.textId == exceptText) ||
+          exceptAtoms.contains(ref.atomId),
+    )) {
+      continue;
+    }
     final frame = arrowFrame(arrow);
     if (frame == null) continue;
     final along = (centre - frame.tail).dot(frame.d);
