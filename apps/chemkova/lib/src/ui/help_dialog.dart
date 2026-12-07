@@ -715,6 +715,13 @@ const List<HelpSection> helpSections = [
             'them, in one undo step. What belongs to them follows.',
       ),
       (
+        'Drag the round handle on a round cycle\'s circle, beside where '
+            'its popup was opened',
+        'Makes the circle larger or smaller, its structures and texts '
+            'keeping their places round it, evenly spaced, and the arcs '
+            'following, never so small that they get too short.',
+      ),
+      (
         'Move a structure joined by an arc',
         'Keeps the arc as curved as it was, with its ends on the circle '
             'through the middles of what it joins.',

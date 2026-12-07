@@ -288,6 +288,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   ArrowShapeHandle? _shapingHandle;
   Offset? _shapingFrom;
 
+  /// The pointer dragging the radius handle of the cycle whose popup is
+  /// open. Whether the pointer is over it shows in [_overShapeHandle], as
+  /// it's dragged the same way.
+  int? _resizingPointer;
+
   /// The point on the arrow whose popup is open, which has its own popup
   /// with the trash can, in place of the arrow's.
   ({int arrowId, int index})? _editedArrowPoint;
@@ -415,10 +420,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _hoverPosition = event.localPosition;
     _readModifiers();
     final arrowId = _editedArrowId;
+    final cycle = _editedCycle;
     final position = _toPage(event.localPosition);
     final over =
-        arrowId != null &&
-        _editor.arrowShapeHandleAt(arrowId, position) != null;
+        (arrowId != null &&
+            _editor.arrowShapeHandleAt(arrowId, position) != null) ||
+        (cycle != null &&
+            _editor.isOnCycleRadiusHandle(cycle.cycle, cycle.at, position));
     if (over != _overShapeHandle) setState(() => _overShapeHandle = over);
     if (!_isEditing && _editor.hover(position)) widget.onChanged();
   }
@@ -489,6 +497,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _shapingFrom = event.localPosition;
           _editedArrowPoint = null;
         });
+        widget.onChanged();
+        return;
+      }
+    }
+    if (_editedCycle case (:final cycle, :final at)?
+        when _activePointer == null) {
+      final position = _toPage(event.localPosition);
+      if (_editor.isOnCycleRadiusHandle(cycle, at, position)) {
+        _editor.startResizingCycle(cycle, at, position);
+        setState(() => _resizingPointer = event.pointer);
         widget.onChanged();
         return;
       }
@@ -719,6 +737,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onMove(PointerMoveEvent event) {
     _trackPointer(event);
+    if (event.pointer == _resizingPointer) {
+      _editor.resizeCycle(_toPage(event.localPosition));
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _shapingPointer) {
       _readModifiers();
       _editor.shapeArrow(_toPage(event.localPosition));
@@ -746,6 +769,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onUp(PointerUpEvent event) {
     _trackPointer(event);
+    if (event.pointer == _resizingPointer) {
+      _editor.finishResizingCycle();
+      setState(() => _resizingPointer = null);
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _shapingPointer) {
       final handle = _shapingHandle;
       final from = _shapingFrom;
@@ -919,6 +948,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onCancel(PointerCancelEvent event) {
+    if (event.pointer == _resizingPointer) {
+      _editor.cancelResizingCycle();
+      setState(() => _resizingPointer = null);
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _shapingPointer) {
       _editor.cancelShapingArrow();
       setState(() => _shapingPointer = null);
@@ -1596,7 +1631,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               cursor: switch (_editor.hoveredSelectionPart) {
                 _ when _panPointer != null => SystemMouseCursors.move,
                 // Shaping handles turn an end, as end handles stretch it.
-                _ when _shapingPointer != null || _overShapeHandle =>
+                _
+                    when _shapingPointer != null ||
+                        _resizingPointer != null ||
+                        _overShapeHandle =>
                   SystemMouseCursors.precise,
                 // Texts and charges are moved by dragging them.
                 // Their ends are stretched, and Windows has no grab cursor.
@@ -1657,7 +1695,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                           : editedRing != null
                           ? _editor.highlighting(ring: editedRing)
                           : _editedCycle != null
-                          ? _editor.highlighting(cycle: _editedCycle!.cycle)
+                          ? _editor.highlighting(
+                              cycle: _editedCycle!.cycle,
+                              cycleHandleNear: _editedCycle!.at,
+                            )
                           : _editor.drawing,
                       _pixelsPerPoint,
                       origin: _editor.view.origin,
@@ -3046,15 +3087,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// The popup of a reaction cycle, below where it was opened in its band,
-  /// as the cycle is large and the band runs all round it: Select, a thin
-  /// line, and Make Round, a picture of a cycle of arcs, greyed out when
-  /// it's round already. It stays open after Make Round, so what it did
-  /// can be seen with the cycle highlighted.
+  /// as the cycle is large and the band runs all round it, or below the
+  /// radius handle beside that when it's lower, so it doesn't cover it:
+  /// Select, a thin line, and Make Round, a picture of a cycle of arcs,
+  /// greyed out when it's round already. It stays open after Make Round,
+  /// so what it did can be seen with the cycle highlighted.
   Widget _cycleActions(ReactionCycle cycle, Point2 at) {
     final items = _editor.cycleItems(cycle);
+    final handle = _editor.cycleRadiusHandle(cycle, near: at);
+    final below = handle != null && handle.y > at.y;
     return _actionBar(
-      _toScreen(at),
-      _popupRoom,
+      _toScreen(below ? handle : at),
+      below ? _popupGap(ArrowHandleOp.radius) : _popupRoom,
+      top: handle == null
+          ? null
+          : math.min(at.y, handle.y - ArrowHandleOp.radius),
       [
         _selectAction(
           () => _selectItems(

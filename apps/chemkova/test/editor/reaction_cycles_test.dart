@@ -207,6 +207,114 @@ void main() {
     });
   });
 
+  group('the radius handle', () {
+    (Point2, double) circleOf(Editor editor, ReactionCycle cycle) {
+      final middles = middlesOf(editor, cycle);
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+      return (centre, middles.first.distanceTo(centre));
+    }
+
+    /// Where a popup opened in the band would be: just inside the middle
+    /// of arrow 0's arc.
+    Point2 openedAt(Editor editor, ReactionCycle cycle) {
+      final (centre, _) = circleOf(editor, cycle);
+      final middle = ArrowPath(editor.document.arrows[0]!).middle;
+      return middle + (centre - middle).unit * 8;
+    }
+
+    test('is there only once the cycle is round', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      expect(
+        editor.cycleRadiusHandle(cycle, near: const Point2(0, 0)),
+        isNull,
+      );
+
+      editor.makeRound(cycle);
+
+      final handle = editor.cycleRadiusHandle(
+        cycle,
+        near: openedAt(editor, cycle),
+      )!;
+      final (centre, radius) = circleOf(editor, cycle);
+      expect(handle.distanceTo(centre), closeTo(radius, 1e-6));
+      // Beside where the popup opened, on the arc there.
+      final middle = ArrowPath(editor.document.arrows[0]!).middle;
+      expect(handle.distanceTo(middle), lessThan(0.05));
+    });
+
+    test('dragged out, grows the circle evenly, in one undo step', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final round = editor.document;
+      final (centre, radius) = circleOf(editor, cycle);
+      final near = openedAt(editor, cycle);
+      final handle = editor.cycleRadiusHandle(cycle, near: near)!;
+      final out = (handle - centre).unit * 30;
+
+      editor
+        ..startResizingCycle(cycle, near, handle)
+        ..resizeCycle(handle + out * 0.5)
+        ..resizeCycle(handle + out)
+        ..finishResizingCycle();
+
+      final (newCentre, newRadius) = circleOf(editor, cycle);
+      expect(newRadius, closeTo(radius + 30, 0.05));
+      expect(newCentre.distanceTo(centre), lessThan(1e-6));
+      final middles = middlesOf(editor, cycle);
+      for (var i = 0; i < 3; i++) {
+        expect(
+          middles[i].distanceTo(middles[(i + 1) % 3]),
+          closeTo(newRadius * math.sqrt(3), 1e-6),
+        );
+      }
+      expect(editor.canMakeRound(cycle), isFalse);
+
+      editor.undo();
+      expect(identical(editor.document, round), isTrue);
+    });
+
+    test('dragged in, stops where the arcs would get too short', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final (centre, _) = circleOf(editor, cycle);
+      final near = openedAt(editor, cycle);
+      final handle = editor.cycleRadiusHandle(cycle, near: near)!;
+
+      double radiusDraggedTo(Point2 to) {
+        editor
+          ..startResizingCycle(cycle, near, handle)
+          ..resizeCycle(to);
+        final (_, radius) = circleOf(editor, cycle);
+        editor.cancelResizingCycle();
+        return radius;
+      }
+
+      // Dragged further in than it can go, it stops at one size.
+      final smallest = radiusDraggedTo(centre);
+      expect(smallest, greaterThan(0));
+      expect(
+        radiusDraggedTo(centre + (handle - centre).unit * 5),
+        closeTo(smallest, 1e-6),
+      );
+
+      editor
+        ..startResizingCycle(cycle, near, handle)
+        ..resizeCycle(centre)
+        ..finishResizingCycle();
+      for (final id in cycle.arrows) {
+        final arrow = editor.document.arrows[id]!;
+        expect(arrow.isStraight, isFalse);
+        expect(
+          ArrowPath(arrow).length,
+          greaterThanOrEqualTo(ArrowLayout.minLength),
+        );
+      }
+    });
+  });
+
   group('the band', () {
     Editor round() {
       final editor = editorWith(triangle());

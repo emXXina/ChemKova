@@ -254,12 +254,14 @@ bool _nearEdge(
 /// round, clockwise as seen when they don't, turned as little as the
 /// spacing lets, as large as they stand apart, and large enough that
 /// each arc is at least [ReactionCycleLayout.minArc] long between what it
-/// joins. Null when a member is gone.
+/// joins, or [radius] when given, if that's large enough, as its handle
+/// sets it. Null when a member is gone.
 ({List<Point2> middles, double sweep})? roundPlacement(
   Document document,
   ReactionCycle cycle,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  double? radius,
+}) {
   final n = cycle.length;
   final items = [
     for (final ref in cycle.members) joinedItem(document, ref, metrics),
@@ -306,7 +308,7 @@ bool _nearEdge(
           .map((middle) => middle.distanceTo(centre))
           .reduce((a, b) => a + b) /
       n;
-  final radius = math.max(spread, needed);
+  final placedRadius = math.max(radius ?? spread, needed);
 
   // The turn that moves them least: the mean of each one's angle less its
   // place in the order.
@@ -321,7 +323,8 @@ bool _nearEdge(
   final start = sx == 0 && sy == 0 ? -math.pi / 2 : math.atan2(sy, sx);
   return (
     middles: [
-      for (var i = 0; i < n; i++) centre + unitAt(start + i * step) * radius,
+      for (var i = 0; i < n; i++)
+        centre + unitAt(start + i * step) * placedRadius,
     ],
     sweep: step,
   );

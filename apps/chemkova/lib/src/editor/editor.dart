@@ -90,6 +90,11 @@ final class Editor {
   /// members, is under the pointer, away from everything drawn.
   ReactionCycle? _hoveredCycle;
 
+  /// The round cycle whose circle its handle is resizing, while its popup
+  /// is open: how far the press was from the handle's centre, and the
+  /// drawing before, which each move resizes afresh.
+  ({ReactionCycle cycle, Point2 grabbed, Document before})? _resizing;
+
   /// Where the pointer is, for keys that place something there.
   Point2? _hoverPosition;
 
@@ -250,6 +255,7 @@ final class Editor {
     _document = document;
     stopRubbing();
     _gesture = null;
+    _resizing = null;
     _ringDrag = null;
     _beforeTemplate = null;
     _templateDragCancelled = false;
@@ -441,6 +447,7 @@ final class Editor {
     ElectronMarkRef? electronMark,
     List<int>? ring,
     ReactionCycle? cycle,
+    Point2? cycleHandleNear,
   }) {
     final previewLabel =
         atomId != null &&
@@ -542,6 +549,9 @@ final class Editor {
             else
               ArrowShapeHandleOp(from, centre),
       ],
+      if (cycle != null && cycleHandleNear != null)
+        if (cycleRadiusHandle(cycle, near: cycleHandleNear) case final handle?)
+          ArrowHandleOp(handle),
       // On top of everything, as a press on it turns the selection whatever
       // lies underneath.
       ...selection.whereType<RotationHandleOp>(),
@@ -2067,29 +2077,41 @@ final class Editor {
 
   /// Whether Make Round would change [cycle].
   bool canMakeRound(ReactionCycle cycle) =>
-      _gesture == null && !identical(_rounded(cycle), _document);
+      _gesture == null &&
+      _resizing == null &&
+      !identical(_rounded(_document, cycle), _document);
 
   /// Places [cycle]'s members evenly on a circle, in the order of its
   /// arrows, and makes its arrows arcs of that circle between them, in one
   /// undo step ([roundPlacement]). Members keep their orientation, and what
   /// belongs to them follows. Returns whether anything changed.
   bool makeRound(ReactionCycle cycle) {
-    if (_gesture != null) return false;
+    if (_gesture != null || _resizing != null) return false;
     final before = _document;
-    final rounded = _rounded(cycle);
+    final rounded = _rounded(_document, cycle);
     if (identical(rounded, before)) return false;
     _document = rounded;
     _recordChangeFrom(before);
     return !identical(before, _document);
   }
 
-  /// The drawing with [cycle] made round and laid out, or the drawing
-  /// itself when it's round already or can't be made so.
-  Document _rounded(ReactionCycle cycle) {
-    if (!isCycle(cycle)) return _document;
-    final placement = roundPlacement(_document, cycle, metrics);
-    if (placement == null) return _document;
-    var result = _document;
+  /// [document] with [cycle] made round, on a circle of [radius] when
+  /// given, and laid out, or [document] itself when it's that already or
+  /// can't be made so.
+  Document _rounded(
+    Document document,
+    ReactionCycle cycle, {
+    double? radius,
+  }) {
+    if (!reactionCycles(document).contains(cycle)) return document;
+    final placement = roundPlacement(
+      document,
+      cycle,
+      metrics,
+      radius: radius,
+    );
+    if (placement == null) return document;
+    var result = document;
     for (final (i, ref) in cycle.members.indexed) {
       final item = joinedItem(result, ref, metrics)!;
       final shift =
@@ -2097,7 +2119,7 @@ final class Editor {
       if (shift.length < 1e-12) continue;
       final parts = switch (ref.atomId) {
         final atomId? => (
-          atoms: _structureOf(_molecule, atomId),
+          atoms: _structureOf(document.molecule, atomId),
           texts: <int>{},
           arrows: <int>{},
         ),
@@ -2111,7 +2133,92 @@ final class Editor {
       if (arc != null) result = result.replaceArrow(id, arc);
     }
     final laidOut = laidOutAttachedTexts(result, metrics);
-    return _sameDrawing(laidOut, _document) ? _document : laidOut;
+    return _sameDrawing(laidOut, document) ? document : laidOut;
+  }
+
+  /// The middle of [cycle]'s members and how far they stand from it, on
+  /// the page, or null when one is gone.
+  (Point2, double)? _circleOf(Document document, ReactionCycle cycle) {
+    final middles = [
+      for (final ref in cycle.members)
+        if (joinedItem(document, ref, metrics) case final item?) item.middle,
+    ];
+    if (middles.length != cycle.length) return null;
+    final centre = middles.reduce((a, b) => a + b) * (1 / middles.length);
+    final radius =
+        middles.map((m) => m.distanceTo(centre)).reduce((a, b) => a + b) /
+        middles.length;
+    return (centre, radius);
+  }
+
+  /// Where the handle that resizes round [cycle]'s circle is on the page:
+  /// on the circle, straight out from its middle through [near], where
+  /// its popup was opened in the band just inside it, so the handle is
+  /// beside the click that opened it. Null when the cycle isn't round, as
+  /// there's no circle to resize then.
+  Point2? cycleRadiusHandle(ReactionCycle cycle, {required Point2 near}) {
+    if (!isCycle(cycle) || canMakeRound(cycle)) return null;
+    final circle = _circleOf(_document, cycle);
+    if (circle == null) return null;
+    final (centre, radius) = circle;
+    final out = near - centre;
+    if (out.length < 1e-9) return null;
+    return centre + out.unit * radius;
+  }
+
+  /// Whether [pagePosition] is on [cycle]'s radius handle, placed by
+  /// [near] as [cycleRadiusHandle] places it.
+  bool isOnCycleRadiusHandle(
+    ReactionCycle cycle,
+    Point2 near,
+    Point2 pagePosition,
+  ) {
+    final handle = cycleRadiusHandle(cycle, near: near);
+    return handle != null &&
+        handle.distanceTo(pagePosition) <= _arrowEndGrabRadius;
+  }
+
+  /// Starts resizing round [cycle]'s circle by its handle, placed by
+  /// [near], pressed at [pagePosition].
+  void startResizingCycle(
+    ReactionCycle cycle,
+    Point2 near,
+    Point2 pagePosition,
+  ) {
+    final handle = cycleRadiusHandle(cycle, near: near);
+    if (handle == null) return;
+    _resizing = (
+      cycle: cycle,
+      grabbed: handle - pagePosition,
+      before: _document,
+    );
+  }
+
+  /// Resizes the circle so its handle follows the pointer at
+  /// [pagePosition], in or out: the members keep their places round it,
+  /// evenly spaced, and the arcs follow, never smaller than Make Round
+  /// would let it be.
+  void resizeCycle(Point2 pagePosition) {
+    final resizing = _resizing;
+    if (resizing == null) return;
+    final circle = _circleOf(resizing.before, resizing.cycle);
+    if (circle == null) return;
+    final (centre, _) = circle;
+    final radius = (pagePosition + resizing.grabbed).distanceTo(centre);
+    _document = _rounded(resizing.before, resizing.cycle, radius: radius);
+  }
+
+  /// Keeps the size the handle gave, in one undo step.
+  void finishResizingCycle() {
+    final resizing = _resizing;
+    _resizing = null;
+    if (resizing != null) _recordChangeFrom(resizing.before);
+  }
+
+  void cancelResizingCycle() {
+    final resizing = _resizing;
+    _resizing = null;
+    if (resizing != null) _document = resizing.before;
   }
 
   /// Whether [a] and [b] draw the same within rounding: every atom, text
