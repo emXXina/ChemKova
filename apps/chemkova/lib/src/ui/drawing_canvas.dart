@@ -268,8 +268,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The trackpad pinch's scale so far, to zoom by each change of it.
   double _pinchScale = 1;
 
-  /// Where the pointer last hovered, so the highlight can follow when the
-  /// view moves under a pointer that stays still.
+  /// Where a mouse or pen last was over the canvas, hovering or pressed,
+  /// so the highlight can follow when the view moves under a pointer that
+  /// stays still, and keys find it after a click or an edit.
   Offset? _hoverPosition;
 
   double get _pixelsPerPoint => _editor.view.pixelsPerPoint;
@@ -386,12 +387,32 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
   }
 
+  /// Tells the editor again what's under a pointer that stays still, for a
+  /// key, as clicks and edits forget it until the pointer moves.
+  void refreshHover() {
+    final position = _hoverPosition;
+    if (position == null || _isEditing || _editor.hasPress) return;
+    if (_editor.hover(_toPage(position))) widget.onChanged();
+  }
+
+  /// Touch leaves nothing under a pointer once lifted, and a drag can end
+  /// outside the canvas, which it then left without a hover to exit.
+  void _trackPointer(PointerEvent event) {
+    final Offset(:dx, :dy) = event.localPosition;
+    final inside =
+        dx >= 0 && dy >= 0 && dx <= _canvasSize.x && dy <= _canvasSize.y;
+    _hoverPosition = event.kind != PointerDeviceKind.touch && inside
+        ? event.localPosition
+        : null;
+  }
+
   void _onExit(PointerExitEvent event) {
     _hoverPosition = null;
     if (_editor.hover(null)) widget.onChanged();
   }
 
   void _onDown(PointerDownEvent event) {
+    _trackPointer(event);
     // The middle button moves the view, as in most drawing programs.
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons == kMiddleMouseButton &&
@@ -606,6 +627,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onMove(PointerMoveEvent event) {
+    _trackPointer(event);
     if (event.pointer == _panPointer) {
       final delta = event.localPosition - _panLast!;
       _panLast = event.localPosition;
@@ -626,6 +648,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onUp(PointerUpEvent event) {
+    _trackPointer(event);
     if (event.pointer == _panPointer) {
       setState(() => _panPointer = null);
       return;

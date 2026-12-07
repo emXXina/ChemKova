@@ -1233,6 +1233,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (event is! KeyDownEvent) return false;
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
+    if (!_isTyping && !_menuOpen) _canvasKey.currentState?.refreshHover();
     for (final MapEntry(key: activator, value: action) in _shortcuts.entries) {
       if (_textEditingShortcuts.contains(activator) && _isTyping) continue;
       if (activator.accepts(event, HardwareKeyboard.instance)) {

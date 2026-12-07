@@ -2440,6 +2440,96 @@ void main() {
       expect(editor.molecule.atoms.values.single.element.symbol, 'S');
       expect(editor.view.origin.y, closeTo(0, 1e-9));
     });
+
+    Future<void> undo(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    testWidgets('keys find a pointer that stays still after a click or edit', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      addTearDown(mouse.removePointer);
+      await mouse.down(centre);
+      await mouse.up();
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      expect(editor.molecule.atoms, hasLength(1));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.pump(const Duration(seconds: 1));
+      expect(editor.molecule.atoms.values.single.element.symbol, 'N');
+
+      await undo(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(editor.molecule.atoms, isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      final arrow = editor.document.arrows.values.single;
+      final middle = editor.view.toScreen(
+        modelToPage(
+          Point2(
+            (arrow.tail.x + arrow.head.x) / 2,
+            (arrow.tail.y + arrow.head.y) / 2,
+          ),
+        ),
+      );
+      expect(middle.x, closeTo((centre - origin).dx, 1e-6));
+      expect(middle.y, closeTo((centre - origin).dy, 1e-6));
+
+      await undo(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadAdd);
+      await tester.pump();
+      expect(editor.document.texts, hasLength(1));
+
+      await undo(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      expect(editor.molecule.atoms, hasLength(6));
+    });
+
+    testWidgets('A after a drag places the arrow where the drag ended', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final start = centre - const Offset(150, 100);
+      final end = centre + const Offset(150, 100);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: start);
+      addTearDown(mouse.removePointer);
+      await mouse.down(start);
+      await mouse.moveTo(centre);
+      await mouse.moveTo(end);
+      await mouse.up();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+
+      final arrow = editor.document.arrows.values.single;
+      final middle = editor.view.toScreen(
+        modelToPage(
+          Point2(
+            (arrow.tail.x + arrow.head.x) / 2,
+            (arrow.tail.y + arrow.head.y) / 2,
+          ),
+        ),
+      );
+      expect(middle.x, closeTo((end - origin).dx, 1e-6));
+      expect(middle.y, closeTo((end - origin).dy, 1e-6));
+    });
   });
 
   group('selection', () {
