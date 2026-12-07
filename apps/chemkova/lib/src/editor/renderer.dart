@@ -602,6 +602,11 @@ LabelOp drawnLabel(Molecule molecule, int atomId) {
       : LabelOp(label.anchor, [label.lead]);
 }
 
+/// How far [stackedHydrogens] stand from their symbol's baseline. A full line
+/// left a wide gap between the capitals, which have no ascenders or
+/// descenders to fill it.
+const stackedHydrogenSpacing = AcsStyle.fontSize * 0.9;
+
 /// The hydrogens of an atom whose bonds leave no room beside it, as for NH
 /// in the middle of a chain, centred above or below its symbol, or null
 /// where they go beside it.
@@ -611,7 +616,10 @@ LabelOp? stackedHydrogens(Molecule molecule, int atomId) {
   final count = molecule.hydrogenCount(atomId);
   final anchor = modelToPage(molecule.atoms[atomId]!.position);
   return LabelOp(
-    Point2(anchor.x, anchor.y + (below ? 1 : -1) * AcsStyle.fontSize),
+    Point2(
+      anchor.x,
+      anchor.y + (below ? 1 : -1) * stackedHydrogenSpacing,
+    ),
     [
       const LabelSpan('H'),
       if (count > 1) LabelSpan('$count', subscript: true),

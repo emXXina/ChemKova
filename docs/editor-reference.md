@@ -154,7 +154,7 @@ Each section describes one feature, with the code that implements it in brackets
 ### Where hydrogens go
 
 - Labels put their hydrogens on the side away from the bonds, as in HO or H₃C when the bonds are on the right, with the element symbol still centred on the atom.
-- When bonds go off to both sides, as for NH in the middle of a chain, the hydrogens are centred below the symbol, or above it when the bonds go down (`drawnLabel`, `stackedHydrogens` in `renderer.dart`; `fullLabel` leaves them as one line, as it's typed). They stay inside the same hover, warning and selection frame (`AtomFrame.hydrogens`, `HoverLabelOp.hydrogens`).
+- When bonds go off to both sides, as for NH in the middle of a chain, the hydrogens are centred below the symbol, or above it when the bonds go down 0.9 of a line apart, as a full line left a wide gap between the capitals (`drawnLabel`, `stackedHydrogens` in `renderer.dart`; `fullLabel` leaves them as one line, as it's typed). They stay inside the same hover, warning and selection frame (`AtomFrame.hydrogens`, `HoverLabelOp.hydrogens`).
 - Charges don't move out of the hydrogens' way, on purpose.
 
 ### Where free text goes

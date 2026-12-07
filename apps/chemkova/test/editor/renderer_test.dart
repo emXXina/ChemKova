@@ -412,7 +412,7 @@ void main() {
         ['H'],
       ]);
       expect(labels[1].anchor.x, anchor.x);
-      expect(labels[1].anchor.y, anchor.y + AcsStyle.fontSize);
+      expect(labels[1].anchor.y, anchor.y + stackedHydrogenSpacing);
       // Turned over, they go above.
       final flipped = Molecule(
         atoms: {
@@ -426,7 +426,7 @@ void main() {
       );
       expect(
         renderMolecule(flipped).whereType<LabelOp>().last.anchor.y,
-        anchor.y - AcsStyle.fontSize,
+        anchor.y - stackedHydrogenSpacing,
       );
     });
 
