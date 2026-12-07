@@ -159,7 +159,7 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
       final gap = gapOf(ref);
       final double clear;
       if (ref.atomId case final atomId?) {
-        final atoms = structureOf(document.molecule, atomId);
+        final atoms = itemAtoms(document, atomId);
         clear =
             clearDistance(
               document.molecule,
@@ -302,7 +302,7 @@ List<LineSnap> joinedPlusShift(
   LabelMetrics metrics,
 ) {
   bool? moves(ItemRef ref) =>
-      movesWith(document.molecule, ref, movingAtoms, movingTexts);
+      movesWith(document, ref, movingAtoms, movingTexts);
   final origin = pageToModel(const Point2(0, 0));
 
   final snaps = <LineSnap>[];
@@ -363,9 +363,7 @@ Document withPlusesJoiningMoved(
   Set<int> skippedAtoms = const {},
 }) {
   if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
-  final molecule = laidOut.molecule;
-  bool? moves(ItemRef ref) =>
-      movesWith(molecule, ref, movedAtoms, movedTexts);
+  bool? moves(ItemRef ref) => movesWith(laidOut, ref, movedAtoms, movedTexts);
   var result = document;
   for (final MapEntry(key: id, value: text) in laidOut.texts.entries) {
     if (!isReactionPlus(text) || isReagentSign(laidOut, text)) continue;
@@ -376,7 +374,7 @@ Document withPlusesJoiningMoved(
     bool joins(ItemRef? found, ItemRef? other) =>
         found != null &&
         moves(found) == !plusMoves &&
-        !sameItem(molecule, found, other);
+        !sameItem(laidOut, found, other);
     final (left, right) = plusNeighboursAt(
       laidOut,
       id,
@@ -435,7 +433,6 @@ List<LineSnap> freePlusSideShift(
         ),
   ];
   if (pluses.isEmpty) return const [];
-  final molecule = document.molecule;
   final gapOf = reactionGap(document, metrics);
   final origin = pageToModel(const Point2(0, 0));
   Point2 toModel(Point2 v) => pageToModel(v) - origin;
@@ -450,7 +447,7 @@ List<LineSnap> freePlusSideShift(
     final middle = modelToPage(placed(pageToModel(item.middle)));
     final half = (item.box.bottomRight - item.box.topLeft) * 0.5;
     for (final (:at, :other, :line, :plusHalf) in pluses) {
-      if (sameItem(molecule, item.ref, other)) continue;
+      if (sameItem(document, item.ref, other)) continue;
       final away = line == null ? middle - at : at - line.anchor;
       if (away.length < 1e-9) continue;
       final u = line != null ? line.direction : sideDirection(away);

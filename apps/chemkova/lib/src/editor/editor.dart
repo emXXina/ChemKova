@@ -828,16 +828,22 @@ final class Editor {
     Set<int> highlightedArrows = const {},
   }) {
     final molecule = document.molecule;
-    final atoms = _wholeStructures(molecule, [
-      for (final id in textIds) ?document.texts[id]?.captionOf,
-      for (final id in textIds) ...[
-        ?document.texts[id]?.plusAfter?.atomId,
-        ?document.texts[id]?.plusBefore?.atomId,
-      ],
-      for (final id in highlightedArrows)
-        if (document.arrows[id] case final arrow?)
-          for (final ref in arrowItems(arrow)) ?ref.atomId,
-    ]);
+    final atoms = {
+      ..._wholeStructures(molecule, [
+        for (final id in textIds) ?document.texts[id]?.captionOf,
+      ]),
+      // Items, with the structures an electron-pushing arrow ties to them.
+      for (final id in [
+        for (final id in textIds) ...[
+          ?document.texts[id]?.plusAfter?.atomId,
+          ?document.texts[id]?.plusBefore?.atomId,
+        ],
+        for (final id in highlightedArrows)
+          if (document.arrows[id] case final arrow?)
+            for (final ref in arrowItems(arrow)) ?ref.atomId,
+      ])
+        if (molecule.atoms.containsKey(id)) ...itemAtoms(document, id),
+    };
     return [
       for (final id in textIds)
         if (document.texts[id]?.numberOf case final namedId?
@@ -1607,15 +1613,13 @@ final class Editor {
 
   /// Whether arrow [arrowId] can go round the other side: it's curved or
   /// branched, or anchored to parts of structures, which ChemKova curves,
-  /// but not from or to an electron pair, radical electron or charge,
-  /// which it always leaves or arrives at along that mark.
+  /// but not from or to an electron pair or radical electron, which it
+  /// always leaves or arrives at along that mark.
   bool canTurnArrowOver(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return false;
     if (arrow.isAnchored) {
-      bool atMark(ArrowPart? part) =>
-          part?.kind == ArrowPartKind.electron ||
-          part?.kind == ArrowPartKind.charge;
+      bool atMark(ArrowPart? part) => part?.kind == ArrowPartKind.electron;
       return !atMark(arrow.tailPart) && !atMark(arrow.headPart);
     }
     return !arrow.isStraight || arrow.isBranched;
@@ -1758,7 +1762,8 @@ final class Editor {
   /// the other side's reach near it. An arrow anchored to parts of
   /// structures keeps its ends' turns and stretches from ChemKova's own
   /// curve ([anchoredShape]) instead, back to none near it, so it goes on
-  /// following its parts.
+  /// following its parts, and an end at a bond snaps square to the bond
+  /// ([_squareToBond]) before anything else.
   Arrow _withArrowShaped(
     Document document,
     Arrow arrow,
@@ -1909,11 +1914,19 @@ final class Editor {
           var placed = arrow;
           for (var round = 0; round < 4; round++) {
             final chord = placed.head - placed.tail;
-            final v = _onAxis(tail ? to - placed.tail : placed.head - to);
+            final dragged = tail ? to - placed.tail : placed.head - to;
+            final square = _squareToBond(
+              document,
+              tail ? arrow.tailPart : arrow.headPart,
+              dragged,
+            );
+            final v = square ?? _onAxis(dragged);
             if (chord.length == 0 || v.length == 0) break;
             var angle = math.atan2(chord.cross(v), chord.dot(v));
-            if (angle.abs() > maxArrowAngle) {
-              angle = current < 0 ? -maxArrowAngle : maxArrowAngle;
+            if (angle.abs() > maxAnchoredArrowAngle) {
+              angle = current < 0
+                  ? -maxAnchoredArrowAngle
+                  : maxAnchoredArrowAngle;
             }
             // Files keep turns under half a turn either way, and the layout
             // takes the way round that leaves the end within its limit.
@@ -1923,7 +1936,7 @@ final class Editor {
             );
             if (turn >= math.pi) turn -= 2 * math.pi;
             var stretch = ownLength == 0 ? 1.0 : v.length / ownLength;
-            if (snaps && turn.abs() < _arcSnap) turn = 0;
+            if (snaps && square == null && turn.abs() < _arcSnap) turn = 0;
             if (snaps && (stretch - 1).abs() < _reachSnap) stretch = 1;
             final shaped = tail
                 ? arrow.copyWith(tailTurn: turn, tailStretch: stretch)
@@ -1981,6 +1994,31 @@ final class Editor {
 
   /// How near level or upright a tangent has to come to snap to it.
   static const _axisSnap = math.pi / 36;
+
+  /// [v], a tangent at an end anchored to [part], turned square to the
+  /// bond, either way, if [part] is a bond, [v] is within [_squareSnap] of
+  /// square to it and snapping is on, as electrons leave or arrive at a
+  /// bond's middle; otherwise null.
+  Point2? _squareToBond(Document document, ArrowPart? part, Point2 v) {
+    if (!snaps || v.length == 0 || part?.kind != ArrowPartKind.bond) {
+      return null;
+    }
+    final molecule = document.molecule;
+    final bond = molecule.bonds[part!.bondId];
+    if (bond == null) return null;
+    final along =
+        molecule.atoms[bond.end]!.position -
+        molecule.atoms[bond.begin]!.position;
+    if (along.length == 0) return null;
+    var normal = along.unit.perpendicular;
+    if (normal.dot(v) < 0) normal = normal * -1;
+    final off = math.acos((normal.dot(v) / v.length).clamp(-1.0, 1.0));
+    return off < _squareSnap ? normal * v.length : null;
+  }
+
+  /// How near square to its bond a tangent at an end anchored to one has
+  /// to come to snap square to it.
+  static const _squareSnap = math.pi / 18;
 
   /// How near the middle of the curve a branch's junction has to come,
   /// along it, to snap there.
@@ -2744,7 +2782,7 @@ final class Editor {
       for (final ref in cycle.members)
         if (ref.atomId case final atomId?
             when _molecule.atoms.containsKey(atomId))
-          ..._structureOf(_molecule, atomId),
+          ...itemAtoms(_document, atomId),
     },
     texts: {for (final ref in cycle.members) ?ref.textId},
     arrows: {...cycle.arrows},
@@ -2798,7 +2836,7 @@ final class Editor {
       if (shift.length < 1e-12) continue;
       final parts = switch (ref.atomId) {
         final atomId? => (
-          atoms: _structureOf(document.molecule, atomId),
+          atoms: itemAtoms(document, atomId),
           texts: <int>{},
           arrows: <int>{},
         ),
@@ -2847,9 +2885,7 @@ final class Editor {
         final ref = switch (branch.joins) {
           ItemRef(:final atomId?)
               when document.molecule.atoms.containsKey(atomId) =>
-            ItemRef.atom(
-              _structureOf(document.molecule, atomId).reduce(math.min),
-            ),
+            ItemRef.atom(itemAtoms(document, atomId).reduce(math.min)),
           ItemRef(atomId: null) && final text => text,
           _ => null,
         };
@@ -2922,7 +2958,7 @@ final class Editor {
         if (shift.length < 1e-12) continue;
         final parts = switch (ref.atomId) {
           final atomId? => (
-            atoms: _structureOf(result.molecule, atomId),
+            atoms: itemAtoms(result, atomId),
             texts: <int>{},
             arrows: <int>{},
           ),
@@ -6553,10 +6589,9 @@ final class Editor {
     if (!snaps) return document;
     final joins = _newJoins(before, document);
     if (joins.arrows.isEmpty && joins.pluses.isEmpty) return document;
-    final molecule = document.molecule;
     bool? moves(ItemRef? ref) => ref == null
         ? null
-        : movesWith(molecule, ref, parts.atoms, parts.texts);
+        : movesWith(document, ref, parts.atoms, parts.texts);
     final joined = [
       for (final id in joins.arrows)
         (document.arrows[id]!.from, document.arrows[id]!.to),
@@ -6601,7 +6636,7 @@ final class Editor {
     _Parts? partsOf(ItemRef ref) {
       final atoms = ref.atomId == null
           ? const <int>{}
-          : structureOf(molecule, ref.atomId!);
+          : itemAtoms(document, ref.atomId!);
       for (final item in items) {
         if (item.texts.contains(ref.textId) ||
             atoms.any(item.atoms.contains)) {
@@ -6615,7 +6650,7 @@ final class Editor {
     var result = document;
     final placed = <ItemRef>[start];
     bool isPlaced(ItemRef ref) =>
-        placed.any((other) => sameItem(molecule, other, ref));
+        placed.any((other) => sameItem(document, other, ref));
     for (var grew = true; grew;) {
       grew = false;
       for (final (a, b, between) in links) {

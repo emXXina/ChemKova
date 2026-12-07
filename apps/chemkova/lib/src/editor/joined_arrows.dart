@@ -79,7 +79,7 @@ _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
   final item = joinedItem(document, ref, metrics);
   if (item == null) return null;
   final atoms = switch (ref!.atomId) {
-    final atomId? => structureOf(document.molecule, atomId),
+    final atomId? => itemAtoms(document, atomId),
     null => const <int>{},
   };
   return (
@@ -251,7 +251,7 @@ double Function(ItemRef) reactionGap(
     if (ref == null) return null;
     if (ref.atomId case final atomId?) {
       return molecule.atoms.containsKey(atomId)
-          ? ItemRef.atom(structureOf(molecule, atomId).reduce(math.min))
+          ? ItemRef.atom(itemAtoms(document, atomId).reduce(math.min))
           : null;
     }
     return document.texts.containsKey(ref.textId) ? ref : null;
@@ -331,7 +331,7 @@ double Function(ItemRef) reactionGap(
     final textId = ref?.textId;
     if (atomId != null && molecule.atoms.containsKey(atomId)) {
       final before = atoms.length;
-      atoms.addAll(structureOf(molecule, atomId));
+      atoms.addAll(itemAtoms(document, atomId));
       return atoms.length > before;
     }
     return textId != null &&
@@ -387,7 +387,6 @@ double Function(ItemRef) reactionGap(
 /// their line crosses. The document itself when everything is in place
 /// already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
-  final molecule = document.molecule;
   final gapOf = reactionGap(document, metrics);
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
@@ -395,7 +394,7 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     if (arrow.isAnchored) continue;
     final from = _end(document, arrow.from, metrics);
     var to = _end(document, arrow.to, metrics);
-    if (sameItem(molecule, arrow.from, arrow.to)) to = null;
+    if (sameItem(document, arrow.from, arrow.to)) to = null;
     if (from == null && to == null) continue;
     final gap = gapOf((from ?? to)!.item.ref);
     final tail = modelToPage(arrow.tail);
@@ -650,7 +649,7 @@ Arrow? arcJoining(
   final to = _end(document, arrow.to, metrics);
   if (from == null ||
       to == null ||
-      sameItem(document.molecule, arrow.from, arrow.to)) {
+      sameItem(document, arrow.from, arrow.to)) {
     return null;
   }
   final gap = reactionGap(document, metrics)(from.item.ref);
@@ -683,7 +682,7 @@ Document withJoinedArrowsFacing(
     final from = joinedItem(document, arrow.from, metrics);
     final to = joinedItem(document, arrow.to, metrics);
     if (from == null || to == null) continue;
-    if (sameItem(document.molecule, arrow.from, arrow.to)) continue;
+    if (sameItem(document, arrow.from, arrow.to)) continue;
     final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
     if (pointing.dot(to.middle - from.middle) >= 0) continue;
     result = result.replaceArrow(id, arrow.joining(arrow.to, arrow.from));
@@ -713,7 +712,7 @@ ItemRef? _joinedAt(
 }) {
   Nearby? nearest;
   for (final item in items) {
-    if (sameItem(document.molecule, item.ref, not)) continue;
+    if (sameItem(document, item.ref, not)) continue;
     if (!_isPlus(document, item.ref) &&
         liesAcross(document, item, end, middle, metrics)) {
       final near = nearbyPart(document, item, end, metrics);
@@ -824,11 +823,10 @@ _endsOf(Arrow arrow) {
 /// two are bonded, no longer joining it at the head.
 Document withLiveJoinedArrows(Document before, Document document) {
   var result = document;
-  final molecule = document.molecule;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     final from = liveItem(before, document, arrow.from);
     var to = liveItem(before, document, arrow.to);
-    if (sameItem(molecule, from, to)) to = null;
+    if (sameItem(document, from, to)) to = null;
     var live = from == arrow.from && to == arrow.to
         ? arrow
         : arrow.joining(from, to);
@@ -839,7 +837,7 @@ Document withLiveJoinedArrows(Document before, Document document) {
       final branch = out ? live.branchOut : live.branchIn;
       if (branch?.joins == null) continue;
       var item = liveItem(before, document, branch!.joins);
-      if (taken.any((ref) => sameItem(molecule, ref, item))) item = null;
+      if (taken.any((ref) => sameItem(document, ref, item))) item = null;
       if (item != null) taken.add(item);
       if (item != branch.joins) live = branchJoining(live, item, out: out);
     }
@@ -879,7 +877,7 @@ List<LineSnap> joinedArrowShift(
   Set<int> skippedArrows = const {},
 }) {
   bool? moves(ItemRef ref) =>
-      movesWith(document.molecule, ref, movingAtoms, movingTexts);
+      movesWith(document, ref, movingAtoms, movingTexts);
   final snaps = <LineSnap>[];
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     if (skippedArrows.contains(id)) continue;
@@ -950,8 +948,7 @@ Document withArrowsJoiningMoved(
     return document;
   }
   final molecule = laidOut.molecule;
-  bool? moves(ItemRef ref) =>
-      movesWith(molecule, ref, movedAtoms, movedTexts);
+  bool? moves(ItemRef ref) => movesWith(laidOut, ref, movedAtoms, movedTexts);
   List<JoinedItem>? items;
   List<JoinedItem>? forBranches;
   var result = document;
@@ -999,7 +996,7 @@ Document withArrowsJoiningMoved(
         laidOut,
         [
           for (final item in forBranches)
-            if (!taken.any((ref) => sameItem(molecule, ref, item.ref))) item,
+            if (!taken.any((ref) => sameItem(laidOut, ref, item.ref))) item,
         ],
         end,
         away,
@@ -1042,7 +1039,6 @@ List<LineSnap> freeArrowEndShift(
       if (!movedArrows.contains(id)) ..._freeEnds(document.molecule, arrow),
   ];
   if (ends.isEmpty) return const [];
-  final molecule = document.molecule;
   final gapOf = reactionGap(document, metrics);
   final origin = pageToModel(const Point2(0, 0));
   Point2 toModel(Point2 v) => pageToModel(v) - origin;
@@ -1059,7 +1055,7 @@ List<LineSnap> freeArrowEndShift(
     final half = (box.bottomRight - box.topLeft) * 0.5;
     final middle = modelToPage(placed(pageToModel(item.middle)));
     for (final (:end, :d, middle: arrowMiddle, isHead: _, :other) in ends) {
-      if (sameItem(molecule, item.ref, other)) continue;
+      if (sameItem(document, item.ref, other)) continue;
       final along = (middle - end).dot(d);
       // Onto the arrow near its end counts too, as it joins there, but
       // not for a plus, which joins only ahead of the end.
@@ -1104,7 +1100,6 @@ Document laidOutBranchItems(Document document, LabelMetrics metrics) {
   )) {
     return document;
   }
-  final molecule = document.molecule;
   final ended = [
     for (final arrow in document.arrows.values) ...[?arrow.from, ?arrow.to],
   ];
@@ -1117,7 +1112,7 @@ Document laidOutBranchItems(Document document, LabelMetrics metrics) {
       if (ref == null || free == null) continue;
       final group = _joinedByPluses(result, ref);
       if (group.any(
-        (member) => ended.any((other) => sameItem(molecule, other, member)),
+        (member) => ended.any((other) => sameItem(document, other, member)),
       )) {
         continue;
       }
@@ -1180,8 +1175,8 @@ Document withBranchEndAt(
   Point2? onCircle;
   final ended = document.arrows.values.any(
     (other) =>
-        sameItem(document.molecule, other.from, ref) ||
-        sameItem(document.molecule, other.to, ref),
+        sameItem(document, other.from, ref) ||
+        sameItem(document, other.to, ref),
   );
   if (circle case (:final centre, :final sign)? when ended) {
     final radial = item.item.middle - centre;
@@ -1255,7 +1250,7 @@ List<ItemRef> _joinedByPluses(Document document, ItemRef ref) {
   final molecule = document.molecule;
   final group = [ref];
   bool has(ItemRef? item) =>
-      group.any((member) => sameItem(molecule, member, item));
+      group.any((member) => sameItem(document, member, item));
   for (var grew = true; grew;) {
     grew = false;
     for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -1285,7 +1280,7 @@ Document _movedItem(Document document, ItemRef ref, Point2 shift) {
   }
   return movedStructure(
     document,
-    structureOf(document.molecule, ref.atomId!),
+    itemAtoms(document, ref.atomId!),
     delta,
   );
 }
@@ -1322,7 +1317,7 @@ Document withBranchJoinedWhereDropped(
           metrics,
           skippedAtoms: excluded,
         ))
-          if (!taken.any((ref) => sameItem(document.molecule, ref, item.ref)))
+          if (!taken.any((ref) => sameItem(document, ref, item.ref)))
             item,
       ],
       free.end,
@@ -1358,7 +1353,7 @@ Document withBranchesLettingGo(
     for (final out in [true, false]) {
       final ref = (out ? kept.branchOut : kept.branchIn)?.joins;
       if (ref == null) continue;
-      if (movesWith(document.molecule, ref, movedAtoms, movedTexts) ??
+      if (movesWith(document, ref, movedAtoms, movedTexts) ??
           false) {
         kept = branchJoining(kept, null, out: out);
       }
@@ -1399,7 +1394,7 @@ _freeBranchEnds(Arrow arrow) => [
         texts.add(textId);
       } else if (molecule.atoms.containsKey(ref.atomId) &&
           !atoms.contains(ref.atomId)) {
-        atoms.addAll(structureOf(molecule, ref.atomId!));
+        atoms.addAll(itemAtoms(document, ref.atomId!));
       }
     }
   }

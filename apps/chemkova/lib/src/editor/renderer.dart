@@ -423,8 +423,21 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
   return BondWarningOp(from, to, _bondHighlightWidth);
 }
 
+/// Where bond [bondId]'s line is drawn from and to, stopping short of
+/// labels as it does, so its middle is the middle of what's seen.
+(Point2, Point2) visibleBondEnds(
+  Molecule molecule,
+  int bondId,
+  SpanWidth widthOf,
+) => _band(molecule, bondId, widthOf, clearance: _labelClearance);
+
 /// Where a bond's highlight goes: along the bond, stopping short of labels.
-(Point2, Point2) _band(Molecule molecule, int bondId, SpanWidth widthOf) {
+(Point2, Point2) _band(
+  Molecule molecule,
+  int bondId,
+  SpanWidth widthOf, {
+  double clearance = _labelClearance + _bondHighlightWidth / 2,
+}) {
   final bond = molecule.bonds[bondId]!;
   final ends = _endsOf(molecule, bondId, {
     for (final id in [bond.begin, bond.end])
@@ -434,7 +447,6 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
   var to = ends[bond.end]!;
   if (from.distanceTo(to) > 0) {
     final direction = (to - from).unit;
-    const clearance = _labelClearance + _bondHighlightWidth / 2;
     if (_needsLabel(molecule, bond.begin)) from = from + direction * clearance;
     if (_needsLabel(molecule, bond.end)) to = to - direction * clearance;
   }

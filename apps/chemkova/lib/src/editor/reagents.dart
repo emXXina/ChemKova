@@ -88,7 +88,7 @@ int? signOf(Document document, ItemRef ref) {
     if (isSignText(text) &&
         text.onBracket == null &&
         text.plusAfter == null &&
-        sameItem(document.molecule, text.plusBefore, ref)) {
+        sameItem(document, text.plusBefore, ref)) {
       return id;
     }
   }

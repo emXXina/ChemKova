@@ -86,6 +86,45 @@ void main() {
     expectPage(headOf(editor, id), joinedHead);
   });
 
+  test('structures an electron-pushing arrow ties are one item for a '
+      'reaction arrow, which runs from the middle of both', () {
+    // Two ethanes above each other, the arrow from the top one's right atom
+    // to the bottom one's left, and a third ethane to the right, level
+    // with their middle.
+    final molecule = chain(
+      const [Point2(100, 20), Point2(114.4, 20)],
+      onto: chain(
+        const [Point2(0, 40), Point2(14.4, 40)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
+    final mechanism = Arrow(
+      pageToModel(const Point2(20, 0)),
+      pageToModel(const Point2(-5, 40)),
+    ).anchoring(ArrowPart.atom(1), ArrowPart.atom(2));
+    final editor = Editor()
+      ..load(Document(molecule: molecule, arrows: {0: mechanism}));
+    expect(
+      sameItem(editor.document, const ItemRef.atom(0), const ItemRef.atom(3)),
+      isTrue,
+    );
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 23));
+
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, isIn([0, 1, 2, 3]));
+    expect(arrow.toAtom, isIn([4, 5]));
+    expectPage(tailOf(editor, id), Point2(joinedTail.x, 20));
+    expectPage(headOf(editor, id), Point2(joinedHead.x, 20));
+
+    // Without the electron-pushing arrow, they're two items again.
+    editor.deleteArrow(0);
+    expect(
+      sameItem(editor.document, const ItemRef.atom(0), const ItemRef.atom(3)),
+      isFalse,
+    );
+  });
+
   test('a text typed as an arrow becomes that arrow', () {
     expect(typedArrow(const [TextRun('->')])?.kind, ArrowKind.reaction);
     expect(typedArrow(const [TextRun(' <−')])?.back, isTrue);

@@ -3,12 +3,15 @@
 
 import 'dart:math' as math;
 
+import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/anchored_arrows.dart';
 import 'package:chemkova/src/editor/arrow_layout.dart';
+import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,6 +51,16 @@ Arrow freeArrow() => Arrow(
   pageToModel(const Point2(30, 30)),
   pageToModel(const Point2(50, 30)),
 );
+
+/// The middle of [bondId]'s line as drawn, short of its atoms' labels.
+Point2 bondMiddle(Editor editor, int bondId) {
+  final (from, to) = visibleBondEnds(
+    editor.molecule,
+    bondId,
+    editor.metrics.widthOf,
+  );
+  return (from + to) * 0.5;
+}
 
 Point2 tailOf(Editor editor) => modelToPage(editor.document.arrows[0]!.tail);
 Point2 headOf(Editor editor) => modelToPage(editor.document.arrows[0]!.head);
@@ -99,6 +112,43 @@ void main() {
     expect(editor.molecule.bonds, hasLength(1));
   });
 
+  test('from a charge it starts clear of the sign, curved towards its head '
+      'rather than out along the charge, and can go round either side', () {
+    final parts = formaldehyde();
+    final molecule = parts.molecule.replaceAtom(
+      parts.o,
+      Atom(
+        oxygen,
+        position: pageToModel(const Point2(14.4, 0)),
+        electronPairs: const [ElectronPair(angle: 90)],
+        charge: -1,
+      ),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.charge(parts.o),
+        ArrowPart.atom(parts.c),
+      ),
+    )..circledCharges = true;
+    relayOut(editor);
+
+    final charge = marksOf(editor.molecule, parts.o, editor.metrics).charge!;
+    final centre = chargeShape(charge, editor.metrics.widthOf).centre;
+    final tail = tailOf(editor);
+    expect(
+      tail.distanceTo(centre),
+      closeTo(
+        ChargeLayout.circleRadius + AnchoredArrowLayout.markGap,
+        1e-6,
+      ),
+    );
+    final out = (centre - const Point2(14.4, 0)).unit;
+    final leaving = ArrowPath(editor.document.arrows[0]!).directionAt(0);
+    expect(leaving.x * out.x + leaving.y * out.y, lessThan(0.9));
+    expect(editor.canTurnArrowOver(0), isTrue);
+  });
+
   test('a tail dropped on a bond anchors beside its middle', () {
     final parts = formaldehyde();
     final editor = editorWith(parts.molecule, freeArrow());
@@ -107,8 +157,60 @@ void main() {
 
     expect(editor.document.arrows[0]!.tailPart, ArrowPart.bond(parts.bond));
     final tail = tailOf(editor);
-    expect(tail.x, closeTo(7.2, 1e-6));
-    expect(tail.y.abs(), closeTo(0.25 * 14.4, 1e-6));
+    // The middle of the line as drawn, which stops short of the O.
+    expect(tail.x, closeTo(bondMiddle(editor, parts.bond).x, 1e-6));
+    expect(tail.x, lessThan(7.2 - 1));
+    // Its C=O is centred between the oxygen's label and the bare carbon.
+    expect(
+      tail.y.abs(),
+      closeTo(
+        AcsStyle.bondSpacing / 2 +
+            AcsStyle.lineWidth / 2 +
+            AnchoredArrowLayout.bondGap,
+        1e-6,
+      ),
+    );
+  });
+
+  test('beside a double bond it stays clear of the second line on that side '
+      'and closer on the other', () {
+    // Propene, its C=C level and the methyl below it, so the second line
+    // is drawn below.
+    var molecule = Molecule();
+    final int a;
+    final int b;
+    final int methyl;
+    final int bond;
+    (molecule, a) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(0, 0))),
+    );
+    (molecule, b) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(14.4, 0))),
+    );
+    (molecule, methyl) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(21.6, 12.47))),
+    );
+    (molecule, bond) = molecule.addBond(Bond(a, b, order: BondOrder.double));
+    (molecule, _) = molecule.addBond(Bond(b, methyl));
+    double offset(Point2 headAt) {
+      final editor = editorWith(
+        molecule,
+        Arrow(
+          pageToModel(const Point2(7.2, 0)),
+          pageToModel(headAt),
+        ).anchoring(ArrowPart.bond(bond), null),
+      );
+      relayOut(editor);
+      return tailOf(editor).y;
+    }
+
+    const halfLine = AcsStyle.lineWidth / 2;
+    const gap = AnchoredArrowLayout.bondGap;
+    expect(
+      offset(const Point2(7.2, 40)),
+      closeTo(AcsStyle.bondSpacing + halfLine + gap, 1e-6),
+    );
+    expect(offset(const Point2(7.2, -40)), closeTo(-(halfLine + gap), 1e-6));
   });
 
   test('with Shift, an end anchors to nothing', () {
@@ -137,6 +239,28 @@ void main() {
     expect(leaving.y, lessThan(-0.99));
     expect(tailOf(editor).y, lessThan(0));
     expect((tailOf(editor).x - 14.4).abs(), lessThan(1));
+  });
+
+  test('from a lone pair it leaves along the pair even with its head almost '
+      'straight behind it', () {
+    final parts = formaldehyde();
+    // Below the oxygen, a little to the right, so the arrow from the pair
+    // above it turns nearly back along the line between its ends.
+    final (molecule, below) = parts.molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(20, 50))),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.electron(parts.o, 0),
+        ArrowPart.atom(below),
+      ),
+    );
+    relayOut(editor);
+
+    final arrow = editor.document.arrows[0]!;
+    expect(arrow.tailAngle.abs(), greaterThan(maxArrowAngle));
+    expect(ArrowPath(arrow).directionAt(0).y, lessThan(-0.999));
   });
 
   test('a long one turning far keeps its handles within a bond length of '
@@ -207,7 +331,7 @@ void main() {
     final (_, head) = path.endAt(path.length);
     expect(head.y.abs(), greaterThan(0.98));
     expect(path.tail.y.sign, path.head.y.sign);
-    expect(path.tail.x, closeTo(7.2, 1e-6));
+    expect(path.tail.x, closeTo(bondMiddle(editor, parts.bond).x, 1e-6));
     final handles = editor
         .highlighting(arrowId: 0, shapesArrow: true)
         .whereType<ArrowShapeHandleOp>();
@@ -457,6 +581,53 @@ void main() {
     expect(editor.document.arrows[0]!.tailStretch, 1);
   });
 
+  test('a shaping handle at a bond snaps its tangent square to the bond', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    );
+    relayOut(editor);
+    final handle = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .first
+        .centre;
+    final at = tailOf(editor);
+    final side = at.y.sign;
+    // 7° off square to the level C=O.
+    const off = 7 * math.pi / 180;
+    final target = at + Point2(math.sin(off), side * math.cos(off)) * 12;
+    const tail = (part: ArrowShapePart.tail, index: 0);
+
+    editor
+      ..startShapingArrow(0, tail, handle)
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+
+    final leaving = ArrowPath(editor.document.arrows[0]!).directionAt(0);
+    expect(leaving.x.abs(), lessThan(1e-3));
+    expect(leaving.y.sign, side);
+
+    final snapped = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .first
+        .centre;
+    editor
+      ..snaps = false
+      ..startShapingArrow(0, tail, snapped)
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+    expect(
+      ArrowPath(editor.document.arrows[0]!).directionAt(0).x,
+      greaterThan(0.05),
+    );
+  });
+
   test('a shaping handle turns an anchored end far round to the other side, '
       'where it is dragged', () {
     final parts = formaldehyde();
@@ -489,15 +660,21 @@ void main() {
       ..shapeArrow(target)
       ..finishShapingArrow();
 
-    // Leaving the bond's other side now, its tail moved there.
+    // Leaving the bond's other side now, its tail moved there, and
+    // towards where the handle was dropped, which lies further round than
+    // 130° from the moved tail, as an anchored end may turn up to
+    // [maxAnchoredArrowAngle].
     final path = ArrowPath(editor.document.arrows[0]!);
-    final now = (path.head - path.tail).unit;
     final leaving = path.directionAt(0);
+    final towards = (target - path.tail).unit;
     expect(
-      math.atan2(now.cross(leaving), now.dot(leaving)),
-      closeTo(turn, 1e-6),
+      math.atan2(towards.cross(leaving), towards.dot(leaving)).abs(),
+      lessThan(0.02),
     );
-    expect(chord.cross(path.tail - const Point2(7.2, 0)).sign, -side);
+    expect(
+      chord.cross(path.tail - bondMiddle(editor, parts.bond)).sign,
+      -side,
+    );
     // More than half a turn from ChemKova's way, it's kept as the turn the
     // other way round, as files only take turns under half a turn.
     expect(editor.document.arrows[0]!.tailTurn.abs(), lessThan(math.pi));

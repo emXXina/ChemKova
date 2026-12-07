@@ -583,7 +583,9 @@ const List<HelpSection> helpSections = [
             'popup',
         'Places it there, joined to the structures or texts on either side, '
             'at any angle, so it snaps between them, or turned away from or '
-            'towards the one nearest it, as a plus would join them.',
+            'towards the one nearest it, as a plus would join them. '
+            'Structures with an electron-pushing arrow from one to the '
+            'other count as one, as they react together.',
       ),
       (
         'A over empty canvas',
@@ -658,7 +660,9 @@ const List<HelpSection> helpSections = [
         'Curves it: the line is the tangent the arrow leaves its tail or '
             'arrives at its head along, and the further out the handle, the '
             'further the curve keeps that way before it bends. Both ends '
-            'stay. Near level or upright on the page, it snaps there; back '
+            'stay. At an end anchored to a bond, it snaps square to the '
+            'bond near that. Near level or upright on the page, it snaps '
+            'there; back '
             'near the line between the ends, that end is '
             'straight again, near the other end\'s angle, mirrored, the '
             'curve is an even arc, and near the length that makes one, the '

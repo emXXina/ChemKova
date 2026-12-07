@@ -58,6 +58,13 @@ abstract final class ArrowLayout {
 /// pushing electrons onto the O.
 const maxArrowAngle = 0.875 * math.pi;
 
+/// The furthest the direction of an arrow anchored to parts of structures
+/// leaves the line between its ends: nearly back along it, so one from a
+/// lone pair below an O can leave straight down along the pair while its
+/// head lies almost straight above, as its tangents reach no further than
+/// a bond length, where a free arrow's would loop far out.
+const maxAnchoredArrowAngle = 0.97 * math.pi;
+
 /// The control points of [arrow]'s curve in molfile coordinates: its tail,
 /// then for each cubic Bézier piece its two controls and the point it ends
 /// at, the last its head. A piece ends at each point added on the arrow.

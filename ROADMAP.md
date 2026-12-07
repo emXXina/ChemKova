@@ -130,6 +130,7 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 - An arrow joining two structures too close for its texts reaches into them, as the layout doesn't push structures apart.
 - A lone C, D, L or M isn't read as a Roman numeral, as compounds are also labelled A, B, C, D and ligands L. So Add Roman Number skips 50, 100 and 500, and typing those on a Roman number changes nothing.
 - Brackets around several structures, as around resonance forms, count towards none of them alone, so a plus beside the pair can still reach into them.
+- Items side by side without a mechanism arrow between them, such as an ion pair, can't be joined by one reaction arrow; a group isn't an item for arrows yet.
 
 ### Files and export
 
@@ -159,6 +160,10 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 7 December 2026
 
+- [x] Structures an electron-pushing arrow ties, such as a thiolate and the arene it attacks, are one item for reaction arrows and pluses, so the arrow to the intermediate starts from both, through the middle of the box around them
+- [x] Mechanism arrows at a bond start and end beside the middle of the line as drawn, short of labels, 1.5 pt clear of its outermost line on that side, so they sit close to single bonds and clear of a double bond's second line, and their tangent handles snap square to the bond
+- [x] A mechanism arrow from a lone pair leaves along the pair even when its head lies nearly straight behind it, as anchored arrows' ends may now turn up to about 175° from the line between them, so its tangent handle snaps straight down from a pair below an O
+- [x] Mechanism arrows at a charge start clear of its sign or circle and curve towards where they go, rather than leaving along the charge's direction and looping round; Other Side works for them
 - [x] Arrows join reaction pluses, as an arrow leaving the + between organoborane and base says both react: an end dragged up to a plus, an arrow placed or A pressed beside one, or a plus typed or dropped ahead of a free end, joins it, stands the reaction's gap from it and follows it, and the arrow belongs to the plus's reaction. Pluses still join only structures and texts, and branches don't join pluses. A over a plus starts a reaction arrow leaving it, down from its row
 - [x] A curved arrow joining two items leaves and arrives at each through its middle along the curve, as one joining a single item does, so an S-shaped arrow from a plus starts straight below it, rather than its chord running between the middles with its ends off to the side
 - [x] What a branch joins moves together with what reaction pluses join to it, such as L + RO–B(R)₂ leaving a cycle, so the cycle no longer shifts with every click, as moving one item of it alone changed the gap at its plus, which spaces the whole cycle

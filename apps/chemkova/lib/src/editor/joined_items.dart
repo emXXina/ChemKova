@@ -35,6 +35,46 @@ const sideSnap = 10 * math.pi / 180;
 /// to an atom a small slip is a large angle.
 const sideSnapOffset = AcsStyle.bondLength / 3;
 
+/// The atoms of the item [atomId] belongs to, for reaction arrows and
+/// pluses: its structure, with every structure an electron-pushing arrow
+/// anchored at both ends ties to it, as two starting materials with an
+/// arrow from one to the other react together, as a plus between them
+/// would say. An anchored arrow whose other end joins a structure whole
+/// ties nothing, as that end joins it as an item of its own.
+Set<int> itemAtoms(Document document, int atomId) {
+  final molecule = document.molecule;
+  final found = structureOf(molecule, atomId);
+  final ties = <List<int>>[];
+  for (final arrow in document.arrows.values) {
+    final (tail, head) = (arrow.tailPart, arrow.headPart);
+    if (tail == null || head == null) continue;
+    final atoms = [
+      for (final part in [tail, head])
+        ...switch (part) {
+          ArrowPart(kind: ArrowPartKind.bond, :final bondId) => [
+            ?molecule.bonds[bondId]?.begin,
+          ],
+          _ => [?part.atomId, ?part.otherAtomId],
+        },
+    ].where(molecule.atoms.containsKey).toList();
+    if (atoms.length > 1) ties.add(atoms);
+  }
+  if (ties.isEmpty) return found;
+  for (var grew = true; grew;) {
+    grew = false;
+    for (final tie in ties) {
+      if (!tie.any(found.contains)) continue;
+      for (final id in tie) {
+        if (!found.contains(id)) {
+          found.addAll(structureOf(molecule, id));
+          grew = true;
+        }
+      }
+    }
+  }
+  return found;
+}
+
 /// [v]'s direction, a unit vector, the side a plus or an arrow beside a
 /// single item stands on: across, down or at 45° within [sideSnap] of
 /// one, or as it is. With [placed], for where one is put rather than laid
@@ -82,7 +122,7 @@ JoinedItem structureItem(
   LabelMetrics metrics,
 ) {
   final molecule = document.molecule;
-  final atoms = structureOf(molecule, atomId);
+  final atoms = itemAtoms(document, atomId);
   final (:topLeft, :bottomRight) = structureBox(
     molecule,
     atoms,
@@ -166,7 +206,9 @@ List<JoinedItem> joinableItems(
   final seen = <int>{...skippedAtoms, ...reagentAtoms(document)};
   for (final atomId in molecule.atoms.keys) {
     if (seen.contains(atomId)) continue;
-    seen.addAll(structureOf(molecule, atomId));
+    final atoms = itemAtoms(document, atomId);
+    seen.addAll(atoms);
+    if (atoms.any(skippedAtoms.contains)) continue;
     items.add(structureItem(document, atomId, metrics));
   }
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -190,13 +232,13 @@ List<JoinedItem> movingItems(
   Set<int> skippedAtoms = const {},
   bool withPluses = false,
 }) {
-  final molecule = document.molecule;
   final items = <JoinedItem>[];
   final seen = <int>{...skippedAtoms, ...reagentAtoms(document)};
   for (final atomId in movingAtoms) {
     if (seen.contains(atomId)) continue;
-    final atoms = structureOf(molecule, atomId);
+    final atoms = itemAtoms(document, atomId);
     seen.addAll(atoms);
+    if (atoms.any(skippedAtoms.contains)) continue;
     if (atoms.every(movingAtoms.contains)) {
       items.add(structureItem(document, atomId, metrics));
     }
@@ -214,24 +256,25 @@ List<JoinedItem> movingItems(
 /// a structure moved whole or a text among them, false for one not moved
 /// at all, and null for a structure moved in part, which changes shape.
 bool? movesWith(
-  Molecule molecule,
+  Document document,
   ItemRef ref,
   Set<int> movingAtoms,
   Set<int> movingTexts,
 ) {
   if (ref.textId case final textId?) return movingTexts.contains(textId);
-  final atoms = structureOf(molecule, ref.atomId!);
+  final atoms = itemAtoms(document, ref.atomId!);
   if (atoms.every(movingAtoms.contains)) return true;
   return atoms.any(movingAtoms.contains) ? null : false;
 }
 
 /// Whether [a] and [b] are the same item: the same text, or atoms of the
-/// same structure.
-bool sameItem(Molecule molecule, ItemRef? a, ItemRef? b) {
+/// same structure, or of structures an electron-pushing arrow ties
+/// ([itemAtoms]).
+bool sameItem(Document document, ItemRef? a, ItemRef? b) {
   if (a == null || b == null) return false;
   if (a.atomId == null || b.atomId == null) return a == b;
-  return molecule.atoms.containsKey(a.atomId) &&
-      structureOf(molecule, a.atomId!).contains(b.atomId);
+  return document.molecule.atoms.containsKey(a.atomId) &&
+      itemAtoms(document, a.atomId!).contains(b.atomId);
 }
 
 /// [ref] in [document] after a change from [before]: a structure whose
@@ -253,8 +296,8 @@ ItemRef? liveItem(Document before, Document document, ItemRef? ref) {
   if (molecule.atoms.containsKey(atomId)) {
     atom = atomId;
   } else if (before.molecule.atoms.containsKey(atomId)) {
-    final left = structureOf(
-      before.molecule,
+    final left = itemAtoms(
+      before,
       atomId,
     ).where(molecule.atoms.containsKey);
     if (left.isNotEmpty) atom = left.reduce(math.min);
@@ -329,7 +372,7 @@ Nearby nearbyPart(
     }
   }
 
-  final atoms = structureOf(molecule, item.ref.atomId!);
+  final atoms = itemAtoms(document, item.ref.atomId!);
   for (final id in atoms) {
     final atom = molecule.atoms[id]!;
     final position = modelToPage(atom.position);
@@ -423,7 +466,7 @@ Iterable<(Point2, Point2, ItemRef, ItemRef)> _partsOf(
     return;
   }
   final molecule = document.molecule;
-  final atoms = structureOf(molecule, item.ref.atomId!);
+  final atoms = itemAtoms(document, item.ref.atomId!);
   for (final id in atoms) {
     final atom = molecule.atoms[id]!;
     final position = modelToPage(atom.position);

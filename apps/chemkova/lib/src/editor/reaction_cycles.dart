@@ -8,7 +8,6 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'arrow_layout.dart';
-import 'attached_texts.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
@@ -85,8 +84,7 @@ ItemRef? _memberKey(Document document, ItemRef? ref) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
     if (!document.molecule.atoms.containsKey(atomId)) return null;
-    final structure = structureOf(document.molecule, atomId);
-    return ItemRef.atom(structure.reduce(math.min));
+    return ItemRef.atom(itemAtoms(document, atomId).reduce(math.min));
   }
   return document.texts.containsKey(ref.textId) ? ref : null;
 }
@@ -458,7 +456,7 @@ bool _nearEdge(
     int? moved;
     var others = true;
     for (final (i, ref) in cycle.members.indexed) {
-      switch (movesWith(document.molecule, ref, movingAtoms, movingTexts)) {
+      switch (movesWith(document, ref, movingAtoms, movingTexts)) {
         case true when moved == null:
           moved = i;
         case false:
