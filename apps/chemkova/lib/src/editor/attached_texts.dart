@@ -279,7 +279,11 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
   // side, taking their captions with them. Pluses stand between structures
   // and free texts, which the rest leave where they are. Brackets go
   // around all of it, so their texts come after, and texts' numbers stand
-  // under their texts wherever the rest put them.
+  // under their texts wherever the rest put them. They're put there before
+  // texts on arrows too, which measure a text with its number as one
+  // block, as a number still where it was, such as on its text after Add
+  // Number or left behind by a dragged text, would stretch the block and
+  // push the text away from the arrow.
   var captioned = _laidOutCaptions(document, metrics);
   // An arrow joining a plus starts from where the plus stands.
   if (_joinsPlus(captioned)) captioned = laidOutPluses(captioned, metrics);
@@ -293,7 +297,10 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
   return laidOutAnchoredArrows(
     _laidOutTextNumbers(
       laidOutBracketTexts(
-        laidOutPluses(_laidOutArrowTexts(joined, metrics), metrics),
+        laidOutPluses(
+          _laidOutArrowTexts(_laidOutTextNumbers(joined, metrics), metrics),
+          metrics,
+        ),
         metrics,
       ),
       metrics,

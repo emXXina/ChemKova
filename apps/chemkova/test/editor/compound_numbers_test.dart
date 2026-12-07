@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/compound_numbers.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -276,6 +278,52 @@ void main() {
       expect(
         editor.document.texts.values.where((text) => text.numberOf != null),
         hasLength(1),
+      );
+    });
+
+    test('stand where hovering finds them as soon as they are added', () {
+      final editor = editorWithArrow();
+      final text = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('+ H'),
+        TextRun('+', script: TextScript.superscript),
+      ])!;
+      editor.addNumberTo(text);
+
+      final number = numberOf(editor, text).key;
+      expect(editor.textAt(editor.pageAnchorOf(number)), number);
+      final laidOut = laidOutAttachedTexts(editor.document, editor.metrics);
+      for (final id in [text, number]) {
+        expect(
+          laidOut.texts[id]!.position.distanceTo(
+            editor.document.texts[id]!.position,
+          ),
+          lessThan(1e-6),
+        );
+      }
+    });
+
+    test('keep their text beside an arrow it is dropped on', () {
+      const runs = [
+        TextRun('− NAD'),
+        TextRun('+', script: TextScript.superscript),
+      ];
+      final plain = editorWithArrow();
+      final unnumbered = plain.setText(null, const Point2(21.6, 9), runs)!;
+
+      final editor = editorWithArrow();
+      final text = editor.setText(null, const Point2(21.6, 100), runs)!;
+      editor.addNumberTo(text);
+      final from = editor.pageAnchorOf(text);
+      editor
+        ..press(from)
+        ..move(from + const Point2(0, -40))
+        ..move(const Point2(21.6, 9))
+        ..release(const Point2(21.6, 9));
+
+      expect(editor.document.texts[text]!.onArrow, 0);
+      expect(
+        editor.pageAnchorOf(text).y,
+        closeTo(plain.pageAnchorOf(unnumbered).y, 1e-6),
       );
     });
 
