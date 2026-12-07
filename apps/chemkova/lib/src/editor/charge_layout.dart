@@ -138,8 +138,8 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
 
 /// Where a mark heading in [direction] from [anchor] first sits [clear] of
 /// the label or the bare atom: the nearest distance out, found by doubling
-/// until it's clear and then halving in. Charges and electron pairs are
-/// placed with it.
+/// until it's clear and then halving in. Charges, electron pairs and
+/// radical dots are placed with it.
 Point2 clearCentreAt(
   Point2 anchor,
   double direction,
@@ -225,7 +225,7 @@ List<DrawOp> signOps(
 /// take up.
 typedef LabelBox = ({double left, double top, double right, double bottom});
 
-/// The boxes a charge or electron pair keeps clear of: [label]'s capitals
+/// The boxes a charge or electron mark keeps clear of: [label]'s capitals
 /// first, then each subscript, or just the atom at [anchor] without a
 /// label. Kept apart, so a charge after hydrogens, as in CH₂⁺, sits over
 /// the low subscript as close as after a capital.
@@ -333,17 +333,18 @@ double _clearDirection(
   return best ?? roomiest;
 }
 
-/// The boxes of the atom's electron pairs, which an automatically placed
-/// charge keeps clear of. Pairs are laid out without the charge
-/// ([ChargeOp.pairs]), so this can't come round to the charge again.
+/// The boxes of the atom's electron pairs and radical electrons, which an
+/// automatically placed charge keeps clear of. They're laid out without the
+/// charge ([ChargeOp.marks]), so this can't come round to the charge again.
 List<LabelBox> _markBoxes(ChargeOp op, SpanWidth widthOf) => [
-  if (op.pairs case final pairs?)
-    for (final shape in electronPairShapes(pairs, widthOf))
+  if (op.marks case final marks?)
+    for (final shape in electronMarkShapes(marks, widthOf))
       boxBetween(shape.topLeft, shape.bottomRight),
 ];
 
 /// How far the charge centred on [centre] stays from the nearest bond line
-/// and from [marks], the electron pairs beside the atom.
+/// and from [marks], the electron pairs and radical electrons beside the
+/// atom.
 double _room(
   ChargeOp op,
   List<LabelBox> marks,

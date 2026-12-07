@@ -56,7 +56,7 @@ import 'arrow_picture.dart';
 import 'bond_picture.dart';
 import 'bracket_picture.dart';
 import 'drawing_painter.dart';
-import 'electron_pair_picture.dart';
+import 'electron_mark_picture.dart';
 import 'template_panel.dart';
 import 'text_editing.dart';
 import 'text_style_picture.dart';
@@ -2095,10 +2095,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
-  /// Charge +, Charge − and Electron Pair are pictures, as in the bond
-  /// popup, before a divider and the trash can. Below them, for Ac, Pr, Ts
-  /// or Ar, a choice between the group and the element, so it's clear which
-  /// one the label means, and after a divider
+  /// Charge +, Charge −, Electron Pair and Radical are pictures, as in the
+  /// bond popup, before a divider and the trash can. Below them, for Ac,
+  /// Pr, Ts or Ar, a choice between the group and the element, so it's
+  /// clear which one the label means, and after a divider
   /// Expand while the typed label is a group ChemKova knows or a placeholder
   /// with a definition, one for each of its options when it has several,
   /// and Add Definition for any placeholder, greyed out for the element.
@@ -2139,12 +2139,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             ),
           inField(
             _pictureAction(
-              ElectronPairPicture(
+              ElectronMarkPicture(
                 atom.element.symbol,
                 lines: _editor.electronPairLines,
               ),
               'Electron pair (key :)',
               () => _addElectronPair(atomId),
+            ),
+          ),
+          inField(
+            _pictureAction(
+              ElectronMarkPicture(atom.element.symbol, single: true),
+              'Radical (key .)',
+              () => _addRadical(atomId),
             ),
           ),
           inField(_actionDivider),
@@ -2297,6 +2304,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _typedLabel(atomId),
       addElectronPair: true,
     );
+    _showLabelText(atomId);
+    widget.onChanged();
+  }
+
+  /// Applies the label typed so far along with a radical electron, in one
+  /// undo step, as [_addElectronPair] does, so a second click makes a
+  /// triplet.
+  void _addRadical(int atomId) {
+    _editor.setAtomLabel(atomId, _typedLabel(atomId), addRadical: true);
     _showLabelText(atomId);
     widget.onChanged();
   }

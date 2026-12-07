@@ -87,7 +87,9 @@ List<DrawOp> renderMolecule(
       ],
     for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
       if (id != editedAtomId &&
-          (atom.charge != 0 || atom.electronPairs.isNotEmpty))
+          (atom.charge != 0 ||
+              atom.electronPairs.isNotEmpty ||
+              atom.radical != Radical.none))
         ..._marksOf(
           molecule,
           id,
@@ -98,8 +100,8 @@ List<DrawOp> renderMolecule(
   ];
 }
 
-/// The charge and the electron pairs of [atomId], as [renderMolecule]
-/// draws them, the pairs keeping clear of the charge.
+/// The charge, the electron pairs and the radical electrons of [atomId],
+/// as [renderMolecule] draws them, the marks keeping clear of the charge.
 Iterable<DrawOp> _marksOf(
   Molecule molecule,
   int atomId, {
@@ -118,7 +120,7 @@ Iterable<DrawOp> _marksOf(
   );
   return [
     ?charge,
-    ?electronPairsOf(
+    ?electronMarksOf(
       molecule,
       atomId,
       label,
@@ -215,7 +217,8 @@ final _lineBreak = RegExp('\r\n|\r|\n');
 /// The charge of a delocalised system goes inside its curve or circle,
 /// where [chargeSpots] says, as [renderMolecule] works it out; without
 /// them, it's worked out here. A charge placed automatically keeps clear of
-/// the atom's electron pairs, drawn as lines with [electronPairLines].
+/// the atom's electron pairs and radical electrons where they're placed by
+/// themselves, the pairs drawn as lines with [electronPairLines].
 ChargeOp? chargeOf(
   Molecule molecule,
   int atomId,
@@ -243,16 +246,22 @@ ChargeOp? chargeOf(
     bonds: _bondObstacles(molecule, atomId, anchor),
     circled: circled,
     at: spots[atomId],
-    pairs: electronPairsOf(molecule, atomId, label, lines: electronPairLines),
+    marks: electronMarksOf(
+      molecule,
+      atomId,
+      label,
+      lines: electronPairLines,
+    )?.allAutomatic,
   );
 }
 
-/// The electron pairs of [atomId] beside [label], or null if it has none,
-/// placed as lines rather than dots with [lines]. The label is passed in,
-/// so a preview of a label can carry the pairs along. Pairs placed
-/// automatically keep clear of [charge] only where it was placed by hand or
-/// inside a delocalised system; otherwise the charge keeps clear of them.
-ElectronPairsOp? electronPairsOf(
+/// The electron pairs and radical electrons of [atomId] beside [label], or
+/// null if it has none, the pairs as lines rather than dots with [lines].
+/// The label is passed in, so a preview of a label can carry the marks
+/// along. Marks placed automatically keep clear of [charge] only where it
+/// sits inside a delocalised system; otherwise the charge keeps clear of
+/// them, or sits where it was dragged.
+ElectronMarksOp? electronMarksOf(
   Molecule molecule,
   int atomId,
   LabelOp? label, {
@@ -260,20 +269,17 @@ ElectronPairsOp? electronPairsOf(
   bool lines = false,
 }) {
   final atom = molecule.atoms[atomId]!;
-  if (atom.electronPairs.isEmpty) return null;
+  if (atom.electronPairs.isEmpty && atom.radical == Radical.none) return null;
   final anchor = modelToPage(atom.position);
   final stacked = label == null ? null : stackedHydrogens(molecule, atomId);
-  return ElectronPairsOp(
+  return ElectronMarksOp(
     atomId: atomId,
     anchor: anchor,
     label: label,
-    directions: [
+    marks: [
       for (final pair in atom.electronPairs)
-        // Degrees counterclockwise with y up, radians clockwise with y down.
-        switch (pair.angle) {
-          final angle? => -angle * math.pi / 180,
-          null => null,
-        },
+        (direction: _pageDirection(pair.angle), single: false),
+      ..._radicalMarks(atom),
     ],
     bonds: _bondObstacles(molecule, atomId, anchor),
     blocked: [
@@ -282,15 +288,35 @@ ElectronPairsOp? electronPairsOf(
       if (stacked != null)
         stacked.anchor.y > anchor.y ? math.pi / 2 : -math.pi / 2,
     ],
-    charge: charge != null && (charge.direction != null || charge.at != null)
-        ? charge
-        : null,
+    charge: charge != null && charge.at != null ? charge : null,
     lines: lines,
   );
 }
 
+/// The marks of [atom]'s radical: a doublet's electron as one dot, a
+/// triplet's two as two dots, and a singlet's two, which share an orbital,
+/// as a pair, each where [Atom.radicalAngles] says.
+List<ElectronMark> _radicalMarks(Atom atom) {
+  final angles = atom.radicalAngles;
+  ElectronMark mark(int i, {required bool single}) => (
+    direction: _pageDirection(i < angles.length ? angles[i] : null),
+    single: single,
+  );
+  return switch (atom.radical) {
+    Radical.none => const [],
+    Radical.singlet => [mark(0, single: false)],
+    Radical.doublet => [mark(0, single: true)],
+    Radical.triplet => [mark(0, single: true), mark(1, single: true)],
+  };
+}
+
+/// [angle], degrees counterclockwise with y up, as radians clockwise with y
+/// down, or null for null.
+double? _pageDirection(double? angle) =>
+    angle == null ? null : -angle * math.pi / 180;
+
 /// The bonds leaving [atomId], at [anchor] on the page, which the charge
-/// and electron pairs placed beside it keep clear of.
+/// and electron marks placed beside it keep clear of.
 List<ChargeObstacle> _bondObstacles(
   Molecule molecule,
   int atomId,
@@ -773,8 +799,9 @@ bool _hydrogensOnLeft(Molecule molecule, int atomId) {
 }
 
 /// Carbons with bonds go unlabelled unless something about them differs from
-/// a plain carbon, so whatever the user set stays visible. A charge alone
-/// doesn't count: it's drawn beside the bare vertex, as in ACS style.
+/// a plain carbon, so whatever the user set stays visible. A charge or a
+/// radical alone doesn't count: it's drawn beside the bare vertex, as in
+/// ACS style.
 bool _needsLabel(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   if (isAttachmentPoint(atom)) return molecule.bondIdsOf(atomId).isEmpty;
@@ -784,7 +811,6 @@ bool _needsLabel(Molecule molecule, int atomId) {
       (atom.explicitHydrogens != null &&
           !_isCircledRingCh(molecule, atomId)) ||
       atom.isotope != null ||
-      atom.radical != Radical.none ||
       _labelledEnd(molecule, atomId);
 }
 
@@ -828,7 +854,6 @@ bool _isPlainEnd(Molecule molecule, int atomId) {
       atom.element.symbol == 'C' &&
       atom.explicitHydrogens == null &&
       atom.isotope == null &&
-      atom.radical == Radical.none &&
       molecule.bondIdsOf(atomId).length == 1;
 }
 

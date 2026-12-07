@@ -35,8 +35,8 @@ const List<HelpSection> helpSections = [
       (
         'Double-click, right-click, or hold and let go',
         'On an atom, opens its label for typing, with charges, an electron '
-            'pair and the trash can below. On a bond, opens its popup with '
-            'every kind of bond.',
+            'pair, a radical and the trash can below. On a bond, opens its '
+            'popup with every kind of bond.',
       ),
       (
         'C, H, N, O, S, P, F, I, B or K',
@@ -57,18 +57,26 @@ const List<HelpSection> helpSections = [
             'atom\'s bonds, as two dots, or as a line with Settings → '
             'Electron Pairs as Lines.',
       ),
-      ('Drag a charge or electron pair', 'Moves it around its atom.'),
       (
-        'Drag a charge or electron pair back near where it first sat, or '
-            'towards it from further out',
+        '. over an atom',
+        'Adds a radical electron as a single dot, placed like an electron '
+            'pair; a second makes a triplet.',
+      ),
+      (
+        'Drag a charge, electron pair or radical',
+        'Moves it around its atom.',
+      ),
+      (
+        'Drag a charge, electron pair or radical back near where it first '
+            'sat, or towards it from further out',
         'Snaps it there, so it\'s placed by itself again, such as inside '
             'the curve or circle of a delocalised charge; Shift turns '
             'snapping off, so it stays where it\'s dropped.',
       ),
       (
         'Delete or Backspace',
-        'Deletes the atom, bond, charge, electron pair, ring, text or arrow '
-            'under the pointer.',
+        'Deletes the atom, bond, charge, electron pair, radical electron, '
+            'ring, text or arrow under the pointer.',
       ),
       (
         'Hold Delete and move the pointer',

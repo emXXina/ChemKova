@@ -56,8 +56,8 @@ class DrawingPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// The highlight of a charge or electron pair under the pointer: a
-  /// rounded box around it.
+  /// The highlight of a charge, electron pair or radical electron under the
+  /// pointer: a rounded box around it.
   static void _paintMarkHighlight(
     Canvas canvas,
     Point2 topLeft,
@@ -98,12 +98,12 @@ class DrawingPainter extends CustomPainter {
         case ChargeHighlightOp(:final charge):
           final shape = chargeShape(charge, spanWidth);
           _paintMarkHighlight(canvas, shape.topLeft, shape.bottomRight);
-        case ElectronPairsOp():
-          for (final shape in electronPairShapes(op, spanWidth)) {
+        case ElectronMarksOp():
+          for (final shape in electronMarkShapes(op, spanWidth)) {
             _paintOps(canvas, shape.ops);
           }
-        case ElectronPairHighlightOp(:final pairs, :final index):
-          final shape = electronPairShapes(pairs, spanWidth)[index];
+        case ElectronMarkHighlightOp(:final marks, :final index):
+          final shape = electronMarkShapes(marks, spanWidth)[index];
           _paintMarkHighlight(canvas, shape.topLeft, shape.bottomRight);
         case PolygonOp(:final points):
           canvas.drawPath(

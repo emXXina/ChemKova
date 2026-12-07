@@ -47,6 +47,28 @@ void main() {
     );
   });
 
+  test('names radical electrons among what uses the valence', () {
+    final oxygen = ChemicalElement.parse('O');
+    Molecule radical(Radical radical, {int pairs = 0}) => withEnd(
+      Atom(
+        oxygen,
+        radical: radical,
+        electronPairs: [for (var i = 0; i < pairs; i++) const ElectronPair()],
+      ),
+    );
+
+    expect(findWarnings(radical(Radical.doublet, pairs: 2)), isEmpty);
+    expect(
+      findWarnings(radical(Radical.doublet, pairs: 3)).single.message,
+      'O has 1 bond, 3 electron pairs and a radical electron, but only 6 '
+          'valence electrons for them.',
+    );
+    expect(
+      findWarnings(radical(Radical.triplet)).single.message,
+      'O has 1 bond and 2 radical electrons, but can form at most 2.',
+    );
+  });
+
   test('names the charge that changes how many bonds an atom forms', () {
     Molecule charged(int charge) => Molecule(
       atoms: {

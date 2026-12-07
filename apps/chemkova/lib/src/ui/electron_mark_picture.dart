@@ -6,27 +6,35 @@ import 'package:material_ui/material_ui.dart';
 import '../editor/acs_style.dart';
 import 'bond_picture.dart';
 
-/// What the electron pair button makes: the atom's element with a pair
-/// above it, as two dots, or as a line when Settings → Electron Pairs as
-/// Lines draws them so, as the bond popup shows bonds.
-class ElectronPairPicture extends StatelessWidget {
-  const ElectronPairPicture(this.symbol, {super.key, this.lines = false});
+/// What the electron pair and radical buttons make: the atom's element with
+/// a pair above it, as two dots, or as a line when Settings → Electron
+/// Pairs as Lines draws them so, or with a radical's [single] dot, as the
+/// bond popup shows bonds.
+class ElectronMarkPicture extends StatelessWidget {
+  const ElectronMarkPicture(
+    this.symbol, {
+    super.key,
+    this.lines = false,
+    this.single = false,
+  });
 
   final String symbol;
   final bool lines;
+  final bool single;
 
   @override
   Widget build(BuildContext context) => SizedBox.fromSize(
     size: BondPicture.size,
-    child: CustomPaint(painter: _ElectronPairPainter(symbol, lines)),
+    child: CustomPaint(painter: _ElectronMarkPainter(symbol, lines, single)),
   );
 }
 
-class _ElectronPairPainter extends CustomPainter {
-  _ElectronPairPainter(this.symbol, this.lines);
+class _ElectronMarkPainter extends CustomPainter {
+  _ElectronMarkPainter(this.symbol, this.lines, this.single);
 
   final String symbol;
   final bool lines;
+  final bool single;
 
   /// In logical pixels, leaving room for the pair above the letters.
   static const _fontSize = 12.0;
@@ -60,7 +68,9 @@ class _ElectronPairPainter extends CustomPainter {
       ..strokeWidth = _lineWidth
       ..strokeCap = StrokeCap.round;
     const y = _dotRadius + 1;
-    if (lines) {
+    if (single) {
+      canvas.drawCircle(Offset(x, y), _dotRadius, paint);
+    } else if (lines) {
       canvas.drawLine(
         Offset(x - _lineHalfLength, y),
         Offset(x + _lineHalfLength, y),
@@ -73,6 +83,6 @@ class _ElectronPairPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ElectronPairPainter old) =>
-      old.symbol != symbol || old.lines != lines;
+  bool shouldRepaint(_ElectronMarkPainter old) =>
+      old.symbol != symbol || old.lines != lines || old.single != single;
 }

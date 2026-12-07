@@ -821,7 +821,8 @@ Set<int> _beyond(Molecule molecule, int atomId, int start) {
 }
 
 /// Forgets where a charge was turned to, unless [chargeAngle] says, and
-/// turns the electron pairs placed by hand with it, by [turn] in radians.
+/// turns the electron pairs and the radical's dots placed by hand with it,
+/// by [turn] in radians.
 Atom _movedAtom(
   Atom atom,
   Point2 position, {
@@ -838,6 +839,10 @@ Atom _movedAtom(
   chargeAngle: chargeAngle,
   electronPairs: [
     for (final pair in atom.electronPairs) pair.turned(turn * 180 / math.pi),
+  ],
+  radicalAngles: [
+    for (final angle in atom.radicalAngles)
+      angle == null ? null : angle + turn * 180 / math.pi,
   ],
 );
 

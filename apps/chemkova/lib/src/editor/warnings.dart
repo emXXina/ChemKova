@@ -414,26 +414,31 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
     final charge =>
       '$symbol with a charge of ${charge.abs()}${charge > 0 ? '+' : '−'}',
   };
+  // Radical electrons count towards the valence, but aren't bonds.
+  final bonds = used - atom.radical.electrons;
   if (molecule.hasValenceProblem(atomId)) {
     return (
-      '$subject has ${_bonds(used)}, but can form at most ${valences.last}.',
+      '$subject has ${_uses(bonds, radical: atom.radical)}, but can form '
+          'at most ${valences.last}.',
       aboutExports: false,
     );
   }
   if (molecule.hasTooManyElectronPairs(atomId)) {
-    final pairs = atom.electronPairs.length;
     final electrons = valenceElectronCount(atom.element, atom.charge);
+    final uses = _uses(
+      bonds,
+      pairs: atom.electronPairs.length,
+      radical: atom.radical,
+    );
     return (
-      '$subject has ${_bonds(used)} and '
-          '${pairs == 1 ? '1 electron pair' : '$pairs electron pairs'}, '
-          'but only $electrons valence electrons for them.',
+      '$subject has $uses, but only $electrons valence electrons for them.',
       aboutExports: false,
     );
   }
   if (molecule.hasUnfilledValence(atomId)) {
     return (
-      '$subject has ${_bonds(used)}, but normally forms '
-          '${_listOf(valences)}.',
+      '$subject has ${_uses(bonds, radical: atom.radical)}, but normally '
+          'forms ${_listOf(valences)}.',
       aboutExports: false,
     );
   }
@@ -468,6 +473,21 @@ String placeholderName(Placeholder placeholder) {
 const _superscriptDigits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
 String _bonds(int count) => count == 1 ? '1 bond' : '$count bonds';
+
+/// What an atom's valence electrons are in use for, such as "1 bond, 3
+/// electron pairs and a radical electron".
+String _uses(int bonds, {int pairs = 0, Radical radical = Radical.none}) {
+  final parts = [
+    _bonds(bonds),
+    if (pairs > 0) pairs == 1 ? '1 electron pair' : '$pairs electron pairs',
+    if (radical != Radical.none)
+      radical.electrons == 1
+          ? 'a radical electron'
+          : '${radical.electrons} radical electrons',
+  ];
+  if (parts.length == 1) return parts.single;
+  return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+}
 
 String _listOf(List<int> numbers) => numbers.length == 1
     ? '${numbers.single}'

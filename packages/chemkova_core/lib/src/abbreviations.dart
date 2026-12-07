@@ -690,6 +690,7 @@ Molecule? expandAbbreviation(
       radical: atom.radical,
       explicitHydrogens: first.explicitHydrogens,
       electronPairs: atom.electronPairs,
+      radicalAngles: atom.radicalAngles,
     ),
   );
   final ids = <int, int>{0: atomId};
@@ -750,6 +751,10 @@ Molecule? expandAbbreviation(
                 ),
                 null => pair,
               },
+          ],
+          radicalAngles: [
+            for (final angle in moved.radicalAngles)
+              angle == null ? null : move.applyToDegrees(angle),
           ],
         ),
       );

@@ -1288,6 +1288,10 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {});
       return true;
     }
+    if (event.character == '.' && _editor.addHoveredRadical()) {
+      setState(() {});
+      return true;
+    }
     if (_digit(event) case final digit?) {
       if (_placeForNumberKey(digit)) {
         setState(() {});

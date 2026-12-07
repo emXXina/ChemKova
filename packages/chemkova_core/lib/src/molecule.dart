@@ -62,6 +62,7 @@ final class Atom {
     this.alias,
     this.chargeAngle,
     this.electronPairs = const [],
+    this.radicalAngles = const [],
   });
 
   final ChemicalElement element;
@@ -90,6 +91,13 @@ final class Atom {
   /// atom implies ([implicitHydrogenCount]) and count in
   /// [Molecule.hasTooManyElectronPairs]; exchange formats leave them out.
   final List<ElectronPair> electronPairs;
+
+  /// Where each dot of [radical] sits, one entry per dot, a doublet's one
+  /// and a triplet's two, or the singlet's pair: the direction from the atom
+  /// in degrees, counterclockwise from the x axis, or null for an editor to
+  /// place it, as are the dots a shorter list leaves out. Only layout:
+  /// chemistry and exchange formats ignore it.
+  final List<double?> radicalAngles;
 }
 
 enum BondOrder {

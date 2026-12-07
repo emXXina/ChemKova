@@ -158,7 +158,7 @@ Box atomBox(
       circled: metrics.circledCharges,
       electronPairLines: metrics.electronPairLines,
     );
-    final pairs = electronPairsOf(
+    final pairs = electronMarksOf(
       molecule,
       id,
       label,
@@ -171,7 +171,7 @@ Box atomBox(
           final shape => (shape.topLeft, shape.bottomRight),
         },
       if (pairs != null)
-        for (final shape in electronPairShapes(pairs, metrics.widthOf))
+        for (final shape in electronMarkShapes(pairs, metrics.widthOf))
           (shape.topLeft, shape.bottomRight),
     ]) {
       topLeft = Point2(

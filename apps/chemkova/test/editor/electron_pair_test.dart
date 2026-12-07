@@ -48,19 +48,19 @@ Molecule leftBondedWith(
   bonds: {0: Bond(0, 1, order: order)},
 );
 
-List<ElectronPairShape> shapesOf(List<DrawOp> drawing) => electronPairShapes(
-  drawing.whereType<ElectronPairsOp>().single,
+List<ElectronMarkShape> shapesOf(List<DrawOp> drawing) => electronMarkShapes(
+  drawing.whereType<ElectronMarksOp>().single,
   estimateSpanWidth,
 );
 
 /// A direction's angle from straight right on the page, in degrees, between
 /// -180 and 180.
-double degreesOf(ElectronPairShape shape) {
+double degreesOf(ElectronMarkShape shape) {
   final degrees = shape.direction * 180 / math.pi % 360;
   return degrees > 180 ? degrees - 360 : degrees;
 }
 
-bool overlap(ElectronPairShape pair, ChargeShape charge) =>
+bool overlap(ElectronMarkShape pair, ChargeShape charge) =>
     pair.topLeft.x < charge.bottomRight.x &&
     charge.topLeft.x < pair.bottomRight.x &&
     pair.topLeft.y < charge.bottomRight.y &&
@@ -175,7 +175,7 @@ void main() {
       expect(overlap(pair, charge), isFalse);
     });
 
-    test('a pair turns aside from a charge placed by hand', () {
+    test('a pair stays put under a charge dragged onto its spot', () {
       final drawing = renderMolecule(
         propaneWith(
           Atom(
@@ -194,8 +194,38 @@ void main() {
       );
       final pair = shapesOf(drawing).single;
       expect(charge.centre.x, closeTo(0, 1e-6));
-      expect(degreesOf(pair), isNot(closeTo(-90, 1)));
-      expect(overlap(pair, charge), isFalse);
+      expect(degreesOf(pair), closeTo(-90, 1e-6));
+      expect(overlap(pair, charge), isTrue);
+    });
+
+    test('a pair dragged away leaves the others where they were', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(oxygen, explicitHydrogens: 0, electronPairs: pairs(3)),
+        },
+      );
+      final before = shapesOf(renderMolecule(molecule));
+      final after = shapesOf(
+        renderMolecule(
+          molecule.replaceAtom(
+            0,
+            Atom(
+              oxygen,
+              explicitHydrogens: 0,
+              electronPairs: const [
+                ElectronPair(),
+                ElectronPair(angle: 45),
+                ElectronPair(),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      for (final i in [0, 2]) {
+        expect(after[i].centre.distanceTo(before[i].centre), closeTo(0, 1e-9));
+      }
+      expect(degreesOf(after[1]), closeTo(-45, 1e-6));
     });
 
     test('a pair placed by hand follows its angle', () {
@@ -228,7 +258,7 @@ void main() {
       }
 
       final layout = ExportLayout(renderMolecule(molecule), estimateSpanWidth);
-      expect(layout.ops.whereType<ElectronPairsOp>(), isEmpty);
+      expect(layout.ops.whereType<ElectronMarksOp>(), isEmpty);
       expect(layout.ops.whereType<PolygonOp>(), hasLength(4));
       expect(
         ExportLayout(lines, estimateSpanWidth).ops.whereType<LineOp>().length,
@@ -291,7 +321,7 @@ void main() {
         ..hover(pairCentre());
 
       expect(
-        editor.drawing.whereType<ElectronPairHighlightOp>(),
+        editor.drawing.whereType<ElectronMarkHighlightOp>(),
         hasLength(1),
       );
       expect(editor.isOverMovable, isTrue);
@@ -388,7 +418,7 @@ void main() {
         ..hover(modelToPage(origin));
 
       expect(
-        editor.drawing.whereType<ElectronPairsOp>().single.label,
+        editor.drawing.whereType<ElectronMarksOp>().single.label,
         isNotNull,
       );
     });

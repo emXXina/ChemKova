@@ -31,6 +31,7 @@ void main() {
           alias: 'NR2',
           chargeAngle: 135,
           electronPairs: const [ElectronPair(angle: -45), ElectronPair()],
+          radicalAngles: const [30],
         ),
       },
       bonds: {
@@ -61,8 +62,10 @@ void main() {
       ElectronPair(angle: -45),
       ElectronPair(),
     ]);
+    expect(nitrogenAtom.radicalAngles, [30]);
     expect(read.atoms[3]!.chargeAngle, isNull);
     expect(read.atoms[3]!.electronPairs, isEmpty);
+    expect(read.atoms[3]!.radicalAngles, isEmpty);
     expect(read.atoms[3]!.position.x, 1.5);
     expect(read.atoms[3]!.position.y, -0.25);
     final bond = read.bonds[5]!;

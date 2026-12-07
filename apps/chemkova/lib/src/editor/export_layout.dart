@@ -18,8 +18,8 @@ final class ExportLayout {
       for (final op in drawing)
         if (op is ChargeOp)
           ...chargeShape(op, widthOf).ops
-        else if (op is ElectronPairsOp)
-          ...[for (final shape in electronPairShapes(op, widthOf)) ...shape.ops]
+        else if (op is ElectronMarksOp)
+          ...[for (final shape in electronMarkShapes(op, widthOf)) ...shape.ops]
         else if (op is TextOp)
           ...textOps(op, widthOf)
         else if (_isExported(op))
@@ -103,11 +103,11 @@ final class ExportLayout {
     PolygonOp() ||
     LabelOp() ||
     ChargeOp() ||
-    ElectronPairsOp() ||
+    ElectronMarksOp() ||
     TextOp() => true,
     WarningOp() ||
     ChargeHighlightOp() ||
-    ElectronPairHighlightOp() ||
+    ElectronMarkHighlightOp() ||
     TextHighlightOp() ||
     AtomHighlightOp() ||
     BondHighlightOp() ||

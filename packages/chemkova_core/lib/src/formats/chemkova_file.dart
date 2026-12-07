@@ -336,6 +336,8 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
           'electronPairs': [
             for (final pair in atom.electronPairs) {'angle': ?pair.angle},
           ],
+        if (atom.radicalAngles.any((angle) => angle != null))
+          'radicalAngles': atom.radicalAngles,
       },
   ],
   'bonds': [
@@ -486,6 +488,17 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
             '$where electron pair',
           )?.toDouble(),
         ),
+    ],
+    radicalAngles: [
+      for (final angle
+          in _field<List<Object?>?>(atom, 'radicalAngles', where) ?? const [])
+        switch (angle) {
+          null => null,
+          final num angle => angle.toDouble(),
+          _ => throw FormatException(
+            '$where: "radicalAngles" has the wrong type',
+          ),
+        },
     ],
   );
 }

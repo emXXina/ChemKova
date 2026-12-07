@@ -64,8 +64,8 @@ final class Editor {
   /// The atom whose charge is under the pointer.
   int? _hoveredChargeAtomId;
 
-  /// The electron pair under the pointer.
-  ElectronPairRef? _hoveredElectronPair;
+  /// The electron pair or radical electron under the pointer.
+  ElectronMarkRef? _hoveredElectronMark;
 
   /// The atoms of the ring whose inside is under the pointer, away from its
   /// atoms and bonds.
@@ -161,22 +161,22 @@ final class Editor {
     _PressKind.item || null => _hoveredSelectionPart,
   };
 
-  /// Whether a text, arrow, charge, electron pair, bond or the inside of a
-  /// ring is under the pointer, or being dragged, so the pointer can show
-  /// that dragging moves it. Dragged bonds and rings move as the selection,
-  /// which shows it there.
+  /// Whether a text, arrow, charge, electron pair, radical electron, bond or
+  /// the inside of a ring is under the pointer, or being dragged, so the
+  /// pointer can show that dragging moves it. Dragged bonds and rings move
+  /// as the selection, which shows it there.
   bool get isOverMovable {
     final gesture = _gesture;
     if (gesture != null && gesture.isDragging) {
       return gesture.kind == _PressKind.item &&
           (gesture.textId != null ||
               gesture.chargeAtomId != null ||
-              gesture.electronPair != null ||
+              gesture.electronMark != null ||
               (gesture.arrowId != null && gesture.arrowEnd == null));
     }
     return _hoveredTextId != null ||
         _hoveredChargeAtomId != null ||
-        _hoveredElectronPair != null ||
+        _hoveredElectronMark != null ||
         _hoveredBondId != null ||
         _hoveredRing != null ||
         _hoveredBracketId != null ||
@@ -246,7 +246,7 @@ final class Editor {
     _hoveredBracketId = null;
     _hoveredArrowEnd = null;
     _hoveredChargeAtomId = null;
-    _hoveredElectronPair = null;
+    _hoveredElectronMark = null;
     _hoveredRing = null;
     _hoverPosition = null;
   }
@@ -357,7 +357,7 @@ final class Editor {
       arrowId: _hoveredArrowId ?? _gesture?.draggedArrowId,
       bracketId: _hoveredBracketId,
       chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
-      electronPair: _hoveredElectronPair ?? _gesture?.electronPair,
+      electronMark: _hoveredElectronMark ?? _gesture?.electronMark,
       ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
     ),
   ];
@@ -387,8 +387,8 @@ final class Editor {
   }
 
   /// [drawing] with [atomId], [bondId], the charge of [chargeAtomId] or
-  /// [electronPair] highlighted instead of what's under the pointer, such
-  /// as while its popup is open.
+  /// the electron pair or radical electron [electronMark] highlighted
+  /// instead of what's under the pointer, such as while its popup is open.
   List<DrawOp> highlighting({
     int? atomId,
     int? bondId,
@@ -396,7 +396,7 @@ final class Editor {
     int? arrowId,
     int? bracketId,
     int? chargeAtomId,
-    ElectronPairRef? electronPair,
+    ElectronMarkRef? electronMark,
     List<int>? ring,
   }) {
     final previewLabel =
@@ -426,11 +426,11 @@ final class Editor {
       // selection's; they come back once it's cleared, and the panel still
       // lists them.
       for (final op in _render(pending, selected: _shownSelection(pending)))
-        // A charge or electron pair beside a bare atom moves out of the way
+        // A charge or electron mark beside a bare atom moves out of the way
         // of its preview.
         if (op is ChargeOp && previewLabel != null && op.atomId == atomId)
           op.withLabel(previewLabel)
-        else if (op is ElectronPairsOp &&
+        else if (op is ElectronMarksOp &&
             previewLabel != null &&
             op.atomId == atomId)
           op.withLabel(previewLabel)
@@ -471,12 +471,12 @@ final class Editor {
       ],
       for (final op in ops)
         if (op is ChargeOp && op.atomId == chargeAtomId) ChargeHighlightOp(op),
-      if (electronPair != null)
+      if (electronMark != null)
         for (final op in ops)
-          if (op is ElectronPairsOp &&
-              op.atomId == electronPair.atomId &&
-              electronPair.index < op.directions.length)
-            ElectronPairHighlightOp(op, electronPair.index),
+          if (op is ElectronMarksOp &&
+              op.atomId == electronMark.atomId &&
+              electronMark.index < op.marks.length)
+            ElectronMarkHighlightOp(op, electronMark.index),
       ...ops,
       if (previewLabel != null)
         HoverLabelOp(previewLabel, hydrogens: previewHydrogens),
@@ -529,7 +529,7 @@ final class Editor {
       circled: circledCharges,
       electronPairLines: electronPairLines,
     );
-    final pairs = electronPairsOf(
+    final marks = electronMarksOf(
       molecule ?? _molecule,
       atomId,
       shown,
@@ -543,7 +543,7 @@ final class Editor {
       ..._render(_pendingDocument(), editedAtomId: atomId),
       if (typed) drawnBefore ? label : HoverLabelOp(label),
       ?charge,
-      ?pairs,
+      ?marks,
     ];
   }
 
@@ -1329,7 +1329,7 @@ final class Editor {
     int? bracketId;
     ArrowEnd? arrowEnd;
     int? chargeAtomId;
-    ElectronPairRef? electronPair;
+    ElectronMarkRef? electronMark;
     _hoverPosition = pagePosition;
     List<int>? ring;
     var part = SelectionPart.none;
@@ -1342,7 +1342,7 @@ final class Editor {
       bracketId = item.bracketId;
       arrowEnd = item.arrowEnd;
       chargeAtomId = item.chargeAtomId;
-      electronPair = item.electronPair;
+      electronMark = item.electronMark;
       part = _selectionPartAt(pagePosition, item);
       if (part == SelectionPart.rotationHandle) {
         atomId = null;
@@ -1352,7 +1352,7 @@ final class Editor {
         bracketId = null;
         arrowEnd = null;
         chargeAtomId = null;
-        electronPair = null;
+        electronMark = null;
       } else if ((part == SelectionPart.none || _lightSelection) &&
           item.isNothing) {
         // Inside a selection, a click only clears it, so the ring's popup
@@ -1367,7 +1367,7 @@ final class Editor {
         bracketId == _hoveredBracketId &&
         arrowEnd == _hoveredArrowEnd &&
         chargeAtomId == _hoveredChargeAtomId &&
-        electronPair == _hoveredElectronPair &&
+        electronMark == _hoveredElectronMark &&
         part == _hoveredSelectionPart &&
         _sameRing(ring, _hoveredRing)) {
       return rubbed;
@@ -1380,7 +1380,7 @@ final class Editor {
     _hoveredBracketId = bracketId;
     _hoveredArrowEnd = arrowEnd;
     _hoveredChargeAtomId = chargeAtomId;
-    _hoveredElectronPair = electronPair;
+    _hoveredElectronMark = electronMark;
     _hoveredRing = ring;
     return true;
   }
@@ -1440,26 +1440,22 @@ final class Editor {
     return true;
   }
 
-  /// The atom or bond at a point on the page, preferring charges and
-  /// electron pairs, which count as their atom, and then atoms; both null
-  /// for empty space.
+  /// The atom or bond at a point on the page, preferring charges, electron
+  /// pairs and radical electrons, which count as their atom, and then
+  /// atoms; both null for empty space.
   ({int? atomId, int? bondId}) itemAt(Point2 pagePosition) {
     final item = _itemAt(pagePosition);
     return (atomId: item.atomLikeId, bondId: item.bondId);
   }
 
-  /// At most one of an atom, a bond, a text, a charge or an electron pair.
-  /// A charge or pair right under the pointer wins over its atom, but the
-  /// room around it, which makes the small mark easy to grab, only counts
-  /// where there's no atom. Texts win over bonds, which they may be written
-  /// across, and so do arrows and brackets.
+  /// At most one of an atom, a bond, a text, a charge or an electron mark,
+  /// a pair or a radical electron. A charge or mark right under the pointer
+  /// wins over its atom, but the room around it, which makes the small mark
+  /// easy to grab, only counts where there's no atom. Texts win over bonds,
+  /// which they may be written across, and so do arrows and brackets.
   _Item _itemAt(Point2 pagePosition) {
-    if (_chargeAt(pagePosition, HighlightLayout.padding) case final id?) {
-      return _Item(chargeAtomId: id);
-    }
-    if (_electronPairAt(pagePosition, HighlightLayout.padding)
-        case final pair?) {
-      return _Item(electronPair: pair);
+    if (_markAt(pagePosition, HighlightLayout.padding) case final mark?) {
+      return mark;
     }
     final position = pageToModel(pagePosition);
     if (_atomAt(position) case final id?) return _Item(atomId: id);
@@ -1470,11 +1466,8 @@ final class Editor {
     if (bracketUnder(_document, pagePosition, metrics) case final id?) {
       return _Item(bracketId: id);
     }
-    if (_chargeAt(pagePosition, _chargeGrabMargin) case final id?) {
-      return _Item(chargeAtomId: id);
-    }
-    if (_electronPairAt(pagePosition, _chargeGrabMargin) case final pair?) {
-      return _Item(electronPair: pair);
+    if (_markAt(pagePosition, _chargeGrabMargin) case final mark?) {
+      return mark;
     }
     return _Item(bondId: _bondAt(position));
   }
@@ -1532,8 +1525,8 @@ final class Editor {
     final item = _itemAt(pagePosition);
     if (item.chargeAtomId case final atomId?) {
       setCharge(atomId, 0);
-    } else if (item.electronPair case final pair?) {
-      removeElectronPair(pair.atomId, pair.index);
+    } else if (item.electronMark case final mark?) {
+      removeElectronMark(mark);
     } else if (item.atomId case final atomId?) {
       deleteAtom(atomId);
     } else if (item.textId case final textId?) {
@@ -1574,8 +1567,8 @@ final class Editor {
       _clearHover();
       return true;
     }
-    if (_hoveredElectronPair case final pair?) {
-      removeElectronPair(pair.atomId, pair.index);
+    if (_hoveredElectronMark case final mark?) {
+      removeElectronMark(mark);
       _clearHover();
       return true;
     }
@@ -1615,13 +1608,13 @@ final class Editor {
   }
 
   /// Whether the pointer is over an atom, its charge or one of its
-  /// electron pairs.
+  /// electron pairs or radical electrons.
   bool get isOverAtom => _hoveredAtomLikeId != null;
 
-  /// The atom under the pointer, or the one whose charge or electron pair
-  /// is, which count as it for keys and popups.
+  /// The atom under the pointer, or the one whose charge, electron pair or
+  /// radical electron is, which count as it for keys and popups.
   int? get _hoveredAtomLikeId =>
-      _hoveredAtomId ?? _hoveredChargeAtomId ?? _hoveredElectronPair?.atomId;
+      _hoveredAtomId ?? _hoveredChargeAtomId ?? _hoveredElectronMark?.atomId;
 
   /// Whether [setSelectedElement] or [setHoveredElement] would change any
   /// atom now.
@@ -1682,8 +1675,8 @@ final class Editor {
   }
 
   /// Adds an electron pair to the atom under the pointer, or to the one
-  /// whose charge or electron pair is under it. Returns whether there was
-  /// one.
+  /// whose charge, electron pair or radical electron is under it. Returns
+  /// whether there was one.
   bool addHoveredElectronPair() {
     final atomId = _hoveredAtomLikeId;
     if (atomId == null) return false;
@@ -1729,6 +1722,85 @@ final class Editor {
     );
   }
 
+  /// Adds a radical electron to the atom under the pointer, or to the one
+  /// whose charge, electron pair or radical electron is under it, as
+  /// [addRadical]. Returns whether there was one.
+  bool addHoveredRadical() {
+    final atomId = _hoveredAtomLikeId;
+    if (atomId == null) return false;
+    _dropLightSelection();
+    addRadical(atomId);
+    return true;
+  }
+
+  /// Gives [atomId] a radical electron, a dot placed by itself in the open
+  /// angles between its bonds: one makes the atom a doublet, a second a
+  /// triplet, and a triplet stays as it is.
+  void addRadical(int atomId) {
+    final before = _document;
+    _molecule = _withOneMoreElectron(_molecule, atomId);
+    _recordChangeFrom(before);
+  }
+
+  static Molecule _withOneMoreElectron(Molecule molecule, int atomId) {
+    final atom = molecule.atoms[atomId]!;
+    final radical = switch (atom.radical) {
+      Radical.none => Radical.doublet,
+      Radical.doublet => Radical.triplet,
+      Radical.singlet || Radical.triplet => atom.radical,
+    };
+    if (radical == atom.radical) return molecule;
+    return _withRadical(molecule, atomId, radical, atom.radicalAngles);
+  }
+
+  /// Takes dot [index] of [atomId]'s radical away: a triplet becomes a
+  /// doublet, keeping the other dot where it is, and a doublet, or a
+  /// singlet, whose pair is one dot here, none.
+  void removeRadicalElectron(int atomId, int index) {
+    final before = _document;
+    final atom = _molecule.atoms[atomId]!;
+    _molecule = _withRadical(
+      _molecule,
+      atomId,
+      atom.radical == Radical.triplet ? Radical.doublet : Radical.none,
+      [
+        for (final (i, angle) in atom.radicalAngles.indexed)
+          if (i != index) angle,
+      ],
+    );
+    _recordChangeFrom(before);
+  }
+
+  /// Takes the electron pair or radical electron [mark] off its atom.
+  void removeElectronMark(ElectronMarkRef mark) {
+    final (:atomId, :index) = mark;
+    final pairs = _molecule.atoms[atomId]!.electronPairs.length;
+    if (index < pairs) {
+      removeElectronPair(atomId, index);
+    } else {
+      removeRadicalElectron(atomId, index - pairs);
+    }
+  }
+
+  /// An atom without a radical forgets where its dots were turned to.
+  static Molecule _withRadical(
+    Molecule molecule,
+    int atomId,
+    Radical radical,
+    List<double?> angles,
+  ) {
+    final atom = molecule.atoms[atomId]!;
+    return molecule.replaceAtom(
+      atomId,
+      _copyAtom(
+        atom,
+        chargeAngle: atom.chargeAngle,
+        radical: radical,
+        radicalAngles: radical == Radical.none ? const [] : angles,
+      ),
+    );
+  }
+
   /// Hydrogens that aren't fixed follow the charge, as in CH₃ becoming CH₂⁺
   /// in a chain. A neutral atom forgets where its charge was turned to.
   void setCharge(int atomId, int charge) {
@@ -1752,24 +1824,28 @@ final class Editor {
   }
 
   /// Takes [chargeAngle] as given, so null forgets where the charge was
-  /// turned to. Electron pairs stay as they are unless [electronPairs]
-  /// says.
+  /// turned to. Electron pairs, the radical and where its dots were turned
+  /// to stay as they are unless [electronPairs], [radical] or
+  /// [radicalAngles] says.
   static Atom _copyAtom(
     Atom atom, {
     int? charge,
     double? chargeAngle,
     Point2? position,
     List<ElectronPair>? electronPairs,
+    Radical? radical,
+    List<double?>? radicalAngles,
   }) => Atom(
     atom.element,
     position: position ?? atom.position,
     charge: charge ?? atom.charge,
     isotope: atom.isotope,
-    radical: atom.radical,
+    radical: radical ?? atom.radical,
     explicitHydrogens: atom.explicitHydrogens,
     alias: atom.alias,
     chargeAngle: chargeAngle,
     electronPairs: electronPairs ?? atom.electronPairs,
+    radicalAngles: radicalAngles ?? atom.radicalAngles,
   );
 
   /// Deletes an atom with its bonds. Neighbours left without bonds stay, for
@@ -2010,14 +2086,16 @@ final class Editor {
   /// such as "+", keeps the rest of the label. Text without a charge makes
   /// the atom neutral, because the label shows the charge for editing.
   /// [chargeChange] is added to the typed charge in the same undo step, for
-  /// the charge buttons next to the label, and [addElectronPair] adds a
-  /// pair in it, for the electron pair button. Returns false, changing
+  /// the charge buttons next to the label, [addElectronPair] adds a pair in
+  /// it, for the electron pair button, and [addRadical] a radical electron,
+  /// as [Editor.addRadical], for the radical button. Returns false, changing
   /// nothing, for empty text.
   bool setAtomLabel(
     int atomId,
     String text, {
     int chargeChange = 0,
     bool addElectronPair = false,
+    bool addRadical = false,
   }) {
     final before = _document;
     final applied = _applyLabel(atomId, text);
@@ -2030,6 +2108,9 @@ final class Editor {
         ...pairs,
         const ElectronPair(),
       ]);
+    }
+    if (applied && addRadical) {
+      _molecule = _withOneMoreElectron(_molecule, atomId);
     }
     _recordChangeFrom(before);
     return applied;
@@ -2068,16 +2149,20 @@ final class Editor {
               ChemicalElement.parse(label),
               position: atom.position,
               charge: atom.charge,
+              radical: atom.radical,
               chargeAngle: atom.chargeAngle,
               electronPairs: atom.electronPairs,
+              radicalAngles: atom.radicalAngles,
             )
           : Atom(
               atom.element,
               position: atom.position,
               charge: atom.charge,
+              radical: atom.radical,
               alias: label,
               chargeAngle: atom.chargeAngle,
               electronPairs: atom.electronPairs,
+              radicalAngles: atom.radicalAngles,
             ),
     );
     _molecule = _withRoomForLabel(molecule, _molecule, atomId);
@@ -2412,6 +2497,7 @@ final class Editor {
         alias: rest,
         chargeAngle: chargeAngle,
         electronPairs: atom.electronPairs,
+        radicalAngles: atom.radicalAngles,
       );
     } else {
       final implicitAtom = Atom(
@@ -2422,6 +2508,7 @@ final class Editor {
         radical: atom.radical,
         chargeAngle: chargeAngle,
         electronPairs: atom.electronPairs,
+        radicalAngles: atom.radicalAngles,
       );
       final implicit = _molecule.replaceAtom(atomId, implicitAtom);
       final hydrogens = label.hydrogens;
@@ -2440,6 +2527,7 @@ final class Editor {
               explicitHydrogens: explicitHydrogens,
               chargeAngle: chargeAngle,
               electronPairs: atom.electronPairs,
+              radicalAngles: atom.radicalAngles,
             );
     }
     if (!_sameAtom(atom, changed)) {
@@ -2456,11 +2544,16 @@ final class Editor {
       a.explicitHydrogens == b.explicitHydrogens &&
       a.alias == b.alias &&
       a.chargeAngle == b.chargeAngle &&
-      _samePairs(a.electronPairs, b.electronPairs);
+      _samePairs(a.electronPairs, b.electronPairs) &&
+      _sameAngles(a.radicalAngles, b.radicalAngles);
 
   static bool _samePairs(List<ElectronPair> a, List<ElectronPair> b) =>
       a.length == b.length &&
       a.indexed.every((pair) => b[pair.$1] == pair.$2);
+
+  static bool _sameAngles(List<double?> a, List<double?> b) =>
+      a.length == b.length &&
+      a.indexed.every((angle) => b[angle.$1] == angle.$2);
 
   /// A press on the selection moves it, and one on its rotation handle
   /// turns it. Any other press clears it, unless [extendsSelection], and a
@@ -2480,7 +2573,7 @@ final class Editor {
       :textId,
       :arrowId,
       :chargeAtomId,
-      :electronPair,
+      :electronMark,
     ) = item;
     final part = _selectionPartAt(pagePosition, item);
     final light =
@@ -2504,13 +2597,13 @@ final class Editor {
             part == SelectionPart.body &&
             (!item.isNothing || ringAt(_molecule, position) != null));
     final clearedSelection = cleared && !onLight;
-    if (chargeAtomId != null || electronPair != null) {
+    if (chargeAtomId != null || electronMark != null) {
       _gesture = _Gesture(
         position,
         null,
         null,
         chargeAtomId: chargeAtomId,
-        electronPair: electronPair,
+        electronMark: electronMark,
         clearedSelection: clearedSelection,
         extending: extending,
       );
@@ -2752,11 +2845,11 @@ final class Editor {
       _dragMark(gesture, atomId, _automaticChargeCentre(atomId), position);
       return;
     }
-    if (gesture.electronPair case final pair?) {
+    if (gesture.electronMark case final mark?) {
       _dragMark(
         gesture,
-        pair.atomId,
-        _automaticElectronPairCentre(pair),
+        mark.atomId,
+        _automaticElectronMarkCentre(mark),
         position,
       );
       return;
@@ -2857,8 +2950,8 @@ final class Editor {
     final bondId = gesture.bondId;
     if (gesture.chargeAtomId != null) {
       _molecule = _pendingCharge(_molecule, gesture);
-    } else if (gesture.electronPair != null) {
-      _molecule = _pendingElectronPair(_molecule, gesture);
+    } else if (gesture.electronMark != null) {
+      _molecule = _pendingElectronMark(_molecule, gesture);
     } else if (end != null) {
       _molecule = _withBond(gesture, end);
     } else if (gesture.withdrawn) {
@@ -4271,7 +4364,7 @@ final class Editor {
       return SelectionPart.rotationHandle;
     }
     if (item.chargeAtomId != null ||
-        item.electronPair != null ||
+        item.electronMark != null ||
         item.arrowEnd != null) {
       return SelectionPart.none;
     }
@@ -5247,6 +5340,10 @@ final class Editor {
                 angle: _turnedAngle(pair.angle, turn, reflects: reflects),
               ),
           ],
+          radicalAngles: [
+            for (final angle in atom.radicalAngles)
+              _turnedAngle(angle, turn, reflects: reflects),
+          ],
         ),
       );
     }
@@ -5803,8 +5900,8 @@ final class Editor {
     if (gesture.chargeAtomId != null) {
       return _document.withMolecule(_pendingCharge(_molecule, gesture));
     }
-    if (gesture.electronPair != null) {
-      return _document.withMolecule(_pendingElectronPair(_molecule, gesture));
+    if (gesture.electronMark != null) {
+      return _document.withMolecule(_pendingElectronMark(_molecule, gesture));
     }
     final end = gesture.end;
     return end == null
@@ -5812,10 +5909,10 @@ final class Editor {
         : _document.withMolecule(_withBond(gesture, end));
   }
 
-  /// Turns the charge or electron pair of [atomId] that [gesture] drags
-  /// towards the pointer at [position], in molfile coordinates, or snaps it
-  /// back to [automatic], the page centre where it's placed by itself,
-  /// unless [snaps] is off.
+  /// Turns the charge, electron pair or radical electron of [atomId] that
+  /// [gesture] drags towards the pointer at [position], in molfile
+  /// coordinates, or snaps it back to [automatic], the page centre where
+  /// it's placed by itself, unless [snaps] is off.
   void _dragMark(
     _Gesture gesture,
     int atomId,
@@ -5841,7 +5938,7 @@ final class Editor {
     }
   }
 
-  /// Where the charge or electron pair [gesture] drags, placed at [current],
+  /// Where the charge or electron mark [gesture] drags, placed at [current],
   /// goes: null for its automatic place, the angle it was turned to, or
   /// [current] where the drag changes nothing.
   static double? _draggedAngle(_Gesture gesture, double? current) =>
@@ -5858,11 +5955,27 @@ final class Editor {
     return molecule.replaceAtom(atomId, _copyAtom(atom, chargeAngle: angle));
   }
 
-  /// [molecule] with the electron pair turned to where [gesture] dragged
-  /// it, or placed automatically again, as [_pendingCharge].
-  static Molecule _pendingElectronPair(Molecule molecule, _Gesture gesture) {
-    final (:atomId, :index) = gesture.electronPair!;
-    final pair = molecule.atoms[atomId]!.electronPairs[index];
+  /// [molecule] with the electron pair or radical electron turned to where
+  /// [gesture] dragged it, or placed automatically again, as
+  /// [_pendingCharge].
+  static Molecule _pendingElectronMark(Molecule molecule, _Gesture gesture) {
+    final (:atomId, :index) = gesture.electronMark!;
+    final atom = molecule.atoms[atomId]!;
+    if (index >= atom.electronPairs.length) {
+      final dot = index - atom.electronPairs.length;
+      final angles = [
+        ...atom.radicalAngles,
+        for (var i = atom.radicalAngles.length; i <= dot; i++) null,
+      ];
+      final angle = _draggedAngle(gesture, angles[dot]);
+      if (angle == angles[dot]) return molecule;
+      angles[dot] = angle;
+      return molecule.replaceAtom(
+        atomId,
+        _copyAtom(atom, chargeAngle: atom.chargeAngle, radicalAngles: angles),
+      );
+    }
+    final pair = atom.electronPairs[index];
     final angle = _draggedAngle(gesture, pair.angle);
     if (angle == pair.angle) return molecule;
     return _withElectronPairs(molecule, atomId, (pairs) => [
@@ -5871,14 +5984,14 @@ final class Editor {
     ]);
   }
 
-  /// How near the pointer brings a dragged charge or electron pair to where
+  /// How near the pointer brings a dragged charge or electron mark to where
   /// it's placed automatically for it to snap there, in molfile units:
   /// about a third of a bond, so it's easy to hit but still lets the mark
   /// sit close beside it.
   static const _markSnapDistance = 0.35 * modelBondLength;
 
   /// How near in direction from its atom the pointer brings a dragged charge
-  /// or electron pair to where it's placed automatically for it to snap
+  /// or electron mark to where it's placed automatically for it to snap
   /// there, when the pointer is further out than the mark.
   static const _markSnapTurn = 20 * math.pi / 180;
 
@@ -5893,21 +6006,19 @@ final class Editor {
     return chargeShape(_marksOf(molecule, atomId).charge!, spanWidth).centre;
   }
 
-  /// The page centre of electron pair [pair] where ChemKova places it by
-  /// itself, in the open angles between its atom's bonds and other pairs.
-  Point2 _automaticElectronPairCentre(ElectronPairRef pair) {
-    final (:atomId, :index) = pair;
-    final molecule = _withElectronPairs(_molecule, atomId, (pairs) => [
-      for (final (i, other) in pairs.indexed)
-        i == index ? const ElectronPair() : other,
-    ]);
-    final pairs = _marksOf(molecule, atomId).pairs!;
-    return electronPairShapes(pairs, spanWidth)[index].centre;
+  /// The page centre of the electron pair or radical electron [mark] where
+  /// ChemKova places it by itself, in the open angles between its atom's
+  /// bonds, which doesn't depend on where the other marks were dragged.
+  Point2 _automaticElectronMarkCentre(ElectronMarkRef mark) {
+    final (:atomId, :index) = mark;
+    final marks = _marksOf(_molecule, atomId).marks!.allAutomatic;
+    return electronMarkShapes(marks, spanWidth)[index].centre;
   }
 
-  /// The charge and electron pairs of [atomId] in [molecule], as drawn, for
-  /// hit testing and for where they're placed by themselves.
-  ({ChargeOp? charge, ElectronPairsOp? pairs}) _marksOf(
+  /// The charge, electron pairs and radical electrons of [atomId] in
+  /// [molecule], as drawn, for hit testing and for where they're placed by
+  /// themselves.
+  ({ChargeOp? charge, ElectronMarksOp? marks}) _marksOf(
     Molecule molecule,
     int atomId,
   ) {
@@ -5921,7 +6032,7 @@ final class Editor {
     );
     return (
       charge: charge,
-      pairs: electronPairsOf(
+      marks: electronMarksOf(
         molecule,
         atomId,
         label,
@@ -6096,39 +6207,60 @@ final class Editor {
     return _withinBox(topLeft, bottomRight, pagePosition, AcsStyle.marginWidth);
   }
 
-  /// The atom whose charge is within [margin] of [pagePosition]. Positions
-  /// are estimated, like those of labels.
-  int? _chargeAt(Point2 pagePosition, double margin) {
-    for (final id in _molecule.atoms.keys) {
-      final op = _marksOf(_molecule, id).charge;
-      if (op == null) continue;
-      final shape = chargeShape(op, estimateSpanWidth);
-      if (_withinBox(shape.topLeft, shape.bottomRight, pagePosition, margin)) {
-        return id;
+  /// The charge, electron pair or radical electron nearest [pagePosition]
+  /// within [margin] of it, as an item. Positions are estimated, like those
+  /// of labels. The nearest wins, measured to its box and then to its
+  /// middle, so the margins of marks crowded round a bare atom, which
+  /// overlap, don't hide the mark right under the pointer.
+  _Item? _markAt(Point2 pagePosition, double margin) {
+    _Item? nearest;
+    var nearestDistance = (box: double.infinity, centre: double.infinity);
+    void consider(_Item item, Point2 topLeft, Point2 bottomRight) {
+      if (!_withinBox(topLeft, bottomRight, pagePosition, margin)) return;
+      final box = _distanceToBox(topLeft, bottomRight, pagePosition);
+      final centre = pagePosition.distanceTo((topLeft + bottomRight) * 0.5);
+      if (box < nearestDistance.box ||
+          (box == nearestDistance.box && centre < nearestDistance.centre)) {
+        nearest = item;
+        nearestDistance = (box: box, centre: centre);
       }
     }
-    return null;
-  }
 
-  /// The electron pair within [margin] of [pagePosition], placed as
-  /// [_chargeAt] estimates.
-  ElectronPairRef? _electronPairAt(Point2 pagePosition, double margin) {
     for (final id in _molecule.atoms.keys) {
-      final op = _marksOf(_molecule, id).pairs;
-      if (op == null) continue;
+      final (:charge, :marks) = _marksOf(_molecule, id);
+      if (charge != null) {
+        final shape = chargeShape(charge, estimateSpanWidth);
+        consider(_Item(chargeAtomId: id), shape.topLeft, shape.bottomRight);
+      }
+      if (marks == null) continue;
       for (final (index, shape)
-          in electronPairShapes(op, estimateSpanWidth).indexed) {
-        if (_withinBox(
+          in electronMarkShapes(marks, estimateSpanWidth).indexed) {
+        consider(
+          _Item(electronMark: (atomId: id, index: index)),
           shape.topLeft,
           shape.bottomRight,
-          pagePosition,
-          margin,
-        )) {
-          return (atomId: id, index: index);
-        }
+        );
       }
     }
-    return null;
+    return nearest;
+  }
+
+  /// How far [position] lies outside the box from [topLeft] to
+  /// [bottomRight], or 0 inside it.
+  static double _distanceToBox(
+    Point2 topLeft,
+    Point2 bottomRight,
+    Point2 position,
+  ) {
+    final dx = math.max(
+      0.0,
+      math.max(topLeft.x - position.x, position.x - bottomRight.x),
+    );
+    final dy = math.max(
+      0.0,
+      math.max(topLeft.y - position.y, position.y - bottomRight.y),
+    );
+    return math.sqrt(dx * dx + dy * dy);
   }
 
   /// Whether [position] lies within [margin] of the box from [topLeft] to
@@ -6210,7 +6342,7 @@ final class _Item {
     this.arrowEnd,
     this.bracketId,
     this.chargeAtomId,
-    this.electronPair,
+    this.electronMark,
   });
 
   final int? atomId;
@@ -6220,10 +6352,11 @@ final class _Item {
   final ArrowEnd? arrowEnd;
   final int? bracketId;
   final int? chargeAtomId;
-  final ElectronPairRef? electronPair;
+  final ElectronMarkRef? electronMark;
 
-  /// The atom, or the one whose charge or electron pair it is.
-  int? get atomLikeId => atomId ?? chargeAtomId ?? electronPair?.atomId;
+  /// The atom, or the one whose charge, electron pair or radical electron
+  /// it is.
+  int? get atomLikeId => atomId ?? chargeAtomId ?? electronMark?.atomId;
 
   bool get isNothing =>
       atomId == null &&
@@ -6232,11 +6365,13 @@ final class _Item {
       arrowId == null &&
       bracketId == null &&
       chargeAtomId == null &&
-      electronPair == null;
+      electronMark == null;
 }
 
-/// One of an atom's electron pairs: pair [index] of atom [atomId].
-typedef ElectronPairRef = ({int atomId, int index});
+/// One of an atom's electron marks: mark [index] of atom [atomId], among
+/// its electron pairs and then its radical's electrons, as
+/// `ElectronMarksOp.marks` lists them.
+typedef ElectronMarkRef = ({int atomId, int index});
 
 enum _PressKind {
   /// On an atom, bond or charge, or on empty space.
@@ -6259,7 +6394,7 @@ final class _Gesture {
     this.arrowEnd,
     this.bracketId,
     this.chargeAtomId,
-    this.electronPair,
+    this.electronMark,
     this.kind = _PressKind.item,
     this.clearedSelection = false,
     this.extending = false,
@@ -6327,7 +6462,7 @@ final class _Gesture {
       arrowId == null &&
       bracketId == null &&
       chargeAtomId == null &&
-      electronPair == null;
+      electronMark == null;
 
   /// What was pressed, as the selection toggles it.
   _Item get item => _Item(
@@ -6337,7 +6472,7 @@ final class _Gesture {
     arrowId: arrowId,
     bracketId: bracketId,
     chargeAtomId: chargeAtomId,
-    electronPair: electronPair,
+    electronMark: electronMark,
   );
 
   /// The arrow being moved or stretched, which keeps its highlight and
@@ -6354,14 +6489,15 @@ final class _Gesture {
   /// The atom whose charge is pressed, to turn it around the atom.
   final int? chargeAtomId;
 
-  /// The electron pair pressed, to turn it around its atom.
-  final ElectronPairRef? electronPair;
+  /// The electron pair or radical electron pressed, to turn it around its
+  /// atom.
+  final ElectronMarkRef? electronMark;
 
-  /// Where the charge or electron pair has been dragged to, as in
+  /// Where the charge or electron mark has been dragged to, as in
   /// [Atom.chargeAngle].
   double? markAngle;
 
-  /// Whether the charge or electron pair has been dragged back onto where
+  /// Whether the charge or electron mark has been dragged back onto where
   /// it's placed automatically.
   bool markAutomatic = false;
 

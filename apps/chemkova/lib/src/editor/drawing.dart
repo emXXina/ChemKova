@@ -646,7 +646,7 @@ final class ChargeOp extends DrawOp {
     required this.bonds,
     this.circled = false,
     this.at,
-    this.pairs,
+    this.marks,
   });
 
   final int atomId;
@@ -671,10 +671,11 @@ final class ChargeOp extends DrawOp {
   /// curve or circle of a delocalised system the charge spreads over.
   final Point2? at;
 
-  /// The atom's electron pairs, laid out without the charge, which an
-  /// automatically placed charge keeps clear of, as the pairs take the open
-  /// angles between the bonds and the charge is only a mark beside them.
-  final ElectronPairsOp? pairs;
+  /// The atom's electron pairs and radical electrons, where they're placed
+  /// by themselves, which an automatically placed charge keeps clear of, as
+  /// they take the open angles between the bonds and the charge is only a
+  /// mark beside them. Marks dragged elsewhere never move the charge.
+  final ElectronMarksOp? marks;
 
   ChargeOp withLabel(LabelOp? label) => ChargeOp(
     atomId: atomId,
@@ -685,7 +686,7 @@ final class ChargeOp extends DrawOp {
     bonds: bonds,
     circled: circled,
     at: at,
-    pairs: pairs?.withLabel(label),
+    marks: marks?.withLabel(label),
   );
 }
 
@@ -701,17 +702,23 @@ final class ChargeHighlightOp extends DrawOp {
   final ChargeOp charge;
 }
 
-/// An atom's electron pairs, as pairs of dots or lines beside its [label],
-/// or beside the atom itself when it's drawn without one. Where each goes
-/// depends on the label's width, which only the UI can measure, so
-/// `electronPairShapes` in `electron_layout.dart` lays them out for each
-/// output.
-final class ElectronPairsOp extends DrawOp {
-  const ElectronPairsOp({
+/// One mark beside an atom: an electron pair, or a radical's single
+/// electron. [direction] is from the atom towards it, in radians on the
+/// page (y down), or null to place it in the open angles between the atom's
+/// bonds.
+typedef ElectronMark = ({double? direction, bool single});
+
+/// An atom's electron pairs and radical electrons, as pairs of dots or
+/// lines and single dots beside its [label], or beside the atom itself when
+/// it's drawn without one. Where each goes depends on the label's width,
+/// which only the UI can measure, so `electronMarkShapes` in
+/// `electron_layout.dart` lays them out for each output.
+final class ElectronMarksOp extends DrawOp {
+  const ElectronMarksOp({
     required this.atomId,
     required this.anchor,
     required this.label,
-    required this.directions,
+    required this.marks,
     required this.bonds,
     required this.blocked,
     this.charge,
@@ -724,45 +731,61 @@ final class ElectronPairsOp extends DrawOp {
   final Point2 anchor;
   final LabelOp? label;
 
-  /// From [anchor] towards each pair, in radians on the page (y down), or
-  /// null to place it in the open angles between [bonds] and [blocked].
-  final List<double?> directions;
+  /// The pairs, in their order, then the radical's electrons. Each is
+  /// placed by itself in the direction it would take if none had been
+  /// dragged, so dragging one never moves another.
+  final List<ElectronMark> marks;
 
-  /// The bonds leaving the atom, which automatically placed pairs keep
+  /// The bonds leaving the atom, which automatically placed marks keep
   /// clear of.
   final List<ChargeObstacle> bonds;
 
   /// Directions the label's hydrogens take up, written beside the symbol or
-  /// stacked above or below it, which automatically placed pairs stay out
+  /// stacked above or below it, which automatically placed marks stay out
   /// of as they do of bonds, in radians on the page.
   final List<double> blocked;
 
-  /// The atom's charge where it was placed by hand, or inside a delocalised
-  /// system, which automatically placed pairs keep clear of. A charge placed
-  /// automatically keeps clear of the pairs instead ([ChargeOp.pairs]).
+  /// The atom's charge where it sits inside a delocalised system, which
+  /// automatically placed marks keep clear of. Any other charge keeps clear
+  /// of the marks instead ([ChargeOp.marks]), or sits where it was dragged.
   final ChargeOp? charge;
 
-  /// As lines rather than pairs of dots, as German textbooks draw them.
+  /// Pairs as lines rather than two dots, as German textbooks draw them.
   final bool lines;
 
-  ElectronPairsOp withLabel(LabelOp? label) => ElectronPairsOp(
+  ElectronMarksOp withLabel(LabelOp? label) => ElectronMarksOp(
     atomId: atomId,
     anchor: anchor,
     label: label,
-    directions: directions,
+    marks: marks,
     bonds: bonds,
     blocked: blocked,
     charge: charge?.withLabel(label),
     lines: lines,
   );
+
+  /// The marks as they're placed by themselves, as if none had been
+  /// dragged.
+  ElectronMarksOp get allAutomatic => ElectronMarksOp(
+    atomId: atomId,
+    anchor: anchor,
+    label: label,
+    marks: [
+      for (final mark in marks) (direction: null, single: mark.single),
+    ],
+    bonds: bonds,
+    blocked: blocked,
+    charge: charge,
+    lines: lines,
+  );
 }
 
-/// Highlights pair [index] of [pairs] under the pointer, so it's clear it
+/// Highlights mark [index] of [marks] under the pointer, so it's clear it
 /// can be dragged. Shown on screen only; exports leave it out.
-final class ElectronPairHighlightOp extends DrawOp {
-  const ElectronPairHighlightOp(this.pairs, this.index);
+final class ElectronMarkHighlightOp extends DrawOp {
+  const ElectronMarkHighlightOp(this.marks, this.index);
 
-  final ElectronPairsOp pairs;
+  final ElectronMarksOp marks;
   final int index;
 }
 
