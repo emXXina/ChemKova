@@ -35,6 +35,7 @@ import '../editor/legend.dart';
 import '../editor/notices.dart';
 import '../editor/number_keys.dart';
 import '../editor/pdf_export.dart';
+import '../editor/problem_report.dart';
 import '../editor/renderer.dart' show bondEndLabels;
 import '../editor/ring_template.dart';
 import '../editor/session.dart';
@@ -1711,6 +1712,25 @@ class _EditorScreenState extends State<EditorScreen> {
   void _showHelp() =>
       showDialog<void>(context: context, builder: (_) => const HelpDialog());
 
+  Future<void> _reportProblem() async {
+    final link = problemReportUrl(
+      version: appVersion,
+      system: '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    );
+    var opened = false;
+    try {
+      opened = await launchUrl(link);
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened) {
+      _showMessage(
+        "Couldn't open the browser. Please report the problem at "
+        'github.com/emXXina/ChemKova/issues.',
+      );
+    }
+  }
+
   /// Copies or writes the drawing in another format. The drawing keeps its
   /// own file and unsaved changes, because exports can lose information.
   /// Each option says what it's for first, and then what exactly it makes,
@@ -2022,6 +2042,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onLibrary: _showLibraryDialog,
                 onNumberKeys: _showNumberKeysDialog,
                 onHelp: _showHelp,
+                onReportProblem: _reportProblem,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
               const Divider(height: 1),
@@ -2870,6 +2891,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onLibrary,
     required this.onNumberKeys,
     required this.onHelp,
+    required this.onReportProblem,
     required this.onOpenChanged,
   });
 
@@ -2912,6 +2934,7 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback onLibrary;
   final VoidCallback onNumberKeys;
   final VoidCallback onHelp;
+  final VoidCallback onReportProblem;
   final ValueChanged<bool> onOpenChanged;
 
   @override
@@ -3081,6 +3104,10 @@ class _AppMenuBar extends StatelessWidget {
                   MenuItemButton(
                     onPressed: onHelp,
                     child: const Text(HelpDialog.title),
+                  ),
+                  MenuItemButton(
+                    onPressed: onReportProblem,
+                    child: const Text('Report a Problem'),
                   ),
                   MenuItemButton(
                     onPressed: () => showLicenses(context),

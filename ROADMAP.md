@@ -316,6 +316,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 28 November 2026
 
+- [x] Help → Report a Problem opens a new GitHub issue with the version and operating system filled in
 - [x] Help → Licenses shows ChemKova's license and every third-party one, Material Icons' and the Visual C++ runtime's included, and the release builds put the license texts beside the program
 - [x] ChemKova is licensed under GPL-3.0-or-later, with a `LICENSE` file and an SPDX header in every source file
 - [x] The ⟵|⟶ button beside Double in the bond's popup switches the side of a double bond's second line, which then stays there; a double bond shared by fused rings, as in naphthalene, can be drawn inside either ring
