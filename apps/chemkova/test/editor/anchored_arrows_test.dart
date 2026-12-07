@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
@@ -115,6 +117,36 @@ void main() {
     expect((tailOf(editor).x - 14.4).abs(), lessThan(1));
   });
 
+  test('a long one turning far keeps its handles within a bond length of '
+      'its ends', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.electron(parts.o, 0),
+        ArrowPart.atom(parts.methane),
+      ),
+    );
+    relayOut(editor);
+
+    final arrow = editor.document.arrows[0]!;
+    final path = ArrowPath(arrow);
+    expect(path.directionAt(0).y, lessThan(-0.99));
+    expect(arrow.tailReach, isNotNull);
+    final handles = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .toList();
+    expect(handles, hasLength(2));
+    for (final handle in handles) {
+      final end = [path.tail, path.head].reduce(
+        (a, b) =>
+            a.distanceTo(handle.centre) < b.distanceTo(handle.centre) ? a : b,
+      );
+      expect(handle.centre.distanceTo(end), closeTo(14.4, 1e-6));
+    }
+  });
+
   test('a head between two atoms anchors where a bond would form', () {
     final parts = formaldehyde();
     final editor = editorWith(
@@ -198,6 +230,51 @@ void main() {
     // The structures stay.
     final c = modelToPage(editor.molecule.atoms[parts.c]!.position);
     expect(c.distanceTo(const Point2(0, 0)), lessThan(1e-6));
+  });
+
+  test('a C=O\'s arrow on a symmetric structure keeps its side wherever the '
+      'structure is', () {
+    // Acetone, its methyls labelled Me, where rounding errors once picked
+    // the side afresh at nearly every step of a drag.
+    double side(Point2 shift) {
+      Atom at(ChemicalElement element, double x, double y, [String? alias]) =>
+          Atom(element, position: Point2(x, y) + shift, alias: alias);
+      var molecule = Molecule();
+      final int left;
+      final int c;
+      final int right;
+      final int o;
+      final int bond;
+      (molecule, left) = molecule.addAtom(
+        at(carbon, -0.5141278481962921, -8.21472328626582, 'Me'),
+      );
+      (molecule, c) = molecule.addAtom(
+        at(carbon, 0.7849102574803659, -7.464723286265818),
+      );
+      (molecule, right) = molecule.addAtom(
+        at(carbon, 2.083948363157024, -8.21472328626582, 'Me'),
+      );
+      (molecule, o) = molecule.addAtom(
+        at(oxygen, 0.7849102574803659, -5.964723286265818),
+      );
+      (molecule, _) = molecule.addBond(Bond(left, c));
+      (molecule, _) = molecule.addBond(Bond(c, right));
+      (molecule, bond) = molecule.addBond(
+        Bond(c, o, order: BondOrder.double),
+      );
+      final editor = editorWith(
+        molecule,
+        freeArrow().anchoring(ArrowPart.bond(bond), ArrowPart.atom(o)),
+      );
+      relayOut(editor);
+      final carbonAt = modelToPage(editor.molecule.atoms[c]!.position);
+      return (tailOf(editor).x - carbonAt.x).sign;
+    }
+
+    final first = side(const Point2(0, 0));
+    for (var i = 1; i < 100; i++) {
+      expect(side(Point2(i * 0.0371, i * 0.0213)), first);
+    }
   });
 
   test('Other Side curves a C=O\'s arrow round its other side', () {
@@ -356,6 +433,126 @@ void main() {
       ..finishShapingArrow();
     expect(editor.document.arrows[0]!.tailTurn, 0);
     expect(editor.document.arrows[0]!.tailStretch, 1);
+  });
+
+  test('a shaping handle turns an anchored end far round to the other side, '
+      'where it is dragged', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = false;
+    relayOut(editor);
+    final op = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .first;
+    final chord = (headOf(editor) - tailOf(editor)).unit;
+    final side = chord.cross(op.centre - op.end).sign;
+    // 130° from the line between the ends, on the side it doesn't bulge to,
+    // more than half a turn from ChemKova's own way.
+    final turn = -side * 130 * math.pi / 180;
+    final away = Point2(
+      chord.x * math.cos(turn) - chord.y * math.sin(turn),
+      chord.x * math.sin(turn) + chord.y * math.cos(turn),
+    );
+    final target = op.end + away * 10;
+    const tail = (part: ArrowShapePart.tail, index: 0);
+
+    editor
+      ..startShapingArrow(0, tail, op.centre)
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+
+    // Leaving the bond's other side now, its tail moved there.
+    final path = ArrowPath(editor.document.arrows[0]!);
+    final now = (path.head - path.tail).unit;
+    final leaving = path.directionAt(0);
+    expect(
+      math.atan2(now.cross(leaving), now.dot(leaving)),
+      closeTo(turn, 1e-6),
+    );
+    expect(chord.cross(path.tail - const Point2(7.2, 0)).sign, -side);
+    // More than half a turn from ChemKova's way, it's kept as the turn the
+    // other way round, as files only take turns under half a turn.
+    expect(editor.document.arrows[0]!.tailTurn.abs(), lessThan(math.pi));
+  });
+
+  test('a turned head moves round its atom, still pointing at it', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = false;
+    relayOut(editor);
+    final op = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .toList()[1];
+    final arm = op.centre - op.end;
+    final aside = Point2(-arm.y, arm.x) * 0.7;
+    const head = (part: ArrowShapePart.head, index: 0);
+
+    editor
+      ..startShapingArrow(0, head, op.centre)
+      ..shapeArrow(op.end + arm + aside)
+      ..finishShapingArrow();
+
+    final path = ArrowPath(editor.document.arrows[0]!);
+    expect(path.head.distanceTo(op.end), greaterThan(1));
+    final (_, arriving) = path.endAt(path.length);
+    final towards = (const Point2(60, 0) - path.head).unit;
+    expect(arriving.dot(towards), closeTo(1, 5e-3));
+    // Its handle moved round with it, so it's still where it was dropped.
+    final handle = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .toList()[1]
+        .centre;
+    expect(handle.distanceTo(op.end + arm + aside), lessThan(0.1));
+  });
+
+  test('a turned end keeps ChemKova\'s reach', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = false;
+    relayOut(editor);
+    final op = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .first;
+    final arm = op.centre - op.end;
+    final aside = Point2(-arm.y, arm.x) * 0.5;
+    final target = op.end + (arm + aside).unit * arm.length;
+    const tail = (part: ArrowShapePart.tail, index: 0);
+
+    editor
+      ..startShapingArrow(0, tail, op.centre)
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+
+    final arrow = editor.document.arrows[0]!;
+    expect(arrow.tailTurn, isNot(0));
+    expect(arrow.tailStretch, closeTo(1, 1e-9));
+    final handle = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .first
+        .centre;
+    // Turned ends are placed again, which settles the head a little further
+    // round its label, so the line between the ends turns a little.
+    expect(handle.distanceTo(target), lessThan(0.05));
   });
 
   test('anchors survive saving and copying with their structures', () {

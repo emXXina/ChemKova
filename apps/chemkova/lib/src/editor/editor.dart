@@ -1658,7 +1658,13 @@ final class Editor {
         final tail = handle.part == ArrowShapePart.tail;
         final v = _onAxis(tail ? to - arrow.tail : arrow.head - to);
         if (v.length == 0) return arrow;
+        // Dragged round behind its end, beyond what an end can turn, it
+        // stays at the limit it came from instead of flipping to the other.
+        final current = tail ? arrow.tailAngle : arrow.headAngle;
         var angle = angleOf(v);
+        if (angle.abs() > maxArrowAngle) {
+          angle = current < 0 ? -maxArrowAngle : maxArrowAngle;
+        }
         var reach = v.length / length;
         if (arrow.isAnchored) {
           final own = anchoredShape(document, arrow, metrics, turned: false);
@@ -1667,14 +1673,46 @@ final class Editor {
           final ownReach =
               (tail ? own.tailReach : own.headReach) ??
               defaultArrowReach(ownAngle);
-          var turn = angle - ownAngle;
-          turn = math.atan2(math.sin(turn), math.cos(turn));
-          var stretch = ownReach == 0 ? 1.0 : reach / ownReach;
-          if (snaps && turn.abs() < _arcSnap) turn = 0;
-          if (snaps && (stretch - 1).abs() < _reachSnap) stretch = 1;
-          return tail
-              ? arrow.copyWith(tailTurn: turn, tailStretch: stretch)
-              : arrow.copyWith(headTurn: turn, headStretch: stretch);
+          // Measured against ChemKova's tangent, as long as it is, as its
+          // ends may sit elsewhere round their parts.
+          final ownLength = ownReach * (own.head - own.tail).length;
+          // A turned end moves round its part, which moves the handle with
+          // it, so a few rounds look for the turn that puts it nearest the
+          // pointer. An end that jumps, such as to a bond's other side,
+          // can send them back and forth, so the nearest is kept.
+          ({Arrow shaped, double off})? best;
+          var placed = arrow;
+          for (var round = 0; round < 4; round++) {
+            final chord = placed.head - placed.tail;
+            final v = _onAxis(tail ? to - placed.tail : placed.head - to);
+            if (chord.length == 0 || v.length == 0) break;
+            var angle = math.atan2(chord.cross(v), chord.dot(v));
+            if (angle.abs() > maxArrowAngle) {
+              angle = current < 0 ? -maxArrowAngle : maxArrowAngle;
+            }
+            // Files keep turns under half a turn either way, and the layout
+            // takes the way round that leaves the end within its limit.
+            var turn = math.atan2(
+              math.sin(angle - ownAngle),
+              math.cos(angle - ownAngle),
+            );
+            if (turn >= math.pi) turn -= 2 * math.pi;
+            var stretch = ownLength == 0 ? 1.0 : v.length / ownLength;
+            if (snaps && turn.abs() < _arcSnap) turn = 0;
+            if (snaps && (stretch - 1).abs() < _reachSnap) stretch = 1;
+            final shaped = tail
+                ? arrow.copyWith(tailTurn: turn, tailStretch: stretch)
+                : arrow.copyWith(headTurn: turn, headStretch: stretch);
+            placed = anchoredShape(document, shaped, metrics) ?? shaped;
+            final controls = arrowControls(placed);
+            final off = to.distanceTo(
+              tail ? controls[1] : controls[controls.length - 2],
+            );
+            if (best == null || off < best.off) {
+              best = (shaped: shaped, off: off);
+            }
+          }
+          return best?.shaped ?? arrow;
         }
         final other = tail ? arrow.headAngle : arrow.tailAngle;
         if (snaps && angle.abs() < _straightSnap) {
@@ -1682,7 +1720,6 @@ final class Editor {
         } else if (snaps && other != 0 && (angle + other).abs() < _arcSnap) {
           angle = -other;
         }
-        angle = angle.clamp(-maxArrowAngle, maxArrowAngle);
         final arc = defaultArrowReach(angle);
         final kept = snaps && (reach / arc - 1).abs() < _reachSnap
             ? null

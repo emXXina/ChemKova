@@ -285,9 +285,15 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
     captioned,
     laidOutAnchoredArrows(laidOutJoinedArrows(captioned, metrics), metrics),
   );
-  return _laidOutTextNumbers(
-    laidOutBracketTexts(
-      laidOutPluses(_laidOutArrowTexts(joined, metrics), metrics),
+  // Arrows anchored to parts of structures follow them again at the end,
+  // as laying out texts and reagents can move structures, such as one
+  // written on an arrow, and they'd lag one layout behind.
+  return laidOutAnchoredArrows(
+    _laidOutTextNumbers(
+      laidOutBracketTexts(
+        laidOutPluses(_laidOutArrowTexts(joined, metrics), metrics),
+        metrics,
+      ),
       metrics,
     ),
     metrics,

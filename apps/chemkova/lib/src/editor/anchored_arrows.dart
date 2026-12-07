@@ -60,8 +60,13 @@ abstract final class AnchoredArrowLayout {
   /// one of its own atoms reach, so it swings out wide, as textbooks draw a
   /// C=O breaking onto its oxygen. The head's is longer, so the curve is
   /// nearly straight where the head sits and the head points into the atom.
-  static const ownAtomTailReach = 1.1 * AcsStyle.bondLength;
-  static const ownAtomHeadReach = 1.5 * AcsStyle.bondLength;
+  static const ownAtomTailReach = 0.8 * AcsStyle.bondLength;
+  static const ownAtomHeadReach = 1.1 * AcsStyle.bondLength;
+
+  /// How far at most the tangents of a curve shaped by ChemKova reach, so a
+  /// long one leaving a mark the other way hooks round near its end instead
+  /// of looping out wide, and its handles stay near its ends.
+  static const maxReach = AcsStyle.bondLength;
 
   /// How far at least a curve shaped by ChemKova bulges out from the line
   /// between its ends, so a short one loops out far enough to be seen and
@@ -429,30 +434,85 @@ Arrow? anchoredShape(
           other: arrow.otherSide,
         );
   if (shaped == null) return null;
-  // Angles on the page are clockwise, the arrow's anticlockwise.
-  final tailAngle = _clamped(
-    -shaped.tailAngle + (turned ? arrow.tailTurn : 0),
+  // Angles on the page are clockwise, the arrow's anticlockwise. A turn
+  // can take an end more than half a turn round, which is the same as
+  // the other way round, within its limit.
+  double turnedBy(double angle, double turn) => _clamped(
+    turn == 0
+        ? angle
+        : math.atan2(math.sin(angle + turn), math.cos(angle + turn)),
   );
-  final headAngle = _clamped(
-    -shaped.headAngle + (turned ? arrow.headTurn : 0),
+  final tailAngle = turnedBy(
+    -shaped.tailAngle,
+    turned ? arrow.tailTurn : 0,
   );
-  double? reach(double? own, double angle, double stretch) =>
-      own == null && stretch == 1
-      ? null
-      : (own ?? defaultArrowReach(angle)) * stretch;
+  final headAngle = turnedBy(
+    -shaped.headAngle,
+    turned ? arrow.headTurn : 0,
+  );
+  var (tail, head) = (shaped.tail, shaped.head);
+  if (tailAngle != -shaped.tailAngle || headAngle != -shaped.headAngle) {
+    // A turned end moves round its part to where it now leaves or arrives,
+    // so it still points at it.
+    for (var i = 0; i < 3; i++) {
+      final chord = head - tail;
+      if (chord.length < 1e-9) break;
+      final d = chord.unit;
+      if (tailSpot != null) {
+        tail = _tailAt(
+          document,
+          tailPart!,
+          tailSpot,
+          _turned(d, -tailAngle),
+          metrics,
+        );
+      }
+      if (headSpot != null) {
+        head = _headAt(
+          document,
+          headPart!,
+          headSpot,
+          _turned(d, -headAngle),
+          metrics,
+        );
+      }
+    }
+  }
+  final ownChord = shaped.tail.distanceTo(shaped.head);
+  final chord = tail.distanceTo(head);
+  // A turned end, or one moved round its part, keeps the length of
+  // ChemKova's tangent, so it's only left to the default when that's the
+  // same for the angle and ends it has.
+  double? reach(double? own, double ownAngle, double angle, double stretch) {
+    final whole = defaultArrowReach(ownAngle) * ownChord;
+    if (own == null &&
+        whole <= AnchoredArrowLayout.maxReach &&
+        stretch == 1 &&
+        ownAngle.abs() == angle.abs() &&
+        chord == ownChord) {
+      return null;
+    }
+    final length = own != null
+        ? own * ownChord
+        : math.min(whole, AnchoredArrowLayout.maxReach);
+    return length * stretch / chord;
+  }
+
   return arrow.copyWith(
-    tail: pageToModel(shaped.tail),
-    head: pageToModel(shaped.head),
+    tail: pageToModel(tail),
+    head: pageToModel(head),
     tailAngle: tailAngle,
     headAngle: headAngle,
     tailReach: () => reach(
       shaped.tailReach,
       shaped.tailAngle,
+      tailAngle,
       turned ? arrow.tailStretch : 1,
     ),
     headReach: () => reach(
       shaped.headReach,
       shaped.headAngle,
+      headAngle,
       turned ? arrow.headStretch : 1,
     ),
   );
@@ -636,7 +696,10 @@ _Shape? _clearer(
     return sum;
   }
 
-  final secondIsClearer = crowding(second) < crowding(first);
+  // Both sides as clear, as round a symmetric structure, it keeps the first,
+  // rather than rounding errors picking a side, which change as the
+  // structure is dragged.
+  final secondIsClearer = crowding(second) < crowding(first) - 1e-9;
   return secondIsClearer != other ? second : first;
 }
 
