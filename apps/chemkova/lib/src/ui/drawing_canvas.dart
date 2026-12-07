@@ -2722,7 +2722,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Below the arrow, laid out like the bond's: a picture of each kind,
   /// straight whatever its shape, as they're about the kinds, with
   /// the one it is marked and tooltips naming them, then its branches,
-  /// Other Side, Add Point and the trash can.
+  /// Other Side and Reverse, Add Point and the trash can.
   /// Delete and Backspace delete it too, as for bonds.
   Widget _arrowActions(int arrowId) {
     final bounds = _editor.arrowBoundsOf(arrowId);
@@ -2768,6 +2768,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _editor.canTurnArrowOver(arrowId)
               ? () {
                   _editor.turnArrowOver(arrowId);
+                  widget.onChanged();
+                }
+              : null,
+        ),
+        // Greyed out for a resonance arrow, the same either way round.
+        _button(
+          PopupButtons.reverse,
+          _editor.canReverseArrow(arrowId)
+              ? () {
+                  _editor.reverseArrow(arrowId);
                   widget.onChanged();
                 }
               : null,

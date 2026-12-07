@@ -1291,6 +1291,15 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (!_isDrawingKey) return false;
+    // A over a bond, electron pair, radical or charge starts a mechanism
+    // arrow there, unless it's the second letter of a label, as in Na.
+    if (event.logicalKey == LogicalKeyboardKey.keyA &&
+        _combinedLabel(_elementLabel, _typedLetter, event) == null &&
+        _editor.addMechanismArrowAtPointer()) {
+      _forgetElementKey();
+      setState(() {});
+      return true;
+    }
     if (_onElementKey(event)) return true;
     if (_chargeChange(event) case final change?) {
       if (_editor.changeHoveredCharge(change) ||

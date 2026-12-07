@@ -53,9 +53,10 @@ ChemKova is being built for a university chemistry faculty, as a free alternativ
 - **Journal-ready ACS style.** Bonds snap to 15° steps and the standard length, with the ACS 1996 settings for lengths, widths and labels.
 - **Rings and templates.** Rings from three to eight atoms snap onto bonds and atoms (or press 3 to 8). Chairs, boats and envelopes, and your own structures saved as templates.
 - **Every bond you need.** Wedges, hashes, wavy, bold, perspective, dashed, partial and delocalised bonds.
-- **Labels that know their chemistry.** Type OMe, Boc, CO₂Me or CH₂OH: groups turn to face their bond, so OMe becomes MeO on the left, and Expand draws them as atoms in one step.
+- **Labels that know their chemistry.** Type OMe, Boc, CO₂Me or CH₂OH: groups turn to face their bond, so OMe becomes MeO on the left, and Expand draws them as atoms in one step. Save your own abbreviations, such as Fmoc, and they work the same.
 - **Gentle warnings.** ChemKova never stops you drawing. A carbon with five bonds is marked in light orange with a plain-language note, and you decide. Drawing something unusual on purpose? Turn them off.
-- **Reaction schemes.** Reaction, equilibrium, resonance and retrosynthesis arrows, curved arrows and fishhooks, reaction pluses, reagents on arrows, brackets, compound numbers, and formula captions with molar masses.
+- **Reaction schemes and mechanisms.** Reaction, equilibrium, resonance and retrosynthesis arrows, freely curved arrows and fishhooks, lone pairs and radicals, reaction pluses, reagents on arrows, brackets and transition states, compound numbers in Arabic or Roman numerals, and formula captions with molar masses.
+- **Catalytic cycles.** Join structures with arrows back round to the first, and Make Round lays them out evenly on a circle. Branched arrows bring substrates in and take products out.
 - **Copy, paste, done.** Select, press Ctrl+C, and press Ctrl+V in Word, PowerPoint or a chat: no export dialog, no files. Word and PowerPoint get sharp vector images that stay crisp at any zoom.
 - **PDFs that fit your drawing.** A PDF export is one page cropped to the structure, so it drops straight into LaTeX with `\includegraphics` or onto a slide without cropping.
 - **Into any other program.** Export as SVG, PNG or JPG at ACS sizes, as SMILES with stereochemistry for RDKit and Python, or as a molfile for other chemistry programs.
@@ -85,7 +86,7 @@ ChemKova is written in [Dart](https://dart.dev) with [Flutter](https://flutter.d
 | [`apps/chemkova`](apps/chemkova) | The Flutter app. `lib/src/editor/` holds the editing logic, the ACS style and the drawing list, with no Flutter imports, so tools stay independent of the input device and the same drawing list feeds the screen and every export. `lib/src/ui/` holds the widgets. |
 | [`packages/chemkova_core`](packages/chemkova_core) | The chemistry, in pure Dart: elements, molecules, valence, stereochemistry, ring perception, Hückel aromaticity, molecular formulas, and reading and writing SMILES, molfiles and `.chemkova` files. |
 | [`website`](website) | The landing page at chemkova.com: plain HTML and CSS, in English and German. |
-| [`design/icon`](design/icon) | The icon, as SVG. |
+| [`design/icon`](design/icon) | The icon, as SVG, and a 1024 px PNG avatar. |
 | [`docs`](docs) | [How each feature behaves](docs/editor-reference.md), and [how releases are made](docs/releasing.md). |
 
 ### Building from source

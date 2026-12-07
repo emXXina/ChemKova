@@ -590,6 +590,12 @@ const List<HelpSection> helpSections = [
         'Places a reaction arrow at the pointer the same way.',
       ),
       (
+        'A over a bond, electron pair, radical electron or charge',
+        'Starts a mechanism arrow there, anchored to it, with its head free '
+            'beside it to drag where the electrons go: a fishhook from a '
+            'radical electron, otherwise a full-headed arrow.',
+      ),
+      (
         'Type a text of just ->, <-, <->, <=>, => or <=',
         'Makes it that arrow, placed the same way: → or ←, ↔ for '
             'resonance, ⇌ for equilibrium, ⇒ or ⇐ for retrosynthesis, as a '
@@ -630,7 +636,8 @@ const List<HelpSection> helpSections = [
             'its side. Dropped between the atom its electrons come from '
             'and another, its head anchors where a new bond forms. The '
             'parts it would anchor to light up while it\'s dragged; Shift '
-            'anchors nothing.',
+            'anchors nothing. Dropped in the open beside another structure '
+            'or text, the other end joins it whole and follows it.',
       ),
       (
         'Drag the filled handle at the end of a thin line from an arrow\'s '
@@ -649,6 +656,13 @@ const List<HelpSection> helpSections = [
         'Curves it round the other side of the line between its ends, such '
             'as to the right of a C=O instead of the left, the way ChemKova '
             'curves an arrow anchored to parts of structures included.',
+      ),
+      (
+        'Reverse in an arrow\'s popup (⇄)',
+        'Points it the other way along the same curve, swapping what its '
+            'ends join or are anchored to, so an arrow from a lone pair '
+            'arrives at it instead; a branch going out comes in instead. '
+            'Greyed out for a resonance arrow, the same either way.',
       ),
       (
         'Add Point in an arrow\'s popup (the curve with a square and a +)',

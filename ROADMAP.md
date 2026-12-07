@@ -11,7 +11,7 @@ For the project: tick items off when they're done and move them into that day's 
 
 ## Coming next
 
-The current goal is tidy reaction schemes, mechanisms and catalytic cycles with little effort. Most of the alignment in such figures comes from what belongs to what: a compound number to its structure, reagents and conditions to their arrow, arrows to the structures beside them, and intermediates to their cycle. So ChemKova lays these out itself once it knows what belongs together, and commands such as Align and Distribute handle the rest. Captions, reaction arrows and pluses, curved arrows and even spacing are done; two steps are left.
+The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest. The next goal is still to be chosen from [Later](#later).
 
 <details>
 <summary>Why there are no smart guides</summary>
@@ -19,25 +19,6 @@ The current goal is tidy reaction schemes, mechanisms and catalytic cycles with 
 Guide lines that appear while dragging, as in presentation software, were tried and dropped. Lining up each text by hand until it caught the right one of many nearby lines was fiddly, and it redid by hand what the drawing already knows.
 
 </details>
-
-### 1. Mechanism arrows
-
-Curved arrows for electron pushing: full-headed for an electron pair, fishhooks for a single electron. Unlike free curved arrows, they belong to the structure. Lone pairs and radicals on atoms, which they start from, are done.
-
-- [ ] **Arrows attached to the structure.** They start at a bond (σ or π, as for a π bond shifting or a bond breaking), a lone pair, a radical's electron, or a negative charge standing in for a lone pair that isn't drawn, as on HO⁻. They end at:
-  - an atom, where the electrons become a lone pair or a charge (C=O to O⁻);
-  - a bond, which gains an order (a lone pair on O⁻ into C–O, giving C=O), with the head just off the bond's middle on the side the arrow comes from;
-  - the space between two atoms, where a new bond forms, with the head near the middle of the line between them, following both atoms.
-
-  An end snaps to the nearest part of the structure while it's dragged, and arrows follow the structure when it's moved, turned or mirrored, keeping their curve. Homolysis is drawn as two fishhooks from one bond, one to each atom.
-
-  Whether an end belongs to a whole structure or to one of its parts depends only on where it's dropped, never on the arrow's shape or kind: on a part, it anchors to that part; in the open beside a structure, it joins the whole structure, as reaction arrows do. Done so far: anchoring by where an end is dropped, ChemKova's own curve with Other Side and the tangents shaped from it, highlighting what an end anchors to, and moving, deleting, copying and saving. Still to come: an arrow anchored at one end following a whole structure it joins at the other, and placing an arrow from the popups of bonds, lone pairs, radicals and charges.
-
-### 2. Reaction cycles
-
-A cycle is built from what's already there: structures and texts joined by arrows. Nothing about it is stored, so arrows in a cycle stay ordinary arrows.
-
-- [ ] Arrows leading into or out of a cycle, such as from a precatalyst, are ordinary joined arrows with their reagents and conditions.
 
 ## Later
 
@@ -142,7 +123,6 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 ### Texts, arrows and layout
 
-- Curved arrows are arcs of circles, so S-shaped ones can't be drawn, and an arrow longer than two bonds bends rather than moves when grabbed by its middle.
 - Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42− becomes SO⁴²⁻ rather than SO₄²⁻, and E2 or SN2 get subscripts. Bold, Subscript and Superscript in the text's popup fix them.
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
@@ -179,6 +159,12 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 7 December 2026
 
+- [x] Reverse in the arrow's popup, Material's ⇄ swap icon beside Other Side, points an arrow the other way along the same curve: what its ends join or are anchored to swaps, a branch going out comes in instead, and an end at an electron pair or charge stays there, so the curve keeps its shape. Greyed out for resonance arrows, which look the same either way
+- [x] Mechanism arrows are complete. A over a bond, electron pair, radical electron or charge starts one anchored there, a fishhook from a radical electron, with its head free beside it to drag where the electrons go; over an atom, A still starts a two-letter label. An arrow anchored at one end and joined to a whole structure or text at the other now follows that item when it moves, its end standing the reaction's gap clear of it, and a free end never joins the structure its other end is anchored to. Arrows from the popups of bonds, pairs and charges were planned and dropped for the key
+- [x] Arrows leading into or out of a reaction cycle, such as from a precatalyst or to a product, are branches of the cycle's arrows
+- [x] An arrow's ends can be dragged while its popup is open, even where an atom, electron pair or other mark sits beside an anchored end; without the popup, pressing there still draws from the atom
+- [x] An arc stays an arc when points are added on it, slid along it or taken off, so an arrow in a round reaction cycle stays on its circle
+- [x] Choosing Fishhook arrow again in its popup puts the barb on the other side, as choosing Double again moves a double bond's second line; `.chemkova` files save it as `otherBarb` without a new version
 - [x] Roman numerals for any structure or text: Add Roman Number, a bold I, beside Add Number's bold 1 in the selection's popup and a text's, and the two series are counted apart, so compounds 1, 2, 3 and intermediates I, II, III can share a figure. Pointing at a Roman number and typing 13 makes it XIII, and a Roman numeral typed under a structure or text becomes its number, as a whole number does
 - [x] Branched arrows, as substrates come into catalytic cycles and products leave them: four pictures in a reaction arrow's popup, no branch, a branch out with a head of its own, a branch in, and both, greyed out for other kinds. Each branch leaves the curve at its own junction, tangent to it, which a diamond slides along the curve; its free end has a handle that moves it and a tangent handle that curves it, and joins a structure or text, which stands where the branch puts it. A point slid along the curve past a junction moves onto the branch if that's nearer the pointer, and back the same way, both lines keeping their shape, and shapes the branch as points shape the curve
 - [x] Metals in square brackets as labels, such as [Pd⁰] or [Pdᴵᴵ] typed [Pd^0] or [Pd^{II}], read as the metal with its ligands left out: no warning, the metal on the atom, and definitions such as [Pd⁰] = Pd(PPh₃)₂, with what's bonded past the ] moved along to make room, also for one bond

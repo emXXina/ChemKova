@@ -3,6 +3,7 @@
 
 import 'dart:math' as math;
 
+import 'package:chemkova/src/editor/anchored_arrows.dart';
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
@@ -594,5 +595,156 @@ void main() {
       copy.arrows.values.single.headPart,
       ArrowPart.atom(parts.methane),
     );
+  });
+
+  test('reversing an arrow from a lone pair keeps its curve, its head now '
+      'arriving at the pair', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(ArrowPart.electron(parts.o, 0), null),
+    );
+    relayOut(editor);
+    // The free head turned by hand, as in a drawn mechanism.
+    final handle = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .last
+        .centre;
+    const head = (part: ArrowShapePart.head, index: 0);
+    editor
+      ..startShapingArrow(0, head, handle)
+      ..shapeArrow(handle + const Point2(-6, 10))
+      ..finishShapingArrow();
+    expect(editor.document.arrows[0]!.headTurn, isNot(0));
+    final shaped = ArrowPath(editor.document.arrows[0]!);
+
+    editor.reverseArrow(0);
+
+    final arrow = editor.document.arrows[0]!;
+    expect(arrow.headPart, ArrowPart.electron(parts.o, 0));
+    expect(arrow.tailPart, isNull);
+    final reversed = ArrowPath(arrow);
+    expect(reversed.length, closeTo(shaped.length, 1e-6));
+    for (var i = 0; i <= 10; i++) {
+      final s = shaped.length * i / 10;
+      expect(
+        reversed.at(shaped.length - s).distanceTo(shaped.at(s)),
+        lessThan(1e-6),
+      );
+    }
+    expect(editor.canTurnArrowOver(0), isFalse);
+  });
+
+  test('an end joining a whole structure follows it, while the other end '
+      'stays anchored', () {
+    final parts = formaldehyde();
+    Point2 headWithMethaneAt(Point2 at) {
+      final molecule = parts.molecule.replaceAtom(
+        parts.methane,
+        Atom(carbon, position: pageToModel(at)),
+      );
+      final editor = editorWith(
+        molecule,
+        Arrow(
+          pageToModel(const Point2(30, 30)),
+          pageToModel(const Point2(50, 30)),
+          to: ItemRef.atom(parts.methane),
+        ).anchoring(ArrowPart.electron(parts.o, 0), null),
+      );
+      relayOut(editor);
+      final arrow = editor.document.arrows[0]!;
+      expect(arrow.tailPart, ArrowPart.electron(parts.o, 0));
+      expect(arrow.toAtom, parts.methane);
+      return headOf(editor);
+    }
+
+    const near = Point2(60, 0);
+    const moved = Point2(60, 40);
+    final before = headWithMethaneAt(near);
+    final after = headWithMethaneAt(moved);
+
+    // The reaction's gap clear of CH₄'s label, measured from its carbon.
+    expect(before.distanceTo(near), lessThan(30));
+    expect(after.distanceTo(moved), lessThan(30));
+    expect(after.y - before.y, greaterThan(20));
+  });
+
+  test('an anchored arrow\'s free end joins no item at its own structure', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(ArrowPart.bond(parts.bond), null),
+    );
+    relayOut(editor);
+    final head = headOf(editor);
+
+    drag(editor, head, const Point2(7.2, -20));
+
+    expect(editor.document.arrows[0]!.to, isNull);
+  });
+
+  test('A over a bond starts a mechanism arrow anchored to it, its head '
+      'free beside it', () {
+    final parts = formaldehyde();
+    final editor = Editor()..load(Document(molecule: parts.molecule));
+
+    editor.hover(const Point2(7.2, 0));
+    expect(editor.addMechanismArrowAtPointer(), isTrue);
+
+    final arrow = editor.document.arrows.values.single;
+    expect(arrow.tailPart, ArrowPart.bond(parts.bond));
+    expect(arrow.headPart, isNull);
+    expect(arrow.kind, ArrowKind.reaction);
+    expect(arrow.isStraight, isFalse);
+    final head = modelToPage(arrow.head);
+    expect(head.distanceTo(const Point2(7.2, 0)), greaterThan(10));
+
+    editor.undo();
+    expect(editor.document.arrows, isEmpty);
+  });
+
+  test('A over empty canvas or an atom starts no mechanism arrow', () {
+    final parts = formaldehyde();
+    final editor = Editor()..load(Document(molecule: parts.molecule));
+
+    editor.hover(const Point2(30, 40));
+    expect(editor.addMechanismArrowAtPointer(), isFalse);
+    editor.hover(const Point2(60, 0));
+    expect(editor.addMechanismArrowAtPointer(), isFalse);
+    expect(editor.document.arrows, isEmpty);
+  });
+
+  test('a mechanism arrow from a radical electron is a fishhook, from a lone '
+      'pair a full-headed arrow', () {
+    final parts = formaldehyde();
+    final molecule = parts.molecule.replaceAtom(
+      parts.methane,
+      Atom(
+        carbon,
+        position: pageToModel(const Point2(60, 0)),
+        radical: Radical.doublet,
+      ),
+    );
+    final editor = Editor()..load(Document(molecule: molecule));
+    final document = editor.document;
+
+    final fromRadical = mechanismArrowFrom(
+      document,
+      ArrowPart.electron(parts.methane, 0),
+      editor.metrics,
+    )!;
+    final fromPair = mechanismArrowFrom(
+      document,
+      ArrowPart.electron(parts.o, 0),
+      editor.metrics,
+    )!;
+
+    expect(fromRadical.kind, ArrowKind.fishhook);
+    expect(fromRadical.tailPart, ArrowPart.electron(parts.methane, 0));
+    expect(fromPair.kind, ArrowKind.reaction);
+    // It leaves the pair above the oxygen upward, then curves.
+    expect(ArrowPath(fromPair).directionAt(0).y, lessThan(-0.99));
+    expect(fromPair.isStraight, isFalse);
   });
 }

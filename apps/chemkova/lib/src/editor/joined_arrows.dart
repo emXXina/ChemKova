@@ -132,6 +132,37 @@ Box _boxOf((Point2, Point2) bounds) =>
   return (from, distance);
 }
 
+/// Where the end of an arrow that joins [ref] there sits: [gap] clear of
+/// it along [away], a unit vector out from the item's middle, as
+/// [laidOutJoinedArrows] places an arrow joining an item at one end only.
+/// Null when the item is gone.
+Point2? joinedEndAt(
+  Document document,
+  ItemRef? ref,
+  Point2 away,
+  LabelMetrics metrics,
+  double gap,
+) {
+  final end = _end(document, ref, metrics);
+  if (end == null) return null;
+  final (middle, distance) = _middleAndEnd(document, end, away, metrics, gap);
+  return middle + away * distance;
+}
+
+/// The structure [part] belongs to, as an item, which the arrow's other end
+/// doesn't join, as an arrow never joins one item at both ends.
+ItemRef? _structureOfPart(Molecule molecule, ArrowPart? part) {
+  final atomId = switch (part) {
+    null => null,
+    ArrowPart(kind: ArrowPartKind.bond, :final bondId) =>
+      molecule.bonds[bondId]?.begin,
+    ArrowPart(:final atomId) => atomId,
+  };
+  return atomId != null && molecule.atoms.containsKey(atomId)
+      ? ItemRef.atom(atomId)
+      : null;
+}
+
 /// How far a line from [from] in direction [d], a unit vector, runs until
 /// it's [gap] past the furthest part of [atoms]' boxes, with labels, their
 /// bonds, and the boxes [around] them, such as their brackets', within
@@ -654,7 +685,8 @@ Document withArrowsJoinedWhereDropped(
     ItemRef? to;
     if (_endsOf(arrow) case final ends? when joins) {
       items ??= joinableItems(document, metrics, skippedAtoms: excluded);
-      // An end anchored to a part joins no whole item.
+      // An end anchored to a part joins no whole item, and the other end
+      // doesn't join that part's structure.
       from = arrow.tailPart != null
           ? null
           : _joinedAt(
@@ -664,6 +696,7 @@ Document withArrowsJoinedWhereDropped(
               ends.tailOut,
               ends.middle,
               metrics,
+              not: _structureOfPart(document.molecule, arrow.headPart),
             );
       to = arrow.headPart != null
           ? null
@@ -674,7 +707,7 @@ Document withArrowsJoinedWhereDropped(
               ends.headOut,
               ends.middle,
               metrics,
-              not: from,
+              not: from ?? _structureOfPart(document.molecule, arrow.tailPart),
             );
     }
     if (from == arrow.from && to == arrow.to) continue;
@@ -783,11 +816,11 @@ List<LineSnap> joinedArrowShift(
 /// The free ends of [arrow], joined to nothing and anchored to nothing:
 /// where each is on the page, the way it points on, away from the arrow,
 /// the middle of its curve, whether it's the head, and the item joined at
-/// the other end, if any.
+/// the other end, or the structure it's anchored to there, if any.
 List<
   ({Point2 end, Point2 d, Point2 middle, bool isHead, ItemRef? other})
 >
-_freeEnds(Arrow arrow) {
+_freeEnds(Molecule molecule, Arrow arrow) {
   final ends = _endsOf(arrow);
   if (ends == null) return const [];
   return [
@@ -797,7 +830,7 @@ _freeEnds(Arrow arrow) {
         d: ends.tailOut,
         middle: ends.middle,
         isHead: false,
-        other: arrow.to,
+        other: arrow.to ?? _structureOfPart(molecule, arrow.headPart),
       ),
     if (arrow.to == null && arrow.headPart == null)
       (
@@ -805,7 +838,7 @@ _freeEnds(Arrow arrow) {
         d: ends.headOut,
         middle: ends.middle,
         isHead: true,
-        other: arrow.from,
+        other: arrow.from ?? _structureOfPart(molecule, arrow.tailPart),
       ),
   ];
 }
@@ -841,7 +874,8 @@ Document withArrowsJoiningMoved(
     if (joined.contains(null)) continue;
     final arrowMoves = movedArrows.contains(id) || joined.contains(true);
     var (from, to) = (arrow.from, arrow.to);
-    for (final (:end, :d, :middle, :isHead, :other) in _freeEnds(arrow)) {
+    for (final (:end, :d, :middle, :isHead, :other)
+        in _freeEnds(molecule, arrow)) {
       items ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
       final found = _joinedAt(
         laidOut,
@@ -914,7 +948,7 @@ List<LineSnap> freeArrowEndShift(
 }) {
   final ends = [
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
-      if (!movedArrows.contains(id)) ..._freeEnds(arrow),
+      if (!movedArrows.contains(id)) ..._freeEnds(document.molecule, arrow),
   ];
   if (ends.isEmpty) return const [];
   final molecule = document.molecule;

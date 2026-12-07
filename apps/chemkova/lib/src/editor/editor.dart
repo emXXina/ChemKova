@@ -1053,6 +1053,34 @@ final class Editor {
   bool placeArrowAtPointer() =>
       _placeAtPointer((at) => addArrow(ArrowKind.reaction, at: at));
 
+  /// For A over a bond, electron pair, radical electron or charge: adds a
+  /// mechanism arrow anchored there ([mechanismArrowFrom]), its head free
+  /// to be dragged where the electrons go, in one undo step. Returns
+  /// whether the pointer was over one.
+  bool addMechanismArrowAtPointer() {
+    if (_gesture != null) return false;
+    final ArrowPart part;
+    if (_hoveredElectronMark case (:final atomId, :final index)) {
+      part = ArrowPart.electron(atomId, index);
+    } else if (_hoveredChargeAtomId case final atomId?) {
+      part = ArrowPart.charge(atomId);
+    } else if (_hoveredBondId case final bondId? when _hoveredAtomId == null) {
+      part = ArrowPart.bond(bondId);
+    } else {
+      return false;
+    }
+    final arrow = mechanismArrowFrom(_document, part, metrics);
+    if (arrow == null) return false;
+    _dropLightSelection();
+    clearSelection();
+    final before = _document;
+    final (document, _) = _document.addArrow(arrow);
+    _document = document;
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    return true;
+  }
+
   /// Calls [place] with the pointer's position when it's over empty
   /// canvas. Returns whether it did.
   bool _placeAtPointer(void Function(Point2) place) {
@@ -1530,16 +1558,16 @@ final class Editor {
 
   /// Whether arrow [arrowId] can go round the other side: it's curved or
   /// branched, or anchored to parts of structures, which ChemKova curves,
-  /// but not from an electron pair, radical electron or charge, which it
-  /// always leaves along that mark.
+  /// but not from or to an electron pair, radical electron or charge,
+  /// which it always leaves or arrives at along that mark.
   bool canTurnArrowOver(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return false;
     if (arrow.isAnchored) {
-      return switch (arrow.tailPart?.kind) {
-        ArrowPartKind.electron || ArrowPartKind.charge => false,
-        _ => true,
-      };
+      bool atMark(ArrowPart? part) =>
+          part?.kind == ArrowPartKind.electron ||
+          part?.kind == ArrowPartKind.charge;
+      return !atMark(arrow.tailPart) && !atMark(arrow.headPart);
     }
     return !arrow.isStraight || arrow.isBranched;
   }
@@ -1560,6 +1588,23 @@ final class Editor {
           ? mirrored.copyWith(otherSide: !arrow.otherSide)
           : mirrored,
     );
+    _recordChangeFrom(before);
+  }
+
+  /// Whether reversing arrow [arrowId] changes it: not for a resonance
+  /// arrow, whose heads are at both ends.
+  bool canReverseArrow(int arrowId) {
+    final kind = _document.arrows[arrowId]?.kind;
+    return kind != null && kind != ArrowKind.resonance;
+  }
+
+  /// Arrow [arrowId] pointing the other way ([reversedArrow]), in one undo
+  /// step.
+  void reverseArrow(int arrowId) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || !canReverseArrow(arrowId)) return;
+    final before = _document;
+    _document = _document.replaceArrow(arrowId, reversedArrow(arrow));
     _recordChangeFrom(before);
   }
 

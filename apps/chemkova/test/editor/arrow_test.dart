@@ -8,6 +8,7 @@ import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/joined_arrows.dart';
 import 'package:chemkova/src/editor/svg_export.dart';
 import 'package:chemkova/src/editor/view.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -1106,6 +1107,129 @@ void main() {
       editor.selectAll();
       editor.deleteSelection();
       expect(editor.document.isEmpty, isTrue);
+    });
+  });
+
+  group('Reverse', () {
+    const point = ArrowPoint(
+      along: 0.3,
+      across: 0.2,
+      angle: 0.4,
+      backReach: 0.1,
+      forwardReach: 0.25,
+    );
+    final curved = Arrow(
+      pageToModel(const Point2(0, 0)),
+      pageToModel(const Point2(60, 10)),
+      tailAngle: 0.7,
+      headAngle: -0.2,
+      tailReach: 0.4,
+      points: const [point],
+    );
+
+    test('runs the same curve the other way', () {
+      final path = ArrowPath(curved);
+      final back = ArrowPath(reversedArrow(curved));
+
+      expect(back.length, closeTo(path.length, 1e-6));
+      for (var i = 0; i <= 10; i++) {
+        final s = path.length * i / 10;
+        expect(back.at(path.length - s).distanceTo(path.at(s)), lessThan(1e-6));
+      }
+    });
+
+    test('twice gives the arrow back', () {
+      final twice = reversedArrow(reversedArrow(curved));
+
+      expectPage(modelToPage(twice.tail), modelToPage(curved.tail));
+      expectPage(modelToPage(twice.head), modelToPage(curved.head));
+      expect(twice.tailAngle, curved.tailAngle);
+      expect(twice.headAngle, curved.headAngle);
+      expect(twice.tailReach, curved.tailReach);
+      expect(twice.headReach, curved.headReach);
+      final back = twice.points.single;
+      expect(back.along, closeTo(point.along, 1e-12));
+      expect(back.across, point.across);
+      expect(back.angle, point.angle);
+      expect(back.backReach, point.backReach);
+      expect(back.forwardReach, point.forwardReach);
+    });
+
+    test('a branch going out comes in, its free end where it was', () {
+      final branched = Arrow(
+        pageToModel(const Point2(0, 0)),
+        pageToModel(const Point2(60, 0)),
+        tailAngle: -0.5,
+        headAngle: 0.5,
+        branchOut: const ArrowBranch(
+          junction: 0.3,
+          along: 0.4,
+          across: 0.9,
+          angle: 0.6,
+          joins: ItemRef.text(7),
+        ),
+      );
+      final reversed = reversedArrow(branched);
+
+      expect(reversed.branchOut, isNull);
+      expect(reversed.branchIn!.joins, const ItemRef.text(7));
+      final before = branchEnd(branched, out: true)!;
+      final after = branchEnd(reversed, out: false)!;
+      expect(after.end.distanceTo(before.end), lessThan(1e-6));
+      expect(after.junction.distanceTo(before.junction), lessThan(1e-6));
+      final out = branchPath(
+        ArrowPath(branched),
+        branched.branchOut!,
+        out: true,
+      );
+      final into = branchPath(
+        ArrowPath(reversed),
+        reversed.branchIn!,
+        out: false,
+      );
+      for (var i = 0; i <= 10; i++) {
+        final s = out.length * i / 10;
+        expect(into.at(out.length - s).distanceTo(out.at(s)), lessThan(1e-6));
+      }
+    });
+
+    test('swaps what its ends join or are anchored to, a head where a bond '
+        'forms becoming the tail at its atom', () {
+      final joined = reversedArrow(
+        Arrow(
+          curved.tail,
+          curved.head,
+          from: const ItemRef.atom(1),
+          to: const ItemRef.text(2),
+        ),
+      );
+      expect(joined.from, const ItemRef.text(2));
+      expect(joined.to, const ItemRef.atom(1));
+
+      final anchored = reversedArrow(
+        curved.anchoring(
+          const ArrowPart.electron(3, 0),
+          const ArrowPart.newBond(3, 4),
+        ),
+      );
+      expect(anchored.tailPart, const ArrowPart.atom(3));
+      expect(anchored.headPart, const ArrowPart.electron(3, 0));
+    });
+
+    test('in the editor, one undo step, greyed out for resonance', () {
+      final editor = Editor();
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
+      final (tail, head) = (tailOf(editor, id), headOf(editor, id));
+
+      editor.reverseArrow(id);
+      expectPage(tailOf(editor, id), head);
+      expectPage(headOf(editor, id), tail);
+      editor.undo();
+      expectPage(tailOf(editor, id), tail);
+
+      final resonance = editor.addArrow(ArrowKind.resonance, at: page * 2);
+      expect(editor.canReverseArrow(resonance), isFalse);
+      expect(editor.canReverseArrow(id), isTrue);
     });
   });
 }

@@ -136,6 +136,66 @@ List<double>? arcPointShares(Arrow arrow) {
   return shares;
 }
 
+/// [arrow] pointing the other way along the same curve: its tail where its
+/// head was, joining what its head joined, and the other way round, its
+/// branch going out coming in instead, as a product leaving becomes a
+/// substrate coming in, and the other way round, the branches keeping
+/// their shapes. An end anchored to an electron pair, radical electron or
+/// charge stays at that mark, the head arriving along it as the tail left
+/// it, so the curve stays as it was. A head where a bond forms becomes the
+/// tail at the atom its electrons came from, as no tail leaves from there.
+Arrow reversedArrow(Arrow arrow) {
+  // Running the other way, both the curve's direction and the line from
+  // tail to head turn round, so angles from that line stay and sides swap.
+  ArrowPoint flipped(ArrowPoint point) => ArrowPoint(
+    along: 1 - point.along,
+    across: -point.across,
+    angle: point.angle,
+    backReach: point.forwardReach,
+    forwardReach: point.backReach,
+  );
+  ArrowBranch? turned(ArrowBranch? branch) => branch == null
+      ? null
+      : ArrowBranch(
+          junction: 1 - branch.junction,
+          along: -branch.along,
+          across: -branch.across,
+          angle: branch.angle,
+          reach: branch.reach,
+          junctionReach: branch.junctionReach,
+          points: [for (final point in branch.points.reversed) flipped(point)],
+          joins: branch.joins,
+        );
+  final tailPart = switch (arrow.headPart) {
+    ArrowPart(kind: ArrowPartKind.newBond, :final atomId?) =>
+      ArrowPart.atom(atomId),
+    final part => part,
+  };
+  return Arrow(
+    arrow.head,
+    arrow.tail,
+    kind: arrow.kind,
+    tailAngle: arrow.headAngle,
+    headAngle: arrow.tailAngle,
+    tailReach: arrow.headReach,
+    headReach: arrow.tailReach,
+    points: [for (final point in arrow.points.reversed) flipped(point)],
+    from: arrow.to,
+    to: arrow.from,
+    tailPart: tailPart,
+    headPart: arrow.tailPart,
+    tailTurn: arrow.headTurn,
+    headTurn: arrow.tailTurn,
+    tailStretch: arrow.headStretch,
+    headStretch: arrow.tailStretch,
+    otherSide: arrow.otherSide,
+    otherBarb: arrow.otherBarb,
+    reagents: arrow.reagents,
+    branchOut: turned(arrow.branchIn),
+    branchIn: turned(arrow.branchOut),
+  );
+}
+
 /// [arrow], an arc ([arcPointShares]), with its points at [shares] of its
 /// turn from tail to head, in order, each piece between them one arc
 /// again, so the curve stays as it is.

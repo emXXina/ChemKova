@@ -348,6 +348,11 @@ abstract final class PopupButtons {
     tooltip: 'Other Side',
   );
 
+  static const reverse = (
+    picture: Icon(Icons.swap_horiz, size: 18, color: Colors.black),
+    tooltip: 'Reverse: points it the other way, swapping what its ends join',
+  );
+
   static const addPoint = (picture: AddPointPicture(), tooltip: 'Add Point');
 
   /// A reaction arrow without branches, with a branch going [out] for a
@@ -468,6 +473,7 @@ List<PopupButtonSection> popupButtonSections() => [
       for (final (:out, :into) in PopupButtons.branchChoices)
         PopupButtons.branches(out: out, into: into),
       PopupButtons.otherSide,
+      PopupButtons.reverse,
       PopupButtons.addPoint,
     ],
   ),
