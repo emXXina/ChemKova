@@ -12,6 +12,7 @@ import 'charge_layout.dart';
 import 'compound_numbers.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
+import 'electron_layout.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'joined_items.dart';
@@ -115,10 +116,10 @@ Box structureBox(
 
 /// The box of atom [id] on the page: its label's with the hydrogens
 /// stacked above or below it, as the highlight frames them, or without
-/// one [bareAtomHalfSize] around its spot. It takes in its charge unless
-/// [withCharges] is false, and its subscripts' drop below the letters
-/// unless [withSubscripts] is false, as [metrics] measures and draws
-/// them.
+/// one [bareAtomHalfSize] around its spot. It takes in its charge and
+/// electron pairs unless [withCharges] is false, and its subscripts' drop
+/// below the letters unless [withSubscripts] is false, as [metrics]
+/// measures and draws them.
 Box atomBox(
   Molecule molecule,
   int id,
@@ -149,19 +150,39 @@ Box atomBox(
       );
     }
   }
-  final charge = withCharges
-      ? chargeOf(molecule, id, label, circled: metrics.circledCharges)
-      : null;
-  if (charge != null) {
-    final shape = chargeShape(charge, metrics.widthOf);
-    topLeft = Point2(
-      math.min(topLeft.x, shape.topLeft.x),
-      math.min(topLeft.y, shape.topLeft.y),
+  if (withCharges) {
+    final charge = chargeOf(
+      molecule,
+      id,
+      label,
+      circled: metrics.circledCharges,
+      electronPairLines: metrics.electronPairLines,
     );
-    bottomRight = Point2(
-      math.max(bottomRight.x, shape.bottomRight.x),
-      math.max(bottomRight.y, shape.bottomRight.y),
+    final pairs = electronPairsOf(
+      molecule,
+      id,
+      label,
+      charge: charge,
+      lines: metrics.electronPairLines,
     );
+    for (final (markTopLeft, markBottomRight) in [
+      if (charge != null)
+        switch (chargeShape(charge, metrics.widthOf)) {
+          final shape => (shape.topLeft, shape.bottomRight),
+        },
+      if (pairs != null)
+        for (final shape in electronPairShapes(pairs, metrics.widthOf))
+          (shape.topLeft, shape.bottomRight),
+    ]) {
+      topLeft = Point2(
+        math.min(topLeft.x, markTopLeft.x),
+        math.min(topLeft.y, markTopLeft.y),
+      );
+      bottomRight = Point2(
+        math.max(bottomRight.x, markBottomRight.x),
+        math.max(bottomRight.y, markBottomRight.y),
+      );
+    }
   }
   return (topLeft: topLeft, bottomRight: bottomRight);
 }

@@ -1713,7 +1713,10 @@ void main() {
 
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Ask About Unsaved Changes When Closing'));
+        // The menu is taller than the test window, so it scrolls.
+        final item = find.text('Ask About Unsaved Changes When Closing');
+        await tester.ensureVisible(item);
+        await tester.tap(item);
         await tester.pumpAndSettle();
 
         expect(settings.settings, askOnClosing);

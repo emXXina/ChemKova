@@ -56,6 +56,7 @@ import 'arrow_picture.dart';
 import 'bond_picture.dart';
 import 'bracket_picture.dart';
 import 'drawing_painter.dart';
+import 'electron_pair_picture.dart';
 import 'template_panel.dart';
 import 'text_editing.dart';
 import 'text_style_picture.dart';
@@ -2094,10 +2095,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Centred below the atom, clear of its label field. Its buttons belong
   /// with the field, so clicking them doesn't count as clicking away.
-  /// Charge + and Charge − are pictures, as in the bond popup, before a
-  /// divider and the trash can. Below them, for Ac, Pr, Ts or Ar, a choice
-  /// between the group and the element, so it's clear which one the label
-  /// means, and after a divider
+  /// Charge +, Charge − and Electron Pair are pictures, as in the bond
+  /// popup, before a divider and the trash can. Below them, for Ac, Pr, Ts
+  /// or Ar, a choice between the group and the element, so it's clear which
+  /// one the label means, and after a divider
   /// Expand while the typed label is a group ChemKova knows or a placeholder
   /// with a definition, one for each of its options when it has several,
   /// and Add Definition for any placeholder, greyed out for the element.
@@ -2136,6 +2137,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 () => _changeCharge(atomId, change),
               ),
             ),
+          inField(
+            _pictureAction(
+              ElectronPairPicture(
+                atom.element.symbol,
+                lines: _editor.electronPairLines,
+              ),
+              'Electron pair (key :)',
+              () => _addElectronPair(atomId),
+            ),
+          ),
           inField(_actionDivider),
         ],
         inField(_deleteAction(() => _deleteAtom(atomId))),
@@ -2274,6 +2285,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The field stays open with the new label, so a second click makes 2+.
   void _changeCharge(int atomId, int change) {
     _editor.setAtomLabel(atomId, _typedLabel(atomId), chargeChange: change);
+    _showLabelText(atomId);
+    widget.onChanged();
+  }
+
+  /// Applies the label typed so far along with a new electron pair, in one
+  /// undo step, as [_changeCharge] does, so each click adds another pair.
+  void _addElectronPair(int atomId) {
+    _editor.setAtomLabel(
+      atomId,
+      _typedLabel(atomId),
+      addElectronPair: true,
+    );
     _showLabelText(atomId);
     widget.onChanged();
   }

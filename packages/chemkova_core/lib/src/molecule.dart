@@ -26,6 +26,31 @@ enum Radical {
   final int electrons;
 }
 
+/// A lone pair drawn beside an atom, as two dots or a line, for mechanisms.
+/// Only layout: chemistry and exchange formats ignore it.
+final class ElectronPair {
+  const ElectronPair({this.angle});
+
+  /// Where it sits, as the direction from the atom in degrees,
+  /// counterclockwise from the x axis, or null for an editor to place it.
+  final double? angle;
+
+  /// Turned by [degrees] around its atom, if it was placed by hand.
+  ElectronPair turned(double degrees) =>
+      angle == null ? this : ElectronPair(angle: angle! + degrees);
+
+  /// Mirrored left to right, if it was placed by hand.
+  ElectronPair get mirrored =>
+      angle == null ? this : ElectronPair(angle: 180 - angle!);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ElectronPair && other.angle == angle;
+
+  @override
+  int get hashCode => angle.hashCode;
+}
+
 final class Atom {
   const Atom(
     this.element, {
@@ -36,6 +61,7 @@ final class Atom {
     this.explicitHydrogens,
     this.alias,
     this.chargeAngle,
+    this.electronPairs = const [],
   });
 
   final ChemicalElement element;
@@ -58,6 +84,12 @@ final class Atom {
   /// counterclockwise from the x axis, or null for an editor to place it.
   /// Only layout: chemistry and exchange formats ignore it.
   final double? chargeAngle;
+
+  /// The lone pairs drawn beside the atom, in the order they were added.
+  /// Each takes two valence electrons, so they reduce the hydrogens the
+  /// atom implies ([implicitHydrogenCount]) and count in
+  /// [Molecule.hasTooManyElectronPairs]; exchange formats leave them out.
+  final List<ElectronPair> electronPairs;
 }
 
 enum BondOrder {
@@ -225,6 +257,7 @@ final class Molecule {
           bondOrderSum: bondOrderSum(atomId),
           charge: atom.charge,
           radicalElectrons: atom.radical.electrons,
+          electronPairs: atom.electronPairs.length,
         );
   }
 
@@ -234,6 +267,11 @@ final class Molecule {
       hydrogenCount(atomId) +
       atoms[atomId]!.radical.electrons;
 
+  /// The atom's own electrons in use: one for each of [usedValence], which
+  /// shares a pair with a neighbour, and two for each electron pair drawn.
+  int usedElectrons(int atomId) =>
+      usedValence(atomId) + 2 * atoms[atomId]!.electronPairs.length;
+
   /// An editor should show this as a warning, not block it, because chemists
   /// sometimes draw unusual structures on purpose.
   bool hasValenceProblem(int atomId) {
@@ -241,6 +279,19 @@ final class Molecule {
     if (atom.alias != null) return false;
     final maximum = maximumValence(atom.element, atom.charge);
     return maximum != null && usedValence(atomId) > maximum;
+  }
+
+  /// Whether an atom's drawn electron pairs, with its bonds, hydrogens and
+  /// radical electrons, use more electrons than its valence shell holds
+  /// ([usedElectrons] over [valenceElectronCount]), as an oxygen with two
+  /// bonds and three pairs. Fewer pairs are fine, as pairs are drawn only
+  /// where a mechanism needs them. A warning, like [hasValenceProblem],
+  /// which catches too many bonds the same way against [maximumValence].
+  bool hasTooManyElectronPairs(int atomId) {
+    final atom = atoms[atomId]!;
+    if (atom.alias != null || atom.electronPairs.isEmpty) return false;
+    final electrons = valenceElectronCount(atom.element, atom.charge);
+    return electrons != null && usedElectrons(atomId) > electrons;
   }
 
   /// Whether an atom has fewer bonds than its element typically forms, such

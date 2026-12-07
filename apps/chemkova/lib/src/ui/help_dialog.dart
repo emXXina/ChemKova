@@ -34,8 +34,9 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Double-click, right-click, or hold and let go',
-        'On an atom, opens its label for typing, with charges and the trash '
-            'can below. On a bond, opens its popup with every kind of bond.',
+        'On an atom, opens its label for typing, with charges, an electron '
+            'pair and the trash can below. On a bond, opens its popup with '
+            'every kind of bond.',
       ),
       (
         'C, H, N, O, S, P, F, I, B or K',
@@ -50,17 +51,23 @@ const List<HelpSection> helpSections = [
       ),
       ('R then 1 to 9, or R then \'', 'Makes R¹ to R⁹, or R′.'),
       ('+ or − over an atom', 'Adds a positive or negative charge.'),
-      ('Drag a charge', 'Moves it around its atom.'),
       (
-        'Drag a charge back near where it first sat, or towards it from '
-            'further out',
+        ': over an atom',
+        'Adds an electron pair, placed in the open angles between the '
+            'atom\'s bonds, as two dots, or as a line with Settings → '
+            'Electron Pairs as Lines.',
+      ),
+      ('Drag a charge or electron pair', 'Moves it around its atom.'),
+      (
+        'Drag a charge or electron pair back near where it first sat, or '
+            'towards it from further out',
         'Snaps it there, so it\'s placed by itself again, such as inside '
             'the curve or circle of a delocalised charge.',
       ),
       (
         'Delete or Backspace',
-        'Deletes the atom, bond, charge, ring, text or arrow under the '
-            'pointer.',
+        'Deletes the atom, bond, charge, electron pair, ring, text or arrow '
+            'under the pointer.',
       ),
       (
         'Hold Delete and move the pointer',

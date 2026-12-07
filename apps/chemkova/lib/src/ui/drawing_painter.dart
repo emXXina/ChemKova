@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../editor/acs_style.dart';
 import '../editor/charge_layout.dart';
 import '../editor/drawing.dart';
+import '../editor/electron_layout.dart';
 import 'theme.dart';
 
 class DrawingPainter extends CustomPainter {
@@ -55,6 +56,25 @@ class DrawingPainter extends CustomPainter {
     canvas.restore();
   }
 
+  /// The highlight of a charge or electron pair under the pointer: a
+  /// rounded box around it.
+  static void _paintMarkHighlight(
+    Canvas canvas,
+    Point2 topLeft,
+    Point2 bottomRight,
+  ) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromPoints(
+          _offset(topLeft),
+          _offset(bottomRight),
+        ).inflate(HighlightLayout.padding),
+        _cornerRadius,
+      ),
+      _highlightFill,
+    );
+  }
+
   static void _paintOps(
     Canvas canvas,
     List<DrawOp> ops, {
@@ -77,16 +97,14 @@ class DrawingPainter extends CustomPainter {
           _paintOps(canvas, chargeShape(op, spanWidth).ops);
         case ChargeHighlightOp(:final charge):
           final shape = chargeShape(charge, spanWidth);
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromPoints(
-                _offset(shape.topLeft),
-                _offset(shape.bottomRight),
-              ).inflate(HighlightLayout.padding),
-              _cornerRadius,
-            ),
-            _highlightFill,
-          );
+          _paintMarkHighlight(canvas, shape.topLeft, shape.bottomRight);
+        case ElectronPairsOp():
+          for (final shape in electronPairShapes(op, spanWidth)) {
+            _paintOps(canvas, shape.ops);
+          }
+        case ElectronPairHighlightOp(:final pairs, :final index):
+          final shape = electronPairShapes(pairs, spanWidth)[index];
+          _paintMarkHighlight(canvas, shape.topLeft, shape.bottomRight);
         case PolygonOp(:final points):
           canvas.drawPath(
             Path()..addPolygon([for (final p in points) _offset(p)], true),

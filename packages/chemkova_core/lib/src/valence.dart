@@ -31,15 +31,26 @@ List<int> _hydrogenFillValences(ChemicalElement element, int charge) {
   };
 }
 
+/// The hydrogens that fill an atom up to its typical valence. Each drawn
+/// electron pair takes two valence electrons that hydrogens could have
+/// bonded, so a carbon with two bonds and a pair is a carbene with none,
+/// and an oxygen with one bond and two pairs still has its one.
 int implicitHydrogenCount(
   ChemicalElement element, {
   required int bondOrderSum,
   int charge = 0,
   int radicalElectrons = 0,
+  int electronPairs = 0,
 }) {
   final used = bondOrderSum + radicalElectrons;
   for (final valence in _hydrogenFillValences(element, charge)) {
-    if (valence >= used) return valence - used;
+    if (valence >= used) {
+      final hydrogens = valence - used;
+      if (electronPairs == 0) return hydrogens;
+      final electrons = valenceElectronCount(element, charge)!;
+      final left = electrons - used - 2 * electronPairs;
+      return left < hydrogens ? (left < 0 ? 0 : left) : hydrogens;
+    }
   }
   return 0;
 }
@@ -58,6 +69,16 @@ List<int> typicalValences(ChemicalElement element, int charge) {
     return const [1, 3, 5, 7];
   }
   return fill;
+}
+
+/// The electrons in the atom's valence shell with this charge, which its
+/// bonds, hydrogens, radical electrons and electron pairs share out: 6 for
+/// O, 7 for O⁻, 1 for H. Null if the element has no valence model.
+int? valenceElectronCount(ChemicalElement element, int charge) {
+  final electrons = element.atomicNumber == 1
+      ? 1
+      : _valenceElectrons[element.symbol];
+  return electrons == null ? null : electrons - charge;
 }
 
 /// Null if the element has no valence model.

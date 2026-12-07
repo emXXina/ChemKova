@@ -97,6 +97,7 @@ void main() {
     expect(const Settings().whiteExportBackground, isFalse);
     expect(const Settings().circledCharges, isFalse);
     expect(const Settings().dashedDelocalisation, isFalse);
+    expect(const Settings().electronPairLines, isFalse);
     expect(const Settings().bondEnds, BondEnds.nothing);
     expect(const Settings().templatesSide, PanelSide.right);
     expect(const Settings().closedTemplateSections, isEmpty);
@@ -115,6 +116,7 @@ void main() {
         'whiteExportBackground': ?value,
         'circledCharges': ?value,
         'dashedDelocalisation': ?value,
+        'electronPairLines': ?value,
         'bondEnds': ?value,
         'templatesSide': ?value,
         'closedTemplateSections': ?value,

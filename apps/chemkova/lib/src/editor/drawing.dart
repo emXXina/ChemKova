@@ -646,6 +646,7 @@ final class ChargeOp extends DrawOp {
     required this.bonds,
     this.circled = false,
     this.at,
+    this.pairs,
   });
 
   final int atomId;
@@ -670,6 +671,11 @@ final class ChargeOp extends DrawOp {
   /// curve or circle of a delocalised system the charge spreads over.
   final Point2? at;
 
+  /// The atom's electron pairs, laid out without the charge, which an
+  /// automatically placed charge keeps clear of, as the pairs take the open
+  /// angles between the bonds and the charge is only a mark beside them.
+  final ElectronPairsOp? pairs;
+
   ChargeOp withLabel(LabelOp? label) => ChargeOp(
     atomId: atomId,
     anchor: anchor,
@@ -679,6 +685,7 @@ final class ChargeOp extends DrawOp {
     bonds: bonds,
     circled: circled,
     at: at,
+    pairs: pairs?.withLabel(label),
   );
 }
 
@@ -692,6 +699,71 @@ final class ChargeHighlightOp extends DrawOp {
   const ChargeHighlightOp(this.charge);
 
   final ChargeOp charge;
+}
+
+/// An atom's electron pairs, as pairs of dots or lines beside its [label],
+/// or beside the atom itself when it's drawn without one. Where each goes
+/// depends on the label's width, which only the UI can measure, so
+/// `electronPairShapes` in `electron_layout.dart` lays them out for each
+/// output.
+final class ElectronPairsOp extends DrawOp {
+  const ElectronPairsOp({
+    required this.atomId,
+    required this.anchor,
+    required this.label,
+    required this.directions,
+    required this.bonds,
+    required this.blocked,
+    this.charge,
+    this.lines = false,
+  });
+
+  final int atomId;
+
+  /// The atom's position.
+  final Point2 anchor;
+  final LabelOp? label;
+
+  /// From [anchor] towards each pair, in radians on the page (y down), or
+  /// null to place it in the open angles between [bonds] and [blocked].
+  final List<double?> directions;
+
+  /// The bonds leaving the atom, which automatically placed pairs keep
+  /// clear of.
+  final List<ChargeObstacle> bonds;
+
+  /// Directions the label's hydrogens take up, written beside the symbol or
+  /// stacked above or below it, which automatically placed pairs stay out
+  /// of as they do of bonds, in radians on the page.
+  final List<double> blocked;
+
+  /// The atom's charge where it was placed by hand, or inside a delocalised
+  /// system, which automatically placed pairs keep clear of. A charge placed
+  /// automatically keeps clear of the pairs instead ([ChargeOp.pairs]).
+  final ChargeOp? charge;
+
+  /// As lines rather than pairs of dots, as German textbooks draw them.
+  final bool lines;
+
+  ElectronPairsOp withLabel(LabelOp? label) => ElectronPairsOp(
+    atomId: atomId,
+    anchor: anchor,
+    label: label,
+    directions: directions,
+    bonds: bonds,
+    blocked: blocked,
+    charge: charge?.withLabel(label),
+    lines: lines,
+  );
+}
+
+/// Highlights pair [index] of [pairs] under the pointer, so it's clear it
+/// can be dragged. Shown on screen only; exports leave it out.
+final class ElectronPairHighlightOp extends DrawOp {
+  const ElectronPairHighlightOp(this.pairs, this.index);
+
+  final ElectronPairsOp pairs;
+  final int index;
 }
 
 /// Highlights what a warning is about. Comes first in a drawing, so bonds

@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'drawing.dart';
+import 'electron_layout.dart';
 import 'geometry.dart';
 
 /// Sizes of charge signs in points. ACS settings leave them to the drawing
@@ -87,38 +88,30 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
   final countWidth = count == null ? 0.0 : widthOf(count);
   // How far the count reaches left of the sign's edge.
   final countReach = count == null ? 0.0 : ChargeLayout.countGap + countWidth;
-  final boxes = _labelBoxes(op, widthOf);
+  final boxes = labelBoxes(op.label, op.anchor, widthOf);
   final clearance = op.label == null
       ? ChargeLayout.vertexGap
       : ChargeLayout.labelGap;
 
-  Point2 centreAt(double direction) {
-    final towards = unitAt(direction);
-    bool clear(double distance) =>
-        _distanceToBoxes(boxes, op.anchor + towards * distance, countReach) -
-            extent >=
-        clearance;
-    var low = 0.0;
-    var high = AcsStyle.bondLength;
-    while (!clear(high)) {
-      high *= 2;
-    }
-    for (var i = 0; i < 30; i++) {
-      final middle = (low + high) / 2;
-      if (clear(middle)) {
-        high = middle;
-      } else {
-        low = middle;
-      }
-    }
-    return op.anchor + towards * high;
-  }
+  Point2 centreAt(double direction) => clearCentreAt(
+    op.anchor,
+    direction,
+    (centre) =>
+        _distanceToBoxes(boxes, centre, countReach) - extent >= clearance,
+  );
 
   final centre =
       op.at ??
       centreAt(
         op.direction ??
-            _clearDirection(op, boxes.first, extent, countReach, centreAt),
+            _clearDirection(
+              op,
+              boxes.first,
+              _markBoxes(op, widthOf),
+              extent,
+              countReach,
+              centreAt,
+            ),
       );
   final ops = <DrawOp>[
     ...signOps(centre, positive: op.charge > 0, circled: op.circled),
@@ -143,6 +136,74 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
   );
 }
 
+/// Where a mark heading in [direction] from [anchor] first sits [clear] of
+/// the label or the bare atom: the nearest distance out, found by doubling
+/// until it's clear and then halving in. Charges and electron pairs are
+/// placed with it.
+Point2 clearCentreAt(
+  Point2 anchor,
+  double direction,
+  bool Function(Point2 centre) clear,
+) {
+  final towards = unitAt(direction);
+  var low = 0.0;
+  var high = AcsStyle.bondLength;
+  while (!clear(anchor + towards * high)) {
+    high *= 2;
+  }
+  for (var i = 0; i < 30; i++) {
+    final middle = (low + high) / 2;
+    if (clear(anchor + towards * middle)) {
+      high = middle;
+    } else {
+      low = middle;
+    }
+  }
+  return anchor + towards * high;
+}
+
+/// How far [points], standing for a mark [extent] across, stay from the
+/// lines of [bonds] leaving [anchor]: the least distance from any point to
+/// any bond's edge, less the extent.
+double roomFromBonds(
+  Point2 anchor,
+  List<ChargeObstacle> bonds,
+  List<Point2> points,
+  double extent,
+) {
+  var room = double.infinity;
+  for (final bond in bonds) {
+    final end = anchor + unitAt(bond.direction) * AcsStyle.bondLength;
+    for (final point in points) {
+      room = math.min(
+        room,
+        distanceToSegment(point, anchor, end) - bond.halfWidth - extent,
+      );
+    }
+  }
+  return room;
+}
+
+/// How far [points], standing for a mark [extent] across, stay from
+/// [boxes], such as a label's parts or the other marks beside the atom;
+/// unbounded with no boxes.
+double roomFromBoxes(List<LabelBox> boxes, List<Point2> points, double extent) {
+  var room = double.infinity;
+  for (final box in boxes) {
+    for (final point in points) {
+      room = math.min(room, _distanceToBox(box, point, 0) - extent);
+    }
+  }
+  return room;
+}
+
+LabelBox boxBetween(Point2 topLeft, Point2 bottomRight) => (
+  left: topLeft.x,
+  top: topLeft.y,
+  right: bottomRight.x,
+  bottom: bottomRight.y,
+);
+
 /// A + or − centred on [centre], drawn with lines, in a circle if
 /// [circled].
 List<DrawOp> signOps(
@@ -160,22 +221,17 @@ List<DrawOp> signOps(
   ];
 }
 
-typedef _Box = ({double left, double top, double right, double bottom});
+/// A box on the page, as the parts of a label and the marks beside an atom
+/// take up.
+typedef LabelBox = ({double left, double top, double right, double bottom});
 
-/// The label's capitals first, then each subscript, or just the atom
-/// without a label. Kept apart, so a charge after hydrogens, as in CH₂⁺,
-/// sits over the low subscript as close as after a capital.
-List<_Box> _labelBoxes(ChargeOp op, SpanWidth widthOf) {
-  final label = op.label;
+/// The boxes a charge or electron pair keeps clear of: [label]'s capitals
+/// first, then each subscript, or just the atom at [anchor] without a
+/// label. Kept apart, so a charge after hydrogens, as in CH₂⁺, sits over
+/// the low subscript as close as after a capital.
+List<LabelBox> labelBoxes(LabelOp? label, Point2 anchor, SpanWidth widthOf) {
   if (label == null || label.spans.isEmpty) {
-    return [
-      (
-        left: op.anchor.x,
-        top: op.anchor.y,
-        right: op.anchor.x,
-        bottom: op.anchor.y,
-      ),
-    ];
+    return [(left: anchor.x, top: anchor.y, right: anchor.x, bottom: anchor.y)];
   }
   final widths = [for (final span in label.spans) widthOf(span)];
   final lefts = spanLefts(label, widths);
@@ -206,15 +262,18 @@ List<_Box> _labelBoxes(ChargeOp op, SpanWidth widthOf) {
   ];
 }
 
-double _distanceToBoxes(List<_Box> boxes, Point2 centre, double countReach) =>
-    boxes
-        .map((box) => _distanceToBox(box, centre, countReach))
-        .reduce(math.min);
+double _distanceToBoxes(
+  List<LabelBox> boxes,
+  Point2 centre,
+  double countReach,
+) => boxes
+    .map((box) => _distanceToBox(box, centre, countReach))
+    .reduce(math.min);
 
 /// The distance between [box] and a charge whose sign is centred on
 /// [centre], with its count reaching [countReach] further left, before
 /// allowing for the sign's size.
-double _distanceToBox(_Box box, Point2 centre, double countReach) {
+double _distanceToBox(LabelBox box, Point2 centre, double countReach) {
   final dx = math.max(
     0.0,
     math.max(box.left - centre.x, centre.x - countReach - box.right),
@@ -230,7 +289,8 @@ double _distanceToBox(_Box box, Point2 centre, double countReach) {
 /// bonds. If there's no such direction, the one with the most room.
 double _clearDirection(
   ChargeOp op,
-  _Box box,
+  LabelBox box,
+  List<LabelBox> marks,
   double extent,
   double countReach,
   Point2 Function(double direction) centreAt,
@@ -242,7 +302,7 @@ double _clearDirection(
     final outward = between.length < 1e-6
         ? -math.pi / 2
         : math.atan2(-between.y, -between.x);
-    if (_roomFromBonds(op, centreAt(outward), extent, countReach) >=
+    if (_room(op, marks, centreAt(outward), extent, countReach) >=
         ChargeLayout.bondGap) {
       return outward;
     }
@@ -257,7 +317,7 @@ double _clearDirection(
   var mostRoom = double.negativeInfinity;
   for (var i = 0; i < steps; i++) {
     final direction = preferred + 2 * math.pi * i / steps;
-    final room = _roomFromBonds(op, centreAt(direction), extent, countReach);
+    final room = _room(op, marks, centreAt(direction), extent, countReach);
     if (room >= ChargeLayout.bondGap) {
       final turn = math.min(i, steps - i);
       if (turn < bestTurn) {
@@ -273,14 +333,24 @@ double _clearDirection(
   return best ?? roomiest;
 }
 
-/// How far the charge centred on [centre] stays from the nearest bond line.
-double _roomFromBonds(
+/// The boxes of the atom's electron pairs, which an automatically placed
+/// charge keeps clear of. Pairs are laid out without the charge
+/// ([ChargeOp.pairs]), so this can't come round to the charge again.
+List<LabelBox> _markBoxes(ChargeOp op, SpanWidth widthOf) => [
+  if (op.pairs case final pairs?)
+    for (final shape in electronPairShapes(pairs, widthOf))
+      boxBetween(shape.topLeft, shape.bottomRight),
+];
+
+/// How far the charge centred on [centre] stays from the nearest bond line
+/// and from [marks], the electron pairs beside the atom.
+double _room(
   ChargeOp op,
+  List<LabelBox> marks,
   Point2 centre,
   double extent,
   double countReach,
 ) {
-  var room = double.infinity;
   // Along the sign and its count, which sit side by side.
   final points = [
     centre,
@@ -289,14 +359,8 @@ double _roomFromBonds(
       centre - Point2(extent + countReach, 0),
     ],
   ];
-  for (final bond in op.bonds) {
-    final end = op.anchor + unitAt(bond.direction) * AcsStyle.bondLength;
-    for (final point in points) {
-      room = math.min(
-        room,
-        distanceToSegment(point, op.anchor, end) - bond.halfWidth - extent,
-      );
-    }
-  }
-  return room;
+  return math.min(
+    roomFromBonds(op.anchor, op.bonds, points, extent),
+    roomFromBoxes(marks, points, extent),
+  );
 }

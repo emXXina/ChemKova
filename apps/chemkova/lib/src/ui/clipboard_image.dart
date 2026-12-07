@@ -61,6 +61,7 @@ Future<void> copyPart(
   Document part, {
   bool circledCharges = false,
   bool dashedDelocalisation = false,
+  bool electronPairLines = false,
   bool whiteBackground = false,
 }) async {
   final file = writeChemKovaFile(part);
@@ -70,6 +71,7 @@ Future<void> copyPart(
         part,
         circledCharges: circledCharges,
         dashedDelocalisation: dashedDelocalisation,
+        electronPairLines: electronPairLines,
         widthOf: DrawingPainter.spanWidth,
       ),
       whiteBackground: whiteBackground,

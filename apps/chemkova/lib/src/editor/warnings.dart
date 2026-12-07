@@ -420,6 +420,16 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
       aboutExports: false,
     );
   }
+  if (molecule.hasTooManyElectronPairs(atomId)) {
+    final pairs = atom.electronPairs.length;
+    final electrons = valenceElectronCount(atom.element, atom.charge);
+    return (
+      '$subject has ${_bonds(used)} and '
+          '${pairs == 1 ? '1 electron pair' : '$pairs electron pairs'}, '
+          'but only $electrons valence electrons for them.',
+      aboutExports: false,
+    );
+  }
   if (molecule.hasUnfilledValence(atomId)) {
     return (
       '$subject has ${_bonds(used)}, but normally forms '

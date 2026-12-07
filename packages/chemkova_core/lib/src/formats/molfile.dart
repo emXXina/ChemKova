@@ -861,11 +861,16 @@ void _writeList(
 }
 
 /// The field holds the atom's total valence, or 15 for zero. It stays 0 when a
-/// reader would work out the same hydrogens anyway.
+/// reader would work out the same hydrogens anyway. Electron pairs, which
+/// molfiles don't hold, can take hydrogens away, so their count is written
+/// too.
 int _valenceField(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   final explicit = atom.explicitHydrogens;
-  if (explicit == null) return 0;
+  if (explicit == null && (atom.alias != null || atom.electronPairs.isEmpty)) {
+    return 0;
+  }
+  final hydrogens = molecule.hydrogenCount(atomId);
 
   final withoutExplicit = Molecule(
     atoms: {
@@ -874,9 +879,9 @@ int _valenceField(Molecule molecule, int atomId) {
     },
     bonds: molecule.bonds,
   );
-  if (withoutExplicit.hydrogenCount(atomId) == explicit) return 0;
+  if (withoutExplicit.hydrogenCount(atomId) == hydrogens) return 0;
 
-  final total = molecule.bondOrderSum(atomId) + explicit;
+  final total = molecule.bondOrderSum(atomId) + hydrogens;
   if (total == 0) return 15;
   if (total > 14) {
     throw StateError('V2000 molfiles allow a valence of at most 14');

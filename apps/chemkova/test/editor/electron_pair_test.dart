@@ -1,0 +1,376 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:math' as math;
+
+import 'package:chemkova/src/editor/charge_layout.dart';
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/electron_layout.dart';
+import 'package:chemkova/src/editor/export_layout.dart';
+import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/renderer.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = ChemicalElement.parse('C');
+final oxygen = ChemicalElement.parse('O');
+
+const origin = Point2(0, 0);
+
+List<ElectronPair> pairs(int count) => [
+  for (var i = 0; i < count; i++) const ElectronPair(),
+];
+
+/// A propane chain with its middle carbon, atom 1, as given. Its bonds go
+/// down on the page, so the open side is above.
+Molecule propaneWith(Atom middle) => Molecule(
+  atoms: {
+    0: Atom(carbon, position: const Point2(-1.3, -0.75)),
+    1: middle,
+    2: Atom(carbon, position: const Point2(1.3, -0.75)),
+  },
+  bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+);
+
+/// A carbon to the left of atom 1, [element] with [count] pairs at the
+/// origin, bonded with [order].
+Molecule leftBondedWith(
+  ChemicalElement element,
+  int count, {
+  BondOrder order = BondOrder.single,
+}) => Molecule(
+  atoms: {
+    0: Atom(carbon, position: const Point2(-1.5, 0)),
+    1: Atom(element, electronPairs: pairs(count)),
+  },
+  bonds: {0: Bond(0, 1, order: order)},
+);
+
+List<ElectronPairShape> shapesOf(List<DrawOp> drawing) => electronPairShapes(
+  drawing.whereType<ElectronPairsOp>().single,
+  estimateSpanWidth,
+);
+
+/// A direction's angle from straight right on the page, in degrees, between
+/// -180 and 180.
+double degreesOf(ElectronPairShape shape) {
+  final degrees = shape.direction * 180 / math.pi % 360;
+  return degrees > 180 ? degrees - 360 : degrees;
+}
+
+bool overlap(ElectronPairShape pair, ChargeShape charge) =>
+    pair.topLeft.x < charge.bottomRight.x &&
+    charge.topLeft.x < pair.bottomRight.x &&
+    pair.topLeft.y < charge.bottomRight.y &&
+    charge.topLeft.y < pair.bottomRight.y;
+
+void main() {
+  group('spreading directions', () {
+    test('go round from the top with nothing taken', () {
+      final directions = spreadDirections(const [], 4);
+      expect(directions, hasLength(4));
+      expect(directions.first, closeTo(-math.pi / 2, 1e-9));
+      expect(directions[1], closeTo(0, 1e-9));
+    });
+
+    test('share the gaps out by size, largest remainders first', () {
+      // A bond to the left leaves one gap all the way round.
+      expect(
+        spreadDirections([math.pi], 1).single,
+        closeTo(2 * math.pi, 1e-9),
+      );
+      final two = spreadDirections([math.pi], 2);
+      expect(two[0], closeTo(math.pi + 2 * math.pi / 3, 1e-9));
+      expect(two[1], closeTo(math.pi + 4 * math.pi / 3, 1e-9));
+      // Bonds left and right leave two gaps of a half turn each.
+      final split = spreadDirections([0, math.pi], 2);
+      expect(split[0], closeTo(math.pi / 2, 1e-9));
+      expect(split[1], closeTo(3 * math.pi / 2, 1e-9));
+      // Three pairs into a third and two thirds of a turn: one and two.
+      final uneven = spreadDirections([0, 2 * math.pi / 3], 3);
+      expect(uneven, hasLength(3));
+      expect(uneven[0], closeTo(math.pi / 3, 1e-9));
+    });
+  });
+
+  group('drawing', () {
+    test('a carbonyl oxygen has two pairs on its far side, 120° apart', () {
+      final shapes = shapesOf(
+        renderMolecule(leftBondedWith(oxygen, 2, order: BondOrder.double)),
+      );
+
+      expect(shapes, hasLength(2));
+      expect(
+        shapes.map(degreesOf),
+        unorderedEquals([closeTo(-60, 1e-6), closeTo(60, 1e-6)]),
+      );
+      for (final shape in shapes) {
+        expect(shape.centre.x, greaterThan(0));
+        expect(shape.ops.whereType<PolygonOp>(), hasLength(2));
+      }
+    });
+
+    test('an alcohol oxygen has its pairs above and below, not by the H', () {
+      final drawing = renderMolecule(leftBondedWith(oxygen, 2));
+      final label = drawing.whereType<LabelOp>().single;
+      expect(label.spans.map((s) => s.text), ['O', 'H']);
+
+      final shapes = shapesOf(drawing);
+
+      expect(
+        shapes.map(degreesOf),
+        unorderedEquals([closeTo(-90, 1e-6), closeTo(90, 1e-6)]),
+      );
+      for (final shape in shapes) {
+        expect(shape.centre.x, closeTo(0, 1e-6));
+      }
+    });
+
+    test('a lone atom has its pairs round from the top', () {
+      final shapes = shapesOf(
+        renderMolecule(
+          Molecule(
+            atoms: {
+              0: Atom(oxygen, explicitHydrogens: 0, electronPairs: pairs(2)),
+            },
+          ),
+        ),
+      );
+
+      expect(shapes.map(degreesOf), [closeTo(-90, 1e-6), closeTo(90, 1e-6)]);
+    });
+
+    test('a pair on a bare chain carbon goes to the open side', () {
+      final drawing = renderMolecule(
+        propaneWith(Atom(carbon, position: origin, electronPairs: pairs(1))),
+      );
+
+      expect(drawing.whereType<LabelOp>(), isEmpty);
+      final shape = shapesOf(drawing).single;
+      expect(shape.centre.x, closeTo(0, 1e-6));
+      expect(shape.centre.y, lessThan(0));
+      expect(
+        shape.centre.distanceTo(modelToPage(origin)),
+        closeTo(ElectronLayout.vertexGap + ElectronLayout.dotRadius, 1e-6),
+      );
+    });
+
+    test('an automatic charge gives way to the pair on the open side', () {
+      final drawing = renderMolecule(
+        propaneWith(
+          Atom(carbon, position: origin, charge: -1, electronPairs: pairs(1)),
+        ),
+      );
+
+      final charge = chargeShape(
+        drawing.whereType<ChargeOp>().single,
+        estimateSpanWidth,
+      );
+      final pair = shapesOf(drawing).single;
+      expect(degreesOf(pair), closeTo(-90, 1e-6));
+      expect(charge.centre.x, isNot(closeTo(0, 1)));
+      expect(charge.centre.y, lessThan(0));
+      expect(overlap(pair, charge), isFalse);
+    });
+
+    test('a pair turns aside from a charge placed by hand', () {
+      final drawing = renderMolecule(
+        propaneWith(
+          Atom(
+            carbon,
+            position: origin,
+            charge: -1,
+            chargeAngle: 90,
+            electronPairs: pairs(1),
+          ),
+        ),
+      );
+
+      final charge = chargeShape(
+        drawing.whereType<ChargeOp>().single,
+        estimateSpanWidth,
+      );
+      final pair = shapesOf(drawing).single;
+      expect(charge.centre.x, closeTo(0, 1e-6));
+      expect(degreesOf(pair), isNot(closeTo(-90, 1)));
+      expect(overlap(pair, charge), isFalse);
+    });
+
+    test('a pair placed by hand follows its angle', () {
+      final shape = shapesOf(
+        renderMolecule(
+          propaneWith(
+            Atom(
+              carbon,
+              position: origin,
+              electronPairs: const [ElectronPair(angle: -90)],
+            ),
+          ),
+        ),
+      ).single;
+
+      // Straight down, which is +y on the page.
+      expect(shape.centre.x, closeTo(0, 1e-6));
+      expect(shape.centre.y, greaterThan(0));
+    });
+
+    test('pairs are lines with the setting, and exports draw them', () {
+      final molecule = leftBondedWith(oxygen, 2);
+      final lines = renderMolecule(molecule, electronPairLines: true);
+      for (final shape in shapesOf(lines)) {
+        final line = shape.ops.whereType<LineOp>().single;
+        expect(
+          line.from.distanceTo(line.to),
+          closeTo(2 * ElectronLayout.lineHalfLength, 1e-6),
+        );
+      }
+
+      final layout = ExportLayout(renderMolecule(molecule), estimateSpanWidth);
+      expect(layout.ops.whereType<ElectronPairsOp>(), isEmpty);
+      expect(layout.ops.whereType<PolygonOp>(), hasLength(4));
+      expect(
+        ExportLayout(lines, estimateSpanWidth).ops.whereType<LineOp>().length,
+        greaterThan(layout.ops.whereType<LineOp>().length),
+      );
+    });
+  });
+
+  group('editing', () {
+    late Editor editor;
+
+    setUp(() {
+      editor = Editor()
+        ..load(Document(molecule: propaneWith(Atom(carbon, position: origin))))
+        ..hover(modelToPage(origin));
+    });
+
+    Atom middle() => editor.molecule.atoms[1]!;
+
+    /// Where the pair is drawn while the pointer isn't over its atom, which
+    /// moves it out of the way of the label preview.
+    Point2 pairCentre() {
+      editor.hover(null);
+      return shapesOf(editor.drawing).single.centre;
+    }
+
+    test('the popup adds a pair with the typed label in one step', () {
+      editor.setAtomLabel(1, 'O', addElectronPair: true);
+
+      expect(middle().element.symbol, 'O');
+      expect(middle().electronPairs, hasLength(1));
+      editor.undo();
+      expect(middle().element.symbol, 'C');
+      expect(middle().electronPairs, isEmpty);
+    });
+
+    test('the key adds a pair to the atom under the pointer', () {
+      expect(editor.addHoveredElectronPair(), isTrue);
+      expect(editor.addHoveredElectronPair(), isTrue);
+      expect(middle().electronPairs, hasLength(2));
+
+      editor.hover(null);
+      expect(editor.addHoveredElectronPair(), isFalse);
+    });
+
+    test('element keys and charges keep the pairs', () {
+      editor
+        ..addElectronPair(1)
+        ..changeHoveredCharge(1)
+        ..setHoveredElement('N');
+
+      expect(middle().element.symbol, 'N');
+      expect(middle().charge, 1);
+      expect(middle().electronPairs, hasLength(1));
+    });
+
+    test('hovering a pair highlights it', () {
+      editor
+        ..addElectronPair(1)
+        ..hover(pairCentre());
+
+      expect(
+        editor.drawing.whereType<ElectronPairHighlightOp>(),
+        hasLength(1),
+      );
+      expect(editor.isOverMovable, isTrue);
+      expect(editor.isOverAtom, isTrue);
+    });
+
+    test('dragging a pair turns it around its atom in one step', () {
+      editor.addElectronPair(1);
+      final from = pairCentre();
+      final below = modelToPage(const Point2(0, -1));
+
+      editor
+        ..press(from)
+        ..move(below);
+      expect(editor.isDragging, isTrue);
+      expect(pairCentre().y, greaterThan(0));
+      editor.release(below);
+
+      expect(middle().electronPairs.single.angle, -90);
+      expect(editor.molecule.atoms, hasLength(3));
+      editor.undo();
+      expect(middle().electronPairs.single.angle, isNull);
+    });
+
+    test('a dragged pair snaps back to where it was placed by itself', () {
+      editor.addElectronPair(1);
+      final suggested = pairCentre();
+      final below = modelToPage(const Point2(0, -1));
+      editor
+        ..press(suggested)
+        ..move(below)
+        ..release(below);
+      expect(middle().electronPairs.single.angle, isNotNull);
+
+      final near = suggested + const Point2(1, 1);
+      editor
+        ..press(pairCentre())
+        ..move(near)
+        ..release(near);
+      expect(middle().electronPairs.single.angle, isNull);
+      expect(pairCentre().distanceTo(suggested), closeTo(0, 1e-9));
+    });
+
+    test('clicking a pair changes nothing', () {
+      editor.addElectronPair(1);
+      final before = editor.molecule;
+
+      editor
+        ..press(pairCentre())
+        ..release(pairCentre());
+
+      expect(editor.molecule, same(before));
+    });
+
+    test('deleting the hovered pair takes only that pair away', () {
+      editor
+        ..addElectronPair(1)
+        ..hover(pairCentre());
+
+      expect(editor.deleteHovered(), isTrue);
+      expect(middle().electronPairs, isEmpty);
+      expect(editor.molecule.atoms, hasLength(3));
+    });
+
+    test('a pair counts as its atom for right-clicks', () {
+      editor.addElectronPair(1);
+
+      expect(editor.itemAt(pairCentre()), (atomId: 1, bondId: null));
+    });
+
+    test('a hover preview moves the pair clear of the label', () {
+      editor
+        ..addElectronPair(1)
+        ..hover(modelToPage(origin));
+
+      expect(
+        editor.drawing.whereType<ElectronPairsOp>().single.label,
+        isNotNull,
+      );
+    });
+  });
+}

@@ -932,6 +932,7 @@ Molecule withRingChargesPlaced(Molecule molecule) {
           position: atom.position,
           isotope: atom.isotope,
           chargeAngle: atom.chargeAngle,
+          electronPairs: atom.electronPairs,
         ),
       );
     }
@@ -985,6 +986,7 @@ Molecule? _shortOfOneHydrogen(Molecule molecule, List<int> ring) {
         isotope: atom.isotope,
         explicitHydrogens: hydrogens - 1,
         chargeAngle: atom.chargeAngle,
+        electronPairs: atom.electronPairs,
       ),
     );
     count++;

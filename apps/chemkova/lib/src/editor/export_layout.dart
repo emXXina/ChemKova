@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'acs_style.dart';
 import 'charge_layout.dart';
 import 'drawing.dart';
+import 'electron_layout.dart';
 
 /// What exports show of a drawing, and the box around it in points.
 /// Highlights and warnings are left out.
@@ -17,6 +18,8 @@ final class ExportLayout {
       for (final op in drawing)
         if (op is ChargeOp)
           ...chargeShape(op, widthOf).ops
+        else if (op is ElectronPairsOp)
+          ...[for (final shape in electronPairShapes(op, widthOf)) ...shape.ops]
         else if (op is TextOp)
           ...textOps(op, widthOf)
         else if (_isExported(op))
@@ -82,7 +85,7 @@ final class ExportLayout {
   static const margin = 2.0;
 
   /// Only [LineOp]s, [CircleOp]s, [PolygonOp]s and [LabelOp]s, in drawing
-  /// order, with charges and texts turned into these.
+  /// order, with charges, electron pairs and texts turned into these.
   final List<DrawOp> ops;
 
   final double left;
@@ -100,9 +103,11 @@ final class ExportLayout {
     PolygonOp() ||
     LabelOp() ||
     ChargeOp() ||
+    ElectronPairsOp() ||
     TextOp() => true,
     WarningOp() ||
     ChargeHighlightOp() ||
+    ElectronPairHighlightOp() ||
     TextHighlightOp() ||
     AtomHighlightOp() ||
     BondHighlightOp() ||

@@ -792,6 +792,7 @@ Molecule? expandFragment(
             chargeAngle: atom.chargeAngle == null
                 ? null
                 : atom.chargeAngle! + turn * 180 / math.pi,
+            turn: turn,
           ),
         );
       }
@@ -819,8 +820,14 @@ Set<int> _beyond(Molecule molecule, int atomId, int start) {
   return seen;
 }
 
-/// Forgets where a charge was turned to, unless [chargeAngle] says.
-Atom _movedAtom(Atom atom, Point2 position, {double? chargeAngle}) => Atom(
+/// Forgets where a charge was turned to, unless [chargeAngle] says, and
+/// turns the electron pairs placed by hand with it, by [turn] in radians.
+Atom _movedAtom(
+  Atom atom,
+  Point2 position, {
+  double? chargeAngle,
+  double turn = 0,
+}) => Atom(
   atom.element,
   position: position,
   charge: atom.charge,
@@ -829,6 +836,9 @@ Atom _movedAtom(Atom atom, Point2 position, {double? chargeAngle}) => Atom(
   explicitHydrogens: atom.explicitHydrogens,
   alias: atom.alias,
   chargeAngle: chargeAngle,
+  electronPairs: [
+    for (final pair in atom.electronPairs) pair.turned(turn * 180 / math.pi),
+  ],
 );
 
 BondStereo _mirroredStereo(BondStereo stereo) => switch (stereo) {
@@ -1075,6 +1085,7 @@ StyledText _typed(String text) {
             chargeAngle: atom.chargeAngle == null
                 ? null
                 : atom.chargeAngle! + turn * 180 / math.pi,
+            turn: turn,
           ),
       },
       bonds: molecule.bonds,

@@ -37,12 +37,14 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// [quietAtomIds] leave out those atoms' warnings, such as while they're
 /// selected, as the selection's highlight would be hidden behind them.
 /// [dashedDelocalisation] draws delocalised bonds' curves dashed.
+/// [electronPairLines] draws electron pairs as lines rather than dots.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
   Set<int> quietAtomIds = const {},
   bool circledCharges = false,
   bool dashedDelocalisation = false,
+  bool electronPairLines = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) {
   final positions = {
@@ -84,14 +86,45 @@ List<DrawOp> renderMolecule(
         ?stackedHydrogens(molecule, id),
       ],
     for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
-      if (atom.charge != 0 && id != editedAtomId)
-        chargeOf(
+      if (id != editedAtomId &&
+          (atom.charge != 0 || atom.electronPairs.isNotEmpty))
+        ..._marksOf(
           molecule,
           id,
-          atomLabel(molecule, id),
-          circled: circledCharges,
+          circledCharges: circledCharges,
+          electronPairLines: electronPairLines,
           chargeSpots: delocalisation.chargeSpots,
-        )!,
+        ),
+  ];
+}
+
+/// The charge and the electron pairs of [atomId], as [renderMolecule]
+/// draws them, the pairs keeping clear of the charge.
+Iterable<DrawOp> _marksOf(
+  Molecule molecule,
+  int atomId, {
+  required bool circledCharges,
+  required bool electronPairLines,
+  required Map<int, Point2> chargeSpots,
+}) {
+  final label = atomLabel(molecule, atomId);
+  final charge = chargeOf(
+    molecule,
+    atomId,
+    label,
+    circled: circledCharges,
+    chargeSpots: chargeSpots,
+    electronPairLines: electronPairLines,
+  );
+  return [
+    ?charge,
+    ?electronPairsOf(
+      molecule,
+      atomId,
+      label,
+      charge: charge,
+      lines: electronPairLines,
+    ),
   ];
 }
 
@@ -107,6 +140,7 @@ List<DrawOp> renderDocument(
   Set<int> quietTextIds = const {},
   bool circledCharges = false,
   bool dashedDelocalisation = false,
+  bool electronPairLines = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) => [
   for (final warning in legendWarnings(document, widthOf))
@@ -123,12 +157,17 @@ List<DrawOp> renderDocument(
     quietAtomIds: quietAtomIds,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
+    electronPairLines: electronPairLines,
     widthOf: widthOf,
   ),
   for (final arrow in document.arrows.values) ...arrowOps(arrow),
   ...renderBrackets(
     document,
-    LabelMetrics(widthOf, circledCharges: circledCharges),
+    LabelMetrics(
+      widthOf,
+      circledCharges: circledCharges,
+      electronPairLines: electronPairLines,
+    ),
   ),
   for (final MapEntry(key: id, value: text) in document.texts.entries)
     if (id != editedTextId)
@@ -175,13 +214,15 @@ final _lineBreak = RegExp('\r\n|\r|\n');
 ///
 /// The charge of a delocalised system goes inside its curve or circle,
 /// where [chargeSpots] says, as [renderMolecule] works it out; without
-/// them, it's worked out here.
+/// them, it's worked out here. A charge placed automatically keeps clear of
+/// the atom's electron pairs, drawn as lines with [electronPairLines].
 ChargeOp? chargeOf(
   Molecule molecule,
   int atomId,
   LabelOp? label, {
   bool circled = false,
   Map<int, Point2>? chargeSpots,
+  bool electronPairLines = false,
 }) {
   final atom = molecule.atoms[atomId]!;
   if (atom.charge == 0) return null;
@@ -199,14 +240,65 @@ ChargeOp? chargeOf(
     charge: atom.charge,
     // Degrees counterclockwise with y up, radians clockwise with y down.
     direction: angle == null ? null : -angle * math.pi / 180,
-    bonds: [
-      for (final bondId in molecule.bondIdsOf(atomId))
-        ?_obstacle(molecule, atomId, bondId, anchor),
-    ],
+    bonds: _bondObstacles(molecule, atomId, anchor),
     circled: circled,
     at: spots[atomId],
+    pairs: electronPairsOf(molecule, atomId, label, lines: electronPairLines),
   );
 }
+
+/// The electron pairs of [atomId] beside [label], or null if it has none,
+/// placed as lines rather than dots with [lines]. The label is passed in,
+/// so a preview of a label can carry the pairs along. Pairs placed
+/// automatically keep clear of [charge] only where it was placed by hand or
+/// inside a delocalised system; otherwise the charge keeps clear of them.
+ElectronPairsOp? electronPairsOf(
+  Molecule molecule,
+  int atomId,
+  LabelOp? label, {
+  ChargeOp? charge,
+  bool lines = false,
+}) {
+  final atom = molecule.atoms[atomId]!;
+  if (atom.electronPairs.isEmpty) return null;
+  final anchor = modelToPage(atom.position);
+  final stacked = label == null ? null : stackedHydrogens(molecule, atomId);
+  return ElectronPairsOp(
+    atomId: atomId,
+    anchor: anchor,
+    label: label,
+    directions: [
+      for (final pair in atom.electronPairs)
+        // Degrees counterclockwise with y up, radians clockwise with y down.
+        switch (pair.angle) {
+          final angle? => -angle * math.pi / 180,
+          null => null,
+        },
+    ],
+    bonds: _bondObstacles(molecule, atomId, anchor),
+    blocked: [
+      if (label != null && label.spans.length > label.leadIndex + 1) 0,
+      if (label != null && label.leadIndex > 0) math.pi,
+      if (stacked != null)
+        stacked.anchor.y > anchor.y ? math.pi / 2 : -math.pi / 2,
+    ],
+    charge: charge != null && (charge.direction != null || charge.at != null)
+        ? charge
+        : null,
+    lines: lines,
+  );
+}
+
+/// The bonds leaving [atomId], at [anchor] on the page, which the charge
+/// and electron pairs placed beside it keep clear of.
+List<ChargeObstacle> _bondObstacles(
+  Molecule molecule,
+  int atomId,
+  Point2 anchor,
+) => [
+  for (final bondId in molecule.bondIdsOf(atomId))
+    ?_obstacle(molecule, atomId, bondId, anchor),
+];
 
 ChargeObstacle? _obstacle(
   Molecule molecule,

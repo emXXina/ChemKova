@@ -116,6 +116,57 @@ void main() {
   });
 
   group('valence problems', () {
+    test('flags more electron pairs than the valence shell holds', () {
+      Molecule bonded(
+        int pairs, {
+        int charge = 0,
+        String symbol = 'O',
+        bool bond = true,
+      }) => Molecule(
+        atoms: {
+          0: Atom(
+            ChemicalElement.parse(symbol),
+            charge: charge,
+            electronPairs: [
+              for (var i = 0; i < pairs; i++) const ElectronPair(),
+            ],
+          ),
+          1: carbon,
+        },
+        bonds: {if (bond) 0: const Bond(0, 1)},
+      );
+      expect(bonded(2).hasTooManyElectronPairs(0), isFalse);
+      expect(bonded(3).hasTooManyElectronPairs(0), isTrue);
+      // O⁻ has seven electrons: one bond and three pairs.
+      expect(bonded(3, charge: -1).hasTooManyElectronPairs(0), isFalse);
+      expect(bonded(3, symbol: 'Cl').hasTooManyElectronPairs(0), isFalse);
+      expect(bonded(4, symbol: 'Cl').hasTooManyElectronPairs(0), isTrue);
+      expect(bonded(1, symbol: 'Fe').hasTooManyElectronPairs(0), isFalse);
+      expect(
+        bonded(1, charge: -1, symbol: 'H', bond: false)
+            .hasTooManyElectronPairs(0),
+        isFalse,
+      );
+      expect(bonded(1, symbol: 'H').hasTooManyElectronPairs(0), isTrue);
+    });
+
+    test('electron pairs take hydrogens away, and molfiles keep that', () {
+      final carbene = Molecule(
+        atoms: {
+          0: carbon,
+          1: Atom(carbon.element, electronPairs: const [ElectronPair()]),
+          2: carbon,
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      expect(carbene.hydrogenCount(1), 0);
+      expect(carbene.hasTooManyElectronPairs(1), isFalse);
+
+      final read = readMolfile(writeMolfile(carbene));
+      expect(read.hydrogenCount(1), 0);
+      expect(read.atoms[1]!.electronPairs, isEmpty);
+    });
+
     test('flags a carbon with five bonds', () {
       final molecule = Molecule(
         atoms: {for (var i = 0; i < 6; i++) i: carbon},

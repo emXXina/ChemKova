@@ -4,13 +4,19 @@
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:test/test.dart';
 
-int hydrogens(String symbol, int bonds, {int charge = 0, int radical = 0}) =>
-    implicitHydrogenCount(
-      ChemicalElement.parse(symbol),
-      bondOrderSum: bonds,
-      charge: charge,
-      radicalElectrons: radical,
-    );
+int hydrogens(
+  String symbol,
+  int bonds, {
+  int charge = 0,
+  int radical = 0,
+  int pairs = 0,
+}) => implicitHydrogenCount(
+  ChemicalElement.parse(symbol),
+  bondOrderSum: bonds,
+  charge: charge,
+  radicalElectrons: radical,
+  electronPairs: pairs,
+);
 
 void main() {
   test('lists the typical valences of an element', () {
@@ -35,6 +41,19 @@ void main() {
     expect(hydrogens('N', 1), 2);
     expect(hydrogens('O', 2), 0);
     expect(hydrogens('Cl', 0), 1);
+  });
+
+  test('electron pairs take the electrons hydrogens would bond', () {
+    expect(hydrogens('C', 2, pairs: 1), 0, reason: 'a carbene');
+    expect(hydrogens('C', 1, pairs: 1), 1);
+    expect(hydrogens('O', 1, pairs: 2), 1, reason: 'an alcohol');
+    expect(hydrogens('O', 1, pairs: 3), 0);
+    expect(hydrogens('N', 1, pairs: 1), 2, reason: 'an amine');
+    expect(hydrogens('N', 1, pairs: 2), 0, reason: 'a nitrene');
+    expect(hydrogens('S', 1, pairs: 2), 1, reason: 'a thiol');
+    expect(hydrogens('Cl', 0, pairs: 3), 1);
+    expect(hydrogens('C', 3, charge: -1, pairs: 1), 0, reason: 'a carbanion');
+    expect(hydrogens('Fe', 0, pairs: 1), 0);
   });
 
   test('charged atoms behave like their isoelectronic neighbour', () {

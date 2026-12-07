@@ -23,6 +23,30 @@ void main() {
     expect(warning.message, 'C has 5 bonds, but can form at most 4.');
   });
 
+  test('explains too many electron pairs', () {
+    final oxygen = ChemicalElement.parse('O');
+    Molecule alcohol(int pairs, {int charge = 0}) => withEnd(
+      Atom(
+        oxygen,
+        charge: charge,
+        electronPairs: [for (var i = 0; i < pairs; i++) const ElectronPair()],
+      ),
+    );
+
+    expect(findWarnings(alcohol(2)), isEmpty);
+    expect(
+      findWarnings(alcohol(3)).single.message,
+      'O has 1 bond and 3 electron pairs, but only 6 valence electrons '
+          'for them.',
+    );
+    expect(findWarnings(alcohol(3, charge: -1)), isEmpty);
+    expect(
+      findWarnings(alcohol(4, charge: -1)).single.message,
+      'O with a negative charge has 1 bond and 4 electron pairs, but only '
+          '7 valence electrons for them.',
+    );
+  });
+
   test('names the charge that changes how many bonds an atom forms', () {
     Molecule charged(int charge) => Molecule(
       atoms: {

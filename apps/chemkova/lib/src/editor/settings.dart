@@ -24,6 +24,7 @@ final class Settings {
     this.whiteExportBackground = false,
     this.circledCharges = false,
     this.dashedDelocalisation = false,
+    this.electronPairLines = false,
     this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
     this.groupsShown = false,
@@ -54,6 +55,10 @@ final class Settings {
   /// Draws charges in circles, as ⊕ and ⊖, which many German textbooks do.
   /// ACS style writes them plain, so that's the default.
   final bool circledCharges;
+
+  /// Draws electron pairs as lines, as German textbooks do, rather than as
+  /// pairs of dots, as ACS style and English textbooks do.
+  final bool electronPairLines;
 
   /// Draws delocalised bonds' curves dashed, as many textbooks do for a
   /// partly delocalised system, such as an allyl cation, rather than solid,
@@ -118,6 +123,7 @@ final class Settings {
     bool? whiteExportBackground,
     bool? circledCharges,
     bool? dashedDelocalisation,
+    bool? electronPairLines,
     BondEnds? bondEnds,
     PanelSide? templatesSide,
     bool? groupsShown,
@@ -136,6 +142,7 @@ final class Settings {
     whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
     circledCharges: circledCharges ?? this.circledCharges,
     dashedDelocalisation: dashedDelocalisation ?? this.dashedDelocalisation,
+    electronPairLines: electronPairLines ?? this.electronPairLines,
     bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
     groupsShown: groupsShown ?? this.groupsShown,
@@ -160,6 +167,7 @@ final class Settings {
     whiteExportBackground: whiteExportBackground,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
+    electronPairLines: electronPairLines,
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     groupsShown: groupsShown,
@@ -183,6 +191,7 @@ final class Settings {
     whiteExportBackground: whiteExportBackground,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
+    electronPairLines: electronPairLines,
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     groupsShown: groupsShown,
@@ -207,6 +216,7 @@ final class Settings {
       other.whiteExportBackground == whiteExportBackground &&
       other.circledCharges == circledCharges &&
       other.dashedDelocalisation == dashedDelocalisation &&
+      other.electronPairLines == electronPairLines &&
       other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
       other.groupsShown == groupsShown &&
@@ -235,6 +245,7 @@ final class Settings {
     whiteExportBackground,
     circledCharges,
     dashedDelocalisation,
+    electronPairLines,
     bondEnds,
     templatesSide,
     groupsShown,
@@ -262,6 +273,7 @@ final class Settings {
     'whiteExportBackground': whiteExportBackground,
     'circledCharges': circledCharges,
     'dashedDelocalisation': dashedDelocalisation,
+    'electronPairLines': electronPairLines,
     'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
     'groupsShown': groupsShown,
@@ -325,6 +337,10 @@ final class Settings {
       dashedDelocalisation: switch (document['dashedDelocalisation']) {
         final bool value => value,
         _ => defaults.dashedDelocalisation,
+      },
+      electronPairLines: switch (document['electronPairLines']) {
+        final bool value => value,
+        _ => defaults.electronPairLines,
       },
       bondEnds:
           BondEnds.values.asNameMap()[document['bondEnds']] ??

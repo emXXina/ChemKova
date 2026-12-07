@@ -332,6 +332,10 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
         'hydrogens': ?atom.explicitHydrogens,
         'alias': ?atom.alias,
         'chargeAngle': ?atom.chargeAngle,
+        if (atom.electronPairs.isNotEmpty)
+          'electronPairs': [
+            for (final pair in atom.electronPairs) {'angle': ?pair.angle},
+          ],
       },
   ],
   'bonds': [
@@ -472,6 +476,17 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
     explicitHydrogens: _field<int?>(atom, 'hydrogens', where),
     alias: _field<String?>(atom, 'alias', where),
     chargeAngle: _field<num?>(atom, 'chargeAngle', where)?.toDouble(),
+    electronPairs: [
+      for (final pair
+          in _field<List<Object?>?>(atom, 'electronPairs', where) ?? const [])
+        ElectronPair(
+          angle: _field<num?>(
+            _object(pair, '$where electron pair'),
+            'angle',
+            '$where electron pair',
+          )?.toDouble(),
+        ),
+    ],
   );
 }
 

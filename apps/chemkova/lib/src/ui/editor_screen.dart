@@ -293,7 +293,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _editor
       ..showWarnings = _warningDisplay != WarningDisplay.off
       ..circledCharges = _settings.circledCharges
-      ..dashedDelocalisation = _settings.dashedDelocalisation;
+      ..dashedDelocalisation = _settings.dashedDelocalisation
+      ..electronPairLines = _settings.electronPairLines;
     bondEndLabels = _settings.bondEnds;
   }
 
@@ -504,7 +505,8 @@ class _EditorScreenState extends State<EditorScreen> {
       _settings = settings;
       _editor
         ..circledCharges = settings.circledCharges
-        ..dashedDelocalisation = settings.dashedDelocalisation;
+        ..dashedDelocalisation = settings.dashedDelocalisation
+        ..electronPairLines = settings.electronPairLines;
       bondEndLabels = settings.bondEnds;
     });
     if (otherLibrary) _scanLibrary();
@@ -1042,6 +1044,9 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _setDashedDelocalisation(bool dashed) =>
       _changeSettings(_settings.copyWith(dashedDelocalisation: dashed));
 
+  Future<void> _setElectronPairLines(bool lines) =>
+      _changeSettings(_settings.copyWith(electronPairLines: lines));
+
   Future<void> _setBondEnds(BondEnds ends) =>
       _changeSettings(_settings.copyWith(bondEnds: ends));
 
@@ -1277,6 +1282,11 @@ class _EditorScreenState extends State<EditorScreen> {
         setState(() {});
         return true;
       }
+    }
+    // Whichever key types a colon on the keyboard's layout, as for + and −.
+    if (event.character == ':' && _editor.addHoveredElectronPair()) {
+      setState(() {});
+      return true;
     }
     if (_digit(event) case final digit?) {
       if (_placeForNumberKey(digit)) {
@@ -1544,6 +1554,7 @@ class _EditorScreenState extends State<EditorScreen> {
         part,
         circledCharges: _settings.circledCharges,
         dashedDelocalisation: _settings.dashedDelocalisation,
+        electronPairLines: _settings.electronPairLines,
         whiteBackground: _settings.whiteExportBackground,
       );
       return true;
@@ -1994,6 +2005,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 onCircledChargesChanged: _setCircledCharges,
                 dashedDelocalisation: _settings.dashedDelocalisation,
                 onDashedDelocalisationChanged: _setDashedDelocalisation,
+                electronPairLines: _settings.electronPairLines,
+                onElectronPairLinesChanged: _setElectronPairLines,
                 bondEnds: _settings.bondEnds,
                 onBondEndsChanged: _setBondEnds,
                 onSettingsMenuOpened: _reloadSettings,
@@ -2840,6 +2853,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onCircledChargesChanged,
     required this.dashedDelocalisation,
     required this.onDashedDelocalisationChanged,
+    required this.electronPairLines,
+    required this.onElectronPairLinesChanged,
     required this.bondEnds,
     required this.onBondEndsChanged,
     required this.templatesSide,
@@ -2880,6 +2895,8 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<bool> onCircledChargesChanged;
   final bool dashedDelocalisation;
   final ValueChanged<bool> onDashedDelocalisationChanged;
+  final bool electronPairLines;
+  final ValueChanged<bool> onElectronPairLinesChanged;
   final BondEnds bondEnds;
   final ValueChanged<BondEnds> onBondEndsChanged;
   final PanelSide templatesSide;
@@ -2990,6 +3007,11 @@ class _AppMenuBar extends StatelessWidget {
                     onChanged: (on) =>
                         onDashedDelocalisationChanged(on ?? false),
                     child: const Text('Dashed Delocalisation'),
+                  ),
+                  CheckboxMenuButton(
+                    value: electronPairLines,
+                    onChanged: (on) => onElectronPairLinesChanged(on ?? false),
+                    child: const Text('Electron Pairs as Lines'),
                   ),
                   SubmenuButton(
                     leadingIcon: const SizedBox(width: Checkbox.width),
