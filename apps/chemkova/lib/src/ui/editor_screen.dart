@@ -47,6 +47,7 @@ import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'export_font_files.dart';
+import 'file_names.dart';
 import 'help_dialog.dart';
 import 'group_choice_dialog.dart';
 import 'group_library.dart';
@@ -1967,9 +1968,12 @@ class _EditorScreenState extends State<EditorScreen> {
     await _write(path, svg);
   }
 
-  /// Adds [extension] to the name typed, unless it's there already.
   /// Adds [extension] to a name typed without it, or without one of
-  /// [otherExtensions], such as jpeg for jpg.
+  /// [otherExtensions], such as jpeg for jpg. The file dialog asks before
+  /// replacing the file named, but a name typed without its extension, such
+  /// as Untitled, names no file there, so ChemKova asks itself before
+  /// replacing Untitled.pdf, and opens the dialog again for another name,
+  /// as the dialog does.
   Future<String?> _askForPath(
     String label,
     String extension,
@@ -1977,17 +1981,50 @@ class _EditorScreenState extends State<EditorScreen> {
     List<String> otherExtensions = const [],
   }) async {
     final extensions = [extension, ...otherExtensions];
-    final location = await getSaveLocation(
-      acceptedTypeGroups: [XTypeGroup(label: label, extensions: extensions)],
-      suggestedName: '$_baseName.$extension',
-      confirmButtonText: confirmText,
+    var suggested = '$_baseName.$extension';
+    while (true) {
+      final location = await getSaveLocation(
+        acceptedTypeGroups: [XTypeGroup(label: label, extensions: extensions)],
+        suggestedName: suggested,
+        confirmButtonText: confirmText,
+      );
+      if (location == null) return null;
+      final typed = location.path;
+      final lower = typed.toLowerCase();
+      if (extensions.any((each) => lower.endsWith('.$each'))) return typed;
+      final path = '$typed.$extension';
+      final existing = await existingFileName(path);
+      if (existing == null || !mounted) return path;
+      if (await _confirmReplacingFile(existing)) return path;
+      suggested = _nameOf(path);
+    }
+  }
+
+  /// As the file dialog asks, for a file it didn't know was meant.
+  Future<bool> _confirmReplacingFile(String name) async {
+    final replace = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: CopyableArea(child: Text('Replace $name?')),
+        content: CopyableArea(
+          child: Text(
+            '$name already exists in this folder. Replacing it overwrites '
+            'what it holds.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Choose Another Name'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
     );
-    if (location == null) return null;
-    final path = location.path;
-    final lower = path.toLowerCase();
-    return extensions.any((each) => lower.endsWith('.$each'))
-        ? path
-        : '$path.$extension';
+    return replace ?? false;
   }
 
   /// Text goes in as UTF-8.
@@ -1997,11 +2034,19 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<bool> _writeBytes(String path, List<int> contents) async {
     try {
       await File(path).writeAsBytes(contents);
-      return true;
     } on FileSystemException catch (error) {
       _showMessage('Couldn\'t write ${_nameOf(path)}: ${error.message}');
       return false;
     }
+    try {
+      await writtenWithChosenName(path);
+    } on FileSystemException catch (error) {
+      _showMessage(
+        'Saved ${_nameOf(path)}, but under the name of the file it replaced, '
+        'which couldn\'t be renamed: ${error.message}',
+      );
+    }
+    return true;
   }
 
   /// Before New or Open replaces a drawing with unsaved changes: Save,
