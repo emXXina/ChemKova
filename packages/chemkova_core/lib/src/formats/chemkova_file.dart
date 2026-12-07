@@ -21,7 +21,8 @@ import '../molecule.dart';
 /// reaches of arrows' tangents and points added on them came without a
 /// new version, as earlier readers only lose the anchoring or draw the
 /// curve with its default reaches and without the points, and so did
-/// branches of reaction arrows, which they leave out.
+/// branches of reaction arrows, which they leave out, and points on
+/// branches, which they draw without.
 /// Groups, captions, texts on arrows, delocalised bonds, italic and small
 /// capitals in texts, and structures written on arrows as reagents came
 /// without a new version, as earlier readers ignore them and only lose the
@@ -139,14 +140,7 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'headReach': ?arrow.headReach,
           if (arrow.points.isNotEmpty)
             'points': [
-              for (final point in arrow.points)
-                {
-                  'along': point.along,
-                  'across': point.across,
-                  'angle': point.angle * 180 / math.pi,
-                  'backReach': point.backReach,
-                  'forwardReach': point.forwardReach,
-                },
+              for (final point in arrow.points) _arrowPointToJson(point),
             ],
           'fromAtom': ?arrow.fromAtom,
           'fromText': ?arrow.from?.textId,
@@ -301,12 +295,7 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     headPart: _readArrowPart(arrow, 'headPart', where),
     tailReach: _readReach(arrow, 'tailReach', where),
     headReach: _readReach(arrow, 'headReach', where),
-    points: [
-      for (final (i, entry)
-          in (_field<List<Object?>?>(arrow, 'points', where) ?? const [])
-              .indexed)
-        _readArrowPoint(_object(entry, '$where point'), '$where point $i'),
-    ],
+    points: _readArrowPoints(arrow, where),
     tailTurn: angle('tailTurn'),
     headTurn: angle('headTurn'),
     tailStretch: _readReach(arrow, 'tailStretch', where) ?? 1,
@@ -325,6 +314,9 @@ Map<String, Object?> _arrowBranchToJson(ArrowBranch branch) => {
   'across': branch.across,
   'angle': branch.angle * 180 / math.pi,
   'reach': ?branch.reach,
+  'junctionReach': ?branch.junctionReach,
+  if (branch.points.isNotEmpty)
+    'points': [for (final point in branch.points) _arrowPointToJson(point)],
   'atom': ?branch.joins?.atomId,
   'text': ?branch.joins?.textId,
 };
@@ -353,6 +345,8 @@ ArrowBranch? _readArrowBranch(
     across: number('across'),
     angle: angle * math.pi / 180,
     reach: _readReach(branch, 'reach', at),
+    junctionReach: _readReach(branch, 'junctionReach', at),
+    points: _readArrowPoints(branch, at),
     joins: switch ((
       _field<int?>(branch, 'atom', at),
       _field<int?>(branch, 'text', at),
@@ -377,6 +371,24 @@ double? _readReach(
   }
   return value;
 }
+
+Map<String, Object?> _arrowPointToJson(ArrowPoint point) => {
+  'along': point.along,
+  'across': point.across,
+  'angle': point.angle * 180 / math.pi,
+  'backReach': point.backReach,
+  'forwardReach': point.forwardReach,
+};
+
+/// The points added on an arrow or branch, [object].
+List<ArrowPoint> _readArrowPoints(
+  Map<String, Object?> object,
+  String where,
+) => [
+  for (final (i, entry)
+      in (_field<List<Object?>?>(object, 'points', where) ?? const []).indexed)
+    _readArrowPoint(_object(entry, '$where point'), '$where point $i'),
+];
 
 ArrowPoint _readArrowPoint(Map<String, Object?> point, String where) {
   double number(String key) => _field<num>(point, key, where).toDouble();

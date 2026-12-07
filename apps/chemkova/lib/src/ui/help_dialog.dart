@@ -667,6 +667,14 @@ const List<HelpSection> helpSections = [
             'dropped; Shift joins nothing.',
       ),
       (
+        'Slide a point on an arrow past where a branch leaves it, with the '
+            'arrow\'s popup open',
+        'Moves the point onto the branch while the pointer is nearer the '
+            'branch than the arrow, to curve the branch through it as the '
+            'arrow\'s points do; nearer the arrow again, it goes back onto '
+            'the arrow. Both keep their shape.',
+      ),
+      (
         'Drag the diamond on a branch, with the arrow\'s popup open',
         'Slides where the branch leaves or joins the arrow along its '
             'curve, snapping to the middle, so a product can leave above '

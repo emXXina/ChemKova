@@ -641,6 +641,44 @@ void main() {
     expect(() => readChemKovaFile(jsonEncode(json)), throwsFormatException);
   });
 
+  test('round-trips points on branches and their reach at the junction',
+      () {
+    const point = ArrowPoint(
+      along: 0.5,
+      across: 0.25,
+      angle: -math.pi / 6,
+      backReach: 0.2,
+      forwardReach: 0.3,
+    );
+    final document = Document(
+      arrows: {
+        0: const Arrow(
+          Point2(0, 0),
+          Point2(3, 0),
+          branchOut: ArrowBranch(
+            along: 1.5,
+            across: 0.75,
+            angle: 0,
+            junctionReach: 0.15,
+            points: [point],
+          ),
+          branchIn: ArrowBranch(along: -1.5, across: -0.75, angle: 0),
+        ),
+      },
+    );
+
+    final text = writeChemKovaFile(document);
+    final arrow = readChemKovaFile(text).arrows[0]!;
+    final branches = ((jsonDecode(text) as Map)['arrows'] as List)[0] as Map;
+
+    expect(arrow.branchOut, document.arrows[0]!.branchOut);
+    expect(arrow.branchOut!.points.single.angle, closeTo(-math.pi / 6, 1e-12));
+    expect(arrow.branchIn!.points, isEmpty);
+    expect(arrow.branchIn!.junctionReach, isNull);
+    expect((branches['branchIn'] as Map).containsKey('points'), isFalse);
+    expect((branches['branchIn'] as Map).containsKey('junctionReach'), isFalse);
+  });
+
   test("reads version 7's bend as one arc", () {
     final text = writeChemKovaFile(
       Document(arrows: {0: const Arrow(Point2(0, 0), Point2(1, 0))}),

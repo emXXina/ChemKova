@@ -911,6 +911,148 @@ void main() {
       final path = arrowBranches(editor.document.arrows[id]!).single.path;
       expectNear(path.head, page + reach + const Point2(20, 30));
     });
+
+    /// The nearest [line] comes to [point].
+    double offLine(ArrowPath line, Point2 point) {
+      final points = line.points(0, line.length);
+      return [
+        for (var i = 0; i + 1 < points.length; i++)
+          distanceToSegment(point, points[i], points[i + 1]),
+      ].reduce(math.min);
+    }
+
+    /// Drags point [index] of arrow [id] by its square to [target].
+    void dragPoint(Editor editor, int id, int index, Point2 target) {
+      final handle = (part: ArrowShapePart.point, index: index);
+      editor
+        ..startShapingArrow(id, handle, editor.arrowPointAt(id, index)!)
+        ..shapeArrow(target)
+        ..finishShapingArrow();
+    }
+
+    test('a point slid past the junction moves onto the branch nearest the '
+        'pointer, keeping both shapes, and back', () {
+      final editor = Editor();
+      final id = branched(editor);
+      editor.addArrowPoint(id);
+      final before = arrowBranches(editor.document.arrows[id]!).single.path;
+      final target = before.at(before.length * 0.6);
+
+      dragPoint(editor, id, 0, target);
+
+      var arrow = editor.document.arrows[id]!;
+      expect(arrow.points, isEmpty);
+      expect(arrow.branchOut!.points, hasLength(1));
+      expect(ArrowPath(arrow).isStraight, isTrue);
+      expect(arrow.branchOut!.junction, closeTo(0.5, 1e-3));
+      expect(editor.arrowPointAt(id, 0)!.distanceTo(target), lessThan(0.05));
+      var path = arrowBranches(arrow).single.path;
+      expect(offLine(path, before.at(before.length * 0.3)), lessThan(0.05));
+      expect(offLine(path, before.at(before.length * 0.8)), lessThan(0.05));
+      expect(
+        editor.arrowShapeHandleAt(id, editor.arrowPointAt(id, 0)!),
+        (part: ArrowShapePart.point, index: 0),
+      );
+
+      final back = page - const Point2(8, 0);
+      dragPoint(editor, id, 0, back);
+
+      arrow = editor.document.arrows[id]!;
+      expect(arrow.points, hasLength(1));
+      expect(arrow.branchOut!.points, isEmpty);
+      expect(editor.arrowPointAt(id, 0)!.distanceTo(back), lessThan(0.05));
+      path = arrowBranches(arrow).single.path;
+      expectNear(path.head, page + reach);
+      expect(path.tail.distanceTo(page), lessThan(0.05));
+      expect(offLine(path, before.middle), lessThan(0.5));
+      editor.undo();
+      expect(editor.document.arrows[id]!.branchOut!.points, hasLength(1));
+    });
+
+    test('a point stays on the branch while the pointer is nearer it than '
+        'the arrow, however far off it', () {
+      final editor = Editor();
+      final id = branched(editor);
+      editor.addArrowPoint(id);
+      final branch = arrowBranches(editor.document.arrows[id]!).single.path;
+      final along = branch.length * 0.7;
+      // Well off the branch, on the side away from the arrow.
+      final target = branch.at(along) + branch.leftAt(along) * 8;
+
+      dragPoint(editor, id, 0, target);
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.points, isEmpty);
+      expect(arrow.branchOut!.points, hasLength(1));
+      expect(editor.arrowPointAt(id, 0)!.distanceTo(target), lessThan(1e-6));
+      expect(ArrowPath(arrow).isStraight, isTrue);
+    });
+
+    test("a point on a branch is numbered after the curve's, reshapes the "
+        'branch, mirrors with it and is taken off', () {
+      final editor = Editor();
+      final id = branched(editor);
+      editor.addArrowPoint(id);
+      final branch = arrowBranches(editor.document.arrows[id]!).single.path;
+      dragPoint(editor, id, 0, branch.at(branch.length * 0.5));
+      editor.addArrowPoint(id);
+      expect(
+        editor
+            .highlighting(arrowId: id, shapesArrow: true)
+            .whereType<ArrowPointHandleOp>(),
+        hasLength(2),
+      );
+      final onBranch = editor.arrowPointAt(id, 1)!;
+      expect(offLine(branch, onBranch), lessThan(0.05));
+
+      final pulled = onBranch + const Point2(-3, -6);
+      dragPoint(editor, id, 1, pulled);
+      var path = arrowBranches(editor.document.arrows[id]!).single.path;
+      expect(offLine(path, pulled), lessThan(0.05));
+      expectNear(path.head, page + reach);
+
+      editor.turnArrowOver(id);
+      final mirrored = editor.arrowPointAt(id, 1)!;
+      expect(mirrored.x, closeTo(pulled.x, 1e-6));
+      expect(mirrored.y, closeTo(2 * page.y - pulled.y, 1e-6));
+
+      editor.deleteArrowPoint(id, 1);
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.branchOut!.points, isEmpty);
+      expect(arrow.points, hasLength(1));
+      editor.undo();
+      expect(editor.document.arrows[id]!.branchOut!.points, hasLength(1));
+    });
+
+    test("a point's tangent on a branch turns it and snaps to as long as "
+        'its other side', () {
+      final editor = Editor();
+      final id = branched(editor);
+      editor.addArrowPoint(id);
+      final branch = arrowBranches(editor.document.arrows[id]!).single.path;
+      dragPoint(editor, id, 0, branch.at(branch.length * 0.5));
+      final controls = arrowBranches(
+        editor.document.arrows[id]!,
+      ).single.path.controls;
+      final (at, back, forward) = (controls[3], controls[2], controls[4]);
+      const handle = (part: ArrowShapePart.forward, index: 0);
+      expect(editor.arrowShapeHandleAt(id, forward), handle);
+      final longer =
+          at + (forward - at).unit * (back.distanceTo(at) * 1.05);
+
+      editor
+        ..startShapingArrow(id, handle, forward)
+        ..shapeArrow(longer)
+        ..finishShapingArrow();
+
+      final shaped = arrowBranches(
+        editor.document.arrows[id]!,
+      ).single.path.controls;
+      expect(
+        shaped[4].distanceTo(shaped[3]),
+        closeTo(shaped[2].distanceTo(shaped[3]), 1e-6),
+      );
+    });
   });
 
   group('selection', () {

@@ -330,15 +330,30 @@ final class ArrowPoint {
 
   /// Mirrored across the line from tail to head.
   ArrowPoint get reflected => copyWith(across: -across, angle: -angle);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ArrowPoint &&
+      other.along == along &&
+      other.across == across &&
+      other.angle == angle &&
+      other.backReach == backReach &&
+      other.forwardReach == forwardReach;
+
+  @override
+  int get hashCode =>
+      Object.hash(along, across, angle, backReach, forwardReach);
 }
 
 /// A branch of a reaction arrow, as a substrate comes into a catalytic
-/// cycle or a product leaves it: one cubic Bézier piece between a junction
-/// on the arrow's curve, where it runs along the curve, and a free end.
+/// cycle or a product leaves it: cubic Bézier pieces between a junction
+/// on the arrow's curve, where it runs along the curve, and a free end,
+/// one, and one more for each point added on it.
 /// Its free end and the way the branch runs there are kept relative to
-/// the curve at the junction, so the branch keeps its shape when the arrow
-/// is moved, turned or stretched, or the junction slides round an arc,
-/// and a reflection only flips [across] and [angle].
+/// the curve at the junction, and its [points] relative to the line
+/// between its ends, so the branch keeps its shape when the arrow is
+/// moved, turned or stretched, or the junction slides round an arc, and a
+/// reflection only flips [across], [angle] and the points' sides.
 final class ArrowBranch {
   const ArrowBranch({
     this.junction = 0.5,
@@ -346,6 +361,8 @@ final class ArrowBranch {
     required this.across,
     required this.angle,
     this.reach,
+    this.junctionReach,
+    this.points = const [],
     this.joins,
   });
 
@@ -369,6 +386,16 @@ final class ArrowBranch {
   /// it an arc ([defaultArrowReach]).
   final double? reach;
 
+  /// How far its tangent at the junction reaches, as [reach] does, or null
+  /// for as far as makes it an arc.
+  final double? junctionReach;
+
+  /// Points added on it, as on an arrow ([Arrow.points]), in the way the
+  /// reaction runs along it, relative to the line from its first end to
+  /// its last: from the junction to the free end for the branch going out,
+  /// and from the free end to the junction for the one coming in.
+  final List<ArrowPoint> points;
+
   /// The item at its free end, the product leaving or the substrate coming
   /// in, or null. A structure by any of its atoms, as for an arrow's ends.
   /// It stands where the branch puts it, as reagents stand on their arrow.
@@ -380,12 +407,18 @@ final class ArrowBranch {
     double? across,
     double? angle,
     double? Function()? reach,
+    double? Function()? junctionReach,
+    List<ArrowPoint>? points,
   }) => ArrowBranch(
     junction: junction ?? this.junction,
     along: along ?? this.along,
     across: across ?? this.across,
     angle: angle ?? this.angle,
     reach: reach == null ? this.reach : reach(),
+    junctionReach: junctionReach == null
+        ? this.junctionReach
+        : junctionReach(),
+    points: points ?? this.points,
     joins: joins,
   );
 
@@ -396,11 +429,17 @@ final class ArrowBranch {
     across: across,
     angle: angle,
     reach: reach,
+    junctionReach: junctionReach,
+    points: points,
     joins: joins,
   );
 
   /// Mirrored across the arrow's curve.
-  ArrowBranch get reflected => copyWith(across: -across, angle: -angle);
+  ArrowBranch get reflected => copyWith(
+    across: -across,
+    angle: -angle,
+    points: [for (final point in points) point.reflected],
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -410,11 +449,29 @@ final class ArrowBranch {
       other.across == across &&
       other.angle == angle &&
       other.reach == reach &&
+      other.junctionReach == junctionReach &&
+      _samePoints(other.points, points) &&
       other.joins == joins;
 
+  static bool _samePoints(List<ArrowPoint> a, List<ArrowPoint> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
   @override
-  int get hashCode =>
-      Object.hash(junction, along, across, angle, reach, joins);
+  int get hashCode => Object.hash(
+    junction,
+    along,
+    across,
+    angle,
+    reach,
+    junctionReach,
+    Object.hashAll(points),
+    joins,
+  );
 }
 
 /// An arrow from [tail] to [head], in molfile coordinates like atoms, so it

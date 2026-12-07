@@ -206,6 +206,29 @@ final class ArrowPath {
     return (after.piece, startT + (after.t - startT) * f);
   }
 
+  /// [controls] with a point added [distance] along the line, splitting
+  /// its piece there without changing the line (de Casteljau's split), and
+  /// which point it is, from 0 for the first after the tail.
+  (List<Point2>, int) splitAt(double distance) {
+    final (piece, t) = _locate(distance);
+    final [a, b, c, d] = controls.sublist(3 * piece, 3 * piece + 4);
+    Point2 lerp(Point2 p, Point2 q) => p + (q - p) * t;
+    final (ab, bc, cd) = (lerp(a, b), lerp(b, c), lerp(c, d));
+    final (abc, bcd) = (lerp(ab, bc), lerp(bc, cd));
+    return (
+      [
+        ...controls.sublist(0, 3 * piece + 1),
+        ab,
+        abc,
+        lerp(abc, bcd),
+        bcd,
+        cd,
+        ...controls.sublist(3 * piece + 3),
+      ],
+      piece,
+    );
+  }
+
   /// The ends exactly, so heads sit on them however the sums round.
   Point2 at(double distance) {
     if (distance <= 0) return tail;
@@ -323,9 +346,19 @@ branchFrame(ArrowPath main, ArrowBranch branch) {
 /// [branch]'s line on the page, of an arrow whose line is [main], in the
 /// way the reaction runs along it: from the junction to the free end for
 /// a branch going [out], else from the free end to the junction. At the
-/// junction it runs along [main], and its tangents reach as far as make it
-/// an arc, unless [ArrowBranch.reach] says otherwise at the free end.
+/// junction it runs along [main], and its tangents reach as far as make
+/// one piece an arc, unless [ArrowBranch.junctionReach] or
+/// [ArrowBranch.reach] say otherwise, with a piece more for each point
+/// added on it.
 ArrowPath branchPath(
+  ArrowPath main,
+  ArrowBranch branch, {
+  required bool out,
+}) => ArrowPath._(branchControls(main, branch, out: out));
+
+/// The controls of [branch]'s line on the page ([branchPath]), as
+/// [ArrowPath.controls] lists them.
+List<Point2> branchControls(
   ArrowPath main,
   ArrowBranch branch, {
   required bool out,
@@ -337,25 +370,96 @@ ArrowPath branchPath(
   final (from, to) = out ? (junction, end) : (end, junction);
   final chord = to - from;
   final length = chord.length;
-  if (length == 0) return ArrowPath._([from, from, to, to]);
+  if (length == 0) return [from, from, to, to];
   double angleFrom(Point2 v) => math.atan2(chord.cross(v), chord.dot(v));
-  final junctionReach = defaultArrowReach(angleFrom(direction)) * length;
+  final junctionReach =
+      (branch.junctionReach ?? defaultArrowReach(angleFrom(direction))) *
+      length;
   final endReach =
       (branch.reach ?? defaultArrowReach(angleFrom(endDirection))) * length;
-  return ArrowPath._(
-    out
-        ? [
-            junction,
-            junction + direction * junctionReach,
-            end - endDirection * endReach,
-            end,
-          ]
-        : [
-            end,
-            end + endDirection * endReach,
-            junction - direction * junctionReach,
-            junction,
-          ],
+  final u = chord.unit;
+  // To the left as seen, as anticlockwise is in molfile coordinates.
+  final left = Point2(u.y, -u.x);
+  Point2 along(double angle) => u * math.cos(angle) + left * math.sin(angle);
+  return [
+    from,
+    if (out)
+      junction + direction * junctionReach
+    else
+      end + endDirection * endReach,
+    for (final point in branch.points) ...() {
+      final at =
+          from + u * (point.along * length) + left * (point.across * length);
+      final d = along(point.angle);
+      return [
+        at - d * (point.backReach * length),
+        at,
+        at + d * (point.forwardReach * length),
+      ];
+    }(),
+    if (out)
+      end - endDirection * endReach
+    else
+      junction - direction * junctionReach,
+    to,
+  ];
+}
+
+/// [branch] of an arrow whose line is [main] reshaped to [controls] on
+/// the page, as [branchControls] lists them, with its ends where they
+/// are: the reaches of its tangents at both ends, the way it runs at its
+/// free end and its points. The way it runs at the junction stays along
+/// [main].
+ArrowBranch branchWithControls(
+  ArrowPath main,
+  ArrowBranch branch,
+  List<Point2> controls, {
+  required bool out,
+}) {
+  final frame = branchFrame(main, branch);
+  final (from, to) = (controls.first, controls.last);
+  final chord = to - from;
+  final length = chord.length;
+  if (length == 0) return branch;
+  final u = chord.unit;
+  final left = Point2(u.y, -u.x);
+  double angleOf(Point2 v) => math.atan2(v.dot(left), v.dot(u));
+  final last = controls.length - 1;
+  final (atJunction, atEnd) = out
+      ? (controls[1] - from, to - controls[last - 1])
+      : (to - controls[last - 1], controls[1] - from);
+  final d = frame.direction;
+  // Clockwise as seen for more than 0, as y points down on the page.
+  final endAngle = atEnd.length == 0
+      ? branch.angle
+      : -math.atan2(d.cross(atEnd), d.dot(atEnd));
+  // Reaches that make an arc stay the default, so files leave them out.
+  double? reachOf(Point2 tangent) {
+    final reach = tangent.length / length;
+    return (reach - defaultArrowReach(angleOf(tangent))).abs() < 1e-9
+        ? null
+        : reach;
+  }
+
+  return branch.copyWith(
+    angle: endAngle,
+    reach: () => reachOf(atEnd),
+    junctionReach: () => reachOf(atJunction),
+    points: [
+      for (var i = 3; i < last; i += 3)
+        () {
+          final at = controls[i] - from;
+          final back = controls[i] - controls[i - 1];
+          final forward = controls[i + 1] - controls[i];
+          return ArrowPoint(
+            along: at.dot(u) / length,
+            across: at.dot(left) / length,
+            angle: angleOf(forward.length > 0 ? forward : back),
+            backReach: back.length / length,
+            forwardReach: forward.length / length,
+          );
+        }(),
+    ],
   );
 }
 

@@ -1272,8 +1272,9 @@ final class Editor {
   /// are, so what's dragged is what shapes it. Each branch has its
   /// junction's, with no [from], on the branch
   /// [ArrowLayout.junctionHandleReach] from the junction, nearer when
-  /// zoomed in, as the handles shrink then, and its tangent's
-  /// at its free end, [from] that end.
+  /// zoomed in, as the handles shrink then, its tangent's
+  /// at its free end, [from] that end, and its points' as the curve's,
+  /// numbered on after them ([_pointSlot]).
   List<({ArrowShapeHandle handle, Point2? from, Point2 centre})>
   _shapeHandles(Arrow arrow) {
     final main = ArrowPath(arrow);
@@ -1290,29 +1291,20 @@ final class Editor {
         from: controls[last],
         centre: controls[last - 1],
       ),
-      for (var i = 0; i < arrow.points.length; i++) ...[
-        (
-          handle: (part: ArrowShapePart.back, index: i),
-          from: controls[3 * i + 3],
-          centre: controls[3 * i + 2],
-        ),
-        (
-          handle: (part: ArrowShapePart.forward, index: i),
-          from: controls[3 * i + 3],
-          centre: controls[3 * i + 4],
-        ),
-        (
-          handle: (part: ArrowShapePart.point, index: i),
-          from: null,
-          centre: controls[3 * i + 3],
-        ),
-      ],
-      for (final (:out, branch: _, :path) in arrowBranches(arrow, main)) ...[
+      for (var i = 0; i < arrow.points.length; i++)
+        ..._pointHandles(controls, i, i),
+      for (final (:out, :branch, :path) in arrowBranches(arrow, main)) ...[
         (
           handle: (part: ArrowShapePart.branchEnd, index: out ? 0 : 1),
           from: out ? path.head : path.tail,
-          centre: path.controls[out ? 2 : 1],
+          centre: path.controls[out ? path.controls.length - 2 : 1],
         ),
+        for (var i = 0; i < branch.points.length; i++)
+          ..._pointHandles(
+            path.controls,
+            i,
+            _firstPointOn(arrow, out ? 0 : 1) + i,
+          ),
         (
           handle: (part: ArrowShapePart.junction, index: out ? 0 : 1),
           from: null,
@@ -1326,6 +1318,49 @@ final class Editor {
         ),
       ],
     ];
+  }
+
+  /// The handles of point [i] on a line with [controls] on the page, as
+  /// [ArrowPath.controls] lists them, numbered [index] among the arrow's.
+  static List<({ArrowShapeHandle handle, Point2? from, Point2 centre})>
+  _pointHandles(List<Point2> controls, int i, int index) => [
+    (
+      handle: (part: ArrowShapePart.back, index: index),
+      from: controls[3 * i + 3],
+      centre: controls[3 * i + 2],
+    ),
+    (
+      handle: (part: ArrowShapePart.forward, index: index),
+      from: controls[3 * i + 3],
+      centre: controls[3 * i + 4],
+    ),
+    (
+      handle: (part: ArrowShapePart.point, index: index),
+      from: null,
+      centre: controls[3 * i + 3],
+    ),
+  ];
+
+  /// The number of the first point on [arrow]'s branch going out, for
+  /// [branch] 0, or coming in, for 1, among all its points: those on its
+  /// curve come first, then those on the branch going out, then coming in.
+  static int _firstPointOn(Arrow arrow, int branch) =>
+      arrow.points.length +
+      (branch == 1 ? arrow.branchOut?.points.length ?? 0 : 0);
+
+  /// Where point [index] of [arrow] is, numbered as [_firstPointOn] says:
+  /// on its curve for a null [branch], else on its branch going out for 0
+  /// or coming in for 1, as point [at] there; or null when there's no such
+  /// point.
+  static ({int? branch, int at})? _pointSlot(Arrow arrow, int index) {
+    if (index < 0) return null;
+    if (index < arrow.points.length) return (branch: null, at: index);
+    for (final branch in [0, 1]) {
+      final points = _branchOf(arrow, branch)?.points ?? const [];
+      final at = index - _firstPointOn(arrow, branch);
+      if (at >= 0 && at < points.length) return (branch: branch, at: at);
+    }
+    return null;
   }
 
   /// The shaping handle of arrow [arrowId] within reach of [pagePosition],
@@ -1486,17 +1521,33 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  /// Takes point [index] off arrow [arrowId], in one undo step.
+  /// Takes point [index] off arrow [arrowId], on its curve or a branch
+  /// ([_pointSlot]), in one undo step.
   void deleteArrowPoint(int arrowId, int index) {
     final arrow = _document.arrows[arrowId];
-    if (arrow == null || index >= arrow.points.length) return;
+    if (arrow == null) return;
+    final slot = _pointSlot(arrow, index);
+    if (slot == null) return;
     final before = _document;
-    _document = _document.replaceArrow(
-      arrowId,
-      arrow.copyWith(points: [...arrow.points]..removeAt(index)),
-    );
+    _document = _document.replaceArrow(arrowId, switch (slot.branch) {
+      null => arrow.copyWith(points: [...arrow.points]..removeAt(slot.at)),
+      final int branch => _withBranch(
+        arrow,
+        branch,
+        _branchOf(arrow, branch)!.copyWith(
+          points: [..._branchOf(arrow, branch)!.points]..removeAt(slot.at),
+        ),
+      ),
+    });
     _recordChangeFrom(before);
   }
+
+  /// [arrow] with its branch going out, for [index] 0, or coming in, for 1,
+  /// replaced by [branch].
+  static Arrow _withBranch(Arrow arrow, int index, ArrowBranch branch) =>
+      index == 0
+      ? arrow.copyWith(branchOut: () => branch)
+      : arrow.copyWith(branchIn: () => branch);
 
   /// [arrow] with its curve given by [controls] in molfile coordinates, as
   /// [arrowControls] lists them, its ends staying.
@@ -1531,12 +1582,23 @@ final class Editor {
     );
   }
 
-  /// Point [index] of arrow [arrowId] on the page, for placing its popup,
-  /// or null when it's gone.
+  /// Point [index] of arrow [arrowId] on the page, on its curve or a
+  /// branch ([_pointSlot]), for placing its popup, or null when it's gone.
   Point2? arrowPointAt(int arrowId, int index) {
     final arrow = _document.arrows[arrowId];
-    if (arrow == null || index >= arrow.points.length) return null;
-    return ArrowPath(arrow).controls[3 * index + 3];
+    if (arrow == null) return null;
+    final slot = _pointSlot(arrow, index);
+    if (slot == null) return null;
+    final main = ArrowPath(arrow);
+    final controls = switch (slot.branch) {
+      null => main.controls,
+      final int branch => branchControls(
+        main,
+        _branchOf(arrow, branch)!,
+        out: branch == 0,
+      ),
+    };
+    return controls[3 * slot.at + 3];
   }
 
   /// [arrow] with its shaping [handle] dragged to [target] on the page, its
@@ -1568,6 +1630,27 @@ final class Editor {
     final to = pageToModel(target);
     double angleOf(Point2 v) => math.atan2(chord.cross(v), chord.dot(v));
     final index = handle.index;
+    if (handle.part
+        case ArrowShapePart.point ||
+            ArrowShapePart.back ||
+            ArrowShapePart.forward) {
+      final slot = _pointSlot(arrow, index);
+      if (slot == null) return arrow;
+      if (handle.part == ArrowShapePart.point && snaps) {
+        if (_movedPastJunction(arrow, slot, target) case final moved?) {
+          return moved;
+        }
+      }
+      if (slot.branch case final branch?) {
+        return _withBranchPointShaped(
+          arrow,
+          handle.part,
+          branch,
+          slot.at,
+          target,
+        );
+      }
+    }
     switch (handle.part) {
       case ArrowShapePart.point:
         if (snaps && track != null) {
@@ -1769,12 +1852,17 @@ final class Editor {
   }
 
   /// How far along [line] the point on it nearest [target] is, and how far
-  /// that is from [target].
-  static (double, double) _nearestAlong(ArrowPath line, Point2 target) {
-    final points = line.points(0, line.length);
+  /// that is from [target], between [from] and [to] along it, or anywhere.
+  static (double, double) _nearestAlong(
+    ArrowPath line,
+    Point2 target, [
+    double from = 0,
+    double? to,
+  ]) {
+    final points = line.points(from, to ?? line.length);
     var nearest = double.infinity;
-    var along = 0.0;
-    var walked = 0.0;
+    var along = from;
+    var walked = from;
     for (var i = 0; i + 1 < points.length; i++) {
       final (a, b) = (points[i], points[i + 1]);
       final span = a.distanceTo(b);
@@ -1793,6 +1881,217 @@ final class Editor {
 
   /// How near the curve a dragged point has to stay to slide along it.
   static const _slideSnap = 0.3 * AcsStyle.bondLength;
+
+  /// [arrow] with point [at] on its branch going out, for [branch] 0, or
+  /// coming in, for 1, shaped by its [part]'s handle dragged to [target] on
+  /// the page, as a point on the curve is ([_withArrowShaped]): the point
+  /// slides along the branch as it was near it, unless snapping is off,
+  /// and elsewhere moves, reshaping the branch, and its tangent's handles
+  /// turn it and set its reach on that side.
+  Arrow _withBranchPointShaped(
+    Arrow arrow,
+    ArrowShapePart part,
+    int branch,
+    int at,
+    Point2 target,
+  ) {
+    final out = branch == 0;
+    final shaped = _branchOf(arrow, branch);
+    if (shaped == null) return arrow;
+    final main = ArrowPath(arrow);
+    Arrow reshaped(List<Point2> controls) => _withBranch(
+      arrow,
+      branch,
+      branchWithControls(main, shaped, controls, out: out),
+    );
+    final controls = branchControls(main, shaped, out: out);
+    final c = 3 * at + 3;
+    final point = controls[c];
+    if (part == ArrowShapePart.point) {
+      if (snaps) {
+        final track = branchPath(main, shaped, out: out);
+        final (along, nearest) = _nearestAlong(track, target);
+        if (nearest <= _slideSnap) {
+          if (_slidControls(track, at, along) case final slid?) {
+            return reshaped(slid);
+          }
+        }
+      }
+      final shift = target - point;
+      for (final i in [c - 1, c, c + 1]) {
+        controls[i] = controls[i] + shift;
+      }
+      return reshaped(controls);
+    }
+    final forward = part == ArrowShapePart.forward;
+    final v = _onAxis(forward ? target - point : point - target);
+    if (v.length == 0) return arrow;
+    // Near the other side's reach, the tangent is as long both ways.
+    final other =
+        (forward ? point - controls[c - 1] : controls[c + 1] - point).length;
+    final reach =
+        snaps && other > 0 && (v.length / other - 1).abs() < _reachSnap
+        ? other
+        : v.length;
+    final d = v.unit;
+    controls[c - 1] = point - d * (forward ? other : reach);
+    controls[c + 1] = point + d * (forward ? reach : other);
+    return reshaped(controls);
+  }
+
+  /// [track]'s controls with point [at] slid to [along] it, as
+  /// [_slidAlong] slides one on the curve, or null when there's no room.
+  static List<Point2>? _slidControls(ArrowPath track, int at, double along) {
+    final nodes = track.nodeDistances;
+    if (at + 2 >= nodes.length) return null;
+    final (before, after) = (nodes[at], nodes[at + 2]);
+    if (after - before < 1e-6) return null;
+    final margin = 1e-3 * (after - before);
+    along = along.clamp(before + margin, after - margin);
+    final point = track.at(along);
+    final d = track.directionAt(along);
+    final c = 3 * at + 3;
+    return [...track.controls]
+      ..[c - 1] = point - d * ((along - before) / 3)
+      ..[c] = point
+      ..[c + 1] = point + d * ((after - along) / 3);
+  }
+
+  /// [line]'s controls without point [at], the pieces either side joined
+  /// into one close to their shape, as undoing de Casteljau's split there
+  /// would, taking how far along them the point was for where it split.
+  static List<Point2> _withoutPoint(ArrowPath line, int at) {
+    final controls = line.controls;
+    final nodes = line.nodeDistances;
+    final c = 3 * at + 3;
+    final first = nodes[at + 1] - nodes[at];
+    final second = nodes[at + 2] - nodes[at + 1];
+    final t = first + second == 0
+        ? 0.5
+        : (first / (first + second)).clamp(0.05, 0.95);
+    final (a, d) = (controls[c - 3], controls[c + 3]);
+    return [
+      ...controls.sublist(0, c - 2),
+      a + (controls[c - 2] - a) * (1 / t),
+      d + (controls[c + 2] - d) * (1 / (1 - t)),
+      ...controls.sublist(c + 3),
+    ];
+  }
+
+  /// [arrow] with the point at [slot] dragged to [target] past a junction,
+  /// onto the line there nearest it, or null when its own line is nearer.
+  /// A point on the curve can pass onto a branch whose junction lies
+  /// between the points either side of it, and a branch's point nearest
+  /// its junction onto the curve. It leaves its line joined up close to
+  /// its shape ([_withoutPoint]) and splits the other where it comes
+  /// nearest [target], so the other keeps its shape, sliding along it
+  /// there within [_slideSnap] of it, and moving on to [target] further
+  /// off, reshaping it, as a point does on its own line. Junctions stay
+  /// where they were on the page.
+  Arrow? _movedPastJunction(
+    Arrow arrow,
+    ({int? branch, int at}) slot,
+    Point2 target,
+  ) {
+    if (arrow.kind != ArrowKind.reaction || !arrow.isBranched) return null;
+    final main = ArrowPath(arrow);
+    final own = switch (slot.branch) {
+      null => main,
+      final int branch => branchPath(
+        main,
+        _branchOf(arrow, branch)!,
+        out: branch == 0,
+      ),
+    };
+    final (_, ownDistance) = _nearestAlong(own, target);
+    final ownNodes = own.nodeDistances;
+    ({int? branch, ArrowPath line, double along, double distance})? nearest;
+    void consider(int? branch, ArrowPath line, double from, double to) {
+      final (along, distance) = _nearestAlong(line, target, from, to);
+      if (distance < ownDistance &&
+          distance < (nearest?.distance ?? double.infinity)) {
+        nearest = (
+          branch: branch,
+          line: line,
+          along: along,
+          distance: distance,
+        );
+      }
+    }
+
+    if (slot.branch == null) {
+      for (final (:out, :branch, :path) in arrowBranches(arrow, main)) {
+        final junction = branch.junction.clamp(0.0, 1.0) * main.length;
+        if (junction <= ownNodes[slot.at] ||
+            junction >= ownNodes[slot.at + 2]) {
+          continue;
+        }
+        final nodes = path.nodeDistances;
+        if (out) {
+          consider(0, path, 0, nodes[1]);
+        } else {
+          consider(1, path, nodes[nodes.length - 2], path.length);
+        }
+      }
+    } else {
+      final branch = _branchOf(arrow, slot.branch!)!;
+      final out = slot.branch == 0;
+      if (slot.at == (out ? 0 : branch.points.length - 1)) {
+        final junction = branch.junction.clamp(0.0, 1.0) * main.length;
+        final nodes = main.nodeDistances;
+        var k = 0;
+        while (k + 2 < nodes.length && nodes[k + 1] < junction) {
+          k++;
+        }
+        consider(null, main, nodes[k], nodes[k + 1]);
+      }
+    }
+    final onto = nearest;
+    if (onto == null) return null;
+    final left = _withoutPoint(own, slot.at);
+    final (joined, at) = onto.line.splitAt(onto.along);
+    if (onto.distance > _slideSnap) {
+      final c = 3 * at + 3;
+      final shift = target - joined[c];
+      for (final i in [c - 1, c, c + 1]) {
+        joined[i] = joined[i] + shift;
+      }
+    }
+    final reshapedBranches = {?slot.branch: left, ?onto.branch: joined};
+    var moved = arrow;
+    // Against the curve as it was, which their shapes are relative to.
+    for (final MapEntry(key: index, value: controls)
+        in reshapedBranches.entries) {
+      moved = _withBranch(
+        moved,
+        index,
+        branchWithControls(
+          main,
+          _branchOf(arrow, index)!,
+          controls,
+          out: index == 0,
+        ),
+      );
+    }
+    moved = _withControls(moved, [
+      for (final point in slot.branch == null ? left : joined)
+        pageToModel(point),
+    ]);
+    final reshaped = ArrowPath(moved);
+    if (reshaped.length == 0) return moved;
+    for (final index in [0, 1]) {
+      final branch = _branchOf(moved, index);
+      if (branch == null) continue;
+      final was = branchFrame(main, _branchOf(arrow, index)!).junction;
+      final (along, _) = _nearestAlong(reshaped, was);
+      moved = _withBranch(
+        moved,
+        index,
+        branch.copyWith(junction: along / reshaped.length),
+      );
+    }
+    return moved;
+  }
 
   /// [arrow] with point [index] slid along [track], the curve as it was
   /// when the drag started, to where it comes nearest [target], or null
@@ -6262,7 +6561,10 @@ final class Editor {
     final after = out ? end - frame.junction : frame.junction - end;
     final atEnd = pageAngle(before, frame.endDirection);
     final arc =
-        branch.reach == null && (atEnd + pageAngle(before, d)).abs() < 1e-6;
+        branch.reach == null &&
+        branch.junctionReach == null &&
+        branch.points.isEmpty &&
+        (atEnd + pageAngle(before, d)).abs() < 1e-6;
     final endAngle = (arc ? -pageAngle(after, d) : atEnd).clamp(
       -maxArrowAngle,
       maxArrowAngle,

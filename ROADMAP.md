@@ -37,13 +37,6 @@ Curved arrows for electron pushing: full-headed for an electron pair, fishhooks 
 
 A cycle is built from what's already there: structures and texts joined by arrows. Nothing about it is stored, so arrows in a cycle stay ordinary arrows.
 
-- [ ] **Branched arrows,** for any reaction arrow, in a cycle or not, as substrates come in and products leave in catalytic cycles. The arrow's popup gets four pictures, like single, double and triple bonds: no branch, a branch out, a branch in, and both. Equilibrium, resonance, retrosynthesis and fishhook arrows have them greyed out.
-  - A branch leaves or joins the main curve at a junction, tangent to it there, on the outer side of its bulge, or the side Other Side gives a straight one. Each branch has its own junction, both at the middle at first, with a handle while the popup is open that slides it along the main curve, so a product can leave above where a substrate comes in.
-  - A branch's free end has a tangent handle like the main ends, with the same snapping, and the junction only sets how far the branch keeps the main curve's way. Added points can sit on a branch too, and a point dragged past a junction moves onto the piece nearest the pointer.
-  - A branch's free end joins a structure or text as the main ends do, so what lies near it joins it rather than becoming a reagent; several, such as CO + H₂, are joined by a reaction plus, so one branch per side is enough. What a branch joins moves with its arrow, as reagents do, so Make Round, Align and Distribute leave it to its arrow.
-  - The arrow's ends become a set, tail, head and the branches' ends, which joining, layout, highlights, deleting, copying and files all go through.
-
-  Done so far: the four pictures, branches drawn, found under the pointer and saved, their free ends moved by a handle and curved by a tangent handle, junctions slid along the curve, and free ends joining structures and texts, which stand where their branch puts them. Still to come: points on branches.
 - [ ] **Roman numerals** for any structure or text: Add Number in the selection's popup gets two pictures, **1** and **I**, and the two series are counted apart, so compounds 1, 2, 3 and intermediates I, II, III can share a figure. Pointing at a Roman number and typing 13 makes it XIII, and a Roman numeral typed under a structure becomes its number, as a whole number does.
 - [ ] Arrows leading into or out of a cycle, such as from a precatalyst, are ordinary joined arrows with their reagents and conditions.
 
@@ -186,6 +179,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 7 December 2026
 
+- [x] Branched arrows, as substrates come into catalytic cycles and products leave them: four pictures in a reaction arrow's popup, no branch, a branch out with a head of its own, a branch in, and both, greyed out for other kinds. Each branch leaves the curve at its own junction, tangent to it, which a diamond slides along the curve; its free end has a handle that moves it and a tangent handle that curves it, and joins a structure or text, which stands where the branch puts it. A point slid along the curve past a junction moves onto the branch if that's nearer the pointer, and back the same way, both lines keeping their shape, and shapes the branch as points shape the curve
 - [x] Transition states: Transition state in the bracket's popup puts ‡ at the brackets' top corner, or takes it away, and \ddagger and \dagger type ‡ and † in texts and labels, as in ΔG‡
 - [x] A member of a round reaction cycle dragged near its circle snaps onto it, and into its place evenly spaced from the others, as structures snap level with arrows, rather than the circle being kept by layout. Shift turns it off
 - [x] Charges, electron pairs and radical electrons have a small popup of their own, as a point on an arrow does, opened by a click, double-click, right-click, or holding and letting go: the trash can, which takes off that one mark, as Delete does while it's open. A click on one did nothing before, and a right-click opened the atom's popup, which could only delete the whole atom
