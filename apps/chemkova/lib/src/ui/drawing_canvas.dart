@@ -183,6 +183,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The bracket whose popup is open, offering its shapes and Delete.
   int? _editedBracketId;
 
+  /// The charge, by its atom, or the electron pair or radical electron
+  /// whose popup is open, which has the trash can.
+  int? _editedChargeAtomId;
+  ElectronMarkRef? _editedElectronMark;
+
   /// The text being typed, centred on [_textAnchor] on the page; null for a
   /// new one, which is added once it's applied.
   int? _editedTextId;
@@ -200,9 +205,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Point2? _pastePoint;
   var _canPaste = false;
 
-  /// Where the click that opened the ring's popup was, while a second click
-  /// there would make it a double click, which leaves the popup open.
-  Offset? _ringOpeningClick;
+  /// Where the click that opened the popup of a ring, a charge or an
+  /// electron mark was, while a second click there would make it a double
+  /// click, which leaves the popup open.
+  Offset? _openingClick;
   final _labelController = _LabelEditingController();
   final _labelFocus = FocusNode();
 
@@ -390,9 +396,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedRing != null ||
       _editedArrowId != null ||
       _editedBracketId != null ||
+      _editsMark ||
       _fixedTextId != null ||
       _textAnchor != null ||
       _pastePoint != null;
+
+  bool get _editsMark =>
+      _editedChargeAtomId != null || _editedElectronMark != null;
 
   void _onHover(PointerHoverEvent event) {
     _hoverPosition = event.localPosition;
@@ -476,17 +486,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         return;
       }
     }
-    final opened = _ringOpeningClick;
-    if (_editedRing != null &&
+    final opened = _openingClick;
+    if ((_editedRing != null || _editsMark) &&
         opened != null &&
         (event.localPosition - opened).distance <= _doubleClickSlop) {
-      _ringOpeningClick = null;
+      _openingClick = null;
       return;
     }
     if (_editedBondId != null ||
         _editedRing != null ||
         _editedArrowId != null ||
         _editedBracketId != null ||
+        _editsMark ||
         _fixedTextId != null ||
         _pastePoint != null) {
       _stopEditing();
@@ -512,6 +523,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final bracketId = _editor.pressActsOnSelection
         ? null
         : _editor.pressedBracketId;
+    final chargeAtomId = _editor.pressActsOnSelection
+        ? null
+        : _editor.pressedChargeAtomId;
+    final electronMark = _editor.pressActsOnSelection
+        ? null
+        : _editor.pressedElectronMark;
     final lastClick = _lastClick;
     _lastClick = null;
     _doubleClickWindow?.cancel();
@@ -557,6 +574,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         textId != null ||
         arrowId != null ||
         bracketId != null ||
+        chargeAtomId != null ||
+        electronMark != null ||
         ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
         // Dragging away ends the chance of a long press.
@@ -565,6 +584,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             _editor.pressedTextId != textId ||
             _editor.pressedArrowId != arrowId ||
             _editor.pressedBracketId != bracketId ||
+            _editor.pressedChargeAtomId != chargeAtomId ||
+            _editor.pressedElectronMark != electronMark ||
             (ring != null && _editor.isDragging)) {
           return;
         }
@@ -574,6 +595,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           (final textId?, _, _) => () => _startEditingText(textId),
           (_, final arrowId?, _) => () => _startEditingArrow(arrowId),
           (_, _, final bracketId?) => () => _startEditingBracket(bracketId),
+          _ when chargeAtomId != null || electronMark != null => () =>
+              _startEditingMark(chargeAtomId, electronMark),
           _ => null,
         };
         if (opens != null) {
@@ -641,6 +664,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _stopEditing();
     }
     final position = _toPage(event.localPosition);
+    final (:chargeAtomId, :electronMark) = _editor.markAt(position);
+    if (chargeAtomId != null || electronMark != null) {
+      _startEditingMark(chargeAtomId, electronMark);
+      return;
+    }
     final (:atomId, :bondId) = _editor.itemAt(position);
     final textId = _editor.textAt(position);
     final arrowId = _editor.arrowAt(position);
@@ -759,6 +787,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final clickedBracketId = wasClick && !_editor.pressActsOnSelection
         ? _editor.pressedBracketId
         : null;
+    final clickedChargeAtomId = wasClick && !_editor.pressActsOnSelection
+        ? _editor.pressedChargeAtomId
+        : null;
+    final clickedElectronMark = wasClick && !_editor.pressActsOnSelection
+        ? _editor.pressedElectronMark
+        : null;
     final position = _toPage(event.localPosition);
     final clickedRing =
         wasClick &&
@@ -780,14 +814,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _startEditingBracket(clickedBracketId);
       return;
     }
+    if (clickedChargeAtomId != null || clickedElectronMark != null) {
+      _startEditingMark(clickedChargeAtomId, clickedElectronMark);
+      _rememberOpeningClick(event.localPosition);
+      return;
+    }
     if (clickedRing != null) {
       _startEditingRing(clickedRing);
-      _ringOpeningClick = event.localPosition;
-      _doubleClickWindow?.cancel();
-      _doubleClickWindow = Timer(
-        kDoubleTapTimeout,
-        () => _ringOpeningClick = null,
-      );
+      _rememberOpeningClick(event.localPosition);
       return;
     }
     if (wasClick) {
@@ -839,6 +873,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _pinchScale = event.scale;
     }
     _setView(view);
+  }
+
+  void _rememberOpeningClick(Offset position) {
+    _openingClick = position;
+    _doubleClickWindow?.cancel();
+    _doubleClickWindow = Timer(kDoubleTapTimeout, () => _openingClick = null);
   }
 
   void _rememberClick(
@@ -983,6 +1023,30 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _addArrowPoint(int arrowId) {
     _editor.addArrowPoint(arrowId);
+    widget.onChanged();
+  }
+
+  void _startEditingMark(int? chargeAtomId, ElectronMarkRef? electronMark) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    setState(() {
+      _editedChargeAtomId = chargeAtomId;
+      _editedElectronMark = electronMark;
+    });
+    widget.onChanged();
+  }
+
+  /// Takes the charge off its atom, or the electron pair or radical
+  /// electron.
+  void _deleteMark(int? chargeAtomId, ElectronMarkRef? electronMark) {
+    if (chargeAtomId != null) {
+      _editor.setCharge(chargeAtomId, 0);
+    } else if (electronMark != null) {
+      _editor.removeElectronMark(electronMark);
+    }
+    _stopEditing();
     widget.onChanged();
   }
 
@@ -1180,6 +1244,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteBracket(bracketId);
       return true;
     }
+    if (_editsMark) {
+      _deleteMark(_editedChargeAtomId, _editedElectronMark);
+      return true;
+    }
     if (_fixedTextId != null) {
       _deleteText();
       return true;
@@ -1197,9 +1265,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _textAnchor = null;
     _editedArrowId = null;
     _editedBracketId = null;
+    _editedChargeAtomId = null;
+    _editedElectronMark = null;
     _editedRing = null;
     _pastePoint = null;
-    _ringOpeningClick = null;
+    _openingClick = null;
   });
 
   /// Closes the popup and selects what it acted on, so the selection's
@@ -1412,6 +1482,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (!_editor.document.brackets.containsKey(_editedBracketId)) {
       _editedBracketId = null;
     }
+    if (_editsMark &&
+        _editor.markBounds(
+              chargeAtomId: _editedChargeAtomId,
+              electronMark: _editedElectronMark,
+            ) ==
+            null) {
+      _editedChargeAtomId = null;
+      _editedElectronMark = null;
+    }
     if (_fixedTextId case final textId?
         when !_editor.showsFormula(textId) && !_editor.isSign(textId)) {
       _fixedTextId = null;
@@ -1520,6 +1599,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                             )
                           : _editedBracketId != null
                           ? _editor.highlighting(bracketId: _editedBracketId)
+                          : _editsMark
+                          ? _editor.highlighting(
+                              chargeAtomId: _editedChargeAtomId,
+                              electronMark: _editedElectronMark,
+                            )
                           : _fixedTextId != null
                           ? _editor.highlighting(textId: _fixedTextId)
                           : editedBondId != null
@@ -1554,6 +1638,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _arrowActions(arrowId),
         if (_editedBracketId case final bracketId?)
           _bracketActions(bracketId),
+        if (_editsMark) ?_markActions(),
         if (_fixedTextId case final textId?)
           _editor.isSign(textId)
               ? _signActions(textId)
@@ -2766,6 +2851,28 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [_deleteAction(() => _deleteArrowPoint(arrowId, index))],
       takesFocus: true,
       top: point.y,
+    );
+  }
+
+  /// Below the charge, electron pair or radical electron whose popup is
+  /// open, which a click on it opened: the trash can, which takes it off,
+  /// as for a point on an arrow. Null once it's gone, such as after an
+  /// undo.
+  Widget? _markActions() {
+    final chargeAtomId = _editedChargeAtomId;
+    final electronMark = _editedElectronMark;
+    final bounds = _editor.markBounds(
+      chargeAtomId: chargeAtomId,
+      electronMark: electronMark,
+    );
+    if (bounds == null) return null;
+    final (:topLeft, :bottomRight) = bounds;
+    return _actionBar(
+      _toScreen(Point2((topLeft.x + bottomRight.x) / 2, bottomRight.y)),
+      _popupGap(HighlightLayout.padding),
+      [_deleteAction(() => _deleteMark(chargeAtomId, electronMark))],
+      takesFocus: true,
+      top: topLeft.y,
     );
   }
 

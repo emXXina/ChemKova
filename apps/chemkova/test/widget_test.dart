@@ -37,6 +37,7 @@ import 'package:chemkova_core/chemkova_core.dart'
         Document,
         Molecule,
         Point2,
+        Radical,
         TextRun,
         TextScript,
         expandAbbreviations,
@@ -1488,6 +1489,117 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.minus);
       await tester.pump();
       expect(charge(), -1);
+    });
+
+    group('a charge, electron pair or radical', () {
+      Editor editorOf(WidgetTester tester) =>
+          tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
+
+      /// Where [chargeAtomId]'s charge or [electronMark] is on the screen.
+      Offset markOnScreen(
+        WidgetTester tester, {
+        int? chargeAtomId,
+        ElectronMarkRef? electronMark,
+      }) {
+        final editor = editorOf(tester);
+        final (:topLeft, :bottomRight) = editor.markBounds(
+          chargeAtomId: chargeAtomId,
+          electronMark: electronMark,
+        )!;
+        final centre = editor.view.toScreen(
+          Point2(
+            (topLeft.x + bottomRight.x) / 2,
+            (topLeft.y + bottomRight.y) / 2,
+          ),
+        );
+        return tester.getTopLeft(find.byType(DrawingCanvas)) +
+            Offset(centre.x, centre.y);
+      }
+
+      testWidgets('opens its popup with a click, whose trash can takes the '
+          'charge off', (tester) async {
+        final atom = await placeAtom(tester);
+        await hoverOver(tester, atom);
+        await tester.sendKeyEvent(LogicalKeyboardKey.numpadAdd);
+        await tester.pump();
+        final atomId = drawnMolecule(tester).atoms.keys.single;
+
+        await click(tester, markOnScreen(tester, chargeAtomId: atomId));
+        await tester.pumpAndSettle();
+
+        // The click neither added a bond nor opened the atom's label.
+        expect(drawnMolecule(tester).atoms, hasLength(1));
+        expect(find.byType(TextField), findsNothing);
+        await tester.tap(find.byTooltip('Delete'));
+        await tester.pumpAndSettle();
+        expect(drawnMolecule(tester).atoms.values.single.charge, 0);
+        expect(find.byTooltip('Delete'), findsNothing);
+      });
+
+      testWidgets('a double click leaves its popup open', (tester) async {
+        final atom = await placeAtom(tester);
+        await hoverOver(tester, atom);
+        expect(editorOf(tester).addHoveredRadical(), isTrue);
+        await tester.pump();
+        final atomId = drawnMolecule(tester).atoms.keys.single;
+        final dot = markOnScreen(
+          tester,
+          electronMark: (atomId: atomId, index: 0),
+        );
+
+        await tester.tapAt(dot);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tapAt(dot);
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Delete'), findsOneWidget);
+      });
+
+      testWidgets('right-clicking an electron pair opens its popup, and '
+          'Delete takes that pair off', (tester) async {
+        final atom = await placeAtom(tester);
+        await hoverOver(tester, atom);
+        final editor = editorOf(tester);
+        expect(editor.addHoveredElectronPair(), isTrue);
+        expect(editor.addHoveredElectronPair(), isTrue);
+        await tester.pump();
+        final atomId = drawnMolecule(tester).atoms.keys.single;
+
+        await rightClick(
+          tester,
+          markOnScreen(tester, electronMark: (atomId: atomId, index: 1)),
+        );
+        expect(find.byType(TextField), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+        await tester.pumpAndSettle();
+
+        expect(
+          drawnMolecule(tester).atoms.values.single.electronPairs,
+          hasLength(1),
+        );
+        expect(find.byTooltip('Delete'), findsNothing);
+      });
+
+      testWidgets('holding a radical electron and letting go opens its '
+          'popup', (tester) async {
+        final atom = await placeAtom(tester);
+        await hoverOver(tester, atom);
+        expect(editorOf(tester).addHoveredRadical(), isTrue);
+        await tester.pump();
+        final atomId = drawnMolecule(tester).atoms.keys.single;
+
+        await holdOn(
+          tester,
+          markOnScreen(tester, electronMark: (atomId: atomId, index: 0)),
+        );
+        await tester.tap(find.byTooltip('Delete'));
+        await tester.pumpAndSettle();
+
+        expect(
+          drawnMolecule(tester).atoms.values.single.radical,
+          Radical.none,
+        );
+      });
     });
 
     testWidgets('Backspace in a label only deletes text', (tester) async {

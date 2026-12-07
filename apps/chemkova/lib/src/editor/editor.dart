@@ -1893,6 +1893,20 @@ final class Editor {
     return gesture == null || gesture.isDragging ? null : gesture.bondId;
   }
 
+  /// The atom whose charge is under the current press, until the press
+  /// turns into a drag, which turns the charge around it.
+  int? get pressedChargeAtomId {
+    final gesture = _gesture;
+    return gesture == null || gesture.isDragging ? null : gesture.chargeAtomId;
+  }
+
+  /// The electron pair or radical electron under the current press, until
+  /// the press turns into a drag, which turns it around its atom.
+  ElectronMarkRef? get pressedElectronMark {
+    final gesture = _gesture;
+    return gesture == null || gesture.isDragging ? null : gesture.electronMark;
+  }
+
   /// Whether a click with the current press is about the selection: it only
   /// clears it, or, on its rotation handle, does nothing. Such a click opens
   /// no popup.
@@ -2048,6 +2062,36 @@ final class Editor {
   ({int? atomId, int? bondId}) itemAt(Point2 pagePosition) {
     final item = _itemAt(pagePosition);
     return (atomId: item.atomLikeId, bondId: item.bondId);
+  }
+
+  /// The charge, by its atom, or the electron pair or radical electron at a
+  /// point on the page, where [itemAt] finds one; both null otherwise.
+  ({int? chargeAtomId, ElectronMarkRef? electronMark}) markAt(
+    Point2 pagePosition,
+  ) {
+    final item = _itemAt(pagePosition);
+    return (chargeAtomId: item.chargeAtomId, electronMark: item.electronMark);
+  }
+
+  /// The box on the page of the charge of [chargeAtomId] or of the electron
+  /// pair or radical electron [electronMark], as drawn, or null once it's
+  /// gone.
+  ({Point2 topLeft, Point2 bottomRight})? markBounds({
+    int? chargeAtomId,
+    ElectronMarkRef? electronMark,
+  }) {
+    final atomId = chargeAtomId ?? electronMark?.atomId;
+    if (atomId == null || !_molecule.atoms.containsKey(atomId)) return null;
+    final (:charge, :marks) = _marksOf(_molecule, atomId);
+    if (chargeAtomId != null) {
+      if (charge == null) return null;
+      final shape = chargeShape(charge, spanWidth);
+      return (topLeft: shape.topLeft, bottomRight: shape.bottomRight);
+    }
+    final index = electronMark!.index;
+    if (marks == null || index >= marks.marks.length) return null;
+    final shape = electronMarkShapes(marks, spanWidth)[index];
+    return (topLeft: shape.topLeft, bottomRight: shape.bottomRight);
   }
 
   /// At most one of an atom, a bond, a text, a charge or an electron mark,

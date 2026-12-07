@@ -67,6 +67,11 @@ const List<HelpSection> helpSections = [
         'Moves it around its atom.',
       ),
       (
+        'Click, double-click or right-click a charge, electron pair or '
+            'radical, or hold and let go',
+        'Opens its popup, whose trash can takes it off; Delete does too.',
+      ),
+      (
         'Drag a charge, electron pair or radical back near where it first '
             'sat, or towards it from further out',
         'Snaps it there, so it\'s placed by itself again, such as inside '
