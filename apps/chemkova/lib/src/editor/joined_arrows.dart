@@ -1017,14 +1017,20 @@ Point2 branchItemSide(Point2 away) {
 /// would put that from the end, so the item stays where it is: running
 /// [along] there, a unit direction on the page into the end for a branch
 /// going out and out of it for one coming in, when given, as a cycle made
-/// round has it run along its circle. The document itself when the branch
-/// joins nothing or is in place already.
+/// round has it run along its circle, with the branch then an arc, its
+/// tangents' reach and points left out. On [circle], turning the way its
+/// sign gives, the end goes on the circle instead, the reaction's gap
+/// clear of the item along it, as [arcJoining] puts an arc's ends, and
+/// runs along it there, so the branch is an arc of it, when an arrow's
+/// tail or head joins the item, so it stays there. The document itself
+/// when the branch joins nothing or is in place already.
 Document withBranchEndAt(
   Document document,
   int arrowId,
   LabelMetrics metrics, {
   required bool out,
   Point2? along,
+  ({Point2 centre, double sign})? circle,
 }) {
   final arrow = document.arrows[arrowId];
   final before = out ? arrow?.branchOut : arrow?.branchIn;
@@ -1033,13 +1039,43 @@ Document withBranchEndAt(
   if (arrow.kind != ArrowKind.reaction) return document;
   final item = _end(document, ref, metrics);
   if (item == null) return document;
+  final gap = reactionGap(document, metrics)(ref);
+  var way = along;
+  Point2? onCircle;
+  final ended = document.arrows.values.any(
+    (other) =>
+        sameItem(document.molecule, other.from, ref) ||
+        sameItem(document.molecule, other.to, ref),
+  );
+  if (circle case (:final centre, :final sign)? when ended) {
+    final radial = item.item.middle - centre;
+    final radius = radial.length;
+    if (radius > 1e-9) {
+      final tangent = Point2(-radial.y, radial.x).unit * sign;
+      final (_, chord) = _middleAndEnd(
+        document,
+        item,
+        out ? tangent * -1 : tangent,
+        metrics,
+        gap,
+      );
+      final turn = 2 * math.asin(math.min(1, chord / (2 * radius)));
+      final end = centre + _turned(radial, (out ? -sign : sign) * turn);
+      final r = end - centre;
+      onCircle = end;
+      way = Point2(-r.y, r.x).unit * sign;
+    }
+  }
   final main = ArrowPath(arrow);
   var branch = before;
-  if (along != null) {
+  if (way != null) {
     final d = branchFrame(main, branch).direction;
-    final turn = d.angle - along.angle;
+    final turn = d.angle - way.angle;
     branch = branch.copyWith(
       angle: math.atan2(math.sin(turn), math.cos(turn)),
+      reach: () => null,
+      junctionReach: () => null,
+      points: const [],
     );
   }
   final frame = branchFrame(main, branch);
@@ -1051,11 +1087,14 @@ Document withBranchEndAt(
     item,
     side * -1,
     metrics,
-    reactionGap(document, metrics)(ref),
+    gap,
   );
-  final end = middle - side * distance;
+  final end = onCircle ?? middle - side * distance;
   if (end.distanceTo(frame.end) < 1e-6 &&
-      (branch.angle - before.angle).abs() < 1e-9) {
+      (branch.angle - before.angle).abs() < 1e-9 &&
+      branch.reach == before.reach &&
+      branch.junctionReach == before.junctionReach &&
+      branch.points.length == before.points.length) {
     return document;
   }
   final offset = end - frame.junction;

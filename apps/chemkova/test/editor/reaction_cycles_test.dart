@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'package:chemkova/src/editor/arrow_layout.dart';
+import 'package:chemkova/src/editor/attached_texts.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -165,7 +166,10 @@ void main() {
     });
 
     test('the one through the branches is made round', () {
+      // Laid out first, as every change leaves a drawing, so arrow 0's
+      // junction stays where Make Round finds it.
       final editor = editorWith(joined());
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
 
       expect(editor.canMakeRound(second(editor)), isTrue);
       expect(editor.makeRound(second(editor)), isTrue);
@@ -185,6 +189,21 @@ void main() {
           lessThan(2 * 14.4),
         );
       }
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+      final frame = branchFrame(ArrowPath(arrow), arrow.branchIn!);
+      expect(
+        frame.junction.distanceTo(centre),
+        closeTo(middles[0].distanceTo(centre), 1e-6),
+      );
+      expect((frame.junction - centre).dot(frame.direction), closeTo(0, 1e-6));
+      for (final out in [false, true]) {
+        expect(
+          branchEnd(arrow, out: out)!.end.distanceTo(centre),
+          closeTo(middles[0].distanceTo(centre), 1e-6),
+        );
+      }
+      expect(arrow.branchIn!.reach, isNull);
+      expect(arrow.branchOut!.reach, isNull);
       expect(editor.canMakeRound(cycle), isFalse);
       expect(editor.cycleRadiusHandle(cycle, near: middles[0]), isNotNull);
       expect(reactionCycles(editor.document), hasLength(2));

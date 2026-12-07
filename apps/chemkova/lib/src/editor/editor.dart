@@ -2735,6 +2735,7 @@ final class Editor {
             metrics,
             out: out,
             along: along,
+            circle: (centre: centre, sign: placement.sweep.sign),
           );
         }
       }

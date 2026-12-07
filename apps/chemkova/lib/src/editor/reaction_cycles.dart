@@ -330,7 +330,10 @@ bool _nearEdge(
 /// spacing lets, as large as they stand apart, and large enough that
 /// each arc is at least [ReactionCycleLayout.minArc] long between what it
 /// joins, or [radius] when given, if that's large enough, as its handle
-/// sets it. Null when a member is gone.
+/// sets it. A cycle coming in and out through another arrow's branches
+/// instead has its circle run through their junction along that arrow's
+/// curve, so the branches become arcs of it, each at least that long.
+/// Null when a member is gone.
 ({List<Point2> middles, double sweep})? roundPlacement(
   Document document,
   ReactionCycle cycle,
@@ -375,7 +378,10 @@ bool _nearEdge(
         halfSizes[(i + 1) % n] +
         gapOf(cycle.members[i]) +
         gapOf(cycle.members[(i + 1) % n]) +
-        ReactionCycleLayout.minArc;
+        // Through another arrow's branches, an arc into its junction and
+        // one out.
+        ReactionCycleLayout.minArc *
+            (cycle.steps[i] == CycleStep.inToOut ? 2 : 1);
     needed = math.max(needed, room / step.abs());
   }
   final spread =
@@ -384,6 +390,26 @@ bool _nearEdge(
           .reduce((a, b) => a + b) /
       n;
   final placedRadius = math.max(radius ?? spread, needed);
+
+  // A cycle coming in and out through another arrow's branches meets
+  // that arrow at the junction, so its circle runs through the junction
+  // along the arrow's curve, halfway between the two members there.
+  final through = cycle.steps.indexOf(CycleStep.inToOut);
+  if (through >= 0) {
+    final arrow = document.arrows[cycle.arrows[through]]!;
+    final frame = branchFrame(ArrowPath(arrow), arrow.branchIn!);
+    final t = frame.direction;
+    final radial = Point2(t.y, -t.x) * way;
+    final start = radial.angle - step / 2 - through * step;
+    final middle = frame.junction - radial * placedRadius;
+    return (
+      middles: [
+        for (var i = 0; i < n; i++)
+          middle + unitAt(start + i * step) * placedRadius,
+      ],
+      sweep: step,
+    );
+  }
 
   // The turn that moves them least: the mean of each one's angle less its
   // place in the order.
