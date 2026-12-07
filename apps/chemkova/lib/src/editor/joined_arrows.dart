@@ -334,7 +334,12 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     var d = (head - tail) * (1 / length);
     final Point2 placedTail;
     final Point2 placedHead;
-    if (from != null && to != null) {
+    final arc = from != null && to != null && _isArc(arrow)
+        ? _onArcWithBend(document, from, to, _pageBend(arrow), metrics, gap)
+        : null;
+    if (arc != null) {
+      (placedTail, placedHead) = (arc.tail, arc.head);
+    } else if (from != null && to != null) {
       final between = to.item.middle - from.item.middle;
       if (between.length > 1e-9) d = between * (1 / between.length);
       final (fromMiddle, fromEnd) = _middleAndEnd(
@@ -401,6 +406,131 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     );
   }
   return result;
+}
+
+/// Whether [arrow] is one arc of a circle, as Make Round and [Arrow.arc]
+/// shape them, rather than straight or shaped by hand.
+bool _isArc(Arrow arrow) =>
+    arrow.points.isEmpty &&
+    arrow.tailReach == null &&
+    arrow.headReach == null &&
+    arrow.headAngle.abs() > 1e-6 &&
+    (arrow.tailAngle + arrow.headAngle).abs() < 1e-9;
+
+/// How far [arrow], an arc, turns from tail to head, clockwise as seen for
+/// more than 0. Its angles are anticlockwise in molfile coordinates, which
+/// is anticlockwise as seen too, as y only points the other way.
+double _pageBend(Arrow arrow) => arrow.tailAngle - arrow.headAngle;
+
+/// The ends and bend of an arc from [from] to [to] on the circle through
+/// their middles that turns by [sweep] radians from one middle to the
+/// other, clockwise as seen for more than 0: each end [gap] clear of its
+/// item along the circle, as [_middleAndEnd] measures it along the
+/// circle's tangent there. Null when the circle leaves no room for an
+/// arrow [ArrowLayout.minLength] long.
+({Point2 tail, Point2 head, double bend})? _onArc(
+  Document document,
+  _End from,
+  _End to,
+  double sweep,
+  LabelMetrics metrics,
+  double gap,
+) {
+  final a = from.item.middle;
+  final b = to.item.middle;
+  final chord = b - a;
+  final length = chord.length;
+  final turn = sweep.abs();
+  if (length < 1e-9 || turn < 1e-9 || turn >= 2 * math.pi) return null;
+  final sign = sweep.sign;
+  final radius = length / (2 * math.sin(turn / 2));
+  final centre =
+      (a + b) * 0.5 +
+      chord.unit.perpendicular * (sign * length / 2 / math.tan(turn / 2));
+  final leaving = unitAt(chord.angle - sweep / 2);
+  final arriving = unitAt(chord.angle + sweep / 2);
+  final (_, fromEnd) = _middleAndEnd(document, from, leaving, metrics, gap);
+  final (_, toEnd) = _middleAndEnd(document, to, arriving * -1, metrics, gap);
+  double angleOf(double chordLength) =>
+      2 * math.asin(math.min(1, chordLength / (2 * radius)));
+  final (fromAngle, toAngle) = (angleOf(fromEnd), angleOf(toEnd));
+  final left = turn - fromAngle - toAngle;
+  if (left <= 0 || left * radius < ArrowLayout.minLength) return null;
+  return (
+    tail: centre + _turned(a - centre, sign * fromAngle),
+    head: centre + _turned(b - centre, -sign * toAngle),
+    bend: sign * left,
+  );
+}
+
+Point2 _turned(Point2 v, double angle) {
+  final (c, s) = (math.cos(angle), math.sin(angle));
+  return Point2(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+/// [_onArc] on the circle through the middles that leaves an arc turning
+/// by [bend] between the gaps, so an arc keeps its bend as what it joins
+/// moves, and its ends stay on that circle: the circle a cycle made round
+/// runs on. Null when none does.
+({Point2 tail, Point2 head, double bend})? _onArcWithBend(
+  Document document,
+  _End from,
+  _End to,
+  double bend,
+  LabelMetrics metrics,
+  double gap,
+) {
+  final want = bend.abs();
+  double? left(double turn) =>
+      _onArc(document, from, to, bend.sign * turn, metrics, gap)?.bend.abs();
+  var (low, high) = (want, 2 * math.pi - 0.05);
+  if (high <= low || (left(high) ?? 0) < want) return null;
+  // What's left grows with the sweep, as the gaps take less of a larger
+  // one, so halving finds the sweep that leaves [bend].
+  for (var i = 0; i < 60; i++) {
+    final mid = (low + high) / 2;
+    if ((left(mid) ?? 0) < want) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  final placed = _onArc(document, from, to, bend.sign * high, metrics, gap);
+  if (placed == null) return null;
+  return (tail: placed.tail, head: placed.head, bend: bend);
+}
+
+/// [arrow], joining two items in [document], as an arc on the circle
+/// through their middles that turns by [sweep] radians from one to the
+/// other, clockwise as seen for more than 0, with its ends a gap clear of
+/// them along it, as Make Round lays out a cycle's arrows. Null when it
+/// joins less than two items or the circle leaves it no room.
+Arrow? arcJoining(
+  Document document,
+  Arrow arrow,
+  double sweep,
+  LabelMetrics metrics,
+) {
+  if (arrow.isAnchored) return null;
+  final from = _end(document, arrow.from, metrics);
+  final to = _end(document, arrow.to, metrics);
+  if (from == null ||
+      to == null ||
+      sameItem(document.molecule, arrow.from, arrow.to)) {
+    return null;
+  }
+  final gap = reactionGap(document, metrics)(from.item.ref);
+  final arc = _onArc(document, from, to, sweep, metrics, gap);
+  if (arc == null) return null;
+  return arrow.copyWith(
+    tail: pageToModel(arc.tail),
+    head: pageToModel(arc.head),
+    tailAngle: arc.bend / 2,
+    headAngle: -arc.bend / 2,
+    tailReach: () => null,
+    headReach: () => null,
+    points: const [],
+  );
 }
 
 /// [document] with arrows [arrowIds] that join two items but were turned

@@ -46,6 +46,7 @@ import '../editor/geometry.dart';
 import '../editor/greek_letters.dart';
 import '../editor/label_caret.dart';
 import '../editor/legend.dart';
+import '../editor/reaction_cycles.dart';
 import '../editor/renderer.dart';
 import '../editor/ring_template.dart';
 import '../editor/text_format.dart';
@@ -55,6 +56,7 @@ import 'arrow_picture.dart';
 import 'arrow_shape_picture.dart';
 import 'bond_picture.dart';
 import 'bracket_picture.dart';
+import 'cycle_picture.dart';
 import 'drawing_painter.dart';
 import 'electron_mark_picture.dart';
 import 'template_panel.dart';
@@ -176,6 +178,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// The atoms of the ring whose popup is open, opened from its inside.
   List<int>? _editedRing;
+
+  /// The reaction cycle whose popup is open, opened from its band, and
+  /// where on the page it was opened, which the popup stands below.
+  ({ReactionCycle cycle, Point2 at})? _editedCycle;
 
   /// The arrow whose popup is open, offering its kinds and Delete.
   int? _editedArrowId;
@@ -394,6 +400,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedAtomId != null ||
       _editedBondId != null ||
       _editedRing != null ||
+      _editedCycle != null ||
       _editedArrowId != null ||
       _editedBracketId != null ||
       _editsMark ||
@@ -495,6 +502,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (_editedBondId != null ||
         _editedRing != null ||
+        _editedCycle != null ||
         _editedArrowId != null ||
         _editedBracketId != null ||
         _editsMark ||
@@ -558,13 +566,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editor.pressIsOnEmptyCanvas &&
         _editor.ringInsideAt(position) == null) {
       // Held, it shows a dot, and letting go opens the popup with Paste,
-      // while a drag still selects.
+      // or the cycle's in its band, while a drag still selects.
+      final cycle = _editor.cycleBandAt(position);
       _longPress = Timer(kLongPressTimeout, () {
         if (_editor.isDragging || !_editor.hasPress) return;
         _held = (
           from: event.localPosition,
           kind: event.kind,
-          onLetGo: () => _startPasting(position),
+          onLetGo: cycle != null
+              ? () => _startEditingCycle(cycle, position)
+              : () => _startPasting(position),
         );
         _editor.liftPress();
         widget.onChanged();
@@ -674,6 +685,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final arrowId = _editor.arrowAt(position);
     final bracketId = _editor.bracketAt(position);
     final ring = _editor.ringInsideAt(position);
+    final cycle = _editor.cycleBandAt(position);
     if (textId != null && atomId == null) {
       _startEditingText(textId);
     } else if (arrowId != null && atomId == null) {
@@ -686,6 +698,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _startEditingBond(bondId);
     } else if (ring != null) {
       _startEditingRing(ring);
+    } else if (cycle != null && !_editor.isOnSelection(position)) {
+      _startEditingCycle(cycle, position);
     } else if (!_editor.isOnSelection(position)) {
       _startPasting(position);
     } else if (wasEditing) {
@@ -801,6 +815,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             !_editor.pressActsOnSelection
         ? _editor.ringInsideAt(position)
         : null;
+    final clickedCycle =
+        wasClick &&
+            clickedAtomId == null &&
+            clickedBondId == null &&
+            clickedRing == null &&
+            !_editor.pressActsOnSelection
+        ? _editor.cycleBandAt(position)
+        : null;
     _editor.release(position);
     if (clickedTextId != null) {
       _startEditingText(clickedTextId);
@@ -822,6 +844,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (clickedRing != null) {
       _startEditingRing(clickedRing);
       _rememberOpeningClick(event.localPosition);
+      return;
+    }
+    if (clickedCycle != null) {
+      _startEditingCycle(clickedCycle, position);
       return;
     }
     if (wasClick) {
@@ -1179,6 +1205,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _startEditingCycle(ReactionCycle cycle, Point2 at) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    setState(() => _editedCycle = (cycle: cycle, at: at));
+    widget.onChanged();
+  }
+
+  void _makeRound(ReactionCycle cycle) {
+    _editor.makeRound(cycle);
+    setState(() {});
+    widget.onChanged();
+  }
+
   /// Paste is offered at once, and enabled as soon as the clipboard has been
   /// read, which takes a moment.
   void _startPasting(Point2 position) {
@@ -1268,6 +1309,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _editedChargeAtomId = null;
     _editedElectronMark = null;
     _editedRing = null;
+    _editedCycle = null;
     _pastePoint = null;
     _openingClick = null;
   });
@@ -1476,6 +1518,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editedRing case final ring? when !isRing(_editor.molecule, ring)) {
       _editedRing = null;
     }
+    if (_editedCycle case (:final cycle, at: _)?
+        when !_editor.isCycle(cycle)) {
+      _editedCycle = null;
+    }
     if (!_editor.document.arrows.containsKey(_editedArrowId)) {
       _editedArrowId = null;
     }
@@ -1610,6 +1656,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                           ? _editor.highlighting(bondId: editedBondId)
                           : editedRing != null
                           ? _editor.highlighting(ring: editedRing)
+                          : _editedCycle != null
+                          ? _editor.highlighting(cycle: _editedCycle!.cycle)
                           : _editor.drawing,
                       _pixelsPerPoint,
                       origin: _editor.view.origin,
@@ -1644,6 +1692,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               ? _signActions(textId)
               : _formulaActions(textId),
         if (editedRing != null) _ringActions(editedRing),
+        if (_editedCycle case (:final cycle, :final at)?)
+          _cycleActions(cycle, at),
         if (selectionBounds != null) _selectionActions(selectionBounds),
         if (selectionBounds != null) ?_rotationHandleTooltip(),
         if (_pastePoint case final position?) _pasteActions(position),
@@ -2992,6 +3042,36 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: ring
           .map((id) => modelToPage(molecule.atoms[id]!.position).y)
           .reduce(math.min),
+    );
+  }
+
+  /// The popup of a reaction cycle, below where it was opened in its band,
+  /// as the cycle is large and the band runs all round it: Select, a thin
+  /// line, and Make Round, a picture of a cycle of arcs, greyed out when
+  /// it's round already. It stays open after Make Round, so what it did
+  /// can be seen with the cycle highlighted.
+  Widget _cycleActions(ReactionCycle cycle, Point2 at) {
+    final items = _editor.cycleItems(cycle);
+    return _actionBar(
+      _toScreen(at),
+      _popupRoom,
+      [
+        _selectAction(
+          () => _selectItems(
+            atoms: items.atoms,
+            texts: items.texts,
+            arrows: items.arrows,
+          ),
+        ),
+        _actionDivider,
+        _pictureAction(
+          const CyclePicture(),
+          'Make Round: its structures evenly on a circle, in the order of '
+          'its arrows, joined by arcs',
+          _editor.canMakeRound(cycle) ? () => _makeRound(cycle) : null,
+        ),
+      ],
+      takesFocus: true,
     );
   }
 

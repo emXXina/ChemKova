@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:math' as math;
+
+import 'package:chemkova/src/editor/arrow_layout.dart';
+import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart';
+import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/joined_items.dart';
+import 'package:chemkova/src/editor/reaction_cycles.dart';
+import 'package:chemkova_core/chemkova_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final carbon = ChemicalElement.parse('C');
+
+/// Ethanes starting at [starts] on the page, their first atoms 0, 2, 4…
+Molecule ethanes(List<Point2> starts) {
+  var molecule = Molecule();
+  for (final start in starts) {
+    final int a;
+    final int b;
+    (molecule, a) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(start)),
+    );
+    (molecule, b) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(start + const Point2(14.4, 0))),
+    );
+    (molecule, _) = molecule.addBond(Bond(a, b));
+  }
+  return molecule;
+}
+
+Arrow joining(
+  int from,
+  int to, {
+  ArrowKind kind = ArrowKind.reaction,
+}) => Arrow(
+  pageToModel(const Point2(0, 0)),
+  pageToModel(const Point2(30, 0)),
+  kind: kind,
+  from: ItemRef.atom(from),
+  to: ItemRef.atom(to),
+);
+
+/// Three ethanes in a lopsided triangle, joined round by arrows 0, 1 and 2
+/// from the first to the second, the third and back.
+Document triangle({List<Arrow>? arrows}) => Document(
+  molecule: ethanes(const [Point2(0, 0), Point2(120, 10), Point2(40, 90)]),
+  arrows: {
+    for (final (i, arrow)
+        in (arrows ?? [joining(0, 2), joining(2, 4), joining(4, 0)]).indexed)
+      i: arrow,
+  },
+);
+
+Editor editorWith(Document document) => Editor()..load(document);
+
+List<Point2> middlesOf(Editor editor, ReactionCycle cycle) => [
+  for (final ref in cycle.members)
+    joinedItem(editor.document, ref, editor.metrics)!.middle,
+];
+
+void main() {
+  test('arrows leading round and back to the first item make a cycle', () {
+    final cycles = reactionCycles(triangle());
+
+    expect(cycles, hasLength(1));
+    expect(cycles.single.arrows, [0, 1, 2]);
+    expect(cycles.single.members, const [
+      ItemRef.atom(0),
+      ItemRef.atom(2),
+      ItemRef.atom(4),
+    ]);
+  });
+
+  test('an arrow pointing the other way round breaks it', () {
+    final document = triangle(
+      arrows: [joining(0, 2), joining(4, 2), joining(4, 0)],
+    );
+
+    expect(reactionCycles(document), isEmpty);
+  });
+
+  test('an equilibrium arrow counts either way round', () {
+    final document = triangle(
+      arrows: [
+        joining(0, 2),
+        joining(4, 2, kind: ArrowKind.equilibrium),
+        joining(4, 0),
+      ],
+    );
+
+    expect(reactionCycles(document).single.arrows, [0, 1, 2]);
+  });
+
+  test('resonance and free arrows lead nowhere', () {
+    final document = triangle(
+      arrows: [
+        joining(0, 2),
+        joining(2, 4, kind: ArrowKind.resonance),
+        joining(4, 0),
+      ],
+    );
+
+    expect(reactionCycles(document), isEmpty);
+  });
+
+  group('Make Round', () {
+    test('spaces the members evenly on one circle, in their order', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+
+      expect(editor.makeRound(cycle), isTrue);
+
+      final middles = middlesOf(editor, cycle);
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+      final radii = [for (final m in middles) m.distanceTo(centre)];
+      for (final radius in radii) {
+        expect(radius, closeTo(radii.first, 1e-6));
+      }
+      for (var i = 0; i < 3; i++) {
+        expect(
+          middles[i].distanceTo(middles[(i + 1) % 3]),
+          closeTo(radii.first * math.sqrt(3), 1e-6),
+        );
+      }
+    });
+
+    test('makes the arrows arcs with their ends on that circle', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+
+      final middles = middlesOf(editor, cycle);
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+      final radius = middles.first.distanceTo(centre);
+      for (final id in cycle.arrows) {
+        final arrow = editor.document.arrows[id]!;
+        expect(arrow.isStraight, isFalse);
+        expect(arrow.tailAngle, closeTo(-arrow.headAngle, 1e-9));
+        for (final end in [arrow.tail, arrow.head]) {
+          expect(
+            modelToPage(end).distanceTo(centre),
+            closeTo(radius, 1e-6),
+          );
+        }
+        final path = ArrowPath(arrow);
+        // An arc bulging outward, its middle on the circle too.
+        expect(path.middle.distanceTo(centre), closeTo(radius, 0.05));
+      }
+    });
+
+    test('keeps the way the members run round', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      double turn(List<Point2> m) => (m[1] - m[0]).cross(m[2] - m[0]);
+      final before = turn(middlesOf(editor, cycle));
+
+      editor.makeRound(cycle);
+
+      expect(turn(middlesOf(editor, cycle)).sign, before.sign);
+    });
+
+    test('is one undo step, and greyed out once round', () {
+      final editor = editorWith(triangle());
+      final original = editor.document;
+      final cycle = reactionCycles(original).single;
+
+      expect(editor.canMakeRound(cycle), isTrue);
+      editor.makeRound(cycle);
+      expect(editor.canMakeRound(cycle), isFalse);
+      expect(editor.makeRound(cycle), isFalse);
+
+      editor.undo();
+      expect(identical(editor.document, original), isTrue);
+    });
+
+    test('keeps an arc on the circle through what it joins as one moves', () {
+      final editor = editorWith(triangle());
+      final cycle = reactionCycles(editor.document).single;
+      editor.makeRound(cycle);
+      final bend = editor.document.arrows[0]!.headAngle;
+
+      // Drag the second ethane further out by its bond.
+      final atoms = editor.document.molecule.atoms;
+      final from =
+          (modelToPage(atoms[2]!.position) +
+              modelToPage(atoms[3]!.position)) *
+          0.5;
+      editor
+        ..press(from)
+        ..move(from + const Point2(20, 0))
+        ..release(from + const Point2(20, 0));
+
+      final arrow = editor.document.arrows[0]!;
+      expect(arrow.headAngle, closeTo(bend, 1e-9));
+      final [a, b, _] = middlesOf(editor, cycle);
+      // On one circle through both middles: the tail, the head and both
+      // middles are on a circle when the angles between them match.
+      final tail = modelToPage(arrow.tail);
+      final head = modelToPage(arrow.head);
+      double angle(Point2 at, Point2 p, Point2 q) =>
+          math.atan2((p - at).cross(q - at), (p - at).dot(q - at));
+      expect(angle(tail, a, b), closeTo(angle(head, a, b), 1e-6));
+    });
+  });
+
+  group('the band', () {
+    Editor round() {
+      final editor = editorWith(triangle());
+      editor.makeRound(reactionCycles(editor.document).single);
+      return editor;
+    }
+
+    /// The middle of arrow 0's arc, [inward] towards the cycle's middle.
+    Point2 alongArc(Editor editor, double inward) {
+      final cycle = reactionCycles(editor.document).single;
+      final middles = middlesOf(editor, cycle);
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+      final middle = ArrowPath(editor.document.arrows[0]!).middle;
+      return middle + (centre - middle).unit * inward;
+    }
+
+    test('along the inside of its arrows opens its popup', () {
+      final editor = round();
+
+      expect(editor.cycleBandAt(alongArc(editor, 8)), isNotNull);
+    });
+
+    test('its middle and outside stay empty canvas', () {
+      final editor = round();
+      final cycle = reactionCycles(editor.document).single;
+      final middles = middlesOf(editor, cycle);
+      final centre = middles.reduce((a, b) => a + b) * (1 / 3);
+
+      expect(editor.cycleBandAt(centre), isNull);
+      expect(editor.cycleBandAt(alongArc(editor, -8)), isNull);
+    });
+
+    test('hovering there highlights the cycle', () {
+      final editor = round();
+      int highlights() => editor.drawing.whereType<BondHighlightOp>().length;
+      final plain = highlights();
+
+      editor.hover(alongArc(editor, 8));
+
+      expect(highlights(), greaterThan(plain));
+    });
+
+    test('a click there places no atom', () {
+      final editor = round();
+      final atoms = editor.document.molecule.atoms.length;
+      final at = alongArc(editor, 8);
+
+      editor
+        ..press(at)
+        ..release(at);
+
+      expect(editor.document.molecule.atoms, hasLength(atoms));
+    });
+  });
+}

@@ -21,6 +21,7 @@ import 'joined_arrows.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'legend.dart';
+import 'reaction_cycles.dart';
 import 'reaction_plus.dart';
 import 'reagents.dart';
 import 'renderer.dart';
@@ -84,6 +85,10 @@ final class Editor {
   /// The atoms of the ring whose inside is under the pointer, away from its
   /// atoms and bonds.
   List<int>? _hoveredRing;
+
+  /// The reaction cycle whose band, along the inside of its arrows and
+  /// members, is under the pointer, away from everything drawn.
+  ReactionCycle? _hoveredCycle;
 
   /// Where the pointer is, for keys that place something there.
   Point2? _hoverPosition;
@@ -262,6 +267,7 @@ final class Editor {
     _hoveredChargeAtomId = null;
     _hoveredElectronMark = null;
     _hoveredRing = null;
+    _hoveredCycle = null;
     _hoverPosition = null;
   }
 
@@ -392,6 +398,7 @@ final class Editor {
       chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
       electronMark: _hoveredElectronMark ?? _gesture?.electronMark,
       ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
+      cycle: _gesture == null && _ringDrag == null ? _hoveredCycle : null,
     ),
   ];
 
@@ -433,6 +440,7 @@ final class Editor {
     int? chargeAtomId,
     ElectronMarkRef? electronMark,
     List<int>? ring,
+    ReactionCycle? cycle,
   }) {
     final previewLabel =
         atomId != null &&
@@ -486,8 +494,14 @@ final class Editor {
           ?arrowId,
           ...draggedSelection.arrows,
           ...joins.arrows,
+          ...?cycle?.arrows,
         },
       ),
+      if (cycle != null)
+        for (final id in cycle.arrows)
+          if (id != arrowId)
+            if (pending.arrows[id] case final cycleArrow?)
+              ...arrowHighlight(cycleArrow),
       ..._joinOps(pending, (
         arrows: joins.arrows.difference({?arrowId, ...draggedSelection.arrows}),
         pluses: joins.pluses.difference({?textId, ...draggedSelection.texts}),
@@ -1948,6 +1962,7 @@ final class Editor {
     ElectronMarkRef? electronMark;
     _hoverPosition = pagePosition;
     List<int>? ring;
+    ReactionCycle? cycle;
     var part = SelectionPart.none;
     if (pagePosition != null && _gesture == null) {
       final item = _itemAt(pagePosition);
@@ -1974,6 +1989,7 @@ final class Editor {
         // Inside a selection, a click only clears it, so the ring's popup
         // isn't offered there, unless it's light.
         ring = ringAt(_molecule, pageToModel(pagePosition));
+        if (ring == null) cycle = _cycleAt(pagePosition);
       }
     }
     if (atomId == _hoveredAtomId &&
@@ -1985,7 +2001,8 @@ final class Editor {
         chargeAtomId == _hoveredChargeAtomId &&
         electronMark == _hoveredElectronMark &&
         part == _hoveredSelectionPart &&
-        _sameRing(ring, _hoveredRing)) {
+        _sameRing(ring, _hoveredRing) &&
+        cycle == _hoveredCycle) {
       return rubbed;
     }
     _hoveredSelectionPart = part;
@@ -1998,6 +2015,7 @@ final class Editor {
     _hoveredChargeAtomId = chargeAtomId;
     _hoveredElectronMark = electronMark;
     _hoveredRing = ring;
+    _hoveredCycle = cycle;
     return true;
   }
 
@@ -2010,6 +2028,121 @@ final class Editor {
   List<int>? ringInsideAt(Point2 pagePosition) {
     if (!_itemAt(pagePosition).isNothing) return null;
     return ringAt(_molecule, pageToModel(pagePosition));
+  }
+
+  /// The reaction cycle whose band is at a point on the page, away from
+  /// everything drawn and from the insides of rings, which keep their own
+  /// popup, or null.
+  ReactionCycle? cycleBandAt(Point2 pagePosition) {
+    if (!_itemAt(pagePosition).isNothing) return null;
+    if (ringAt(_molecule, pageToModel(pagePosition)) != null) return null;
+    return _cycleAt(pagePosition);
+  }
+
+  ReactionCycle? _cycleAt(Point2 pagePosition) {
+    if (_document.arrows.length < 2) return null;
+    final cycles = reactionCycles(_document);
+    if (cycles.isEmpty) return null;
+    return cycleWithBandAt(_document, cycles, pagePosition, metrics);
+  }
+
+  /// What Select in [cycle]'s popup selects: its members, structures
+  /// whole, and its arrows.
+  ({Set<int> atoms, Set<int> texts, Set<int> arrows}) cycleItems(
+    ReactionCycle cycle,
+  ) => (
+    atoms: {
+      for (final ref in cycle.members)
+        if (ref.atomId case final atomId?
+            when _molecule.atoms.containsKey(atomId))
+          ..._structureOf(_molecule, atomId),
+    },
+    texts: {for (final ref in cycle.members) ?ref.textId},
+    arrows: {...cycle.arrows},
+  );
+
+  /// Whether [cycle] is still in the drawing, as undo can take it apart.
+  bool isCycle(ReactionCycle cycle) =>
+      reactionCycles(_document).contains(cycle);
+
+  /// Whether Make Round would change [cycle].
+  bool canMakeRound(ReactionCycle cycle) =>
+      _gesture == null && !identical(_rounded(cycle), _document);
+
+  /// Places [cycle]'s members evenly on a circle, in the order of its
+  /// arrows, and makes its arrows arcs of that circle between them, in one
+  /// undo step ([roundPlacement]). Members keep their orientation, and what
+  /// belongs to them follows. Returns whether anything changed.
+  bool makeRound(ReactionCycle cycle) {
+    if (_gesture != null) return false;
+    final before = _document;
+    final rounded = _rounded(cycle);
+    if (identical(rounded, before)) return false;
+    _document = rounded;
+    _recordChangeFrom(before);
+    return !identical(before, _document);
+  }
+
+  /// The drawing with [cycle] made round and laid out, or the drawing
+  /// itself when it's round already or can't be made so.
+  Document _rounded(ReactionCycle cycle) {
+    if (!isCycle(cycle)) return _document;
+    final placement = roundPlacement(_document, cycle, metrics);
+    if (placement == null) return _document;
+    var result = _document;
+    for (final (i, ref) in cycle.members.indexed) {
+      final item = joinedItem(result, ref, metrics)!;
+      final shift =
+          pageToModel(placement.middles[i]) - pageToModel(item.middle);
+      if (shift.length < 1e-12) continue;
+      final parts = switch (ref.atomId) {
+        final atomId? => (
+          atoms: _structureOf(_molecule, atomId),
+          texts: <int>{},
+          arrows: <int>{},
+        ),
+        null => (atoms: <int>{}, texts: {ref.textId!}, arrows: <int>{}),
+      };
+      result = _transformed(result, parts, (point) => point + shift, 0);
+    }
+    for (final id in cycle.arrows) {
+      final arrow = result.arrows[id]!;
+      final arc = arcJoining(result, arrow, placement.sweep, metrics);
+      if (arc != null) result = result.replaceArrow(id, arc);
+    }
+    final laidOut = laidOutAttachedTexts(result, metrics);
+    return _sameDrawing(laidOut, _document) ? _document : laidOut;
+  }
+
+  /// Whether [a] and [b] draw the same within rounding: every atom, text
+  /// and arrow where it was.
+  static bool _sameDrawing(Document a, Document b) {
+    bool near(Point2 p, Point2 q) => p.distanceTo(q) < 1e-6;
+    if (a.molecule.atoms.length != b.molecule.atoms.length ||
+        a.texts.length != b.texts.length ||
+        a.arrows.length != b.arrows.length) {
+      return false;
+    }
+    for (final MapEntry(key: id, value: atom) in a.molecule.atoms.entries) {
+      final other = b.molecule.atoms[id];
+      if (other == null || !near(atom.position, other.position)) return false;
+    }
+    for (final MapEntry(key: id, value: text) in a.texts.entries) {
+      final other = b.texts[id];
+      if (other == null || !near(text.position, other.position)) return false;
+    }
+    for (final MapEntry(key: id, value: arrow) in a.arrows.entries) {
+      final other = b.arrows[id];
+      if (other == null ||
+          !near(arrow.tail, other.tail) ||
+          !near(arrow.head, other.head) ||
+          (arrow.tailAngle - other.tailAngle).abs() > 1e-6 ||
+          (arrow.headAngle - other.headAngle).abs() > 1e-6 ||
+          arrow.points.length != other.points.length) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Whether [ring]'s double bonds can be moved round to another place. Not
@@ -3640,8 +3773,10 @@ final class Editor {
       _extendFrom(atomId);
     } else if (bondId != null) {
       _cycleOrder(bondId);
-    } else if (ringAt(_molecule, gesture.pressedAt) == null) {
-      // A click inside a ring opens the ring's popup instead.
+    } else if (ringAt(_molecule, gesture.pressedAt) == null &&
+        _cycleAt(modelToPage(gesture.pressedAt)) == null) {
+      // A click inside a ring, or in a cycle's band, opens its popup
+      // instead.
       _molecule = _molecule.addAtom(_newCarbon(gesture.pressedAt)).$1;
     }
     _recordChangeFrom(before);

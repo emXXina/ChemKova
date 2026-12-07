@@ -691,6 +691,37 @@ const List<HelpSection> helpSections = [
     ],
   ),
   (
+    title: 'Reaction cycles',
+    entries: [
+      (
+        'Join structures or texts with reaction or equilibrium arrows, one '
+            'to the next and back to the first, all the same way round',
+        'Makes a cycle, such as a catalytic cycle; its arrows stay '
+            'ordinary arrows.',
+      ),
+      (
+        'Point inside a cycle, along its arrows and structures',
+        'Highlights the whole cycle. Its middle and its outside stay empty '
+            'canvas.',
+      ),
+      (
+        'Click or right-click there, or hold and let go',
+        'Opens the cycle\'s popup, to select it or make it round.',
+      ),
+      (
+        'Make Round in a cycle\'s popup (a circle of arrows)',
+        'Places its structures and texts evenly on a circle, in the order '
+            'of its arrows, and makes the arrows arcs of that circle between '
+            'them, in one undo step. What belongs to them follows.',
+      ),
+      (
+        'Move a structure joined by an arc',
+        'Keeps the arc as curved as it was, with its ends on the circle '
+            'through the middles of what it joins.',
+      ),
+    ],
+  ),
+  (
     title: 'Brackets',
     entries: [
       (
