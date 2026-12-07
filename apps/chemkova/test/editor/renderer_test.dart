@@ -461,6 +461,15 @@ void main() {
       ]);
     });
 
+    test('as typed for an atom without bonds', () {
+      LabelOp water({required bool hydrogensFirst}) => renderMolecule(
+        Molecule(atoms: {0: Atom(oxygen, hydrogensFirst: hydrogensFirst)}),
+      ).whereType<LabelOp>().single;
+
+      expect(spansOf(water(hydrogensFirst: true)), ['H', '2', 'O']);
+      expect(spansOf(water(hydrogensFirst: false)), ['O', 'H', '2']);
+    });
+
     test('before the symbol with their count for a carbon', () {
       final molecule = chain(
         [const Point2(0, 0), const Point2(modelBondLength, 0)],

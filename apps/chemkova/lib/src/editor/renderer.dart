@@ -674,11 +674,17 @@ LabelOp fullLabel(Molecule molecule, int atomId, {int? writtenCount}) {
       : LabelOp(anchor, [symbol, ...hydrogens]);
 }
 
+/// Without bonds, or with bonds straight up or down or balanced on both
+/// sides, hydrogens go where they were typed, as in H₂O, and otherwise on
+/// the right, where they're read after the symbol.
+bool _hydrogensOnLeft(Molecule molecule, int atomId) =>
+    bondsPutHydrogensFirst(molecule, atomId) ??
+    molecule.atoms[atomId]!.hydrogensFirst;
+
 /// ACS style writes hydrogens on the side away from the bonds, as in
-/// HO–CH₂ or H₃C–, so bonds don't run into them. Bonds straight up or down,
-/// or balanced on both sides, leave them on the right, where they're read
-/// after the symbol.
-bool _hydrogensOnLeft(Molecule molecule, int atomId) {
+/// HO–CH₂ or H₃C–, so bonds don't run into them. Null where the bonds
+/// leave the side open: none, straight up or down, or balanced.
+bool? bondsPutHydrogensFirst(Molecule molecule, int atomId) {
   final position = molecule.atoms[atomId]!.position;
   var lean = 0.0;
   for (final bondId in molecule.bondIdsOf(atomId)) {
@@ -688,7 +694,8 @@ bool _hydrogensOnLeft(Molecule molecule, int atomId) {
     if (offset.length > 0) lean += offset.unit.x;
   }
   // Leaves out rounding noise from bonds drawn straight up or down.
-  return lean > 1e-6;
+  if (lean.abs() <= 1e-6) return null;
+  return lean > 0;
 }
 
 /// Carbons with bonds go unlabelled unless something about them differs from
@@ -1856,6 +1863,7 @@ Point2? delocalisedChargeSpot(Molecule molecule, int atomId) {
             radical: atom.radical,
             explicitHydrogens: atom.explicitHydrogens,
             alias: atom.alias,
+            hydrogensFirst: atom.hydrogensFirst,
           ),
         );
   return _delocalisation(

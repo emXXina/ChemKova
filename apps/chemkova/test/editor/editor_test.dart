@@ -618,6 +618,26 @@ void main() {
       expect(editor.molecule, same(before));
     });
 
+    test('keeps H2O on an atom without bonds as typed', () {
+      final editor = Editor();
+      click(editor, origin);
+
+      editor.setAtomLabel(0, 'H2O');
+      expect(editor.labelText(0), 'H2O');
+      editor.setAtomLabel(0, 'OH2');
+      expect(editor.labelText(0), 'OH2');
+    });
+
+    test('keeps the typed side of the hydrogens where bonds decide it', () {
+      final editor = chainEnd()..setAtomLabel(0, 'O');
+      final before = editor.molecule;
+
+      editor.setAtomLabel(0, 'OH');
+
+      expect(editor.labelText(0), 'HO');
+      expect(editor.molecule, same(before));
+    });
+
     test('Ac, Pr and Ts are groups rather than elements', () {
       final editor = chainEnd()..setAtomLabel(1, 'Ac');
 

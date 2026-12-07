@@ -730,6 +730,7 @@ Atom _labelledAtom(String label, Point2 position) {
           position: position,
           charge: typed.charge,
           explicitHydrogens: read.hydrogens,
+          hydrogensFirst: read.hydrogensFirst,
         );
 }
 
@@ -948,6 +949,7 @@ Atom _movedAtom(Atom atom, Point2 position, {double? chargeAngle}) => Atom(
   explicitHydrogens: atom.explicitHydrogens,
   alias: atom.alias,
   chargeAngle: chargeAngle,
+  hydrogensFirst: atom.hydrogensFirst,
 );
 
 BondStereo _mirroredStereo(BondStereo stereo) => switch (stereo) {

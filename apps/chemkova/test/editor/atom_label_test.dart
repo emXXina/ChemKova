@@ -42,6 +42,8 @@ void main() {
     expectLabel('H2N', 'N', 2);
     expectLabel('H3C', 'C', 3);
     expectLabel('hO', 'O', 1);
+    expect(parseAtomLabel('H2O')!.hydrogensFirst, isTrue);
+    expect(parseAtomLabel('OH2')!.hydrogensFirst, isFalse);
   });
 
   test('keeps element symbols that start with H', () {

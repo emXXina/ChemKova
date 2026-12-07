@@ -36,6 +36,7 @@ final class Atom {
     this.explicitHydrogens,
     this.alias,
     this.chargeAngle,
+    this.hydrogensFirst = false,
   });
 
   final ChemicalElement element;
@@ -61,6 +62,11 @@ final class Atom {
   /// Only layout: chemistry and exchange formats ignore it.
   final double? chargeAngle;
 
+  /// Whether the label was typed with its hydrogens first, as H₂O, so they
+  /// stay before the symbol where no bonds decide their side. Only layout,
+  /// like [chargeAngle].
+  final bool hydrogensFirst;
+
   /// This atom at [position], everything else kept, its charge where it
   /// was around it.
   Atom movedTo(Point2 position) => Atom(
@@ -72,6 +78,7 @@ final class Atom {
     explicitHydrogens: explicitHydrogens,
     alias: alias,
     chargeAngle: chargeAngle,
+    hydrogensFirst: hydrogensFirst,
   );
 }
 

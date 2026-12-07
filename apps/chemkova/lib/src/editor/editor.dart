@@ -1728,6 +1728,7 @@ final class Editor {
     explicitHydrogens: atom.explicitHydrogens,
     alias: atom.alias,
     chargeAngle: chargeAngle,
+    hydrogensFirst: atom.hydrogensFirst,
   );
 
   /// Deletes an atom with its bonds. Neighbours left without bonds stay, for
@@ -2360,7 +2361,7 @@ final class Editor {
     final label =
         parseAtomLabel(rest) ??
         (_keepsElement(atom, rest)
-            ? (element: atom.element, hydrogens: null)
+            ? (element: atom.element, hydrogens: null, hydrogensFirst: false)
             : null);
     final Atom changed;
     if (label == null) {
@@ -2374,6 +2375,11 @@ final class Editor {
         chargeAngle: chargeAngle,
       );
     } else {
+      // Where the bonds decide the side, the typed order only says what's
+      // drawn, so confirming HO unchanged keeps the atom as it was.
+      final hydrogensFirst = bondsPutHydrogensFirst(_molecule, atomId) == null
+          ? label.hydrogensFirst
+          : atom.hydrogensFirst;
       final implicitAtom = Atom(
         label.element,
         position: atom.position,
@@ -2381,6 +2387,7 @@ final class Editor {
         isotope: label.element == atom.element ? atom.isotope : null,
         radical: atom.radical,
         chargeAngle: chargeAngle,
+        hydrogensFirst: hydrogensFirst,
       );
       final implicit = _molecule.replaceAtom(atomId, implicitAtom);
       final hydrogens = label.hydrogens;
@@ -2398,6 +2405,7 @@ final class Editor {
               radical: atom.radical,
               explicitHydrogens: explicitHydrogens,
               chargeAngle: chargeAngle,
+              hydrogensFirst: hydrogensFirst,
             );
     }
     if (!_sameAtom(atom, changed)) {
@@ -2413,7 +2421,8 @@ final class Editor {
       a.radical == b.radical &&
       a.explicitHydrogens == b.explicitHydrogens &&
       a.alias == b.alias &&
-      a.chargeAngle == b.chargeAngle;
+      a.chargeAngle == b.chargeAngle &&
+      a.hydrogensFirst == b.hydrogensFirst;
 
   /// A press on the selection moves it, and one on its rotation handle
   /// turns it. Any other press clears it, unless [extendsSelection], and a
@@ -3247,6 +3256,7 @@ final class Editor {
             isotope: atom.isotope,
             alias: atom.alias,
             chargeAngle: atom.chargeAngle,
+            hydrogensFirst: atom.hydrogensFirst,
           ),
         );
       }
