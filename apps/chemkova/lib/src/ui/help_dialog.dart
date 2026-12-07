@@ -562,20 +562,21 @@ const List<HelpSection> helpSections = [
             'turns snapping off, so it turns freely and joins nothing.',
       ),
       (
-        'Drag the handle in the middle of an arrow',
-        'Bends it into a curve, or straightens it near the line between '
-            'its ends; Shift turns snapping off, so it stays curved. Short '
-            'arrows have no middle handle: stretch one to bend it, then '
-            'shorten it.',
+        'Drag a filled handle near an arrow\'s end, with its popup open',
+        'Curves it: the handle turns the way the arrow leaves its tail or '
+            'arrives at its head, while both ends stay. Back near the line '
+            'between the ends, that end is straight again, and near the '
+            'other end\'s angle, mirrored, the curve is one even arc; Shift '
+            'turns snapping off.',
       ),
       (
         'Fishhook arrow in the popup of empty canvas',
-        'Moves one electron in a mechanism; bend it, as any arrow, by its '
-            'middle handle. Bent arrows join no structures.',
+        'Moves one electron in a mechanism; curve it, as any arrow, by the '
+            'handles near its ends with its popup open.',
       ),
       (
         'Click or right-click an arrow, or hold and let go',
-        'Opens its popup, to change its kind or delete it.',
+        'Opens its popup, to change its kind, curve it or delete it.',
       ),
       (
         'Put an arrow between two structures or texts',

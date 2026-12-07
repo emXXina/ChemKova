@@ -50,10 +50,28 @@ void drag(Editor editor, Point2 from, Point2 to) {
     ..release(to);
 }
 
-/// A reaction arrow at [page], bent up by its middle handle.
-int bentArrow(Editor editor) {
+/// Drags arrow [id]'s shaping handle at [end], as with its popup open, to
+/// [to] on the page.
+void shape(Editor editor, int id, ArrowEnd end, Point2 to) {
+  final handle = editor
+      .highlighting(arrowId: id, shapesArrow: true)
+      .whereType<ArrowShapeHandleOp>()
+      .elementAt(end.index)
+      .centre;
+  expect(editor.arrowShapeHandleAt(id, handle), end);
+  editor
+    ..startShapingArrow(id, end, handle)
+    ..shapeArrow(to)
+    ..finishShapingArrow();
+}
+
+/// A reaction arrow at [page] arched up in one arc by its shaping handles,
+/// leaving its tail and arriving at its head 45° off its line.
+int archedArrow(Editor editor) {
   final id = editor.addArrow(ArrowKind.reaction, at: page);
-  drag(editor, page, page - const Point2(0, 10));
+  editor.clearSelection();
+  shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
+  shape(editor, id, ArrowEnd.head, page + half + const Point2(-10, -10));
   return id;
 }
 
@@ -115,13 +133,13 @@ void main() {
 
   group('curves', () {
     // From left to right on the page, arched up in a half circle.
-    final arch = Arrow(
+    final arch = Arrow.arc(
       pageToModel(page - half),
       pageToModel(page + half),
       bend: -math.pi,
     );
 
-    test('a bent arrow is an arc of a circle between its ends', () {
+    test('equal and opposite angles make one arc of a circle', () {
       final path = ArrowPath(arch);
       expectPage(path.at(0), page - half);
       expectPage(path.at(path.length), page + half);
@@ -159,7 +177,7 @@ void main() {
       expect(barb.points[1].y, lessThan(page.y));
 
       final down = arrowOps(
-        Arrow(
+        Arrow.arc(
           pageToModel(page - half),
           pageToModel(page + half),
           kind: ArrowKind.fishhook,
@@ -172,10 +190,65 @@ void main() {
       expect(hook.points[1].x, greaterThan(hook.points[2].x));
     });
 
-    test('every kind can bend, its lines following the curve', () {
+    test('uneven angles make two arcs that meet smoothly, leaving and '
+        'arriving as given', () {
+      // Leaving 60° up from its line on the page, arriving level.
+      final path = ArrowPath(
+        Arrow(
+          pageToModel(page - half),
+          pageToModel(page + half),
+          tailAngle: math.pi / 3,
+        ),
+      );
+      final leaving = path.directionAt(0);
+      expect(leaving.x, closeTo(0.5, 1e-9));
+      expect(leaving.y, closeTo(-math.sqrt(3) / 2, 1e-9));
+      final arriving = path.directionAt(path.length);
+      expect(arriving.x, closeTo(1, 1e-9));
+      expect(arriving.y, closeTo(0, 1e-9));
+      expectPage(path.at(path.length), page + half);
+      final points = path.points(0, path.length);
+      for (var i = 0; i + 2 < points.length; i++) {
+        final a = points[i + 1] - points[i];
+        final b = points[i + 2] - points[i + 1];
+        final turn = math.atan2(a.cross(b), a.dot(b)).abs();
+        expect(turn, lessThan(math.pi / 36 + 1e-9));
+      }
+    });
+
+    test('a loop round an atom is one round arc', () {
+      final loop = ArrowPath(
+        Arrow.arc(
+          pageToModel(page - half),
+          pageToModel(page + half),
+          bend: 2 * maxArrowAngle,
+        ),
+      );
+      final points = loop.points(0, loop.length);
+      final turns = [
+        for (var i = 0; i + 2 < points.length; i++)
+          math.atan2(
+            (points[i + 1] - points[i]).cross(points[i + 2] - points[i + 1]),
+            (points[i + 1] - points[i]).dot(points[i + 2] - points[i + 1]),
+          ),
+      ];
+      for (final turn in turns) {
+        expect(turn, closeTo(turns.first, 1e-6));
+      }
+      final total = turns.fold(0.0, (sum, turn) => sum + turn) + turns.first;
+      expect(total.abs(), closeTo(2 * maxArrowAngle, 1e-6));
+    });
+
+    test('every kind can curve, its lines following the curve', () {
       for (final kind in ArrowKind.values) {
         final ops = arrowOps(
-          Arrow(arch.tail, arch.head, kind: kind, bend: arch.bend),
+          Arrow(
+            arch.tail,
+            arch.head,
+            kind: kind,
+            tailAngle: arch.tailAngle,
+            headAngle: arch.headAngle,
+          ),
         );
         final lines = ops.whereType<LineOp>();
         expect(lines.length, greaterThan(10), reason: kind.name);
@@ -223,8 +296,7 @@ void main() {
   });
 
   group('editing', () {
-    test('the pointer finds an arrow and shows handles on its ends and '
-        'middle', () {
+    test('the pointer finds an arrow and shows handles on its ends', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
       const beside = Point2(10, 0);
@@ -232,13 +304,15 @@ void main() {
       expect(editor.arrowAt(page), id);
       expect(editor.arrowAt(page + const Point2(0, 10)), isNull);
       editor.hover(page + beside);
-      expect(editor.drawing.whereType<ArrowHandleOp>(), hasLength(3));
+      expect(editor.drawing.whereType<ArrowHandleOp>(), hasLength(2));
+      expect(editor.drawing.whereType<ArrowShapeHandleOp>(), isEmpty);
       expect(editor.drawing.whereType<BondHighlightOp>(), hasLength(1));
       expect(editor.isOverMovable, isTrue);
       editor.hover(page + half);
       expect(editor.isOverArrowEnd, isTrue);
       editor.hover(page);
-      expect(editor.isOverArrowEnd, isTrue);
+      expect(editor.isOverArrowEnd, isFalse);
+      expect(editor.isOverMovable, isTrue);
     });
 
     test('a click on an arrow is pressed for its popup, not drawn on', () {
@@ -254,12 +328,10 @@ void main() {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
-      // Beside the middle, whose handle bends it.
-      const beside = Point2(10, 0);
-      drag(editor, page + beside, page + beside + const Point2(20, 30));
+      drag(editor, page, page + const Point2(20, 30));
 
       expectPage(tailOf(editor, id), page - half + const Point2(20, 30));
-      expect(editor.document.arrows[id]!.bend, 0);
+      expect(editor.document.arrows[id]!.isStraight, isTrue);
       editor.undo();
       expectPage(tailOf(editor, id), page - half);
     });
@@ -317,79 +389,149 @@ void main() {
     });
   });
 
-  group('bending', () {
-    test('the middle handle bends it so its curve follows, ends staying', () {
+  group('shaping', () {
+    test('with its popup open, each end has a shaping handle out along its '
+        'direction', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
-      // Out half the line between the ends: a half circle, bulging up.
-      drag(editor, page, page - const Point2(0, 1) * half.x);
+      final handles = editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowShapeHandleOp>()
+          .toList();
+
+      expect(handles, hasLength(2));
+      const reach = Point2(ArrowLayout.shapeHandleReach, 0);
+      expectPage(handles.first.end, page - half);
+      expectPage(handles.first.centre, page - half + reach);
+      expectPage(handles.last.end, page + half);
+      expectPage(handles.last.centre, page + half - reach);
+    });
+
+    test('a shaping handle turns the way the curve leaves its end, the ends '
+        'staying, in one undo step', () {
+      final editor = Editor();
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
+
+      shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
 
       expectPage(tailOf(editor, id), page - half);
       expectPage(headOf(editor, id), page + half);
       final arrow = editor.document.arrows[id]!;
-      expect(arrow.bend, closeTo(-math.pi, 1e-9));
-      expectPage(ArrowPath(arrow).middle, page - const Point2(0, 1) * half.x);
+      expect(arrow.tailAngle, closeTo(math.pi / 4, 1e-9));
+      expect(arrow.headAngle, 0);
+      final leaving = ArrowPath(arrow).directionAt(0);
+      expect(leaving.x, closeTo(math.sqrt1_2, 1e-9));
+      expect(leaving.y, closeTo(-math.sqrt1_2, 1e-9));
       editor.undo();
-      expect(editor.document.arrows[id]!.bend, 0);
+      expect(editor.document.arrows[id]!.isStraight, isTrue);
     });
 
-    test('dragged back near the line, it is straight again', () {
+    test('the head handle turns the way it arrives', () {
       final editor = Editor();
-      final id = bentArrow(editor);
-      final middle = ArrowPath(editor.document.arrows[id]!).middle;
-      final nearLine = page - const Point2(0, 1);
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
 
-      drag(editor, middle, nearLine);
-      expect(editor.document.arrows[id]!.bend, 0);
+      // Behind the head and below its line, so it comes up into it.
+      shape(editor, id, ArrowEnd.head, page + half + const Point2(-10, 10));
+
+      final path = ArrowPath(editor.document.arrows[id]!);
+      final arriving = path.directionAt(path.length);
+      expect(arriving.x, closeTo(math.sqrt1_2, 1e-9));
+      expect(arriving.y, closeTo(-math.sqrt1_2, 1e-9));
+    });
+
+    test('mirrored angles snap into one arc', () {
+      final editor = Editor();
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
+      shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
+
+      shape(editor, id, ArrowEnd.head, page + half + const Point2(-10, -9));
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.headAngle, -arrow.tailAngle);
+      expect(ArrowPath(arrow).middle.x, closeTo(page.x, 1e-9));
+    });
+
+    test('dragged back near the line, its end is straight again', () {
+      final editor = Editor();
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
+      shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
+      final nearLine = page - half + const Point2(10, -1);
+
+      shape(editor, id, ArrowEnd.tail, nearLine);
+      expect(editor.document.arrows[id]!.isStraight, isTrue);
 
       editor
         ..undo()
         ..snaps = false;
-      drag(editor, middle, nearLine);
-      expect(editor.document.arrows[id]!.bend, isNot(0));
+      shape(editor, id, ArrowEnd.tail, nearLine);
+      expect(editor.document.arrows[id]!.isStraight, isFalse);
     });
 
-    test('bends no further than the longest bend', () {
+    test('turns no further than the largest angle', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
-      drag(editor, page, page + const Point2(0, 500));
+      // Behind the tail, just above its line.
+      shape(editor, id, ArrowEnd.tail, page - half + const Point2(-10, -0.1));
 
-      expect(editor.document.arrows[id]!.bend, closeTo(maxArrowBend, 1e-9));
+      expect(
+        editor.document.arrows[id]!.tailAngle,
+        closeTo(maxArrowAngle, 1e-9),
+      );
     });
 
-    test('a short arrow has no middle handle, so it can still be moved', () {
+    test("a short arrow's shaping handles stay apart", () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
       drag(editor, page + half, page - half);
-      final middle = (tailOf(editor, id) + headOf(editor, id)) * 0.5;
 
-      editor.hover(middle);
-      expect(editor.drawing.whereType<ArrowHandleOp>(), hasLength(2));
-      expect(editor.isOverMovable, isTrue);
+      final handles = editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowShapeHandleOp>()
+          .toList();
+
+      expect(
+        handles.first.centre.distanceTo(handles.last.centre),
+        greaterThan(2 * ArrowHandleOp.radius),
+      );
+    });
+
+    test('dragging a curved arrow moves it, keeping its curve', () {
+      final editor = Editor();
+      final id = archedArrow(editor);
+      final arrow = editor.document.arrows[id]!;
+      final middle = ArrowPath(arrow).middle;
+
+      drag(editor, middle, middle + const Point2(20, 30));
+
+      expectPage(tailOf(editor, id), page - half + const Point2(20, 30));
+      expect(editor.document.arrows[id]!.tailAngle, arrow.tailAngle);
+      expect(editor.document.arrows[id]!.headAngle, arrow.headAngle);
     });
 
     test('it keeps its curve while an end is stretched', () {
       final editor = Editor();
-      final id = bentArrow(editor);
+      final id = archedArrow(editor);
       final arrow = editor.document.arrows[id]!;
-      expect(arrow.bend, isNot(0));
       expect(ArrowPath(arrow).middle.y, lessThan(page.y));
 
       final head = headOf(editor, id);
       drag(editor, head, head + const Point2(20, 0));
-      expect(editor.document.arrows[id]!.bend, arrow.bend);
+      expect(editor.document.arrows[id]!.tailAngle, arrow.tailAngle);
+      expect(editor.document.arrows[id]!.headAngle, arrow.headAngle);
     });
 
-    test('mirroring flips its bend', () {
+    test('mirroring flips its angles', () {
       final editor = Editor();
-      final id = bentArrow(editor);
-      final bend = editor.document.arrows[id]!.bend;
+      final id = archedArrow(editor);
+      final arrow = editor.document.arrows[id]!;
       editor
         ..selectAll()
         ..reflectSelection();
-      expect(editor.document.arrows[id]!.bend, closeTo(-bend, 1e-9));
+      final mirrored = editor.document.arrows[id]!;
+      expect(mirrored.tailAngle, closeTo(-arrow.tailAngle, 1e-9));
+      expect(mirrored.headAngle, closeTo(-arrow.headAngle, 1e-9));
     });
   });
 

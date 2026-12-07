@@ -313,13 +313,15 @@ double Function(ItemRef) reactionGap(
 /// by its box with labels but without captions or charges, so it sits at
 /// their middle height when they stand side by side, with its ends its
 /// reaction's gap ([reactionGap]) clear of them, so they're as far from
-/// what they join as the reaction's pluses. An arrow joining an item at
-/// one end only keeps its direction and length, its line through the atom
-/// it stands by, or a text's middle ([anchorOf]), so it stays where it was
-/// put beside a large structure, or through the item's middle while it
-/// runs in the level band through it ([besideLine]), where the line
-/// between two items would run. Ends clear the captions their line
-/// crosses. The document itself when everything is in place already.
+/// what they join as the reaction's pluses, a curved one keeping its curve
+/// along that line. An arrow joining an item at one end only keeps its
+/// direction, length and curve, the way it leaves or arrives at that end
+/// running through the atom it stands by, or a text's middle
+/// ([anchorOf]), so it stays where it was put beside a large structure, or
+/// through the item's middle while it runs in the level band through it
+/// ([besideLine]), where the line between two items would run. Ends clear
+/// the captions their line crosses. The document itself when everything is
+/// in place already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
   final gapOf = reactionGap(document, metrics);
@@ -367,29 +369,33 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         (placedTail, placedHead) = (centre - half, centre + half);
       }
     } else if (from != null) {
+      // Along the way it leaves its tail, which a curve keeps.
+      final out = ArrowPath(arrow).directionAt(0);
       final (middle, end) = _middleAndEnd(
         document,
         from,
-        d,
+        out,
         metrics,
         gap,
         alone: true,
-        at: _middleBandAnchor(document, arrow.from, tail, d, metrics),
+        at: _middleBandAnchor(document, arrow.from, tail, out, metrics),
       );
-      placedTail = middle + d * end;
-      placedHead = placedTail + d * length;
+      placedTail = middle + out * end;
+      placedHead = placedTail + (head - tail);
     } else {
+      final path = ArrowPath(arrow);
+      final into = path.directionAt(path.length);
       final (middle, end) = _middleAndEnd(
         document,
         to!,
-        d * -1,
+        into * -1,
         metrics,
         gap,
         alone: true,
-        at: _middleBandAnchor(document, arrow.to, head, d, metrics),
+        at: _middleBandAnchor(document, arrow.to, head, into, metrics),
       );
-      placedHead = middle - d * end;
-      placedTail = placedHead - d * length;
+      placedHead = middle - into * end;
+      placedTail = placedHead - (head - tail);
     }
     if (placedTail.distanceTo(tail) < 1e-6 &&
         placedHead.distanceTo(head) < 1e-6) {
@@ -492,9 +498,10 @@ ItemRef? _joinedAt(
 }
 
 /// [document] with arrows [arrowIds] joining the structures and texts
-/// where they are, as [_joinedAt] finds them at either end, or joining none
-/// when [joins] is false, as with Shift, or when they're bent. [excluded]
-/// atoms, such as the legend's fragments, join none.
+/// where they are, as [_joinedAt] finds them at either end, ahead of the
+/// way the arrow points on there, straight or curved, or joining none
+/// when [joins] is false, as with Shift. [excluded] atoms, such as the
+/// legend's fragments, join none.
 Document withArrowsJoinedWhereDropped(
   Document document,
   Iterable<int> arrowIds,
@@ -509,22 +516,46 @@ Document withArrowsJoinedWhereDropped(
     if (arrow == null) continue;
     ItemRef? from;
     ItemRef? to;
-    final tail = modelToPage(arrow.tail);
-    final head = modelToPage(arrow.head);
-    final length = tail.distanceTo(head);
-    // A bent arrow, such as one pushing electrons in a mechanism, joins
-    // nothing.
-    if (joins && length > 0 && arrow.bend == 0) {
+    if (_endsOf(arrow) case final ends? when joins) {
       items ??= joinableItems(document, metrics, skippedAtoms: excluded);
-      final d = (head - tail) * (1 / length);
-      final middle = (tail + head) * 0.5;
-      from = _joinedAt(document, items, tail, d * -1, middle, metrics);
-      to = _joinedAt(document, items, head, d, middle, metrics, not: from);
+      from = _joinedAt(
+        document,
+        items,
+        ends.tail,
+        ends.tailOut,
+        ends.middle,
+        metrics,
+      );
+      to = _joinedAt(
+        document,
+        items,
+        ends.head,
+        ends.headOut,
+        ends.middle,
+        metrics,
+        not: from,
+      );
     }
     if (from == arrow.from && to == arrow.to) continue;
     result = result.replaceArrow(id, arrow.joining(from, to));
   }
   return result;
+}
+
+/// [arrow]'s ends on the page, each with the way it points on there, away
+/// from the arrow, along its curve, and the middle of its curve, or null
+/// when its ends are one point.
+({Point2 tail, Point2 tailOut, Point2 head, Point2 headOut, Point2 middle})?
+_endsOf(Arrow arrow) {
+  final path = ArrowPath(arrow);
+  if (path.length == 0) return null;
+  return (
+    tail: path.tail,
+    tailOut: path.directionAt(0) * -1,
+    head: path.head,
+    headOut: path.directionAt(path.length),
+    middle: path.middle,
+  );
 }
 
 /// [document] after a change from [before], with arrows whose joined atom
@@ -592,28 +623,36 @@ List<LineSnap> joinedArrowShift(
   return snaps;
 }
 
-/// The free ends of [arrow], if it's straight: where each is on the page,
-/// the direction it points on, away from the arrow, whether it's the head,
-/// and the item joined at the other end, if any.
+/// The free ends of [arrow]: where each is on the page, the way it points
+/// on, away from the arrow, the middle of its curve, whether it's the
+/// head, and the item joined at the other end, if any.
 List<
   ({Point2 end, Point2 d, Point2 middle, bool isHead, ItemRef? other})
 >
 _freeEnds(Arrow arrow) {
-  final tail = modelToPage(arrow.tail);
-  final head = modelToPage(arrow.head);
-  final length = tail.distanceTo(head);
-  if (arrow.bend != 0 || length == 0) return const [];
-  final d = (head - tail) * (1 / length);
-  final middle = (tail + head) * 0.5;
+  final ends = _endsOf(arrow);
+  if (ends == null) return const [];
   return [
     if (arrow.from == null)
-      (end: tail, d: d * -1, middle: middle, isHead: false, other: arrow.to),
+      (
+        end: ends.tail,
+        d: ends.tailOut,
+        middle: ends.middle,
+        isHead: false,
+        other: arrow.to,
+      ),
     if (arrow.to == null)
-      (end: head, d: d, middle: middle, isHead: true, other: arrow.from),
+      (
+        end: ends.head,
+        d: ends.headOut,
+        middle: ends.middle,
+        isHead: true,
+        other: arrow.from,
+      ),
   ];
 }
 
-/// [document] with the free ends of its straight arrows joining what they
+/// [document] with the free ends of its arrows joining what they
 /// come up to, where [_joinedAt] finds it in [laidOut], the document laid
 /// out after the move: a structure among [movedAtoms], moved whole, or a
 /// text among [movedTexts], for an arrow that stays, so an item dragged up
@@ -674,11 +713,11 @@ Document withArrowsJoiningMoved(
 
 /// How far to shift the items moving, once [placed], in molfile
 /// coordinates, so that a structure among [movingAtoms], moved whole, or a
-/// text among [movingTexts] that would join a free end of a straight arrow
-/// other than [movedArrows], beyond it or onto the arrow between it and
-/// the arrow's middle, lies on the arrow's line, which then points at its
-/// middle. Every such shift within [distance]. [excluded] atoms, such
-/// as the legend's fragments, join none, so they don't snap.
+/// text among [movingTexts] that would join a free end of an arrow other
+/// than [movedArrows], beyond it or onto the arrow between it and the
+/// arrow's middle, lies on the line out from that end, which then points
+/// at its middle. Every such shift within [distance]. [excluded] atoms,
+/// such as the legend's fragments, join none, so they don't snap.
 List<LineSnap> freeArrowEndShift(
   Document document,
   Point2 Function(Point2) placed,

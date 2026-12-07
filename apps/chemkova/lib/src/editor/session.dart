@@ -16,8 +16,9 @@ import 'warnings.dart';
 /// theirs, which holds texts beside the molecule, version 4 with theirs,
 /// which holds arrows, version 5 with theirs, which holds partial bonds
 /// and unwedged hashes, version 6 with theirs, which holds brackets, and
-/// version 7 with theirs, which holds bent arrows and fishhooks.
-const sessionFormatVersion = 7;
+/// version 7 with theirs, which holds bent arrows and fishhooks, and
+/// version 8 with theirs, which curves arrows by the angles at their ends.
+const sessionFormatVersion = 8;
 
 /// What ChemKova reopens with: the drawing, its undo history and its file,
 /// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing

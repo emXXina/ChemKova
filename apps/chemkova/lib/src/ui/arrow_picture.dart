@@ -18,8 +18,8 @@ String arrowName(ArrowKind kind) => switch (kind) {
 };
 
 /// An arrow drawn as it will be placed, with lines thick enough to see at
-/// this size, bent by [bend] as [Arrow.bend], as the popup of a bent arrow
-/// shows its kinds.
+/// this size, an arc turning by [bend] as [Arrow.arc]'s, as the popup of a
+/// curved arrow shows its kinds.
 class ArrowPicture extends StatelessWidget {
   const ArrowPicture(
     this.kind, {
@@ -53,7 +53,7 @@ class _ArrowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final scale = size.width / (_length + 2);
-    final arrow = Arrow(
+    final arrow = Arrow.arc(
       pageToModel(const Point2(0, 0)),
       pageToModel(const Point2(_length, 0)),
       kind: kind,

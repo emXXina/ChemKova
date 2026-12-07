@@ -266,6 +266,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _panPointer;
   Offset? _panLast;
 
+  /// The pointer dragging a shaping handle of the arrow whose popup is open,
+  /// and whether the pointer is over one, for the cursor.
+  int? _shapingPointer;
+  bool _overShapeHandle = false;
+
   /// The trackpad pinch's scale so far, to zoom by each change of it.
   double _pinchScale = 1;
 
@@ -340,9 +345,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void _onHover(PointerHoverEvent event) {
     _hoverPosition = event.localPosition;
     _readModifiers();
-    if (!_isEditing && _editor.hover(_toPage(event.localPosition))) {
-      widget.onChanged();
-    }
+    final arrowId = _editedArrowId;
+    final position = _toPage(event.localPosition);
+    final over =
+        arrowId != null &&
+        _editor.arrowShapeHandleAt(arrowId, position) != null;
+    if (over != _overShapeHandle) setState(() => _overShapeHandle = over);
+    if (!_isEditing && _editor.hover(position)) widget.onChanged();
   }
 
   void _onExit(PointerExitEvent event) {
@@ -379,6 +388,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_textAnchor != null) {
       _applyText();
       return;
+    }
+    if (_editedArrowId case final arrowId? when _activePointer == null) {
+      final position = _toPage(event.localPosition);
+      if (_editor.arrowShapeHandleAt(arrowId, position) case final end?) {
+        _readModifiers();
+        _editor.startShapingArrow(arrowId, end, position);
+        setState(() => _shapingPointer = event.pointer);
+        widget.onChanged();
+        return;
+      }
     }
     final opened = _ringOpeningClick;
     if (_editedRing != null &&
@@ -565,6 +584,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onMove(PointerMoveEvent event) {
+    if (event.pointer == _shapingPointer) {
+      _readModifiers();
+      _editor.shapeArrow(_toPage(event.localPosition));
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _panPointer) {
       final delta = event.localPosition - _panLast!;
       _panLast = event.localPosition;
@@ -585,6 +610,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onUp(PointerUpEvent event) {
+    if (event.pointer == _shapingPointer) {
+      _editor.finishShapingArrow();
+      setState(() => _shapingPointer = null);
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _panPointer) {
       setState(() => _panPointer = null);
       return;
@@ -705,6 +736,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onCancel(PointerCancelEvent event) {
+    if (event.pointer == _shapingPointer) {
+      _editor.cancelShapingArrow();
+      setState(() => _shapingPointer = null);
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _panPointer) {
       setState(() => _panPointer = null);
       return;
@@ -1017,6 +1054,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _stopEditing() => setState(() {
+    _overShapeHandle = false;
     _editedAtomId = null;
     _editedBondId = null;
     _editedTextId = null;
@@ -1298,6 +1336,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               onExit: _onExit,
               cursor: switch (_editor.hoveredSelectionPart) {
                 _ when _panPointer != null => SystemMouseCursors.move,
+                // Shaping handles turn an end, as end handles stretch it.
+                _ when _shapingPointer != null || _overShapeHandle =>
+                  SystemMouseCursors.precise,
                 // Texts and charges are moved by dragging them.
                 // Their ends are stretched, and Windows has no grab cursor.
                 SelectionPart.none when _editor.isOverArrowEnd =>
@@ -1339,7 +1380,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                               _textController.shown.toRuns(),
                             )
                           : _editedArrowId != null
-                          ? _editor.highlighting(arrowId: _editedArrowId)
+                          ? _editor.highlighting(
+                              arrowId: _editedArrowId,
+                              shapesArrow: true,
+                            )
                           : _editedBracketId != null
                           ? _editor.highlighting(bracketId: _editedBracketId)
                           : _fixedTextId != null
@@ -2458,7 +2502,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Below the arrow, laid out like the bond's: a picture of each kind,
-  /// drawn as the Templates panel draws them, curved for a bent arrow, with
+  /// drawn as the Templates panel draws them, curved for a curved arrow, with
   /// the one it is marked and tooltips naming them, then the trash can.
   /// Delete and Backspace delete it too, as for bonds.
   Widget _arrowActions(int arrowId) {
@@ -2480,7 +2524,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _pictureAction(
             ArrowPicture(
               option,
-              bend: arrow.bend == 0 ? 0 : curvedArrowBend,
+              bend: arrow.isStraight ? 0 : curvedArrowBend,
               width: BondPicture.size.width,
             ),
             arrowName(option),

@@ -61,6 +61,11 @@ final class Editor {
   /// The end of [_hoveredArrowId] under the pointer, which a drag stretches.
   ArrowEnd? _hoveredArrowEnd;
 
+  /// The arrow whose curve a shaping handle is turning, while its popup is
+  /// open: which end, how far the press was from the handle's centre, and
+  /// the arrow as shaped so far.
+  ({int arrowId, ArrowEnd end, Point2 grabbed, Arrow shaped})? _shaping;
+
   /// The atom whose charge is under the pointer.
   int? _hoveredChargeAtomId;
 
@@ -388,12 +393,14 @@ final class Editor {
 
   /// [drawing] with [atomId], [bondId], the charge of [chargeAtomId] or
   /// the electron pair or radical electron [electronMark] highlighted
-  /// instead of what's under the pointer, such as while its popup is open.
+  /// instead of what's under the pointer, such as while its popup is open,
+  /// with the arrow's shaping handles for [shapesArrow].
   List<DrawOp> highlighting({
     int? atomId,
     int? bondId,
     int? textId,
     int? arrowId,
+    bool shapesArrow = false,
     int? bracketId,
     int? chargeAtomId,
     ElectronMarkRef? electronMark,
@@ -483,7 +490,9 @@ final class Editor {
       if (arrow != null) ...[
         ArrowHandleOp(modelToPage(arrow.tail)),
         ArrowHandleOp(modelToPage(arrow.head)),
-        if (_bendable(arrow)) ArrowHandleOp(ArrowPath(arrow).middle),
+        if (shapesArrow)
+          for (final (end: _, :from, :centre) in _shapeHandles(arrow))
+            ArrowShapeHandleOp(from, centre),
       ],
       // On top of everything, as a press on it turns the selection whatever
       // lies underneath.
@@ -1000,7 +1009,6 @@ final class Editor {
       for (final (end, point) in [
         (ArrowEnd.tail, modelToPage(arrow.tail)),
         (ArrowEnd.head, modelToPage(arrow.head)),
-        if (_bendable(arrow)) (ArrowEnd.middle, ArrowPath(arrow).middle),
       ]) {
         final distance = point.distanceTo(pagePosition);
         if (distance <= nearestDistance) {
@@ -1023,11 +1031,6 @@ final class Editor {
   /// A little more than the handle, so it's easy to grab.
   static const _arrowEndGrabRadius = ArrowHandleOp.radius + 1.5;
 
-  /// Whether [arrow] is long enough for a handle at its middle, which bends
-  /// it, to leave room to grab the arrow itself and move it.
-  static bool _bendable(Arrow arrow) =>
-      ArrowPath(arrow).length >= ArrowLayout.bendableLength - 1e-9;
-
   /// The arrow under the current press, until the press turns into a drag,
   /// which moves or stretches it.
   int? get pressedArrowId {
@@ -1035,9 +1038,22 @@ final class Editor {
     return gesture == null || gesture.isDragging ? null : gesture.arrowId;
   }
 
-  /// The box around arrow [arrowId] on the page, for placing its popup.
+  /// The box around arrow [arrowId] on the page with its shaping handles,
+  /// for placing its popup clear of them.
   PageBox arrowBoundsOf(int arrowId) {
-    final (topLeft, bottomRight) = arrowBounds(_document.arrows[arrowId]!);
+    final arrow = _document.arrows[arrowId]!;
+    var (topLeft, bottomRight) = arrowBounds(arrow);
+    const reach = Point2(ArrowHandleOp.radius, ArrowHandleOp.radius);
+    for (final (end: _, from: _, :centre) in _shapeHandles(arrow)) {
+      topLeft = Point2(
+        math.min(topLeft.x, centre.x - reach.x),
+        math.min(topLeft.y, centre.y - reach.y),
+      );
+      bottomRight = Point2(
+        math.max(bottomRight.x, centre.x + reach.x),
+        math.max(bottomRight.y, centre.y + reach.y),
+      );
+    }
     return (topLeft: topLeft, bottomRight: bottomRight);
   }
 
@@ -1079,6 +1095,128 @@ final class Editor {
     }
     return Arrow(pageToModel(tail), pageToModel(head), kind: kind);
   }
+
+  /// The shaping handles of [arrow] on the page, shown while its popup is
+  /// open: one for each end, out along the way its curve leaves or arrives
+  /// there, so off the curve, and nearer on short arrows so they stay
+  /// apart.
+  static List<({ArrowEnd end, Point2 from, Point2 centre})> _shapeHandles(
+    Arrow arrow,
+  ) {
+    final path = ArrowPath(arrow);
+    final reach = math.min(
+      ArrowLayout.shapeHandleReach,
+      math.max(_arrowEndGrabRadius, path.tail.distanceTo(path.head) * 0.3),
+    );
+    return [
+      (
+        end: ArrowEnd.tail,
+        from: path.tail,
+        centre: path.tail + path.directionAt(0) * reach,
+      ),
+      (
+        end: ArrowEnd.head,
+        from: path.head,
+        centre: path.head - path.directionAt(path.length) * reach,
+      ),
+    ];
+  }
+
+  /// The end of arrow [arrowId] whose shaping handle is within reach of
+  /// [pagePosition], the nearer, or null.
+  ArrowEnd? arrowShapeHandleAt(int arrowId, Point2 pagePosition) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null) return null;
+    ArrowEnd? nearest;
+    var nearestDistance = _arrowEndGrabRadius;
+    for (final (:end, from: _, :centre) in _shapeHandles(arrow)) {
+      final distance = centre.distanceTo(pagePosition);
+      if (distance <= nearestDistance) {
+        nearest = end;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  /// Starts turning the way arrow [arrowId]'s curve leaves or arrives at
+  /// [end], by its shaping handle pressed at [pagePosition].
+  void startShapingArrow(int arrowId, ArrowEnd end, Point2 pagePosition) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null) return;
+    final handle = _shapeHandles(arrow).firstWhere((h) => h.end == end);
+    _shaping = (
+      arrowId: arrowId,
+      end: end,
+      grabbed: handle.centre - pagePosition,
+      shaped: arrow,
+    );
+  }
+
+  /// Turns the curve so its shaping handle follows the pointer at
+  /// [pagePosition] ([_withArrowShaped]).
+  void shapeArrow(Point2 pagePosition) {
+    final shaping = _shaping;
+    final arrow = _document.arrows[shaping?.arrowId];
+    if (shaping == null || arrow == null) return;
+    _shaping = (
+      arrowId: shaping.arrowId,
+      end: shaping.end,
+      grabbed: shaping.grabbed,
+      shaped: _withArrowShaped(
+        arrow,
+        shaping.end,
+        pagePosition + shaping.grabbed,
+      ),
+    );
+  }
+
+  /// Keeps the shape the handle gave, in one undo step.
+  void finishShapingArrow() {
+    final shaping = _shaping;
+    _shaping = null;
+    if (shaping == null || !_document.arrows.containsKey(shaping.arrowId)) {
+      return;
+    }
+    final before = _document;
+    _document = _document.replaceArrow(shaping.arrowId, shaping.shaped);
+    _recordChangeFrom(before);
+  }
+
+  void cancelShapingArrow() => _shaping = null;
+
+  /// [arrow] with the way its curve leaves or arrives at [end] turned so
+  /// that end's shaping handle points at [handle], its ends staying, within
+  /// [maxArrowAngle] of the line between them. Unless snapping is off, the
+  /// handle near that line leaves the end straight on it
+  /// ([ArrowLayout.straightSnap]), and an angle near the other end's,
+  /// mirrored, makes one arc of a circle ([_arcSnap]). It keeps what it
+  /// joins.
+  Arrow _withArrowShaped(Arrow arrow, ArrowEnd end, Point2 handle) {
+    final path = ArrowPath(arrow);
+    final chord = path.head - path.tail;
+    final from = end == ArrowEnd.tail ? path.tail : path.head;
+    final pointing = end == ArrowEnd.tail ? handle - from : from - handle;
+    if (chord.length == 0 || pointing.length == 0) return arrow;
+    // Clockwise from the line between the ends, as seen on the page.
+    var angle = math.atan2(chord.cross(pointing), chord.dot(pointing));
+    final other = -(end == ArrowEnd.tail ? arrow.headAngle : arrow.tailAngle);
+    if (snaps &&
+        pointing.dot(chord) > 0 &&
+        chord.unit.cross(handle - from).abs() < ArrowLayout.straightSnap) {
+      angle = 0;
+    } else if (snaps && other != 0 && (angle + other).abs() < _arcSnap) {
+      angle = -other;
+    }
+    angle = angle.clamp(-maxArrowAngle, maxArrowAngle);
+    return end == ArrowEnd.tail
+        ? arrow.copyWith(tailAngle: -angle)
+        : arrow.copyWith(headAngle: -angle);
+  }
+
+  /// How near a shaping handle's angle has to come to the other end's,
+  /// mirrored, to snap into one arc.
+  static const _arcSnap = math.pi / 30;
 
   void setArrowKind(int arrowId, ArrowKind kind) {
     final arrow = _document.arrows[arrowId];
@@ -4816,11 +4954,11 @@ final class Editor {
         excluded: readLegend(document, spanWidth).fragmentAtomIds,
       );
 
-  /// [document] with arrow [_Gesture.arrowId] moved by the drag, with the
-  /// end [_Gesture.arrowEnd] dragged, pointing from the other end in a 15°
-  /// step, as bonds being drawn do, unless snapping is off, and never
-  /// shorter than [ArrowLayout.minLength] along its line, or bent by its
-  /// middle, [_withArrowBent]. It stays on the page in view.
+  /// [document] with arrow [_Gesture.arrowId] moved by the drag, or with
+  /// the end [_Gesture.arrowEnd] dragged, pointing from the other end in a
+  /// 15° step, as bonds being drawn do, unless snapping is off, and never
+  /// shorter than [ArrowLayout.minLength] along its line. It stays on the
+  /// page in view.
   Document _withArrowChanged(Document document, _Gesture gesture) {
     final id = gesture.arrowId!;
     final arrow = document.arrows[id];
@@ -4828,9 +4966,7 @@ final class Editor {
     if (arrow == null || current == null) return document;
     final offset = current - gesture.pressedAt;
     final Arrow changed;
-    if (gesture.arrowEnd == ArrowEnd.middle) {
-      changed = _withArrowBent(arrow, gesture.pressedAt, current);
-    } else if (gesture.arrowEnd case final end?) {
+    if (gesture.arrowEnd case final end?) {
       final (fixed, moved) = end == ArrowEnd.head
           ? (arrow.tail, arrow.head + offset)
           : (arrow.head, arrow.tail + offset);
@@ -4838,12 +4974,12 @@ final class Editor {
       final angle = snaps
           ? (pointing.angle / _angleStep).round() * _angleStep
           : pointing.angle;
-      // A bent arrow's curve is longer than the line between its ends.
-      final half = arrow.bend.abs() / 2;
-      final shortest = half == 0
-          ? ArrowLayout.minLength
-          : ArrowLayout.minLength * math.sin(half) / half;
-      final minimum = pageToModel(Point2(shortest, 0)).x;
+      // A curve is longer than the line between its ends.
+      final path = ArrowPath(arrow);
+      final ratio = path.length == 0
+          ? 1.0
+          : path.tail.distanceTo(path.head) / path.length;
+      final minimum = pageToModel(Point2(ArrowLayout.minLength * ratio, 0)).x;
       var placed =
           fixed +
           unitAt(angle) * math.max(minimum, pointing.dot(unitAt(angle)));
@@ -4872,7 +5008,7 @@ final class Editor {
           head: moved.head + shift,
         );
       }
-      if (snaps && moved.bend == 0) {
+      if (snaps) {
         final page = ArrowPath(moved);
         return document.replaceArrow(
           id,
@@ -4885,7 +5021,7 @@ final class Editor {
     final joined = _withArrowsJoined(document.replaceArrow(id, changed), [id]);
     // Stretching one end keeps what the other joins, as it stays.
     final kept = joined.arrows[id]!;
-    if (!snaps || kept.bend != 0) return joined;
+    if (!snaps) return joined;
     return switch (gesture.arrowEnd) {
       ArrowEnd.head when kept.from == null && arrow.from != null =>
         joined.replaceArrow(id, kept.joining(arrow.from, kept.to)),
@@ -4895,8 +5031,8 @@ final class Editor {
     };
   }
 
-  /// [arrow], straight, joined to what's around [at], its middle, as a
-  /// plus there would join it, and turned to suit, keeping its length:
+  /// [arrow] joined to what's around [at], its middle, as a plus there
+  /// would join it, and turned to suit, keeping its length and curve:
   /// between two items ([pairAround]), from the one before to the one
   /// after, on the line between their middles; beside a single item, the
   /// nearest ([nearestAround]) within [joinReach] of its nearer end, by the
@@ -4935,32 +5071,6 @@ final class Editor {
     return along(at, u).joining(
       before ? beside.anchor : null,
       before ? null : beside.anchor,
-    );
-  }
-
-  /// [arrow] bent so the middle of its curve follows a drag of its middle
-  /// handle from [pressedAt] to [current], its ends staying: the further
-  /// out from the line between them, the more, up to [maxArrowBend], and
-  /// straight again within [ArrowLayout.straightSnap] of that line unless
-  /// snapping is off.
-  Arrow _withArrowBent(Arrow arrow, Point2 pressedAt, Point2 current) {
-    final path = ArrowPath(arrow);
-    final chord = path.head - path.tail;
-    final halfChord = chord.length / 2;
-    if (halfChord == 0) return arrow;
-    final d = chord.unit;
-    final left = Point2(d.y, -d.x);
-    final grabbed = modelToPage(pressedAt) - path.middle;
-    final target = modelToPage(current) - grabbed;
-    final bulge = (target - (path.tail + path.head) * 0.5).dot(left);
-    if (snaps && bulge.abs() < ArrowLayout.straightSnap) {
-      return arrow.copyWith(bend: 0);
-    }
-    // An arc of a circle bulging out by [bulge] over a chord turns by four
-    // times the angle whose tangent is bulge over half the chord.
-    final bend = 4 * math.atan(bulge / halfChord);
-    return arrow.copyWith(
-      bend: -math.max(-maxArrowBend, math.min(maxArrowBend, bend)),
     );
   }
 
@@ -5382,7 +5492,8 @@ final class Editor {
         arrow.copyWith(
           tail: move(arrow.tail),
           head: move(arrow.head),
-          bend: reflects ? -arrow.bend : null,
+          tailAngle: reflects ? -arrow.tailAngle : null,
+          headAngle: reflects ? -arrow.headAngle : null,
         ),
       );
     }
@@ -5887,6 +5998,10 @@ final class Editor {
   );
 
   Document _pendingWithoutCaptions() {
+    if (_shaping case final shaping?
+        when _document.arrows.containsKey(shaping.arrowId)) {
+      return _document.replaceArrow(shaping.arrowId, shaping.shaped);
+    }
     if (_ringDrag case final drag?) {
       return _document.withMolecule(_withDraggedRing(_molecule, drag));
     }
@@ -6312,14 +6427,10 @@ final class Editor {
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }
 
-/// Which handle of an arrow: an end, or its middle.
-enum ArrowEnd {
-  tail,
-  head,
-
-  /// The middle of its line, whose handle bends it.
-  middle,
-}
+/// An end of an arrow, whose handle stretches it, or, while its popup is
+/// open, whose shaping handle turns the way its curve leaves or arrives
+/// there.
+enum ArrowEnd { tail, head }
 
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.

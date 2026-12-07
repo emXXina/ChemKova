@@ -46,6 +46,9 @@ class DrawingPainter extends CustomPainter {
     ..strokeWidth = 0.9;
   static final _handleArrowHead = Paint()..color = selectionEdge;
   static final _handleFill = Paint()..color = Colors.white;
+  static final _shapeHandleLine = Paint()
+    ..color = selectionEdge
+    ..strokeWidth = 0.4;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -205,6 +208,14 @@ class DrawingPainter extends CustomPainter {
           canvas
             ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleFill)
             ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleArrow);
+        case ArrowShapeHandleOp(:final end, :final centre):
+          canvas
+            ..drawLine(_offset(end), _offset(centre), _shapeHandleLine)
+            ..drawCircle(
+              _offset(centre),
+              ArrowHandleOp.radius,
+              _handleArrowHead,
+            );
       }
     }
   }

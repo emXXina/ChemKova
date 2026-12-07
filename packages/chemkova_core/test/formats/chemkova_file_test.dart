@@ -415,10 +415,15 @@ void main() {
     );
   });
 
-  test('round-trips bent arrows and fishhooks, the bend in degrees', () {
+  test('round-trips curved arrows and fishhooks, the angles in degrees', () {
     final document = Document(
       arrows: {
-        0: const Arrow(Point2(0, 0), Point2(1, 0), bend: -math.pi / 2),
+        0: const Arrow(
+          Point2(0, 0),
+          Point2(1, 0),
+          tailAngle: math.pi / 4,
+          headAngle: -math.pi / 6,
+        ),
         1: const Arrow(Point2(0, 1), Point2(1, 1), kind: ArrowKind.fishhook),
       },
     );
@@ -427,13 +432,31 @@ void main() {
     final read = readChemKovaFile(text);
     final arrows = (jsonDecode(text) as Map)['arrows'] as List;
 
-    expect(read.arrows[0]!.bend, closeTo(-math.pi / 2, 1e-12));
-    expect((arrows.first as Map)['bend'], closeTo(-90, 1e-9));
-    expect((arrows.last as Map).containsKey('bend'), isFalse);
-    expect(read.arrows[1]!.bend, 0);
+    expect(read.arrows[0]!.tailAngle, closeTo(math.pi / 4, 1e-12));
+    expect(read.arrows[0]!.headAngle, closeTo(-math.pi / 6, 1e-12));
+    expect((arrows.first as Map)['tailAngle'], closeTo(45, 1e-9));
+    expect((arrows.first as Map)['headAngle'], closeTo(-30, 1e-9));
+    expect((arrows.last as Map).containsKey('tailAngle'), isFalse);
+    expect((arrows.last as Map).containsKey('headAngle'), isFalse);
+    expect(read.arrows[1]!.isStraight, isTrue);
     expect(read.arrows[1]!.kind, ArrowKind.fishhook);
     expect(
-      () => readChemKovaFile(text.replaceFirst(RegExp(r'-90\.?0*'), '360')),
+      () => readChemKovaFile(text.replaceFirst(RegExp(r'45\.?0*'), '180')),
+      throwsFormatException,
+    );
+  });
+
+  test("reads version 7's bend as one arc", () {
+    final text = writeChemKovaFile(
+      Document(arrows: {0: const Arrow(Point2(0, 0), Point2(1, 0))}),
+    ).replaceFirst('"head"', '"bend":-90,"head"');
+
+    final arrow = readChemKovaFile(text).arrows[0]!;
+
+    expect(arrow.tailAngle, closeTo(math.pi / 4, 1e-12));
+    expect(arrow.headAngle, closeTo(-math.pi / 4, 1e-12));
+    expect(
+      () => readChemKovaFile(text.replaceFirst('-90', '360')),
       throwsFormatException,
     );
   });

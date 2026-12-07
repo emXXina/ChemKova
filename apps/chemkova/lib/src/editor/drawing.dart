@@ -953,6 +953,16 @@ final class ArrowHandleOp extends SelectionOp {
   static const radius = 2.5;
 }
 
+/// A handle at [centre] that turns the way an arrow's curve leaves or
+/// arrives at its end [end], joined to it by a thin line, shown while the
+/// arrow's popup is open.
+final class ArrowShapeHandleOp extends SelectionOp {
+  const ArrowShapeHandleOp(this.end, this.centre);
+
+  final Point2 end;
+  final Point2 centre;
+}
+
 /// Previews the label of an atom normally drawn without one, such as a
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.

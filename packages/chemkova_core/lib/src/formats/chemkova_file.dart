@@ -15,13 +15,15 @@ import '../molecule.dart';
 /// Version 2 added bold and perspective bonds, version 3 text objects,
 /// version 4 arrows, version 5 partial bonds, as order 0, and unwedged
 /// hashes, which earlier readers don't know, version 6 brackets, and
-/// version 7 bent arrows and fishhooks.
+/// version 7 bent arrows and fishhooks, and version 8 arrows curved by
+/// the way they leave their tail and arrive at their head, which replaced
+/// version 7's single bend.
 /// Groups, captions, texts on arrows, delocalised bonds, and italic and
 /// small capitals in texts came without a new version, as earlier readers
 /// ignore them and only lose the grouping, what a text belongs to, the
 /// circle or curve, showing the Kekulé structure kept underneath, or the
 /// style.
-const chemKovaFormatVersion = 7;
+const chemKovaFormatVersion = 8;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
 // values are written into files, so renaming them breaks existing files.
@@ -124,7 +126,10 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'tail': {'x': arrow.tail.x, 'y': arrow.tail.y},
           'head': {'x': arrow.head.x, 'y': arrow.head.y},
           // In degrees, so files read as they're drawn.
-          if (arrow.bend != 0) 'bend': arrow.bend * 180 / math.pi,
+          if (arrow.tailAngle != 0)
+            'tailAngle': arrow.tailAngle * 180 / math.pi,
+          if (arrow.headAngle != 0)
+            'headAngle': arrow.headAngle * 180 / math.pi,
           'fromAtom': ?arrow.fromAtom,
           'fromText': ?arrow.from?.textId,
           'toAtom': ?arrow.toAtom,
@@ -231,17 +236,31 @@ Bracket _readBracket(Map<String, Object?> bracket, String where) => Bracket(
 
 Arrow _readArrow(Map<String, Object?> arrow, String where) {
   final kind = _field<String?>(arrow, 'kind', where);
+  // Version 7's single bend is one arc, the same angle off the line at
+  // either end.
   final bend = _field<num?>(arrow, 'bend', where)?.toDouble() ?? 0;
   if (!(bend.abs() < 360)) {
     throw FormatException('Bend $bend of $where is not under a full turn');
   }
+  double angle(String name) {
+    final degrees = _field<num?>(arrow, name, where)?.toDouble();
+    if (degrees == null) return 0;
+    if (!(degrees.abs() < 180)) {
+      throw FormatException(
+        '$name $degrees of $where is not under half a turn',
+      );
+    }
+    return degrees * math.pi / 180;
+  }
+
   return Arrow(
     _readPoint(arrow, 'tail', where),
     _readPoint(arrow, 'head', where),
     kind: kind == null
         ? ArrowKind.reaction
         : _byName(ArrowKind.values, kind, where, 'kind'),
-    bend: bend * math.pi / 180,
+    tailAngle: bend == 0 ? angle('tailAngle') : -bend / 2 * math.pi / 180,
+    headAngle: bend == 0 ? angle('headAngle') : bend / 2 * math.pi / 180,
     from: _readArrowEnd(arrow, 'from', where),
     to: _readArrowEnd(arrow, 'to', where),
   );

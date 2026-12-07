@@ -207,28 +207,47 @@ enum ArrowKind {
 }
 
 /// An arrow from [tail] to [head], in molfile coordinates like atoms, so it
-/// moves and turns with them: straight, or an arc of a circle when [bend]
-/// isn't 0, such as an electron-pushing arrow in a mechanism.
+/// moves and turns with them: straight, or curved when [tailAngle] or
+/// [headAngle] isn't 0, such as an electron-pushing arrow in a mechanism.
 final class Arrow {
   const Arrow(
     this.tail,
     this.head, {
     this.kind = ArrowKind.reaction,
-    this.bend = 0,
+    this.tailAngle = 0,
+    this.headAngle = 0,
     this.from,
     this.to,
   });
+
+  /// A single arc of a circle whose direction turns by [bend] radians from
+  /// tail to head, anticlockwise for more than 0, so it bulges to the right
+  /// of the way it points.
+  const Arrow.arc(
+    this.tail,
+    this.head, {
+    this.kind = ArrowKind.reaction,
+    required double bend,
+    this.from,
+    this.to,
+  }) : tailAngle = -bend / 2,
+       headAngle = bend / 2;
 
   final Point2 tail;
   final Point2 head;
   final ArrowKind kind;
 
-  /// How far its direction turns from tail to head, in radians,
-  /// anticlockwise in molfile coordinates, so a positive bend bulges to the
-  /// right of the way it points. An angle rather than a position keeps the
-  /// shape when the arrow is moved, turned or scaled, and a reflection only
-  /// flips its sign. Less than a full turn either way.
-  final double bend;
+  /// The way the arrow leaves its tail, in radians anticlockwise from the
+  /// line from tail to head, and less than half a turn either way. Angles
+  /// from that line rather than directions keep the shape when the arrow is
+  /// moved, turned, scaled or stretched, and a reflection only flips their
+  /// signs. Equal and opposite angles make one arc of a circle.
+  final double tailAngle;
+
+  /// The way the arrow arrives at its head, as [tailAngle].
+  final double headAngle;
+
+  bool get isStraight => tailAngle == 0 && headAngle == 0;
 
   /// The item before the arrow, at its tail, such as a starting material,
   /// or null when it joins none there. A structure's atom may be any of
@@ -246,19 +265,28 @@ final class Arrow {
     Point2? tail,
     Point2? head,
     ArrowKind? kind,
-    double? bend,
+    double? tailAngle,
+    double? headAngle,
   }) => Arrow(
     tail ?? this.tail,
     head ?? this.head,
     kind: kind ?? this.kind,
-    bend: bend ?? this.bend,
+    tailAngle: tailAngle ?? this.tailAngle,
+    headAngle: headAngle ?? this.headAngle,
     from: from,
     to: to,
   );
 
   /// Joining [from] and [to], or nothing at an end for null.
-  Arrow joining(ItemRef? from, ItemRef? to) =>
-      Arrow(tail, head, kind: kind, bend: bend, from: from, to: to);
+  Arrow joining(ItemRef? from, ItemRef? to) => Arrow(
+    tail,
+    head,
+    kind: kind,
+    tailAngle: tailAngle,
+    headAngle: headAngle,
+    from: from,
+    to: to,
+  );
 }
 
 /// The shapes of [Bracket]s.

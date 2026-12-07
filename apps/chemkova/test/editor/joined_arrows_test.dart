@@ -259,7 +259,6 @@ void main() {
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     editor.clearSelection();
 
-    // Beside the middle, whose handle would bend it.
     editor
       ..press(const Point2(47.2, 0))
       ..liftPress()
@@ -347,18 +346,61 @@ void main() {
     expect(headOf(editor, id).y, closeTo(50, 1e-6));
   });
 
-  test('bending an arrow frees it', () {
+  test('curving a joined arrow keeps it joined, curved between them', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     editor.clearSelection();
-    expect(editor.document.arrows[id]!.toAtom, isNotNull);
-    final middle = ArrowPath(editor.document.arrows[id]!).middle;
+    final handle = editor
+        .highlighting(arrowId: id, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .first
+        .centre;
 
-    drag(editor, middle, middle - const Point2(0, 10));
+    editor
+      ..startShapingArrow(id, ArrowEnd.tail, handle)
+      ..shapeArrow(handle - const Point2(0, 10))
+      ..finishShapingArrow();
 
-    expect(editor.document.arrows[id]!.bend, isNot(0));
-    expect(editor.document.arrows[id]!.fromAtom, isNull);
-    expect(editor.document.arrows[id]!.toAtom, isNull);
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.isStraight, isFalse);
+    expect(arrow.fromAtom, isNotNull);
+    expect(arrow.toAtom, isNotNull);
+    expect(tailOf(editor, id).y, closeTo(0, 1e-6));
+    expect(headOf(editor, id).y, closeTo(0, 1e-6));
+  });
+
+  test('a curved arrow joins what its end points at, not its line', () {
+    // From below, round to the left of the second ethane, its head
+    // stretched down level with it, arriving heading right, while the line
+    // between its ends points up.
+    Editor stretched({required bool curved}) {
+      const tail = Point2(90, 60);
+      const head = Point2(90, -6);
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: twoEthanes,
+            arrows: {
+              0: Arrow.arc(
+                pageToModel(tail),
+                pageToModel(head),
+                bend: curved ? -math.pi : 0,
+              ),
+            },
+          ),
+        );
+      drag(editor, head, const Point2(90, 0));
+      return editor;
+    }
+
+    final curved = stretched(curved: true);
+    expect(curved.document.arrows[0]!.toAtom, isNotNull);
+    expect(curved.document.arrows[0]!.fromAtom, isNull);
+    expect(headOf(curved, 0).y, closeTo(0, 1e-6));
+    expect(headOf(curved, 0).x, lessThan(100));
+
+    final straight = stretched(curved: false);
+    expect(straight.document.arrows[0]!.toAtom, isNull);
   });
 
   group('a selected arrow joining two structures', () {
