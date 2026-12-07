@@ -398,7 +398,7 @@ final class Editor {
     final draggedSelection = _gesture?.isDragging ?? false
         ? _selectedParts
         : _nothing;
-    final joins = _gesture?.isDragging ?? false
+    final joins = (_gesture?.isDragging ?? false) || _ringDrag != null
         ? _newJoins(_document, pending)
         : _noJoins;
     final text = pending.texts[textId];
@@ -5784,7 +5784,16 @@ final class Editor {
 
   Document _pendingWithoutCaptions() {
     if (_ringDrag case final drag?) {
-      return _document.withMolecule(_withDraggedRing(_molecule, drag));
+      // Joined as dropping it will join it, so what it joins shows first.
+      final molecule = _withDraggedRing(_molecule, drag);
+      return _withJoiningMoved(_document, _document.withMolecule(molecule), (
+        atoms: {
+          for (final id in molecule.atoms.keys)
+            if (!_molecule.atoms.containsKey(id)) id,
+        },
+        texts: const {},
+        arrows: const {},
+      ));
     }
     final gesture = _gesture;
     if (gesture == null) return _document;

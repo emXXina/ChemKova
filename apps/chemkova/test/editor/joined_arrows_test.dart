@@ -12,6 +12,7 @@ import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/joined_arrows.dart';
 import 'package:chemkova/src/editor/reaction_plus.dart';
 import 'package:chemkova/src/editor/renderer.dart';
+import 'package:chemkova/src/editor/ring_template.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -279,6 +280,24 @@ void main() {
         closeTo(4, 1e-9),
       );
     });
+  });
+
+  test('a ring dragged up to a free arrow head shows the join before the '
+      'drop', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    editor.clearSelection();
+    final ahead = Point2(headOf(editor, id).x + 25, 0);
+
+    editor.dragRing(RingTemplate.benzene, ahead + const Point2(0, 200));
+    expect(editor.drawing.whereType<AtomHighlightOp>(), isEmpty);
+
+    editor.dragRing(RingTemplate.benzene, ahead);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expect(editor.drawing.whereType<AtomHighlightOp>(), hasLength(8));
+
+    editor.dropRing();
+    expect(editor.document.arrows[id]!.toAtom, isNotNull);
   });
 
   test('a structure snaps onto an arrow from the left and one down from it '
