@@ -2291,6 +2291,35 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
     });
 
+    testWidgets('resizing the window fits the drawing', (tester) async {
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+      editor.view = const CanvasView(origin: Point2(5000, 5000));
+      final size = tester.view.physicalSize;
+
+      tester.view.physicalSize = size * 0.9;
+      await tester.pump();
+      await tester.pump();
+
+      Point2 atomOnScreen() => editor.view.toScreen(
+        modelToPage(editor.molecule.atoms.values.single.position),
+      );
+      var canvas = tester.getRect(find.byType(DrawingCanvas));
+      expect(atomOnScreen().x, closeTo(canvas.width / 2, 30));
+      expect(find.text('100%'), findsOneWidget);
+
+      editor.view = const CanvasView(origin: Point2(-5000, 5000));
+      tester.view.physicalSize = size;
+      await tester.pump();
+      await tester.pump();
+      canvas = tester.getRect(find.byType(DrawingCanvas));
+      expect(editor.view.zoom, CanvasView.defaultZoom);
+      expect(atomOnScreen().x, closeTo(canvas.width / 2, 30));
+    });
+
     testWidgets('Ctrl and + or − zoom too', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

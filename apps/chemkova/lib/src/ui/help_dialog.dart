@@ -665,6 +665,10 @@ const List<HelpSection> helpSections = [
         'Shows the whole drawing, zooming out only if it doesn\'t fit.',
       ),
       (
+        'Resize the window',
+        'Fits the drawing into it, as Fit does.',
+      ),
+      (
         '− and +, and the arrows below them',
         'Zoom, and move the view, without a keyboard.',
       ),

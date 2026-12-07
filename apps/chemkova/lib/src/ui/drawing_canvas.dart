@@ -319,6 +319,47 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ),
   );
 
+  /// The window's size at the last layout, to tell a resized window from
+  /// the canvas changing size inside it.
+  Size _windowSize = Size.zero;
+
+  /// The view the last resize fitted the drawing into, and the zoom from
+  /// before it, so growing the window again zooms back in to that zoom
+  /// while nothing else has changed the view since.
+  CanvasView? _fittedOnResize;
+  double _zoomBeforeResize = CanvasView.defaultZoom;
+
+  /// Fits the drawing into the canvas when the window was resized, during
+  /// layout so the new size never shows the old view. The canvas changing
+  /// size inside the window, as when a warning shows below it, keeps the
+  /// view, so the drawing doesn't move under the pointer. A first layout,
+  /// or one from or to nothing, as when the window is minimised, keeps the
+  /// view, as does an empty drawing.
+  void _resized(Point2 size, Size window) {
+    _canvasSize = size;
+    final old = _windowSize;
+    _windowSize = window;
+    if (old == window ||
+        old.isEmpty ||
+        window.isEmpty ||
+        size.x <= 0 ||
+        size.y <= 0) {
+      return;
+    }
+    final bounds = _editor.drawingBounds;
+    if (bounds == null) return;
+    if (!identical(_editor.view, _fittedOnResize)) {
+      _zoomBeforeResize = _editor.view.zoom;
+    }
+    final view = CanvasView.showing(bounds, size, upTo: _zoomBeforeResize);
+    _fittedOnResize = view;
+    _editor.view = view;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_editor.view, view)) return;
+      _setView(view);
+    });
+  }
+
   Point2 _toPage(Offset position) =>
       _editor.view.toPage(Point2(position.dx, position.dy));
 
@@ -1259,9 +1300,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       builder: (context, constraints) {
         // Templates and dragged selections stay on it, and the rotation
         // handle moves aside at its edges.
-        _canvasSize = Point2(
-          constraints.biggest.width,
-          constraints.biggest.height,
+        _resized(
+          Point2(constraints.biggest.width, constraints.biggest.height),
+          MediaQuery.sizeOf(context),
         );
         _editor.visiblePage = _editor.view.visiblePage(_canvasSize);
         // Zoomed or moved, the drawing reaches past the canvas, and mustn't
