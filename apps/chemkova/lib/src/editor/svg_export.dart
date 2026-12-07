@@ -1,16 +1,25 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:chemkova_core/chemkova_core.dart' show Point2;
+
 import 'drawing.dart';
+import 'export_fonts.dart';
 import 'export_layout.dart';
 
 /// An SVG image of [drawing], sized in points like the page, so it keeps the
 /// ACS sizes when placed in a document. Highlights and warnings are left out.
 /// It's transparent unless [whiteBackground].
+///
+/// Labels are text in Arial, so they can be edited. Characters Arial lacks,
+/// such as ⇌, are drawn as the outlines of the glyphs the screen falls back
+/// on in [fonts] (see [fontRuns]), so they look the same wherever the image
+/// is opened, as the computer showing it may have no font for them.
 String writeSvg(
   List<DrawOp> drawing,
   SpanWidth widthOf, {
   bool whiteBackground = false,
+  ExportFonts fonts = ExportFonts.none,
 }) {
   final layout = ExportLayout(drawing, widthOf);
   final lines = layout.ops.whereType<LineOp>().toList();
@@ -74,25 +83,79 @@ String writeSvg(
       '<g font-family="Arial, \'Liberation Sans\', Arimo, Helvetica, '
       'sans-serif" fill="#000">',
     );
+    final glyphs = StringBuffer();
     for (final (label, lefts) in labels) {
       // No whitespace between the spans, which SVG would draw as a space.
       svg.write('<text>');
       for (final (i, span) in label.spans.indexed) {
-        svg.write(
-          '<tspan x="${formatPoints(lefts[i])}" '
-          'y="${formatPoints(spanBaseline(label, span))}" '
-          'font-size="${formatPoints(spanFontSize(span))}"'
-          '${span.bold ? ' font-weight="bold"' : ''}'
-          '${span.italic ? ' font-style="italic"' : ''}>'
-          '${_escape(span.text)}</tspan>',
-        );
+        final size = spanFontSize(span);
+        final baseline = spanBaseline(label, span);
+        for (final run in fontRuns(
+          span,
+          lefts[i],
+          widthOf,
+          fonts,
+        )) {
+          if (run.fallback case final fallback?) {
+            glyphs.writeln(
+              _glyphPath(fallback, run.text.runes.single, size, run, baseline),
+            );
+            continue;
+          }
+          svg.write(
+            '<tspan x="${formatPoints(run.left)}" '
+            'y="${formatPoints(baseline)}" '
+            'font-size="${formatPoints(size)}"'
+            '${span.bold ? ' font-weight="bold"' : ''}'
+            '${span.italic ? ' font-style="italic"' : ''}>'
+            '${_escape(run.text)}</tspan>',
+          );
+        }
       }
       svg.writeln('</text>');
     }
     svg.writeln('</g>');
+    if (glyphs.isNotEmpty) {
+      svg
+        ..writeln('<g fill="#000">')
+        ..write(glyphs)
+        ..writeln('</g>');
+    }
   }
   svg.writeln('</svg>');
   return svg.toString();
+}
+
+/// A glyph from a fallback font as a path, thickened by a stroke where the
+/// screen makes up its bold.
+String _glyphPath(
+  FallbackFont fallback,
+  int rune,
+  double size,
+  FontRun run,
+  double baseline,
+) {
+  String point(Point2 p) => '${formatPoints(p.x)} ${formatPoints(p.y)}';
+  final path = [
+    for (final contour in glyphOutline(
+      fallback,
+      rune,
+      size,
+      run.left,
+      baseline,
+    )) ...[
+      'M${point(contour.start)}',
+      for (final segment in contour.segments)
+        segment.control == null
+            ? 'L${point(segment.to)}'
+            : 'Q${point(segment.control!)} ${point(segment.to)}',
+      'Z',
+    ],
+  ].join();
+  final stroke = fallback.fakeBold
+      ? ' stroke="#000" stroke-width="${formatPoints(fakeBoldWidth(size))}"'
+      : '';
+  return '<path d="$path"$stroke/>';
 }
 
 String _escape(String text) => text

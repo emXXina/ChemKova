@@ -46,6 +46,7 @@ import '../editor/warnings.dart';
 import 'clipboard_image.dart';
 import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
+import 'export_font_files.dart';
 import 'help_dialog.dart';
 import 'group_choice_dialog.dart';
 import 'group_library.dart';
@@ -1768,6 +1769,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _exportAs() async {
     // Another window may have changed the background since.
     await _reloadSettings();
+    final fonts = await exportFonts();
     if (!mounted) return;
     final export = await showDialog<Future<void> Function()>(
       context: context,
@@ -1778,8 +1780,16 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
         children: [
           const _ExportSection('For documents and slides'),
-          if (widget.labelFontWarning case final warning?)
-            _ExportWarnings([warning.message]),
+          if ([
+                ?widget.labelFontWarning?.message,
+                ?pdfWarning(
+                  _editor.exportDrawing,
+                  DrawingPainter.spanWidth,
+                  fonts: fonts,
+                ),
+              ]
+              case final warnings when warnings.isNotEmpty)
+            _ExportWarnings(warnings),
           _ExportOption(
             icon: Icons.content_copy_outlined,
             title: 'Copy image',
@@ -1796,8 +1806,8 @@ class _EditorScreenState extends State<EditorScreen> {
             title: 'Save PDF…',
             details:
                 'Saves one page the size of the drawing, in vectors at ACS '
-                'sizes, with labels in Helvetica. For LaTeX, printing and '
-                'documents.',
+                'sizes, with labels in Arial, embedded. For LaTeX, printing '
+                'and documents.',
             onPressed: () => Navigator.pop(context, _exportPdf),
           ),
           _ExportOption(
@@ -1919,6 +1929,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _editor.exportDrawing,
       DrawingPainter.spanWidth,
       whiteBackground: _settings.whiteExportBackground,
+      fonts: await exportFonts(),
     );
     await _writeBytes(path, pdf);
   }
@@ -1951,6 +1962,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _editor.exportDrawing,
       DrawingPainter.spanWidth,
       whiteBackground: _settings.whiteExportBackground,
+      fonts: await exportFonts(),
     );
     await _write(path, svg);
   }

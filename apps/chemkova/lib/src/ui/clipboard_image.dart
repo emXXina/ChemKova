@@ -10,6 +10,7 @@ import '../editor/emf_export.dart';
 import '../editor/renderer.dart';
 import '../editor/svg_export.dart';
 import 'drawing_painter.dart';
+import 'export_font_files.dart';
 import 'png_export.dart';
 
 /// Handled by the Windows runner (`windows/runner/clipboard_image.cpp`) and
@@ -34,16 +35,19 @@ Future<void> copyDrawingAsImage(
     drawing,
     whiteBackground: whiteBackground,
   );
+  final fonts = await exportFonts();
   await clipboardChannel.invokeMethod<void>('copyImage', {
     'emf': writeEmf(
       drawing,
       DrawingPainter.spanWidth,
       whiteBackground: whiteBackground,
+      fonts: fonts,
     ),
     'svg': writeSvg(
       drawing,
       DrawingPainter.spanWidth,
       whiteBackground: whiteBackground,
+      fonts: fonts,
     ),
     'png': bitmaps.png,
     'dib': bitmaps.dib,

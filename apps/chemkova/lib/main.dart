@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'src/editor/session.dart';
 import 'src/editor/settings.dart';
 import 'src/ui/app_folder.dart';
 import 'src/ui/editor_screen.dart';
+import 'src/ui/export_font_files.dart';
 import 'src/ui/label_font.dart';
 import 'src/ui/licenses.dart';
 import 'src/ui/notice_check.dart';
@@ -19,6 +21,9 @@ import 'src/ui/theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   registerExtraLicenses();
+  exportFontLoader = loadExportFonts;
+  // Read while the window opens, so the first copy or export doesn't wait.
+  unawaited(exportFonts());
   final appFolder = appFolderForCurrentUser();
   final sessionStore = appFolder == null
       ? null

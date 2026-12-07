@@ -4,8 +4,11 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:chemkova_core/chemkova_core.dart' show Point2;
+
 import 'acs_style.dart';
 import 'drawing.dart';
+import 'export_fonts.dart';
 import 'export_layout.dart';
 
 /// An Enhanced Metafile (EMF) of [drawing], the vector format Windows
@@ -17,11 +20,17 @@ import 'export_layout.dart';
 /// describes a reference device with one pixel per 0.01 mm, so the default
 /// mapping needs no scaling records.
 ///
+/// Labels are text in Arial. Characters Arial lacks, such as ⇌, are drawn
+/// as filled outlines of the glyphs the screen falls back on in [fonts]
+/// (see [fontRuns]), as programs showing the image may fall back on
+/// another font, or none.
+///
 /// It's transparent unless [whiteBackground].
 Uint8List writeEmf(
   List<DrawOp> drawing,
   SpanWidth widthOf, {
   bool whiteBackground = false,
+  ExportFonts fonts = ExportFonts.none,
 }) {
   final layout = ExportLayout(drawing, widthOf);
   int x(double points) => ((points - layout.left) * _unitsPerPoint).round();
@@ -58,6 +67,104 @@ Uint8List writeEmf(
   int? selectedPen;
   int? selectedBrush;
   int? selectedFont;
+  var windingFill = false;
+  int blackBrush() {
+    final brush = handleFor(
+      'brush',
+      (handle) => records.add(_createBrushIndirect, [
+        handle, _solidBrush, _black, 0, // No hatch.
+      ]),
+    );
+    if (brush != selectedBrush) {
+      records.add(_selectObject, [brush]);
+      selectedBrush = brush;
+    }
+    return brush;
+  }
+
+  void selectPen(int width) {
+    final pen = handleFor(
+      ('pen', width),
+      (handle) => records.add(_extCreatePen, [
+        handle, 0, 0, 0, 0, // ihPen, then no brush bitmap.
+        _geometricRoundPen, width, _solidBrush, _black, 0, 0,
+      ]),
+    );
+    if (pen != selectedPen) {
+      records.add(_selectObject, [pen]);
+      selectedPen = pen;
+    }
+  }
+
+  /// A glyph from a fallback font as a filled path, its outline stroked
+  /// too where the screen makes up its bold. Its contours may turn either
+  /// way, so it's filled by winding, as TrueType fills them.
+  void glyph(
+    FallbackFont fallback,
+    int rune,
+    double size,
+    double left,
+    double baseline,
+  ) {
+    final contours = glyphOutline(fallback, rune, size, left, baseline);
+    if (contours.isEmpty) return;
+    if (!windingFill) {
+      records.add(_setPolyFillMode, [_winding]);
+      windingFill = true;
+    }
+    blackBrush();
+    if (fallback.fakeBold) {
+      selectPen(length(fakeBoldWidth(size)));
+    } else {
+      records.add(_selectObject, [_stockNullPen]);
+      selectedPen = null;
+    }
+    final xs = <int>[];
+    final ys = <int>[];
+    (int, int) at(Point2 p) {
+      final point = (x(p.x), y(p.y));
+      xs.add(point.$1);
+      ys.add(point.$2);
+      return point;
+    }
+
+    records.add(_beginPath, []);
+    for (final contour in contours) {
+      var current = contour.start;
+      final (startX, startY) = at(current);
+      records.add(_moveToEx, [startX, startY]);
+      for (final (:control, :to) in contour.segments) {
+        if (control == null) {
+          final (toX, toY) = at(to);
+          records.add(_lineTo, [toX, toY]);
+        } else {
+          // A quadratic curve as the cubic one EMF draws.
+          Point2 towards(Point2 from) => Point2(
+            from.x + 2 / 3 * (control.x - from.x),
+            from.y + 2 / 3 * (control.y - from.y),
+          );
+          final points = [at(towards(current)), at(towards(to)), at(to)];
+          records.add(_polyBezierTo, [
+            ...[xs.reduce(math.min), ys.reduce(math.min)],
+            ...[xs.reduce(math.max), ys.reduce(math.max)],
+            3,
+            for (final (px, py) in points) ...[px, py],
+          ]);
+        }
+        current = to;
+      }
+      records.add(_closeFigure, []);
+    }
+    records
+      ..add(_endPath, [])
+      ..add(fallback.fakeBold ? _strokeAndFillPath : _fillPath, [
+        xs.reduce(math.min),
+        ys.reduce(math.min),
+        xs.reduce(math.max),
+        ys.reduce(math.max),
+      ]);
+  }
+
   for (final op in layout.ops) {
     switch (op) {
       case LineOp(:final from, :final to, :final width):
@@ -97,16 +204,7 @@ Uint8List writeEmf(
           y(centre.y + radius),
         ]);
       case PolygonOp(:final points):
-        final brush = handleFor(
-          'brush',
-          (handle) => records.add(_createBrushIndirect, [
-            handle, _solidBrush, _black, 0, // No hatch.
-          ]),
-        );
-        if (brush != selectedBrush) {
-          records.add(_selectObject, [brush]);
-          selectedBrush = brush;
-        }
+        blackBrush();
         // Without an outline, which would make the shape a line width wider.
         records.add(_selectObject, [_stockNullPen]);
         selectedPen = null;
@@ -122,24 +220,37 @@ Uint8List writeEmf(
         final lefts = spanLefts(op, [for (final span in spans) widthOf(span)]);
         for (final (i, span) in spans.indexed) {
           final size = length(spanFontSize(span));
-          final font = handleFor(
-            ('font', size, span.bold, span.italic),
-            (handle) => records.addBytes(_extCreateFontIndirectW, [
-              ..._int32s([handle]),
-              ..._logFont(size, bold: span.bold, italic: span.italic),
-            ]),
-          );
-          if (font != selectedFont) {
-            records.add(_selectObject, [font]);
-            selectedFont = font;
+          final baseline = spanBaseline(op, span);
+            for (final run in fontRuns(
+            span,
+            lefts[i],
+            widthOf,
+            fonts,
+            )) {
+            if (run.fallback case final fallback?) {
+              final rune = run.text.runes.single;
+              glyph(fallback, rune, spanFontSize(span), run.left, baseline);
+              continue;
+            }
+            final font = handleFor(
+              ('font', size, span.bold, span.italic),
+              (handle) => records.addBytes(_extCreateFontIndirectW, [
+                ..._int32s([handle]),
+                ..._logFont(size, bold: span.bold, italic: span.italic),
+              ]),
+            );
+            if (font != selectedFont) {
+              records.add(_selectObject, [font]);
+              selectedFont = font;
+            }
+            records.addBytes(
+              _extTextOutW,
+              _textOut(x(run.left), y(baseline), [
+                for (final char in run.text.split(''))
+                  length(widthOf(span.withText(char))),
+              ], run.text),
+            );
           }
-          records.addBytes(
-            _extTextOutW,
-            _textOut(x(lefts[i]), y(spanBaseline(op, span)), [
-              for (final char in span.text.split(''))
-                length(widthOf(span.withText(char))),
-            ], span.text),
-          );
         }
       default:
     }
@@ -154,6 +265,13 @@ Uint8List writeEmf(
 const _unitsPerPoint = 2540 / 72;
 
 const _polygon = 3;
+const _polyBezierTo = 5;
+const _setPolyFillMode = 19;
+const _beginPath = 59;
+const _endPath = 60;
+const _closeFigure = 61;
+const _fillPath = 62;
+const _strokeAndFillPath = 63;
 const _setBkMode = 18;
 const _setTextAlign = 22;
 const _setTextColor = 24;
@@ -174,6 +292,7 @@ const _stockNullBrush = 0x80000005;
 const _stockNullPen = 0x80000008;
 
 const _transparent = 1;
+const _winding = 2;
 const _baselineLeft = 24;
 const _black = 0;
 

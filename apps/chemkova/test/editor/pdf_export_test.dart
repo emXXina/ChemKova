@@ -25,12 +25,12 @@ void main() {
     expect(text, startsWith('%PDF-1.4\n'));
     expect(text, endsWith('%%EOF\n'));
     final xref = int.parse(RegExp(r'startxref\n(\d+)\n').firstMatch(text)![1]!);
-    expect(text.substring(xref), startsWith('xref\n0 9\n'));
+    expect(text.substring(xref), startsWith('xref\n0 10\n'));
     final offsets = RegExp(r'(\d{10}) 00000 n \n')
         .allMatches(text)
         .map((match) => int.parse(match[1]!))
         .toList();
-    expect(offsets, hasLength(8));
+    expect(offsets, hasLength(9));
     for (final (i, offset) in offsets.indexed) {
       expect(text.substring(offset), startsWith('${i + 1} 0 obj\n'));
     }
@@ -104,14 +104,65 @@ void main() {
     expect(text, contains('/F4 10 Tf'));
   });
 
-  test('escapes free text and replaces what Helvetica lacks', () {
+  test('escapes free text and replaces what neither font has', () {
+    const label = LabelOp(Point2(0, 0), [LabelSpan(r'(R)\⇌')]);
+    final text = textOf(writePdf([label], widthOf));
+
+    expect(text, contains(r'(\(R\)\\?) Tj'));
+    expect(charactersMissingFromPdf([label], widthOf), ['⇌']);
+  });
+
+  test('finds what neither font has in texts too', () {
+    const text = TextOp(0, Point2(0, 0), [
+      [LabelSpan('A ⇌ B')],
+    ]);
+
+    expect(charactersMissingFromPdf([text], widthOf), ['⇌']);
+    expect(
+      pdfWarning([text], widthOf),
+      'None of the fonts ChemKova can embed has ⇌, so PDFs write it as "?", '
+      'and SVGs and copied images show it only on computers with a font for '
+      'it.',
+    );
+  });
+
+  test('writes Greek letters and arrows in Symbol, among Helvetica', () {
+    const label = LabelOp(Point2(0, 0), [LabelSpan('α-D → β')]);
+    final text = textOf(writePdf([label], widthOf));
+
+    expect(text, contains('/BaseFont /Symbol >>'));
+    expect(text, contains('/F5 9 0 R'));
+    final runs = RegExp(r'/F(\d) 10 Tf ([\d.]+) [\d.]+ Td \((.*?)\) Tj')
+        .allMatches(text)
+        .map((match) => (match[1], double.parse(match[2]!), match[3]))
+        .toList();
+    expect(runs.map((run) => (run.$1, run.$3)), [
+      ('5', r'\141'),
+      ('1', '-D '),
+      ('5', r'\256'),
+      ('1', ' '),
+      ('5', r'\142'),
+    ]);
+    // Each run starts where the measured text before it ends, 6 points a
+    // character.
+    expect(runs[1].$2 - runs[0].$2, closeTo(6, 0.01));
+    expect(runs[4].$2 - runs[0].$2, closeTo(36, 0.01));
+    expect(charactersMissingFromPdf([label], widthOf), isEmpty);
+  });
+
+  test('places each Symbol character where Arial\'s would be', () {
     final text = textOf(
       writePdf([
-        const LabelOp(Point2(0, 0), [LabelSpan(r'(R)\α')]),
+        const LabelOp(Point2(0, 0), [LabelSpan('αβ')]),
       ], widthOf),
     );
 
-    expect(text, contains(r'(\(R\)\\?) Tj'));
+    final lefts = RegExp(r'/F5 10 Tf ([\d.]+) [\d.]+ Td')
+        .allMatches(text)
+        .map((match) => double.parse(match[1]!))
+        .toList();
+    expect(lefts, hasLength(2));
+    expect(lefts[1] - lefts[0], closeTo(6, 0.01));
   });
 
   test('writes dashes and the minus sign, which Helvetica has', () {
