@@ -84,6 +84,66 @@ void main() {
     expectPage(headOf(editor, id), joinedHead);
   });
 
+  test('a text typed as an arrow becomes that arrow', () {
+    expect(typedArrow(const [TextRun('->')])?.kind, ArrowKind.reaction);
+    expect(typedArrow(const [TextRun(' <−')])?.back, isTrue);
+    expect(typedArrow(const [TextRun('<->')])?.kind, ArrowKind.resonance);
+    expect(typedArrow(const [TextRun('<=>')])?.kind, ArrowKind.equilibrium);
+    expect(typedArrow(const [TextRun('=>')])?.kind, ArrowKind.retrosynthesis);
+    expect(typedArrow(const [TextRun('<=')])?.back, isTrue);
+    expect(typedArrow(const [TextRun('A ->')]), isNull);
+  });
+
+  test('-> typed between structures is an arrow joining them', () {
+    final editor = editorWith(twoEthanes);
+
+    expect(
+      editor.setText(null, const Point2(57, 3), const [TextRun('->')]),
+      isNull,
+    );
+
+    expect(editor.document.texts, isEmpty);
+    final id = editor.document.arrows.keys.single;
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 0);
+    expect(arrow.toAtom, 2);
+    expectPage(tailOf(editor, id), joinedTail);
+    expectPage(headOf(editor, id), joinedHead);
+    expect(editor.selectedArrowIds, {id});
+  });
+
+  test('<- typed between structures points back at the first', () {
+    final editor = editorWith(twoEthanes)
+      ..setText(null, const Point2(57, 3), const [TextRun('<-')]);
+
+    final id = editor.document.arrows.keys.single;
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 2);
+    expect(arrow.toAtom, 0);
+    expectPage(tailOf(editor, id), joinedHead);
+    expectPage(headOf(editor, id), joinedTail);
+  });
+
+  test('a text retyped as <=> becomes an equilibrium arrow in its place', () {
+    final editor = Editor();
+    final textId = editor.setText(null, const Point2(50, 0), const [
+      TextRun('heat'),
+    ])!;
+
+    editor.setText(textId, const Point2(50, 0), const [TextRun('<=>')]);
+
+    expect(editor.document.texts, isEmpty);
+    final arrow = editor.document.arrows.values.single;
+    expect(arrow.kind, ArrowKind.equilibrium);
+    expectPage(
+      (modelToPage(arrow.tail) + modelToPage(arrow.head)) * 0.5,
+      const Point2(50, 0),
+    );
+    editor.undo();
+    expect(editor.document.texts[textId]!.runs.single.text, 'heat');
+    expect(editor.document.arrows, isEmpty);
+  });
+
   test('an arrow keeps its gap from what is drawn near its line, not from '
       'a corner of the box', () {
     // A chain from (0, 0) up to (100, -100), its box reaching x = 105 far

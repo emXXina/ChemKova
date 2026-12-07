@@ -527,6 +527,12 @@ const List<HelpSection> helpSections = [
         'Places a reaction arrow at the pointer the same way.',
       ),
       (
+        'Type a text of just ->, <-, <->, <=>, => or <=',
+        'Makes it that arrow, placed the same way: → or ←, ↔ for '
+            'resonance, ⇌ for equilibrium, ⇒ or ⇐ for retrosynthesis, as a '
+            'text of just + is a plus.',
+      ),
+      (
         'Drag an arrow',
         'Moves its whole reaction while it joins something, so it all stays '
             'joined; Shift turns snapping off, so it all lands just where '

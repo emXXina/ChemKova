@@ -772,9 +772,11 @@ final class Editor {
   /// [anchor] on the page, which attaches where it is and joins a free end
   /// of an arrow or free side of a plus it's beside, as a dropped text
   /// does. Text without letters deletes the text, or adds nothing, as
-  /// there would be nothing to see or click. [autoFormat] is
-  /// whether typing in it formats formulas, as its popup sets. Returns the
-  /// text's id, or null when there's none.
+  /// there would be nothing to see or click. A free text typed as nothing
+  /// but an arrow, such as -> or <=>, becomes that arrow ([typedArrow]),
+  /// placed as from the popup of empty canvas, as a lone + is a reaction
+  /// plus. [autoFormat] is whether typing in it formats formulas, as its
+  /// popup sets. Returns the text's id, or null when there's none.
   int? setText(
     int? textId,
     Point2 anchor,
@@ -787,6 +789,18 @@ final class Editor {
       if (existing != null) _document = _document.removeText(textId!);
       _clearHover();
       _recordChangeFrom(before);
+      return null;
+    }
+    if (typedArrow(runs) case final typed?
+        when existing == null || canJoin(textId!, existing)) {
+      _dropLightSelection();
+      clearSelection();
+      final at = existing == null ? anchor : modelToPage(existing.position);
+      if (existing != null) _document = _document.removeText(textId!);
+      final id = _placeArrow(typed.kind, at, back: typed.back);
+      _clearHoverIds();
+      _recordChangeFrom(before);
+      _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
       return null;
     }
     if (existing == null) {
@@ -1003,14 +1017,27 @@ final class Editor {
     _dropLightSelection();
     clearSelection();
     final before = _document;
-    final straight = _newArrow(kind, at, const Point2(1, 0));
-    final (document, id) = _document.addArrow(
-      (snaps ? _arrowAround(_document, straight, at) : null) ?? straight,
-    );
-    _document = document;
+    final id = _placeArrow(kind, at);
     _clearHoverIds();
     _recordChangeFrom(before);
     _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
+    return id;
+  }
+
+  /// Adds an arrow of [kind] centred on [at] as [addArrow] does, without
+  /// recording it, pointing the other way for [back], as ← is → turned
+  /// round. Returns its id.
+  int _placeArrow(ArrowKind kind, Point2 at, {bool back = false}) {
+    final straight = _newArrow(kind, at, const Point2(1, 0));
+    var arrow =
+        (snaps ? _arrowAround(_document, straight, at) : null) ?? straight;
+    if (back) {
+      arrow = arrow
+          .copyWith(tail: arrow.head, head: arrow.tail)
+          .joining(arrow.to, arrow.from);
+    }
+    final (document, id) = _document.addArrow(arrow);
+    _document = document;
     return id;
   }
 

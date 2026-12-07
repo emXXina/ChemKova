@@ -1047,7 +1047,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _selectItems(atoms: {atomId});
   }
 
-  /// Keeps what was typed first, so a new text is added and selected.
+  /// Keeps what was typed first, so a new text is added and selected, or
+  /// the arrow it became, such as for ->.
   void _selectText() {
     final anchor = _textAnchor;
     if (anchor == null) return;
@@ -1058,7 +1059,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _textController.styled.toRuns(),
       autoFormat: _textController.autoFormat,
     );
-    _selectItems(texts: {?textId});
+    _selectItems(
+      texts: {?textId},
+      arrows: textId == null ? _editor.selectedArrowIds : const {},
+    );
   }
 
   /// First in each popup, set apart by a thin line. A dashed rectangle
