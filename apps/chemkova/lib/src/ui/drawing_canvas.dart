@@ -186,8 +186,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// new one, which is added once it's applied.
   int? _editedTextId;
 
-  /// The formula caption or reaction plus whose popup is open, which has no
-  /// field: a formula is worked out rather than typed, and a plus has
+  /// The formula caption or reaction sign whose popup is open, which has no
+  /// field: a formula is worked out rather than typed, and a plus or minus has
   /// nothing to type.
   int? _fixedTextId;
   Point2? _textAnchor;
@@ -856,15 +856,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Opens the field for typing text [textId], or a new text centred on
-  /// [anchor] for a null one. A formula caption or reaction plus opens its
-  /// popup instead, so it isn't turned into typed text by accident.
+  /// [anchor] for a null one. A formula caption or reaction plus or minus
+  /// opens its popup instead, so it isn't turned into typed text by
+  /// accident.
   void _startEditingText(int? textId, [Point2? anchor]) {
     if (!mounted) return;
     _editor
       ..hover(null)
       ..clearSelection();
     if (textId != null &&
-        (_editor.showsFormula(textId) || _editor.isPlus(textId))) {
+        (_editor.showsFormula(textId) || _editor.isSign(textId))) {
       setState(() => _fixedTextId = textId);
       widget.onChanged();
       return;
@@ -1240,7 +1241,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedBracketId = null;
     }
     if (_fixedTextId case final textId?
-        when !_editor.showsFormula(textId) && !_editor.isPlus(textId)) {
+        when !_editor.showsFormula(textId) && !_editor.isSign(textId)) {
       _fixedTextId = null;
     }
     if (_editedTextId case final textId?
@@ -1373,8 +1374,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (_editedBracketId case final bracketId?)
           _bracketActions(bracketId),
         if (_fixedTextId case final textId?)
-          _editor.isPlus(textId)
-              ? _plusActions(textId)
+          _editor.isSign(textId)
+              ? _signActions(textId)
               : _formulaActions(textId),
         if (editedRing != null) _ringActions(editedRing),
         if (selectionBounds != null) _selectionActions(selectionBounds),
@@ -1693,9 +1694,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// point, where Paste puts the copy. Paste stays greyed out while the
   /// clipboard holds no drawing, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
-  /// shortcut. The plus and the arrows are pictures of what they place
-  /// there, joined to what's beside it, with the keys that place the plus
-  /// and the reaction arrow at the pointer in their tooltips.
+  /// shortcut. The plus, the minus and the arrows are pictures of what they
+  /// place there, joined to what's beside it, with the keys that place
+  /// them at the pointer in their tooltips.
   Widget _pasteActions(Point2 position) =>
       _actionBar(_toScreen(position), _popupGap(0), [
         _action(
@@ -1714,6 +1715,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           () {
             _stopEditing();
             _editor.placePlus(position);
+            widget.onChanged();
+          },
+        ),
+        _pictureAction(
+          const TextStylePicture('−'),
+          'Minus, before a reagent an arrow removes, as in − H₂O (−)',
+          () {
+            _stopEditing();
+            _editor.placeMinus(position);
             widget.onChanged();
           },
         ),
@@ -1860,8 +1870,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  /// Below a reaction plus, which has nothing to type or style.
-  Widget _plusActions(int textId) {
+  /// Below a reaction plus or minus, which has nothing to type or style.
+  Widget _signActions(int textId) {
     final (topLeft, bottomRight) = textBounds(
       renderText(textId, _editor.document.texts[textId]!),
       DrawingPainter.spanWidth,

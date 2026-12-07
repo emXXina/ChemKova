@@ -12,6 +12,7 @@ import 'coordinates.dart';
 import 'geometry.dart';
 import 'label_metrics.dart';
 import 'reaction_plus.dart';
+import 'reagents.dart';
 import 'renderer.dart';
 
 /// How far from a reaction plus or an arrow's end a structure or text
@@ -51,9 +52,9 @@ Point2 sideDirection(Point2 v, {bool placed = false}) {
 
 /// Whether text [id] can be joined by a reaction plus or an arrow: free
 /// text, not a caption, a text on an arrow or a number, which belong to
-/// something else, nor a plus.
+/// something else, nor a plus or minus.
 bool canJoin(int id, TextItem text) =>
-    !isReactionPlus(text) &&
+    !isSignText(text) &&
     text.captionOf == null &&
     text.onArrow == null &&
     text.onBracket == null &&
@@ -113,12 +114,14 @@ JoinedItem textItem(int id, TextItem text, LabelMetrics metrics) {
   );
 }
 
-/// The item [ref] stands for in [document], or null when it's gone or is
-/// a text that can't be joined.
+/// The item [ref] stands for in [document], or null when it's gone, is a
+/// structure written on an arrow as a reagent, which belongs to the arrow,
+/// or is a text that can't be joined.
 JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
-    return document.molecule.atoms.containsKey(atomId)
+    return document.molecule.atoms.containsKey(atomId) &&
+            !isReagent(document, atomId)
         ? structureItem(document, atomId, metrics)
         : null;
   }
@@ -130,7 +133,8 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
 }
 
 /// Every structure and every text that can be joined in [document], but
-/// for structures of [skippedAtoms] and texts [skippedTexts].
+/// for structures of [skippedAtoms], structures written on arrows as
+/// reagents and texts [skippedTexts].
 List<JoinedItem> joinableItems(
   Document document,
   LabelMetrics metrics, {
@@ -139,7 +143,7 @@ List<JoinedItem> joinableItems(
 }) {
   final molecule = document.molecule;
   final items = <JoinedItem>[];
-  final seen = <int>{...skippedAtoms};
+  final seen = <int>{...skippedAtoms, ...reagentAtoms(document)};
   for (final atomId in molecule.atoms.keys) {
     if (seen.contains(atomId)) continue;
     seen.addAll(structureOf(molecule, atomId));
@@ -154,8 +158,8 @@ List<JoinedItem> joinableItems(
 }
 
 /// The items among [movingAtoms], structures moved whole, and texts that
-/// can be joined among [movingTexts]. Structures of [skippedAtoms] are
-/// left out.
+/// can be joined among [movingTexts]. Structures of [skippedAtoms] and
+/// structures written on arrows are left out.
 List<JoinedItem> movingItems(
   Document document,
   Set<int> movingAtoms,
@@ -165,7 +169,7 @@ List<JoinedItem> movingItems(
 }) {
   final molecule = document.molecule;
   final items = <JoinedItem>[];
-  final seen = <int>{...skippedAtoms};
+  final seen = <int>{...skippedAtoms, ...reagentAtoms(document)};
   for (final atomId in movingAtoms) {
     if (seen.contains(atomId)) continue;
     final atoms = structureOf(molecule, atomId);
@@ -208,7 +212,8 @@ bool sameItem(Molecule molecule, ItemRef? a, ItemRef? b) {
 
 /// [ref] in [document] after a change from [before]: a structure whose
 /// atom is gone by another atom of it in [before], and null once none of
-/// it is left or a text is gone or can no longer be joined.
+/// it is left, the structure is written on an arrow as a reagent, or a
+/// text is gone or can no longer be joined.
 ItemRef? liveItem(Document before, Document document, ItemRef? ref) {
   if (ref == null) return null;
   if (ref.textId case final textId?) {
@@ -219,13 +224,18 @@ ItemRef? liveItem(Document before, Document document, ItemRef? ref) {
   }
   final molecule = document.molecule;
   final atomId = ref.atomId!;
-  if (molecule.atoms.containsKey(atomId)) return ref;
-  if (!before.molecule.atoms.containsKey(atomId)) return null;
-  final left = structureOf(
-    before.molecule,
-    atomId,
-  ).where(molecule.atoms.containsKey);
-  return left.isEmpty ? null : ItemRef.atom(left.reduce(math.min));
+  int? atom;
+  if (molecule.atoms.containsKey(atomId)) {
+    atom = atomId;
+  } else if (before.molecule.atoms.containsKey(atomId)) {
+    final left = structureOf(
+      before.molecule,
+      atomId,
+    ).where(molecule.atoms.containsKey);
+    if (left.isNotEmpty) atom = left.reduce(math.min);
+  }
+  if (atom == null || isReagent(document, atom)) return null;
+  return ItemRef.atom(atom);
 }
 
 /// How far from [from], inside [box], a ray in direction [d], a unit

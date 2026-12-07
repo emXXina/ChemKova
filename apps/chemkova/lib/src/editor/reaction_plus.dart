@@ -13,6 +13,7 @@ import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
+import 'reagents.dart';
 
 abstract final class ReactionPlusLayout {
   /// How far beside a plus a structure or text still joins it.
@@ -38,8 +39,25 @@ bool isPlusSign(TextItem text) =>
     text.runs.single.text == '+' &&
     text.runs.single.script == TextScript.normal;
 
+/// The runs of a reaction minus, which marks a reagent an arrow removes,
+/// as in − H₂O above it.
+const minusRuns = [TextRun('−')];
+
+/// Whether [text] is a lone − on the line, the minus that auto-formatting
+/// makes of a hyphen typed on its own.
+bool isMinusSign(TextItem text) =>
+    text.runs.length == 1 &&
+    text.runs.single.text == '−' &&
+    text.runs.single.script == TextScript.normal;
+
+/// Whether [text] is a lone + or − on the line: a reaction plus, a minus,
+/// or the sign of a reagent on an arrow ([isReagentSign]).
+bool isSignText(TextItem text) => isPlusSign(text) || isMinusSign(text);
+
 /// Whether [text] is a reaction plus between items. A + at a bracket's
-/// corner is the charge of what it encloses instead.
+/// corner is the charge of what it encloses instead, and one before a
+/// reagent on an arrow its sign ([isReagentSign]), which the layout of
+/// pluses leaves alone, as it stands beside nothing it can join.
 bool isReactionPlus(TextItem text) => isPlusSign(text) && text.onBracket == null;
 
 /// The items plus [plusId] stands between where it is, as an arrow there
@@ -203,13 +221,28 @@ Document withPlusesCarried(
 /// [document] after a change from [before], with pluses beside a
 /// structure whose atom is gone given another atom of it in [before], and
 /// left beside nothing on that side once none of it is left or a text
-/// beside them is gone or can no longer stand there.
+/// beside them is gone or can no longer stand there, such as one that
+/// became a reagent on an arrow. A reagent's sign goes with its reagent:
+/// deleted with it, as a text's number is with its text, and freed once
+/// it's no longer on an arrow.
 Document withLivePluses(Document before, Document document) {
   var result = document;
   ItemRef? live(ItemRef? ref) => liveItem(before, document, ref);
 
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (text.plusAfter == null && text.plusBefore == null) continue;
+    final was = before.texts[id];
+    if (was == null
+        ? isReagentSign(document, text)
+        : isReagentSign(before, was)) {
+      final (still, gone) = _liveReagent(before, document, text.plusBefore!);
+      if (gone) {
+        result = result.removeText(id);
+      } else if (still != text.plusBefore) {
+        result = result.replaceText(id, text.joiningPlus(null, still));
+      }
+      continue;
+    }
     if (!isReactionPlus(text)) {
       result = result.replaceText(id, text.joiningPlus(null, null));
       continue;
@@ -221,6 +254,37 @@ Document withLivePluses(Document before, Document document) {
     }
   }
   return result;
+}
+
+/// The reagent [ref] stands for in [document] after a change from
+/// [before], or null once it's no longer on an arrow, and whether it's
+/// gone altogether: a structure whose atom is gone by another atom of it
+/// in [before], gone once none is left, or a text gone or no longer on an
+/// arrow.
+(ItemRef?, bool) _liveReagent(
+  Document before,
+  Document document,
+  ItemRef ref,
+) {
+  if (ref.atomId case final atomId?) {
+    final molecule = document.molecule;
+    var atom = molecule.atoms.containsKey(atomId) ? atomId : null;
+    if (atom == null && before.molecule.atoms.containsKey(atomId)) {
+      final left = structureOf(
+        before.molecule,
+        atomId,
+      ).where(molecule.atoms.containsKey);
+      if (left.isEmpty) return (null, true);
+      atom = left.reduce(math.min);
+    }
+    if (atom == null || !isReagent(document, atom)) return (null, false);
+    return (ItemRef.atom(atom), false);
+  }
+  final textId = ref.textId!;
+  if (!document.texts.containsKey(textId)) {
+    return (null, before.texts.containsKey(textId));
+  }
+  return (arrowOfReagent(document, ref) != null ? ref : null, false);
 }
 
 /// How far to shift the items moving, once [placed], in molfile
@@ -288,7 +352,8 @@ List<LineSnap> joinedPlusShift(
 /// or a text among [movedTexts], for a plus that stays, so an item dragged
 /// up to a plus joins it as a plus dragged up to an item does, or an item
 /// that stays, for a plus among [movedTexts] or one carried by the item
-/// it stands beside. Fragments of the legend [skippedAtoms] join none.
+/// it stands beside. Fragments of the legend [skippedAtoms] join none,
+/// and a reagent's sign stays as it is.
 Document withPlusesJoiningMoved(
   Document document,
   Document laidOut,
@@ -303,7 +368,7 @@ Document withPlusesJoiningMoved(
       movesWith(molecule, ref, movedAtoms, movedTexts);
   var result = document;
   for (final MapEntry(key: id, value: text) in laidOut.texts.entries) {
-    if (!isReactionPlus(text)) continue;
+    if (!isReactionPlus(text) || isReagentSign(laidOut, text)) continue;
     if (text.plusAfter != null && text.plusBefore != null) continue;
     final joined = [?text.plusAfter, ?text.plusBefore].map(moves).toSet();
     if (joined.contains(null)) continue;
@@ -352,6 +417,7 @@ List<LineSnap> freePlusSideShift(
     for (final MapEntry(key: id, value: text) in document.texts.entries)
       if (!movingTexts.contains(id) &&
           isReactionPlus(text) &&
+          !isReagentSign(document, text) &&
           (text.plusAfter == null || text.plusBefore == null))
         (
           at: modelToPage(text.position),

@@ -436,6 +436,14 @@ const List<HelpSection> helpSections = [
         'Puts it on the arrow, as reagents or conditions.',
       ),
       (
+        'Drop a structure beside an arrow',
+        'Puts it on the arrow as a reagent, centred on the arrow and '
+            'stacked with its texts, so H₂O can be drawn rather than '
+            'written; the arrow grows to fit it, and its captions come '
+            'along. Dragged away, the structure is free again; Shift '
+            'keeps it free.',
+      ),
+      (
         'Shift while dropping a text',
         'Turns snapping off, so it joins nothing and stays free.',
       ),
@@ -444,6 +452,19 @@ const List<HelpSection> helpSections = [
         'Places a plus, as in A + B → C, joined to the structures or texts '
             'on either side, side by side, above each other or slanting, so '
             'it stays halfway between them as they move.',
+      ),
+      (
+        '− over empty canvas, or the − in its popup',
+        'Places a minus, which marks a reagent an arrow removes, as in '
+            '− H₂O above it. Dropped before a structure or text on an '
+            'arrow, a − or + becomes its sign; a minus elsewhere stays free.',
+      ),
+      (
+        'Drop a + or − before a reagent on an arrow',
+        'Makes it the reagent\'s sign, + for what\'s added along the arrow '
+            'and − for what\'s removed, standing before it and moving with '
+            'it, highlighted as you go. Dragged away it\'s free again, and '
+            'it\'s deleted with the reagent.',
       ),
       (
         'Drag a plus',
@@ -480,7 +501,8 @@ const List<HelpSection> helpSections = [
             'drawn there.',
       ),
       (
-        'Click, double-click or right-click a plus, or hold and let go',
+        'Click, double-click or right-click a plus or minus, or hold and '
+            'let go',
         'Opens its popup, to select or delete it.',
       ),
       (

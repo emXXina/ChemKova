@@ -57,7 +57,7 @@ void main() {
 
     final id = plusIn(editor);
     final plus = editor.document.texts[id]!;
-    expect(editor.isPlus(id), isTrue);
+    expect(editor.isSign(id), isTrue);
     expect(plus.plusAfter, const ItemRef.atom(0));
     expect(plus.plusBefore, const ItemRef.atom(2));
     expectPage(editor.pageAnchorOf(id), const Point2((14.4 + 80) / 2, 0));
@@ -425,8 +425,8 @@ void main() {
       TextRun('+', script: TextScript.superscript),
     ])!;
 
-    expect(editor.isPlus(withWater), isFalse);
-    expect(editor.isPlus(charge), isFalse);
+    expect(editor.isSign(withWater), isFalse);
+    expect(editor.isSign(charge), isFalse);
   });
 
   test('a plus between structures above each other joins them, halfway', () {

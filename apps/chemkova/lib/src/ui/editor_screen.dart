@@ -1274,7 +1274,9 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_onElementKey(event)) return true;
     if (_chargeChange(event) case final change?) {
       if (_editor.changeHoveredCharge(change) ||
-          (change > 0 && _editor.placePlusAtPointer())) {
+          (change > 0
+              ? _editor.placePlusAtPointer()
+              : _editor.placeMinusAtPointer())) {
         setState(() {});
         return true;
       }

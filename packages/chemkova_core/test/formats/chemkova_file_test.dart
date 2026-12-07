@@ -305,6 +305,23 @@ void main() {
     expect(written.split('fromAtom'), hasLength(2));
   });
 
+  test('round-trips the structures written on an arrow as reagents', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(Point2(0, 0), Point2(3, 0), reagents: {7, 3}),
+        1: const Arrow(Point2(0, 2), Point2(3, 2)),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.arrows[0]!.reagents, {3, 7});
+    expect(read.arrows[1]!.reagents, isEmpty);
+    expect(written.split('reagents'), hasLength(2));
+    expect(written, contains('[\n        3,\n        7\n      ]'));
+  });
+
   test('round-trips the texts an arrow joins', () {
     final document = Document(
       texts: {

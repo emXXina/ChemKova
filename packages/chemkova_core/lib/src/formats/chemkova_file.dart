@@ -16,11 +16,11 @@ import '../molecule.dart';
 /// version 4 arrows, version 5 partial bonds, as order 0, and unwedged
 /// hashes, which earlier readers don't know, version 6 brackets, and
 /// version 7 bent arrows and fishhooks.
-/// Groups, captions, texts on arrows, delocalised bonds, and italic and
-/// small capitals in texts came without a new version, as earlier readers
-/// ignore them and only lose the grouping, what a text belongs to, the
-/// circle or curve, showing the Kekulé structure kept underneath, or the
-/// style.
+/// Groups, captions, texts on arrows, delocalised bonds, italic and small
+/// capitals in texts, and structures written on arrows as reagents came
+/// without a new version, as earlier readers ignore them and only lose the
+/// grouping, what a text or structure belongs to, the circle or curve,
+/// showing the Kekulé structure kept underneath, or the style.
 const chemKovaFormatVersion = 7;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
@@ -129,6 +129,8 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'fromText': ?arrow.from?.textId,
           'toAtom': ?arrow.toAtom,
           'toText': ?arrow.to?.textId,
+          if (arrow.reagents.isNotEmpty)
+            'reagents': arrow.reagents.toList()..sort(),
         },
     ],
   if (document.groups.isNotEmpty)
@@ -244,6 +246,7 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     bend: bend * math.pi / 180,
     from: _readArrowEnd(arrow, 'from', where),
     to: _readArrowEnd(arrow, 'to', where),
+    reagents: _ids(arrow, 'reagents', where),
   );
 }
 

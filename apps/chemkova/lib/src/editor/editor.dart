@@ -20,6 +20,7 @@ import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
+import 'reagents.dart';
 import 'renderer.dart';
 import 'ring_template.dart';
 import 'snapping.dart';
@@ -245,9 +246,10 @@ final class Editor {
     if (identical(before, _document)) return;
     _molecule = withValidDelocalisation(withRingChargesPlaced(_molecule));
     // New items, such as an atom placed with a click or a pasted
-    // structure, join free arrow ends and plus sides beside them as items
-    // dragged there do.
-    _document = _withJoiningMoved(before, _document, (
+    // structure, are written on an arrow they're beside as structures
+    // dropped there are, and join free arrow ends and plus sides beside
+    // them as items dragged there do.
+    final _Parts added = (
       atoms: {
         for (final id in _molecule.atoms.keys)
           if (!before.molecule.atoms.containsKey(id)) id,
@@ -260,7 +262,12 @@ final class Editor {
         for (final id in _document.arrows.keys)
           if (!before.arrows.containsKey(id)) id,
       },
-    ));
+    );
+    _document = _withJoiningMoved(
+      before,
+      _withStructuresAttached(_document, added.atoms),
+      added,
+    );
     _document = laidOutAttachedTexts(
       _withLiveGroups(
         withLiveJoinedArrows(
@@ -270,7 +277,10 @@ final class Editor {
             withLiveBrackets(
               withPlusesCarried(
                 before,
-                withArrowTextsCarried(before, _document),
+                withLiveReagents(
+                  before,
+                  _withArrowFollowersCarried(before, _document),
+                ),
                 metrics,
               ),
             ),
@@ -644,9 +654,28 @@ final class Editor {
 
   static const _Joins _noJoins = (arrows: {}, pluses: {});
 
-  /// The arrows and reaction pluses that join an item in [after] that they
-  /// didn't in [before], such as a free end a dragged structure comes up
-  /// to, so what joins can be seen before it's dropped.
+  /// [to], a change of [from], with the texts and reagents on each arrow it
+  /// moved carried along, so they keep their side of it.
+  Document _withArrowFollowersCarried(Document from, Document to) =>
+      withReagentsCarried(from, withArrowTextsCarried(from, to), metrics);
+
+  /// [document] with the structures among [atoms] moved whole written on
+  /// the arrow they're beside, or on none, as texts dropped there are,
+  /// unless snapping is off. The legend's fragments are written on none.
+  Document _withStructuresAttached(Document document, Set<int> atoms) {
+    if (atoms.isEmpty || document.arrows.isEmpty) return document;
+    return withStructuresAttachedWhereDropped(
+      document,
+      atoms,
+      metrics,
+      attaches: snaps,
+      excluded: readLegend(document, spanWidth).fragmentAtomIds,
+    );
+  }
+
+  /// The arrows and reaction pluses, or reagents' signs, that join an item
+  /// in [after] that they didn't in [before], such as a free end a dragged
+  /// structure comes up to, so what joins can be seen before it's dropped.
   static _Joins _newJoins(Document before, Document after) {
     bool gains(List<ItemRef?> now, List<ItemRef?> was) =>
         now.any((ref) => ref != null && !was.contains(ref));
@@ -661,7 +690,7 @@ final class Editor {
       },
       pluses: {
         for (final MapEntry(key: id, value: text) in after.texts.entries)
-          if (isReactionPlus(text) &&
+          if (isSignText(text) &&
               gains(
                 [text.plusAfter, text.plusBefore],
                 [before.texts[id]?.plusAfter, before.texts[id]?.plusBefore],
@@ -683,9 +712,11 @@ final class Editor {
 
   /// Highlights showing what the texts [textIds] belong to, as
   /// [_definitionLinks] does for definitions: a caption's structure, the
-  /// arrow a text is on or the text a number is the number of, and the
-  /// structures and texts the arrows [highlightedArrows] join, leaving out
-  /// the atoms [highlighted] and arrows [highlightedArrows] themselves.
+  /// arrow a text is on or the text a number is the number of, the
+  /// reagent a sign stands before, and the structures and texts the
+  /// arrows [highlightedArrows] join, and the arrow a structure among the
+  /// atoms [highlighted] is written on, leaving out those atoms and arrows
+  /// [highlightedArrows] themselves.
   List<DrawOp> _attachmentLinks(
     Document document,
     Set<int> textIds, {
@@ -728,6 +759,15 @@ final class Editor {
             when !highlightedArrows.contains(arrowId))
           if (document.arrows[arrowId] case final arrow?)
             ...arrowHighlight(arrow),
+      for (final MapEntry(key: arrowId, value: arrow)
+          in document.arrows.entries)
+        if (!highlightedArrows.contains(arrowId) &&
+            arrow.reagents.any(
+              (id) =>
+                  molecule.atoms.containsKey(id) &&
+                  _structureOf(molecule, id).any(highlighted.contains),
+            ))
+          ...arrowHighlight(arrow),
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
         if (atoms.contains(bond.begin) &&
             !(highlighted.contains(bond.begin) &&
@@ -875,44 +915,52 @@ final class Editor {
   bool showsFormula(int textId) =>
       _document.texts[textId]?.showsFormula ?? false;
 
-  /// Whether text [textId] is a reaction plus, as in A + B → C, which has
-  /// a popup of its own rather than the text field.
-  bool isPlus(int textId) {
+  /// Whether text [textId] is a reaction plus or minus, as in A + B → C
+  /// or − H₂O on an arrow, which has a popup of its own rather than the
+  /// text field.
+  bool isSign(int textId) {
     final text = _document.texts[textId];
-    return text != null && isReactionPlus(text);
+    return text != null && isSignText(text) && text.onBracket == null;
   }
 
   /// Places a reaction plus centred on [pagePosition], lined up with what's
   /// beside it unless Shift is held, in one undo step.
-  void placePlus(Point2 pagePosition) {
+  void placePlus(Point2 pagePosition) => _placeSign(pagePosition, plusRuns);
+
+  /// Places a reaction minus centred on [pagePosition], the sign of a
+  /// reagent on an arrow it's dropped before unless Shift is held, in one
+  /// undo step.
+  void placeMinus(Point2 pagePosition) => _placeSign(pagePosition, minusRuns);
+
+  void _placeSign(Point2 pagePosition, List<TextRun> runs) {
     _dropLightSelection();
     clearSelection();
-    setText(null, pagePosition, plusRuns);
+    setText(null, pagePosition, runs);
   }
 
   /// For +: places a reaction plus at the pointer when it's over empty
   /// canvas. Returns whether it did.
-  bool placePlusAtPointer() {
-    final pagePosition = _hoverPosition;
-    if (pagePosition == null ||
-        _gesture != null ||
-        !_itemAt(pagePosition).isNothing) {
-      return false;
-    }
-    placePlus(pagePosition);
-    return true;
-  }
+  bool placePlusAtPointer() => _placeAtPointer(placePlus);
+
+  /// For −: places a reaction minus at the pointer when it's over empty
+  /// canvas. Returns whether it did.
+  bool placeMinusAtPointer() => _placeAtPointer(placeMinus);
 
   /// Places a reaction arrow at the pointer, as the popup of empty canvas
   /// does, for the A key. Returns whether there was empty canvas under it.
-  bool placeArrowAtPointer() {
+  bool placeArrowAtPointer() =>
+      _placeAtPointer((at) => addArrow(ArrowKind.reaction, at: at));
+
+  /// Calls [place] with the pointer's position when it's over empty
+  /// canvas. Returns whether it did.
+  bool _placeAtPointer(void Function(Point2) place) {
     final pagePosition = _hoverPosition;
     if (pagePosition == null ||
         _gesture != null ||
         !_itemAt(pagePosition).isNothing) {
       return false;
     }
-    addArrow(ArrowKind.reaction, at: pagePosition);
+    place(pagePosition);
     return true;
   }
 
@@ -2522,7 +2570,8 @@ final class Editor {
   /// What a drag from a caption, a reaction plus or an arrow joined to
   /// something takes along, so everything stays joined: its whole reaction
   /// ([reactionParts]), with a caption's structure, or null for anything
-  /// else. Holding it first moves it alone (see [liftPress]); Shift only
+  /// else, such as a reagent's sign, which moves alone as texts on arrows
+  /// do. Holding it first moves it alone (see [liftPress]); Shift only
   /// turns the move's snapping off.
   _Parts? _reactionMovedBy(_Item item) {
     if (item.textId case final textId?) {
@@ -2536,6 +2585,7 @@ final class Editor {
         );
       }
       if (isReactionPlus(text) &&
+          !isReagentSign(_document, text) &&
           (text.plusAfter != null || text.plusBefore != null)) {
         return reactionParts(_document, textIds: {textId});
       }
@@ -3793,8 +3843,9 @@ final class Editor {
       return text.captioning(copiedAtom(atomId));
     }
 
-    Arrow copiedArrow(Arrow arrow) =>
-        arrow.joining(copiedItem(arrow.from), copiedItem(arrow.to));
+    Arrow copiedArrow(Arrow arrow) => arrow
+        .joining(copiedItem(arrow.from), copiedItem(arrow.to))
+        .withReagents({for (final id in arrow.reagents) ?copiedAtom(id)});
 
     return _withLiveGroups(
       Document(
@@ -3921,7 +3972,8 @@ final class Editor {
       (document, newId) = document.addArrow(
         arrow
             .copyWith(tail: arrow.tail + delta, head: arrow.head + delta)
-            .joining(pastedAtom(arrow.from), pastedAtom(arrow.to)),
+            .joining(pastedAtom(arrow.from), pastedAtom(arrow.to))
+            .withReagents({for (final id in arrow.reagents) ?ids[id]}),
       );
       arrowIds[id] = newId;
     }
@@ -4452,8 +4504,10 @@ final class Editor {
   }
 
   /// Texts dragged without atoms or arrows attach where they're dropped, as
-  /// a single text does, and arrows dragged without atoms join the
-  /// structures where they're dropped, as a single arrow does. Structures
+  /// a single text does, arrows dragged without atoms join the structures
+  /// where they're dropped, as a single arrow does, and structures dragged
+  /// whole are written on an arrow they're dropped beside, as texts are,
+  /// or come off one ([withStructuresAttachedWhereDropped]). Structures
   /// and free texts dragged join the arrows and pluses they're dropped
   /// beside ([_withJoiningMoved]).
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
@@ -4466,6 +4520,7 @@ final class Editor {
         moved = withDefinitionLaidOut(moved, textId, parts.atoms, spanWidth);
       }
     }
+    moved = _withStructuresAttached(moved, parts.atoms);
     final attached = parts.atoms.isNotEmpty
         ? moved
         : parts.arrows.isNotEmpty
@@ -5246,15 +5301,45 @@ final class Editor {
       arrows: selected.arrows,
     );
     final before = _document;
-    _document = _transformed(
-      _document,
-      parts,
+    _document = _withReagentsMirrored(
+      _transformed(_document, parts, placement.move, 0, reflects: true),
+      selected.arrows,
       placement.move,
-      0,
-      reflects: true,
+      parts.atoms,
     );
     _recordChangeFrom(before);
     return true;
+  }
+
+  /// [document] with the reagents on arrows [arrowIds], but for structures
+  /// among [moved], each moved so the middle of its box is where [move]
+  /// takes it, without reflecting the structure itself: so a reagent above
+  /// a mirrored arrow stays above, as its texts do, where carrying it
+  /// along would turn it to the other side, while its drawing keeps its
+  /// stereochemistry.
+  Document _withReagentsMirrored(
+    Document document,
+    Set<int> arrowIds,
+    Point2 Function(Point2) move,
+    Set<int> moved,
+  ) {
+    var result = document;
+    final seen = <int>{...moved};
+    for (final id in arrowIds) {
+      for (final atomId in document.arrows[id]?.reagents ?? const <int>{}) {
+        if (seen.contains(atomId) ||
+            !document.molecule.atoms.containsKey(atomId)) {
+          continue;
+        }
+        final atoms = _structureOf(document.molecule, atomId);
+        seen.addAll(atoms);
+        if (atoms.any(moved.contains)) continue;
+        final box = structureBounds(result, atoms, metrics);
+        final centre = pageToModel((box.topLeft + box.bottomRight) * 0.5);
+        result = movedStructure(result, atoms, move(centre) - centre);
+      }
+    }
+    return result;
   }
 
   /// The items the selection has a share in, each with what moves with it
@@ -5262,9 +5347,10 @@ final class Editor {
   /// a group with all it holds, a definition with its fragments, and
   /// brackets with all they enclose when the selection reaches beyond
   /// them; a selection within one pair of brackets lines up what's inside.
-  /// Captions, texts on arrows, texts at brackets, and reaction pluses and
-  /// arrows that join anything, even at one end, are left out, as they're
-  /// laid out from what they belong to and follow it.
+  /// Captions, texts on arrows, texts at brackets, structures written on
+  /// arrows as reagents with their signs, and reaction pluses and arrows
+  /// that join anything, even at one end, are left out, as they're laid
+  /// out from what they belong to and follow it.
   List<_Parts> _selectionItems() {
     if (!hasSelection) return const [];
     final document = _document;
@@ -5336,9 +5422,10 @@ final class Editor {
     }
 
     void join(Object a, Object b) => owner[find(a)] = find(b);
+    final reagents = reagentAtoms(document);
     final structureOf = <int, int>{};
     for (final id in parts.atoms) {
-      if (structureOf.containsKey(id)) continue;
+      if (structureOf.containsKey(id) || reagents.contains(id)) continue;
       final structure = _structureOf(molecule, id);
       final key = structure.reduce(math.min);
       for (final atom in structure) {
@@ -5412,7 +5499,9 @@ final class Editor {
     _Parts itemOf(Object unit) =>
         items[find(unit)] ??= (atoms: {}, texts: {}, arrows: {});
     for (final id in parts.atoms) {
-      itemOf(('structure', structureOf[id]!)).atoms.add(id);
+      if (structureOf[id] case final key?) {
+        itemOf(('structure', key)).atoms.add(id);
+      }
     }
     for (final id in texts) {
       itemOf(('text', id)).texts.add(id);
@@ -5554,7 +5643,7 @@ final class Editor {
 
     final followers = <({int row, PageBox box})>[];
     for (final MapEntry(key: id, value: text) in _document.texts.entries) {
-      if (!isReactionPlus(text)) continue;
+      if (!isReactionPlus(text) || isReagentSign(_document, text)) continue;
       final refs = [?text.plusAfter, ?text.plusBefore];
       if (refs.isEmpty) continue;
       if (rowJoining(refs) case final row?) {
@@ -5687,7 +5776,7 @@ final class Editor {
   Document _pendingDocument() => laidOutAttachedTexts(
     withPlusesCarried(
       _document,
-      withArrowTextsCarried(_document, _pendingWithoutCaptions()),
+      _withArrowFollowersCarried(_document, _pendingWithoutCaptions()),
       metrics,
     ),
     metrics,

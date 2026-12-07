@@ -18,6 +18,7 @@ import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
+import 'reagents.dart';
 import 'renderer.dart';
 import 'warnings.dart';
 
@@ -235,16 +236,16 @@ bool inOneRow(Box a, Box b) {
 }
 
 /// [document] with arrows between the structures they join, its captions,
-/// texts on arrows, texts at brackets and texts' numbers in their places,
-/// and arrows long enough for their texts. The document itself when
-/// everything is in place already.
+/// texts and reagents on arrows with their signs, texts at brackets and
+/// texts' numbers in their places, and arrows long enough for their texts
+/// and reagents. The document itself when everything is in place already.
 Document laidOutAttachedTexts(Document document, LabelMetrics metrics) {
   // Captions first, as arrows clear those their line crosses, and texts
-  // go along with arrows the layout moves, so they keep their side.
-  // Pluses stand between structures and free texts, which the rest leave
-  // where they are. Brackets go around all of it, so their texts come
-  // after, and texts' numbers stand under their texts wherever the rest
-  // put them.
+  // and reagents go along with arrows the layout moves, so they keep their
+  // side, taking their captions with them. Pluses stand between structures
+  // and free texts, which the rest leave where they are. Brackets go
+  // around all of it, so their texts come after, and texts' numbers stand
+  // under their texts wherever the rest put them.
   final captioned = _laidOutCaptions(document, metrics);
   final joined = withArrowTextsCarried(
     captioned,
@@ -267,11 +268,16 @@ Document _laidOutCaptions(Document document, LabelMetrics metrics) {
   final structures = _captioned(document, metrics);
   if (structures.isEmpty) return document;
 
+  // A reagent on an arrow keeps its captions right under itself, as it
+  // stands beside the arrow rather than in the row of what's level with it.
+  final reagents = reagentAtoms(document);
+  bool onArrow(int i) => structures[i].atoms.any(reagents.contains);
   final row = List.generate(structures.length, (i) => i);
   int rowOf(int i) => row[i] == i ? i : row[i] = rowOf(row[i]);
   for (var i = 0; i < structures.length; i++) {
+    if (onArrow(i)) continue;
     for (var j = i + 1; j < structures.length; j++) {
-      if (inOneRow(structures[i].box, structures[j].box)) {
+      if (!onArrow(j) && inOneRow(structures[i].box, structures[j].box)) {
         row[rowOf(j)] = rowOf(i);
       }
     }
@@ -460,7 +466,7 @@ String _listed(List<String> items) =>
 /// direction [d] and [n], a quarter turn to the left of it, which is up
 /// for an arrow pointing right, and [bulge], how far a bent one's curve
 /// reaches out from that line to its left, or right for less than 0.
-typedef _ArrowFrame = ({
+typedef ArrowFrame = ({
   Point2 tail,
   Point2 middle,
   Point2 d,
@@ -471,10 +477,10 @@ typedef _ArrowFrame = ({
 
 /// How far [frame]'s curve reaches out on the side of [sign], 1 for the
 /// left and -1 for the right, so texts there stand clear of it.
-double _bulgeOn(_ArrowFrame frame, double sign) =>
+double _bulgeOn(ArrowFrame frame, double sign) =>
     math.max(0, frame.bulge * sign);
 
-_ArrowFrame? _frameOf(Arrow arrow) {
+ArrowFrame? arrowFrame(Arrow arrow) {
   final tail = modelToPage(arrow.tail);
   final head = modelToPage(arrow.head);
   final along = head - tail;
@@ -502,19 +508,33 @@ double _extent(Point2 half, Point2 direction) =>
     direction.x.abs() * half.x + direction.y.abs() * half.y;
 
 /// The arrow that text [textId] would be written on, with how far it is
-/// from the arrow's line, or null when it's beside none: the middle of its
-/// box lies between the arrow's ends, on either side, no further than
-/// [ArrowTextLayout.reach] beyond the outermost other text on that side.
-/// The nearest arrow wins.
+/// from the arrow's line, or null when it's beside none ([arrowSideTarget]).
 (int, double)? _arrowTarget(
   Document document,
   int textId,
   LabelMetrics metrics,
 ) {
   final (centre, _) = _boxOf(textId, document.texts[textId]!, metrics);
+  return arrowSideTarget(document, centre, metrics, exceptText: textId);
+}
+
+/// The arrow a text or a structure whose box is centred on [centre] would
+/// be written on, with how far it is from the arrow's line, or null when
+/// it's beside none: [centre] lies between the arrow's ends, on either
+/// side, no further than [ArrowTextLayout.reach] beyond the outermost
+/// other block on that side, texts and reagents alike, leaving out text
+/// [exceptText] and the structure of [exceptAtoms] themselves. The nearest
+/// arrow wins.
+(int, double)? arrowSideTarget(
+  Document document,
+  Point2 centre,
+  LabelMetrics metrics, {
+  int? exceptText,
+  Set<int> exceptAtoms = const {},
+}) {
   (int, double)? nearest;
   for (final MapEntry(key: arrowId, value: arrow) in document.arrows.entries) {
-    final frame = _frameOf(arrow);
+    final frame = arrowFrame(arrow);
     if (frame == null) continue;
     final along = (centre - frame.tail).dot(frame.d);
     if (along < 0 || along > frame.length) continue;
@@ -524,12 +544,14 @@ double _extent(Point2 half, Point2 direction) =>
         arrowHalfWidth(arrow.kind) +
         ArrowTextLayout.gap +
         _bulgeOn(frame, across >= 0 ? 1 : -1);
-    for (final MapEntry(key: id, value: other) in document.texts.entries) {
-      if (id == textId || other.onArrow != arrowId) continue;
-      final (otherCentre, half) = _boxOf(id, other, metrics);
-      final out = (otherCentre - frame.middle).dot(side);
+    for (final block in _arrowBlocks(document, arrowId, metrics)) {
+      if (block.texts.contains(exceptText) ||
+          block.atoms.any(exceptAtoms.contains)) {
+        continue;
+      }
+      final out = (block.centre - frame.middle).dot(side);
       if (out < 0) continue;
-      outermost = math.max(outermost, out + _extent(half, side));
+      outermost = math.max(outermost, out + _extent(block.half, side));
     }
     if (across.abs() > outermost + ArrowTextLayout.reach) continue;
     if (nearest == null || across.abs() < nearest.$2) {
@@ -539,67 +561,177 @@ double _extent(Point2 half, Point2 direction) =>
   return nearest;
 }
 
-/// [document] with every arrow at least as long as its widest text, with
-/// [ArrowTextLayout.overhang] at either end, growing around its middle, and
-/// its texts centred on its middle, stacked outwards from it on the side
-/// they're on, in the order they're in from the arrow out. Beside an arrow
-/// nearer upright than level, they're stacked down instead, top to bottom,
-/// as one block centred on its middle, each [ArrowTextLayout.gap] from it.
-/// A text's compound number stands under it, in one block with it.
-/// Arrows don't shrink again, keeping the length they were drawn with.
-Document _laidOutArrowTexts(Document document, LabelMetrics metrics) {
-  final byArrow = <int, List<int>>{};
-  for (final MapEntry(key: id, value: text) in document.texts.entries) {
-    final arrowId = text.onArrow;
-    if (arrowId == null || !document.arrows.containsKey(arrowId)) continue;
-    (byArrow[arrowId] ??= []).add(id);
-  }
-  final numbers = _textNumbers(document);
-  var result = document;
-  for (final MapEntry(key: arrowId, value: textIds) in byArrow.entries) {
-    final arrow = document.arrows[arrowId]!;
-    final frame = _frameOf(arrow);
-    if (frame == null) continue;
-    final boxes = {
-      for (final id in [
-        ...textIds,
-        for (final id in textIds) ?numbers[id]?.first,
-      ])
-        id: _boxOf(id, document.texts[id]!, metrics),
-    };
-    // A text's block, with its number under it: its middle and half size.
-    (Point2, Point2) blockOf(int id) {
-      final (centre, half) = boxes[id]!;
-      final numberId = numbers[id]?.first;
-      if (numberId == null) return (centre, half);
-      final numberHalf = boxes[numberId]!.$2;
-      final blockHalf = Point2(
-        math.max(half.x, numberHalf.x),
-        half.y + ArrowTextLayout.spacing / 2 + numberHalf.y,
-      );
-      return (Point2(centre.x, centre.y - half.y + blockHalf.y), blockHalf);
-    }
+/// A text or a structure written on an arrow, as one block with its sign
+/// and its number or captions: the atoms and texts it moves, its sign,
+/// the middle of the block's box and its half size, the middle of the
+/// text's or structure's own box, which gives its side and its order, and
+/// where the sign's anchor goes before the block moves. [isStructure] and
+/// [id], a text's or a structure's lowest atom's, order ties.
+typedef _ArrowBlock = ({
+  bool isStructure,
+  int id,
+  Set<int> atoms,
+  Set<int> texts,
+  int? sign,
+  Point2 centre,
+  Point2 half,
+  Point2 anchor,
+  Point2? signAt,
+});
 
-    final blocks = {for (final id in textIds) id: blockOf(id)};
+Box _union(Box a, Box b) => (
+  topLeft: Point2(
+    math.min(a.topLeft.x, b.topLeft.x),
+    math.min(a.topLeft.y, b.topLeft.y),
+  ),
+  bottomRight: Point2(
+    math.max(a.bottomRight.x, b.bottomRight.x),
+    math.max(a.bottomRight.y, b.bottomRight.y),
+  ),
+);
+
+/// The blocks on arrow [arrowId]: its texts, each with its compound
+/// number, and its reagents, each with its captions, and the signs before
+/// them, [ReagentLayout.signGap] left of the box of what they stand before
+/// and level with its middle, a structure's letters' without charges and a
+/// text's first line's, so + H₂O reads as one.
+List<_ArrowBlock> _arrowBlocks(
+  Document document,
+  int arrowId,
+  LabelMetrics metrics,
+) {
+  final molecule = document.molecule;
+  final numbers = _textNumbers(document);
+  final blocks = <_ArrowBlock>[];
+  void add({
+    required ItemRef ref,
+    required Set<int> atoms,
+    required Set<int> texts,
+    required Box own,
+    required double level,
+    required Iterable<int> followers,
+  }) {
+    var box = own;
+    for (final id in followers) {
+      box = _union(box, _box(metrics.textBox(id, document.texts[id]!)));
+    }
+    final sign = signOf(document, ref);
+    Point2? signAt;
+    if (sign != null) {
+      final text = document.texts[sign]!;
+      final (topLeft, bottomRight) = metrics.textBox(sign, text);
+      signAt = Point2(
+        own.topLeft.x - ReagentLayout.signGap - (bottomRight.x - topLeft.x) / 2,
+        level,
+      );
+      final shift = signAt - modelToPage(text.position);
+      box = _union(
+        box,
+        (topLeft: topLeft + shift, bottomRight: bottomRight + shift),
+      );
+    }
+    blocks.add((
+      isStructure: atoms.isNotEmpty,
+      id: ref.atomId ?? ref.textId!,
+      atoms: atoms,
+      texts: {...texts, ...followers},
+      sign: sign,
+      centre: (box.topLeft + box.bottomRight) * 0.5,
+      half: (box.bottomRight - box.topLeft) * 0.5,
+      anchor: (own.topLeft + own.bottomRight) * 0.5,
+      signAt: signAt,
+    ));
+  }
+
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (text.onArrow != arrowId) continue;
+    add(
+      ref: ItemRef.text(id),
+      atoms: const {},
+      texts: {id},
+      own: _box(metrics.textBox(id, text)),
+      level: modelToPage(text.position).y,
+      followers: numbers[id] ?? const [],
+    );
+  }
+  final seen = <int>{};
+  for (final atomId in document.arrows[arrowId]!.reagents) {
+    if (seen.contains(atomId) || !molecule.atoms.containsKey(atomId)) {
+      continue;
+    }
+    final atoms = structureOf(molecule, atomId);
+    seen.addAll(atoms);
+    final letters = structureBox(
+      molecule,
+      atoms,
+      metrics,
+      withCharges: false,
+      withSubscripts: false,
+    );
+    add(
+      ref: ItemRef.atom(atoms.reduce(math.min)),
+      atoms: atoms,
+      texts: const {},
+      own: structureBounds(document, atoms, metrics),
+      level: (letters.topLeft.y + letters.bottomRight.y) / 2,
+      followers: [
+        for (final MapEntry(key: id, value: text) in document.texts.entries)
+          if (atoms.contains(text.captionOf)) id,
+      ],
+    );
+  }
+  return blocks;
+}
+
+Box _box((Point2, Point2) bounds) =>
+    (topLeft: bounds.$1, bottomRight: bounds.$2);
+
+/// [document] with every arrow at least as long as its widest block, a
+/// text with its number or a reagent with its captions, and its sign
+/// ([_arrowBlocks]), with [ArrowTextLayout.overhang] at either end,
+/// growing around its middle, and its blocks centred on its middle,
+/// stacked outwards from it on the side they're on, in the order they're
+/// in from the arrow out. Beside an arrow nearer upright than level,
+/// they're stacked down instead, top to bottom, as one block centred on
+/// its middle, each [ArrowTextLayout.gap] from it. A block moves as one:
+/// a text with its number, a structure with its captions, and its sign
+/// before it. Arrows don't shrink again, keeping the length they were
+/// drawn with.
+Document _laidOutArrowTexts(Document document, LabelMetrics metrics) {
+  var result = document;
+  final origin = pageToModel(const Point2(0, 0));
+  final placedAtoms = <int>{};
+  for (final MapEntry(key: arrowId, value: arrow) in document.arrows.entries) {
+    final frame = arrowFrame(arrow);
+    if (frame == null) continue;
+    // A structure a damaged file writes on two arrows stays with the first.
+    final blocks = [
+      for (final block in _arrowBlocks(document, arrowId, metrics))
+        if (!block.atoms.any(placedAtoms.contains)) block,
+    ];
+    if (blocks.isEmpty) continue;
+    for (final block in blocks) {
+      placedAtoms.addAll(block.atoms);
+    }
     final sides = {
       for (final sign in const [1.0, -1.0])
         sign: [
-          for (final id in textIds)
-            if ((boxes[id]!.$1 - frame.middle).dot(frame.n) >= 0 == sign > 0)
-              id,
+          for (final block in blocks)
+            if ((block.anchor - frame.middle).dot(frame.n) >= 0 == sign > 0)
+              block,
         ],
     };
     // An arrow nearer upright than level, such as one down to a second row,
-    // has its texts stacked down beside it, as they read, rather than
+    // has its blocks stacked down beside it, as they read, rather than
     // outwards, which would put them side by side.
     final steep = frame.d.y.abs() > frame.d.x.abs();
-    double blockHeight(List<int> ids) =>
-        ids.fold(0.0, (sum, id) => sum + 2 * blocks[id]!.$2.y) +
-        ArrowTextLayout.spacing * math.max(0, ids.length - 1);
+    double blockHeight(List<_ArrowBlock> onSide) =>
+        onSide.fold(0.0, (sum, block) => sum + 2 * block.half.y) +
+        ArrowTextLayout.spacing * math.max(0, onSide.length - 1);
     final longest = steep
         ? sides.values.map(blockHeight).reduce(math.max) / frame.d.y.abs()
-        : blocks.values
-              .map((block) => 2 * _extent(block.$2, frame.d))
+        : blocks
+              .map((block) => 2 * _extent(block.half, frame.d))
               .reduce(math.max);
     final needed = longest + 2 * ArrowTextLayout.overhang;
     if (frame.length < needed - 1e-9) {
@@ -611,59 +743,72 @@ Document _laidOutArrowTexts(Document document, LabelMetrics metrics) {
         ),
       );
     }
-    void place(int id, Point2 target) {
-      final text = document.texts[id]!;
-      final anchor = modelToPage(text.position);
-      final placed = anchor + (target - boxes[id]!.$1);
-      if (placed.distanceTo(anchor) > 1e-6) {
-        result = result.replaceText(id, text.movedTo(pageToModel(placed)));
-      }
+    int byId(_ArrowBlock a, _ArrowBlock b) {
+      if (a.isStructure != b.isStructure) return a.isStructure ? 1 : -1;
+      return a.id.compareTo(b.id);
     }
 
-    // The number follows in [_laidOutTextNumbers].
-    void placeBlock(int id, Point2 target) => place(
-      id,
-      Point2(target.x, target.y - blocks[id]!.$2.y + boxes[id]!.$2.y),
-    );
+    // The block's middle goes to [target], and its sign before it, from
+    // wherever it was dropped.
+    void place(_ArrowBlock block, Point2 target) {
+      final delta = target - block.centre;
+      if (delta.length > 1e-6) {
+        final shift = pageToModel(delta) - origin;
+        for (final id in block.texts) {
+          final text = result.texts[id]!;
+          result = result.replaceText(id, text.movedTo(text.position + shift));
+        }
+        if (block.atoms.isNotEmpty) {
+          result = movedStructure(result, block.atoms, shift);
+        }
+      }
+      if (block.sign case final sign?) {
+        final text = result.texts[sign]!;
+        final at = block.signAt! + delta;
+        if (at.distanceTo(modelToPage(text.position)) > 1e-6) {
+          result = result.replaceText(sign, text.movedTo(pageToModel(at)));
+        }
+      }
+    }
 
     for (final MapEntry(key: sign, value: onSide) in sides.entries) {
       final side = frame.n * sign;
       final bulge = _bulgeOn(frame, sign);
       final clearance = arrowHalfWidth(arrow.kind) + ArrowTextLayout.gap;
       if (steep) {
-        // Top to bottom as they stand. Texts level with each other, as a
+        // Top to bottom as they stand. Blocks level with each other, as a
         // level arrow turned clockwise leaves them, go right to left, which
         // keeps the order they read in above and below it.
         onSide.sort((a, b) {
-          final (ca, cb) = (boxes[a]!.$1, boxes[b]!.$1);
+          final (ca, cb) = (a.anchor, b.anchor);
           if ((ca.y - cb.y).abs() > 1e-6) return ca.y.compareTo(cb.y);
           final byX = cb.x.compareTo(ca.x);
-          return byX != 0 ? byX : a.compareTo(b);
+          return byX != 0 ? byX : byId(a, b);
         });
         final outwards = Point2(side.x.sign, 0);
         var top = frame.middle.y - blockHeight(onSide) / 2;
-        for (final id in onSide) {
-          final half = blocks[id]!.$2;
+        for (final block in onSide) {
+          final half = block.half;
           final y = top + half.y;
           final onLine =
               frame.middle + frame.d * ((y - frame.middle.y) / frame.d.y);
-          placeBlock(
-            id,
+          place(
+            block,
             onLine + outwards * (clearance + bulge * side.x.abs() + half.x),
           );
           top += 2 * half.y + ArrowTextLayout.spacing;
         }
         continue;
       }
-      double out(int id) => (boxes[id]!.$1 - frame.middle).dot(side);
+      double out(_ArrowBlock block) => (block.anchor - frame.middle).dot(side);
       onSide.sort((a, b) {
         final byDistance = out(a).compareTo(out(b));
-        return byDistance != 0 ? byDistance : a.compareTo(b);
+        return byDistance != 0 ? byDistance : byId(a, b);
       });
       var reached = clearance + bulge;
-      for (final id in onSide) {
-        final extent = _extent(blocks[id]!.$2, side);
-        placeBlock(id, frame.middle + side * (reached + extent));
+      for (final block in onSide) {
+        final extent = _extent(block.half, side);
+        place(block, frame.middle + side * (reached + extent));
         reached += 2 * extent + ArrowTextLayout.spacing;
       }
     }
@@ -727,7 +872,7 @@ Document withArrowTextsCarried(Document from, Document to) {
     if (before == null || !identical(before.position, text.position)) {
       continue;
     }
-    final (oldFrame, newFrame) = (_frameOf(old), _frameOf(now));
+    final (oldFrame, newFrame) = (arrowFrame(old), arrowFrame(now));
     if (oldFrame == null || newFrame == null) continue;
     final offset = modelToPage(text.position) - oldFrame.middle;
     final carried =
@@ -797,8 +942,10 @@ TextItem _onSideSnapped(
 /// beside or made captions of the structure they're under, whichever is
 /// nearer, or free where they're near none or [attaches] is false. Definitions
 /// such as R¹ = Me stay free, as their fragments are placed after them,
-/// and the fragments get no captions. Reaction pluses away from brackets
-/// join the items beside them instead ([plusNeighboursAt]).
+/// and the fragments get no captions. A + or − away from brackets becomes
+/// the sign of a reagent on an arrow it's dropped before
+/// ([reagentSignTarget]), and a + elsewhere a reaction plus joining the
+/// items beside it ([plusNeighboursAt]); a − elsewhere stays free.
 Document withTextsAttachedWhereDropped(
   Document document,
   Iterable<int> textIds,
@@ -828,16 +975,23 @@ Document withTextsAttachedWhereDropped(
       }
       continue;
     }
-    if (isPlusSign(text)) {
-      final (after, before) = attaches
-          ? plusNeighboursAt(
-              result,
-              id,
-              metrics,
-              skippedAtoms: legend.fragmentAtomIds,
-            )
-          : (null, null);
-      final placed = _onSideSnapped(result, text, after, before, metrics);
+    if (isSignText(text)) {
+      ItemRef? after;
+      ItemRef? before;
+      var placed = text;
+      if (attaches) {
+        if (reagentSignTarget(result, id, metrics) case final reagent?) {
+          before = reagent;
+        } else if (isPlusSign(text)) {
+          (after, before) = plusNeighboursAt(
+            result,
+            id,
+            metrics,
+            skippedAtoms: legend.fragmentAtomIds,
+          );
+          placed = _onSideSnapped(result, text, after, before, metrics);
+        }
+      }
       if (placed != text ||
           text.plusAfter != after ||
           text.plusBefore != before ||
@@ -907,7 +1061,8 @@ Document withTextsAttachedWhereDropped(
 /// didn't have either, as a damaged file might, are freed, as are numbers
 /// of texts that went to a structure or bracket or became numbers
 /// themselves, which a number can't name. Pluses keep what they stand
-/// between as far as it's left ([withLivePluses]).
+/// between as far as it's left, and signs go with their reagents
+/// ([withLivePluses]).
 Document withLiveAttachedTexts(Document before, Document document) {
   var result = document;
   final molecule = document.molecule;

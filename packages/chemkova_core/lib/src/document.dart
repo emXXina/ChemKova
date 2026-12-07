@@ -217,6 +217,7 @@ final class Arrow {
     this.bend = 0,
     this.from,
     this.to,
+    this.reagents = const {},
   });
 
   final Point2 tail;
@@ -238,10 +239,16 @@ final class Arrow {
   /// The item after the arrow, at its head, such as a product, or null.
   final ItemRef? to;
 
+  /// The structures written on this arrow as reagents, such as H₂O added
+  /// or removed along it, each by one of its atoms, as captions hold
+  /// theirs, so atoms drawn onto it later count too. They stand beside
+  /// the arrow with its texts, and a + or − text before one is its sign.
+  final Set<int> reagents;
+
   int? get fromAtom => from?.atomId;
   int? get toAtom => to?.atomId;
 
-  /// With what it joins kept.
+  /// With what it joins and its reagents kept.
   Arrow copyWith({
     Point2? tail,
     Point2? head,
@@ -254,11 +261,31 @@ final class Arrow {
     bend: bend ?? this.bend,
     from: from,
     to: to,
+    reagents: reagents,
   );
 
-  /// Joining [from] and [to], or nothing at an end for null.
-  Arrow joining(ItemRef? from, ItemRef? to) =>
-      Arrow(tail, head, kind: kind, bend: bend, from: from, to: to);
+  /// Joining [from] and [to], or nothing at an end for null, its reagents
+  /// kept.
+  Arrow joining(ItemRef? from, ItemRef? to) => Arrow(
+    tail,
+    head,
+    kind: kind,
+    bend: bend,
+    from: from,
+    to: to,
+    reagents: reagents,
+  );
+
+  /// With [reagents] written on it instead, what it joins kept.
+  Arrow withReagents(Set<int> reagents) => Arrow(
+    tail,
+    head,
+    kind: kind,
+    bend: bend,
+    from: from,
+    to: to,
+    reagents: reagents,
+  );
 }
 
 /// The shapes of [Bracket]s.

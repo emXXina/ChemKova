@@ -60,6 +60,19 @@ final class Atom {
   /// counterclockwise from the x axis, or null for an editor to place it.
   /// Only layout: chemistry and exchange formats ignore it.
   final double? chargeAngle;
+
+  /// This atom at [position], everything else kept, its charge where it
+  /// was around it.
+  Atom movedTo(Point2 position) => Atom(
+    element,
+    position: position,
+    charge: charge,
+    isotope: isotope,
+    radical: radical,
+    explicitHydrogens: explicitHydrogens,
+    alias: alias,
+    chargeAngle: chargeAngle,
+  );
 }
 
 enum BondOrder {

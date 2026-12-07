@@ -14,6 +14,7 @@ import 'geometry.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'reaction_plus.dart';
+import 'reagents.dart';
 
 abstract final class JoinedArrowLayout {
   /// From the atoms, labels and bonds of a structure, or a text's box, to
@@ -243,7 +244,8 @@ double Function(ItemRef) reactionGap(
 /// [document]: the structures, texts, reaction pluses and arrows joined to
 /// them by pluses and arrows, as [reactionGap] reads a reaction, with
 /// whole structures for their atoms. A plus or an arrow given joins in what
-/// it joins.
+/// it joins. Reagents on the arrows, and their signs, aren't part of it:
+/// they follow their arrow by its layout.
 ({Set<int> atoms, Set<int> texts, Set<int> arrows}) reactionParts(
   Document document, {
   Set<int> atomIds = const {},
@@ -293,7 +295,7 @@ double Function(ItemRef) reactionGap(
       }
     }
     for (final MapEntry(key: id, value: text) in document.texts.entries) {
-      if (!isReactionPlus(text)) continue;
+      if (!isReactionPlus(text) || isReagentSign(document, text)) continue;
       if (!texts.contains(id) &&
           !has(text.plusAfter) &&
           !has(text.plusBefore)) {

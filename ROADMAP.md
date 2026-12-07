@@ -179,6 +179,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 ### Monday, 7 December 2026
 
 - [x] Pointing at a compound number and typing up to three digits changes it, replacing Renumber in the selection's popup
+- [x] Structures on arrows: a structure dropped beside an arrow stands on it as a reagent, centred and stacked with the arrow's texts, with its captions, and follows the arrow; − over empty canvas or in its popup places a minus like the plus, and a + or − dropped before a reagent, structure or text, is its sign, saying whether the arrow adds or removes it, as in − H₂O. `.chemkova` files save an arrow's `reagents` without a new version
 
 ### Sunday, 6 December 2026
 
