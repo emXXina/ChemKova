@@ -325,6 +325,8 @@ Map<String, Object?> _arrowBranchToJson(ArrowBranch branch) => {
   'across': branch.across,
   'angle': branch.angle * 180 / math.pi,
   'reach': ?branch.reach,
+  'atom': ?branch.joins?.atomId,
+  'text': ?branch.joins?.textId,
 };
 
 /// A branch of an arrow written as [key], or null when it has none.
@@ -351,6 +353,14 @@ ArrowBranch? _readArrowBranch(
     across: number('across'),
     angle: angle * math.pi / 180,
     reach: _readReach(branch, 'reach', at),
+    joins: switch ((
+      _field<int?>(branch, 'atom', at),
+      _field<int?>(branch, 'text', at),
+    )) {
+      (final atomId?, _) => ItemRef.atom(atomId),
+      (null, final textId?) => ItemRef.text(textId),
+      _ => null,
+    },
   );
 }
 

@@ -261,7 +261,19 @@ bool inOneRow(Box a, Box b) {
 /// texts and reagents on arrows with their signs, texts at brackets and
 /// texts' numbers in their places, and arrows long enough for their texts
 /// and reagents. The document itself when everything is in place already.
+///
+/// What branches of reaction arrows join stands at their free ends
+/// ([laidOutBranchItems]), once the arrows are in place, and then the rest
+/// is laid out again around where it went, so captions and numbers follow.
 Document laidOutAttachedTexts(Document document, LabelMetrics metrics) {
+  final laidOut = _laidOutOnce(document, metrics);
+  final branched = laidOutBranchItems(laidOut, metrics);
+  return identical(branched, laidOut)
+      ? laidOut
+      : _laidOutOnce(branched, metrics);
+}
+
+Document _laidOutOnce(Document document, LabelMetrics metrics) {
   // Captions first, as arrows clear those their line crosses, and texts
   // and reagents go along with arrows the layout moves, so they keep their
   // side, taking their captions with them. Pluses stand between structures
@@ -548,7 +560,9 @@ double _extent(Point2 half, Point2 direction) =>
 /// [exceptText] and the structure of [exceptAtoms] themselves. The nearest
 /// arrow wins. Arrows anchored to parts of structures carry none, and an
 /// arrow joining that text or structure carries neither, as a member of a
-/// reaction cycle slid along its circle comes beside its own arcs.
+/// reaction cycle slid along its circle comes beside its own arcs, nor
+/// does one with a branch whose free end joins it or points at [centre]
+/// from near it, as what's dropped there joins the branch instead.
 (int, double)? arrowSideTarget(
   Document document,
   Point2 centre,
@@ -561,11 +575,21 @@ double _extent(Point2 half, Point2 direction) =>
     // Mechanism arrows, anchored to parts of structures, sit over their
     // structures, which would otherwise stand on them.
     if (arrow.isAnchored) continue;
-    if ([?arrow.from, ?arrow.to].any(
+    if (arrowItems(arrow).any(
       (ref) =>
           (exceptText != null && ref.textId == exceptText) ||
           exceptAtoms.contains(ref.atomId),
     )) {
+      continue;
+    }
+    // Ahead of a free branch end, within 60° of the way it points on.
+    if ([true, false].any((out) {
+      final free = branchEnd(arrow, out: out);
+      if (free == null || free.branch.joins != null) return false;
+      final ahead = centre - free.end;
+      return ahead.length <= JoinedArrowLayout.reach &&
+          (ahead.length == 0 || ahead.unit.dot(free.away) >= 0.5);
+    })) {
       continue;
     }
     final frame = arrowFrame(arrow);

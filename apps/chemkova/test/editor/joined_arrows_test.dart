@@ -10,6 +10,7 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/joined_arrows.dart';
+import 'package:chemkova/src/editor/joined_items.dart';
 import 'package:chemkova/src/editor/reaction_plus.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova/src/editor/ring_template.dart';
@@ -1048,6 +1049,160 @@ void main() {
           0,
         ),
       );
+    });
+  });
+
+  group('branches', () {
+    test('what a branch joins stands across, up or down or at 45° from '
+        'its free end', () {
+      expectPage(branchItemSide(unitAt(-0.3)), const Point2(1, 0));
+      expectPage(branchItemSide(unitAt(1.4)), const Point2(0, 1));
+      expectPage(branchItemSide(unitAt(-1.0)), unitAt(-math.pi / 4));
+    });
+
+    /// The arrow joining [twoEthanes], with a branch going out.
+    (Editor, int) branchedArrow() {
+      final editor = editorWith(twoEthanes);
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 3));
+      editor
+        ..clearSelection()
+        ..setArrowBranches(id, out: true, into: false);
+      return (editor, id);
+    }
+
+    ({Point2 end, Point2 away}) freeEnd(Editor editor, int id) {
+      final free = branchEnd(editor.document.arrows[id]!, out: true)!;
+      return (end: free.end, away: free.away);
+    }
+
+    /// Expects text [textId] on the line out from the branch's free end in
+    /// the 45° step nearest the way it points on there, its box the gap
+    /// beyond it.
+    void expectAtEnd(Editor editor, int id, int textId) {
+      final (:end, away: pointing) = freeEnd(editor, id);
+      final away = branchItemSide(pointing);
+      final item = joinedItem(
+        editor.document,
+        ItemRef.text(textId),
+        editor.metrics,
+      )!;
+      expect((item.middle - end).cross(away), closeTo(0, 1e-6));
+      final edge = end + away * JoinedArrowLayout.gap;
+      final box = item.box;
+      final outside = Point2(
+        math.max(
+          0,
+          math.max(box.topLeft.x - edge.x, edge.x - box.bottomRight.x),
+        ),
+        math.max(
+          0,
+          math.max(box.topLeft.y - edge.y, edge.y - box.bottomRight.y),
+        ),
+      );
+      expect(outside.length, closeTo(0, 1e-6));
+    }
+
+    test('a text typed beyond its free end joins it, the gap beyond, and '
+        'is not written on the arrow', () {
+      final (editor, id) = branchedArrow();
+      final (:end, :away) = freeEnd(editor, id);
+
+      final textId = editor.setText(null, end + away * 8, const [
+        TextRun('CO'),
+      ])!;
+
+      expect(
+        editor.document.arrows[id]!.branchOut!.joins,
+        ItemRef.text(textId),
+      );
+      expect(editor.document.texts[textId]!.onArrow, isNull);
+      expectAtEnd(editor, id, textId);
+    });
+
+    test('what it joins follows it as its junction slides', () {
+      final (editor, id) = branchedArrow();
+      final (:end, :away) = freeEnd(editor, id);
+      final textId = editor.setText(null, end + away * 8, const [
+        TextRun('CO'),
+      ])!;
+      const handle = (part: ArrowShapePart.junction, index: 0);
+      final marker = editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowJunctionHandleOp>()
+          .single
+          .centre;
+
+      editor
+        ..startShapingArrow(id, handle, marker)
+        ..shapeArrow(marker - const Point2(12, 0))
+        ..finishShapingArrow();
+
+      expect(freeEnd(editor, id).end.x, lessThan(end.x - 5));
+      expectAtEnd(editor, id, textId);
+    });
+
+    test('dragged away, it stays where it is dropped and the branch lets '
+        'go, and dragged back, joins again', () {
+      final (editor, id) = branchedArrow();
+      final (:end, :away) = freeEnd(editor, id);
+      final textId = editor.setText(null, end + away * 8, const [
+        TextRun('CO'),
+      ])!;
+      final at = editor.pageAnchorOf(textId);
+
+      drag(editor, at, at + const Point2(0, -80));
+
+      expect(editor.document.arrows[id]!.branchOut!.joins, isNull);
+      expectPage(editor.pageAnchorOf(textId), at + const Point2(0, -80));
+
+      drag(editor, at + const Point2(0, -80), at + const Point2(1, -1));
+      expect(
+        editor.document.arrows[id]!.branchOut!.joins,
+        ItemRef.text(textId),
+      );
+      expectAtEnd(editor, id, textId);
+    });
+
+    test('its free end dragged up to a text joins it', () {
+      final (editor, id) = branchedArrow();
+      final (:end, away: _) = freeEnd(editor, id);
+      final target = end + const Point2(10, -20);
+      drag(editor, end, target);
+      final moved = freeEnd(editor, id);
+      editor
+        ..undo()
+        // Placed without joining, as it might join the end where it is.
+        ..snaps = false;
+      final textId = editor.setText(
+        null,
+        moved.end + moved.away * 25,
+        const [TextRun('CO')],
+      )!;
+      editor.snaps = true;
+      expect(editor.document.arrows[id]!.branchOut!.joins, isNull);
+
+      drag(editor, end, target);
+
+      expect(
+        editor.document.arrows[id]!.branchOut!.joins,
+        ItemRef.text(textId),
+      );
+      expectAtEnd(editor, id, textId);
+    });
+
+    test('deleting what it joins frees it, and a highlighted arrow '
+        'highlights it', () {
+      final (editor, id) = branchedArrow();
+      final (:end, :away) = freeEnd(editor, id);
+      final textId = editor.setText(null, end + away * 8, const [
+        TextRun('CO'),
+      ])!;
+
+      editor.hover(tailOf(editor, id) + const Point2(5, 0));
+      expect(editor.drawing.whereType<TextHighlightOp>(), hasLength(1));
+
+      editor.deleteText(textId);
+      expect(editor.document.arrows[id]!.branchOut!.joins, isNull);
     });
   });
 }

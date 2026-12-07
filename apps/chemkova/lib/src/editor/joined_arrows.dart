@@ -34,6 +34,39 @@ abstract final class JoinedArrowLayout {
 
 }
 
+/// Everything [arrow] joins: what its tail and head join, then what its
+/// branches' free ends join.
+List<ItemRef> arrowItems(Arrow arrow) => [
+  ?arrow.from,
+  ?arrow.to,
+  ?arrow.branchOut?.joins,
+  ?arrow.branchIn?.joins,
+];
+
+/// The free end of [arrow]'s branch going [out], or coming in, on the page,
+/// with the way it points on there, away from the arrow, and its junction,
+/// or null when it has none.
+({ArrowBranch branch, Point2 end, Point2 away, Point2 junction})? branchEnd(
+  Arrow arrow, {
+  required bool out,
+}) {
+  final branch = out ? arrow.branchOut : arrow.branchIn;
+  if (branch == null || arrow.kind != ArrowKind.reaction) return null;
+  final frame = branchFrame(ArrowPath(arrow), branch);
+  return (
+    branch: branch,
+    end: frame.end,
+    away: out ? frame.endDirection : frame.endDirection * -1,
+    junction: frame.junction,
+  );
+}
+
+/// [arrow] with its branch going [out], or coming in, joining [item] at
+/// its free end, or nothing for null.
+Arrow branchJoining(Arrow arrow, ItemRef? item, {required bool out}) => out
+    ? arrow.copyWith(branchOut: () => arrow.branchOut?.joining(item))
+    : arrow.copyWith(branchIn: () => arrow.branchIn?.joining(item));
+
 typedef _End = ({
   JoinedItem item,
   Set<int> atoms,
@@ -208,7 +241,10 @@ double Function(ItemRef) reactionGap(
   }
 
   for (final arrow in document.arrows.values) {
-    join(arrow.from, arrow.to);
+    final items = arrowItems(arrow);
+    for (var i = 1; i < items.length; i++) {
+      join(items.first, items[i]);
+    }
   }
   final pluses = <(ItemRef, double)>[];
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -279,12 +315,11 @@ double Function(ItemRef) reactionGap(
   while (grew) {
     grew = false;
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-      if (!arrows.contains(id) && !has(arrow.from) && !has(arrow.to)) {
-        continue;
-      }
+      final items = arrowItems(arrow);
+      if (!arrows.contains(id) && !items.any(has)) continue;
       if (arrows.add(id)) grew = true;
-      for (final end in [arrow.from, arrow.to]) {
-        if (add(end)) grew = true;
+      for (final item in items) {
+        if (add(item)) grew = true;
       }
     }
     for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -675,12 +710,26 @@ _endsOf(Arrow arrow) {
 /// two are bonded, no longer joining it at the head.
 Document withLiveJoinedArrows(Document before, Document document) {
   var result = document;
+  final molecule = document.molecule;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     final from = liveItem(before, document, arrow.from);
     var to = liveItem(before, document, arrow.to);
-    if (sameItem(document.molecule, from, to)) to = null;
-    if (from == arrow.from && to == arrow.to) continue;
-    result = result.replaceArrow(id, arrow.joining(from, to));
+    if (sameItem(molecule, from, to)) to = null;
+    var live = from == arrow.from && to == arrow.to
+        ? arrow
+        : arrow.joining(from, to);
+    // A branch joins neither what the arrow's ends join nor what its other
+    // branch does.
+    final taken = [?from, ?to];
+    for (final out in [true, false]) {
+      final branch = out ? live.branchOut : live.branchIn;
+      if (branch?.joins == null) continue;
+      var item = liveItem(before, document, branch!.joins);
+      if (taken.any((ref) => sameItem(molecule, ref, item))) item = null;
+      if (item != null) taken.add(item);
+      if (item != branch.joins) live = branchJoining(live, item, out: out);
+    }
+    if (!identical(live, arrow)) result = result.replaceArrow(id, live);
   }
   return result;
 }
@@ -816,9 +865,35 @@ Document withArrowsJoiningMoved(
         from = found;
       }
     }
-    if (from == arrow.from && to == arrow.to) continue;
-    if (result.arrows[id] case final kept?) {
-      result = result.replaceArrow(id, kept.joining(from, to));
+    if (from != arrow.from || to != arrow.to) {
+      if (result.arrows[id] case final kept?) {
+        result = result.replaceArrow(id, kept.joining(from, to));
+      }
+    }
+    // A branch's free end joins what comes up to it the same way.
+    for (final (:out, :end, :away, :junction, :taken)
+        in _freeBranchEnds(arrow)) {
+      items ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
+      final found = _joinedAt(
+        laidOut,
+        [
+          for (final item in items)
+            if (!taken.any((ref) => sameItem(molecule, ref, item.ref))) item,
+        ],
+        end,
+        away,
+        junction,
+        metrics,
+      );
+      if (found == null) continue;
+      final foundMoves = moves(found);
+      if (foundMoves == null || foundMoves == arrowMoves) continue;
+      if (result.arrows[id] case final kept?) {
+        result = result.replaceArrow(
+          id,
+          branchJoining(kept, found, out: out),
+        );
+      }
     }
   }
   return result;
@@ -883,4 +958,186 @@ List<LineSnap> freeArrowEndShift(
     }
   }
   return snaps;
+}
+
+/// [document] with what each branch of a reaction arrow joins at its free
+/// end moved there whole, as reagents stand on their arrow: its middle on
+/// the line out from the end across, up or down or at 45°, whichever is
+/// nearest the way the branch points on there ([branchItemSide]), so a
+/// text beside a slanting end stands level with it, its drawn parts the
+/// reaction's gap ([reactionGap]) beyond the end, measured
+/// as for an arrow's ends ([_middleAndEnd]). An item an arrow's tail or
+/// head joins stays, as that arrow comes to it instead. The document
+/// itself when everything is in place already.
+Document laidOutBranchItems(Document document, LabelMetrics metrics) {
+  if (!document.arrows.values.any(
+    (arrow) => arrow.branchOut?.joins != null || arrow.branchIn?.joins != null,
+  )) {
+    return document;
+  }
+  final molecule = document.molecule;
+  final ended = [
+    for (final arrow in document.arrows.values) ...[?arrow.from, ?arrow.to],
+  ];
+  final gapOf = reactionGap(document, metrics);
+  var result = document;
+  for (final arrow in document.arrows.values) {
+    for (final out in [true, false]) {
+      final ref = (out ? arrow.branchOut : arrow.branchIn)?.joins;
+      final free = branchEnd(arrow, out: out);
+      if (ref == null || free == null) continue;
+      if (ended.any((other) => sameItem(molecule, other, ref))) continue;
+      final item = _end(result, ref, metrics);
+      if (item == null) continue;
+      final side = branchItemSide(free.away);
+      final (middle, distance) = _middleAndEnd(
+        result,
+        item,
+        side * -1,
+        metrics,
+        gapOf(ref),
+      );
+      final shift = free.end + side * distance - middle;
+      if (shift.length < 1e-6) continue;
+      result = _movedItem(result, ref, shift);
+    }
+  }
+  return result;
+}
+
+/// The way from a branch's free end, pointing [away] from the arrow there,
+/// to what it joins: across, up or down or at 45°, whichever is nearest.
+Point2 branchItemSide(Point2 away) {
+  const step = math.pi / 4;
+  return unitAt((away.angle / step).round() * step);
+}
+
+/// [document] with item [ref] moved whole by [shift] on the page.
+Document _movedItem(Document document, ItemRef ref, Point2 shift) {
+  final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
+  if (ref.textId case final textId?) {
+    final text = document.texts[textId]!;
+    return document.replaceText(textId, text.movedTo(text.position + delta));
+  }
+  return movedStructure(
+    document,
+    structureOf(document.molecule, ref.atomId!),
+    delta,
+  );
+}
+
+/// [document] with the free end of arrow [arrowId]'s branch going [out],
+/// or coming in, joining the item it's dropped at, found as for an
+/// arrow's ends ([_joinedAt]), ahead of the way the branch points on
+/// there, or nothing when none is, or when [joins] is false, as with
+/// Shift. What the arrow's ends and its other branch join, and [excluded]
+/// atoms, such as the legend's fragments, join none.
+Document withBranchJoinedWhereDropped(
+  Document document,
+  int arrowId,
+  LabelMetrics metrics, {
+  required bool out,
+  bool joins = true,
+  Set<int> excluded = const {},
+}) {
+  final arrow = document.arrows[arrowId];
+  final free = arrow == null ? null : branchEnd(arrow, out: out);
+  if (arrow == null || free == null) return document;
+  ItemRef? found;
+  if (joins) {
+    final taken = [
+      ?arrow.from,
+      ?arrow.to,
+      ?(out ? arrow.branchIn : arrow.branchOut)?.joins,
+    ];
+    found = _joinedAt(
+      document,
+      [
+        for (final item in joinableItems(
+          document,
+          metrics,
+          skippedAtoms: excluded,
+        ))
+          if (!taken.any((ref) => sameItem(document.molecule, ref, item.ref)))
+            item,
+      ],
+      free.end,
+      free.away,
+      free.junction,
+      metrics,
+    );
+  }
+  if (found == free.branch.joins) return document;
+  return document.replaceArrow(
+    arrowId,
+    branchJoining(arrow, found, out: out),
+  );
+}
+
+/// [document] with the branches of arrows not among [movedArrows] letting
+/// go of what they join that moved itself: a structure among [movedAtoms],
+/// moved whole, or a text among [movedTexts], so a substrate or product
+/// dragged away stays where it's dropped rather than going back to its
+/// branch.
+/// [withArrowsJoiningMoved] joins it again if it's dropped at a free end.
+Document withBranchesLettingGo(
+  Document document,
+  Set<int> movedAtoms,
+  Set<int> movedTexts, {
+  Set<int> movedArrows = const {},
+}) {
+  if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
+  var result = document;
+  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+    if (movedArrows.contains(id)) continue;
+    var kept = arrow;
+    for (final out in [true, false]) {
+      final ref = (out ? kept.branchOut : kept.branchIn)?.joins;
+      if (ref == null) continue;
+      if (movesWith(document.molecule, ref, movedAtoms, movedTexts) ??
+          false) {
+        kept = branchJoining(kept, null, out: out);
+      }
+    }
+    if (!identical(kept, arrow)) result = result.replaceArrow(id, kept);
+  }
+  return result;
+}
+
+/// The free ends of [arrow]'s branches that join nothing, each with the
+/// way it points on there, away from the arrow, its junction, and what the
+/// arrow's ends and other branch join, which it doesn't.
+List<
+  ({bool out, Point2 end, Point2 away, Point2 junction, List<ItemRef> taken})
+>
+_freeBranchEnds(Arrow arrow) => [
+  for (final out in [true, false])
+    if (branchEnd(arrow, out: out) case final free?
+        when free.branch.joins == null)
+      (
+        out: out,
+        end: free.end,
+        away: free.away,
+        junction: free.junction,
+        taken: arrowItems(arrow),
+      ),
+];
+
+/// The atoms of the structures and the texts that branches of arrows join
+/// at their free ends, which stand where their branches put them.
+({Set<int> atoms, Set<int> texts}) branchItems(Document document) {
+  final molecule = document.molecule;
+  final atoms = <int>{};
+  final texts = <int>{};
+  for (final arrow in document.arrows.values) {
+    for (final ref in [?arrow.branchOut?.joins, ?arrow.branchIn?.joins]) {
+      if (ref.textId case final textId?) {
+        texts.add(textId);
+      } else if (molecule.atoms.containsKey(ref.atomId) &&
+          !atoms.contains(ref.atomId)) {
+        atoms.addAll(structureOf(molecule, ref.atomId!));
+      }
+    }
+  }
+  return (atoms: atoms, texts: texts);
 }

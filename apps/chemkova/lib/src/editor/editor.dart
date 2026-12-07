@@ -784,10 +784,10 @@ final class Editor {
     return (
       arrows: {
         for (final MapEntry(key: id, value: arrow) in after.arrows.entries)
-          if (gains(
-            [arrow.from, arrow.to],
-            [before.arrows[id]?.from, before.arrows[id]?.to],
-          ))
+          if (gains(arrowItems(arrow), switch (before.arrows[id]) {
+            final was? => arrowItems(was),
+            null => const [],
+          }))
             id,
       },
       pluses: {
@@ -832,10 +832,9 @@ final class Editor {
         ?document.texts[id]?.plusAfter?.atomId,
         ?document.texts[id]?.plusBefore?.atomId,
       ],
-      for (final id in highlightedArrows) ...[
-        ?document.arrows[id]?.fromAtom,
-        ?document.arrows[id]?.toAtom,
-      ],
+      for (final id in highlightedArrows)
+        if (document.arrows[id] case final arrow?)
+          for (final ref in arrowItems(arrow)) ?ref.atomId,
     ]);
     return [
       for (final id in textIds)
@@ -848,10 +847,9 @@ final class Editor {
           ?document.texts[id]?.plusAfter?.textId,
           ?document.texts[id]?.plusBefore?.textId,
         ],
-        for (final id in highlightedArrows) ...[
-          ?document.arrows[id]?.from?.textId,
-          ?document.arrows[id]?.to?.textId,
-        ],
+        for (final id in highlightedArrows)
+          if (document.arrows[id] case final arrow?)
+            for (final ref in arrowItems(arrow)) ?ref.textId,
       })
         if (!textIds.contains(neighbour))
           if (document.texts[neighbour] case final named?)
@@ -3850,7 +3848,7 @@ final class Editor {
     }
     if (item.arrowId case final arrowId? when item.arrowEnd == null) {
       final arrow = _document.arrows[arrowId]!;
-      if (arrow.from != null || arrow.to != null || arrow.isAnchored) {
+      if (arrowItems(arrow).isNotEmpty || arrow.isAnchored) {
         // An anchored arrow takes its structures along, with their
         // reactions.
         return reactionParts(
@@ -5112,13 +5110,20 @@ final class Editor {
       for (final MapEntry(key: id, value: bond) in _molecule.bonds.entries)
         if (ids.contains(bond.begin) && ids.contains(bond.end)) id: id,
     };
-    Arrow copiedArrow(Arrow arrow) => arrow
-        .joining(copiedItem(arrow.from), copiedItem(arrow.to))
-        .withReagents({for (final id in arrow.reagents) ?copiedAtom(id)})
-        .anchoring(
-          _partMapped(arrow.tailPart, copiedAtoms, copiedBonds),
-          _partMapped(arrow.headPart, copiedAtoms, copiedBonds),
-        );
+    Arrow copiedArrow(Arrow arrow) {
+      final branched = branchJoining(
+        branchJoining(arrow, copiedItem(arrow.branchOut?.joins), out: true),
+        copiedItem(arrow.branchIn?.joins),
+        out: false,
+      );
+      return branched
+          .joining(copiedItem(arrow.from), copiedItem(arrow.to))
+          .withReagents({for (final id in arrow.reagents) ?copiedAtom(id)})
+          .anchoring(
+            _partMapped(arrow.tailPart, copiedAtoms, copiedBonds),
+            _partMapped(arrow.headPart, copiedAtoms, copiedBonds),
+          );
+    }
 
     return _withLiveGroups(
       Document(
@@ -5975,12 +5980,20 @@ final class Editor {
   /// unless snapping is off: arrows and pluses that stay join structures,
   /// moved whole, and free texts among [parts], and those among [parts],
   /// or carried along by an item they join that moves, join items that
-  /// stay. Found where everything goes once laid out.
+  /// stay. Found where everything goes once laid out. Branches let go of
+  /// what they join that moved without their arrow, even with snapping
+  /// off, and join it again only where it's dropped at their free end.
   Document _withJoiningMoved(
     Document before,
-    Document document,
+    Document moved,
     _Parts parts,
   ) {
+    final document = withBranchesLettingGo(
+      moved,
+      parts.atoms,
+      parts.texts,
+      movedArrows: parts.arrows,
+    );
     if (!snaps ||
         (document.arrows.isEmpty && document.texts.isEmpty) ||
         (parts.atoms.isEmpty && parts.texts.isEmpty && parts.arrows.isEmpty)) {
@@ -6035,13 +6048,21 @@ final class Editor {
     final offset = current - gesture.pressedAt;
     final Arrow changed;
     if (gesture.arrowEnd case ArrowEnd.branchOut || ArrowEnd.branchIn) {
-      return document.replaceArrow(
-        id,
-        _withBranchEndMoved(
-          arrow,
-          out: gesture.arrowEnd == ArrowEnd.branchOut,
-          by: modelToPage(offset) - modelToPage(const Point2(0, 0)),
+      final out = gesture.arrowEnd == ArrowEnd.branchOut;
+      return withBranchJoinedWhereDropped(
+        document.replaceArrow(
+          id,
+          _withBranchEndMoved(
+            arrow,
+            out: out,
+            by: modelToPage(offset) - modelToPage(const Point2(0, 0)),
+          ),
         ),
+        id,
+        metrics,
+        out: out,
+        joins: snaps,
+        excluded: readLegend(document, spanWidth).fragmentAtomIds,
       );
     }
     if (gesture.arrowEnd case final end?) {
@@ -6890,7 +6911,9 @@ final class Editor {
     }
 
     void join(Object a, Object b) => owner[find(a)] = find(b);
-    final reagents = reagentAtoms(document);
+    // Reagents and what branches join stand where their arrows put them.
+    final branched = branchItems(document);
+    final reagents = {...reagentAtoms(document), ...branched.atoms};
     final structureOf = <int, int>{};
     for (final id in parts.atoms) {
       if (structureOf.containsKey(id) || reagents.contains(id)) continue;
@@ -6909,7 +6932,8 @@ final class Editor {
                 text.onBracket == null &&
                 text.numberOf == null &&
                 text.plusAfter == null &&
-                text.plusBefore == null)
+                text.plusBefore == null &&
+                !branched.texts.contains(id))
           id,
     };
     final arrows = {

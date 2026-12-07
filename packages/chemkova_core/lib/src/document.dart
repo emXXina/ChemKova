@@ -346,6 +346,7 @@ final class ArrowBranch {
     required this.across,
     required this.angle,
     this.reach,
+    this.joins,
   });
 
   /// How far along the arrow's curve the junction is, from 0 at the tail
@@ -368,6 +369,11 @@ final class ArrowBranch {
   /// it an arc ([defaultArrowReach]).
   final double? reach;
 
+  /// The item at its free end, the product leaving or the substrate coming
+  /// in, or null. A structure by any of its atoms, as for an arrow's ends.
+  /// It stands where the branch puts it, as reagents stand on their arrow.
+  final ItemRef? joins;
+
   ArrowBranch copyWith({
     double? junction,
     double? along,
@@ -380,6 +386,17 @@ final class ArrowBranch {
     across: across ?? this.across,
     angle: angle ?? this.angle,
     reach: reach == null ? this.reach : reach(),
+    joins: joins,
+  );
+
+  /// Joining [joins] at its free end, or nothing for null.
+  ArrowBranch joining(ItemRef? joins) => ArrowBranch(
+    junction: junction,
+    along: along,
+    across: across,
+    angle: angle,
+    reach: reach,
+    joins: joins,
   );
 
   /// Mirrored across the arrow's curve.
@@ -392,10 +409,12 @@ final class ArrowBranch {
       other.along == along &&
       other.across == across &&
       other.angle == angle &&
-      other.reach == reach;
+      other.reach == reach &&
+      other.joins == joins;
 
   @override
-  int get hashCode => Object.hash(junction, along, across, angle, reach);
+  int get hashCode =>
+      Object.hash(junction, along, across, angle, reach, joins);
 }
 
 /// An arrow from [tail] to [head], in molfile coordinates like atoms, so it

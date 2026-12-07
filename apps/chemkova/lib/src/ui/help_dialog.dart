@@ -659,6 +659,14 @@ const List<HelpSection> helpSections = [
             'arrow, an arc staying an arc; Shift turns snapping off.',
       ),
       (
+        'Drag a branch\'s free end up to a structure or text, or drop one '
+            'beyond it',
+        'Joins it, as a substrate coming in or a product leaving: it '
+            'stands a gap beyond the free end and goes wherever the branch '
+            'goes. Dragged away on its own, it lets go and stays where it\'s '
+            'dropped; Shift joins nothing.',
+      ),
+      (
         'Drag the diamond on a branch, with the arrow\'s popup open',
         'Slides where the branch leaves or joins the arrow along its '
             'curve, snapping to the middle, so a product can leave above '

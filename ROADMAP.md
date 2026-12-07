@@ -43,7 +43,7 @@ A cycle is built from what's already there: structures and texts joined by arrow
   - A branch's free end joins a structure or text as the main ends do, so what lies near it joins it rather than becoming a reagent; several, such as CO + H₂, are joined by a reaction plus, so one branch per side is enough. What a branch joins moves with its arrow, as reagents do, so Make Round, Align and Distribute leave it to its arrow.
   - The arrow's ends become a set, tail, head and the branches' ends, which joining, layout, highlights, deleting, copying and files all go through.
 
-  Done so far: the four pictures, branches drawn, found under the pointer and saved, their free ends moved by a handle and curved by a tangent handle, and junctions slid along the curve. Still to come: branches joining structures and texts, and points on branches.
+  Done so far: the four pictures, branches drawn, found under the pointer and saved, their free ends moved by a handle and curved by a tangent handle, junctions slid along the curve, and free ends joining structures and texts, which stand where their branch puts them. Still to come: points on branches.
 - [ ] **Roman numerals** for any structure or text: Add Number in the selection's popup gets two pictures, **1** and **I**, and the two series are counted apart, so compounds 1, 2, 3 and intermediates I, II, III can share a figure. Pointing at a Roman number and typing 13 makes it XIII, and a Roman numeral typed under a structure becomes its number, as a whole number does.
 - [ ] Arrows leading into or out of a cycle, such as from a precatalyst, are ordinary joined arrows with their reagents and conditions.
 

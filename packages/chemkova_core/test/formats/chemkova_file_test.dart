@@ -583,7 +583,12 @@ void main() {
             angle: math.pi / 3,
             reach: 0.5,
           ),
-          branchIn: ArrowBranch(along: -1.5, across: -0.75, angle: 0.5),
+          branchIn: ArrowBranch(
+            along: -1.5,
+            across: -0.75,
+            angle: 0.5,
+            joins: ItemRef.text(4),
+          ),
         ),
         1: const Arrow(Point2(0, 1), Point2(1, 1)),
       },
@@ -599,6 +604,7 @@ void main() {
     expect(out.across, 0.75);
     expect(out.angle, closeTo(math.pi / 3, 1e-12));
     expect(out.reach, 0.5);
+    expect(out.joins, isNull);
     expect(
       ((arrows[0] as Map)['branchOut'] as Map)['angle'],
       closeTo(60, 1e-9),
@@ -607,11 +613,28 @@ void main() {
     expect(into.junction, 0.5);
     expect(into.across, -0.75);
     expect(into.reach, isNull);
+    expect(into.joins, const ItemRef.text(4));
     expect(
       ((arrows[0] as Map)['branchIn'] as Map).containsKey('reach'),
       isFalse,
     );
     expect(read[1]!.isBranched, isFalse);
+    expect(
+      readChemKovaFile(
+        writeChemKovaFile(
+          Document(
+            arrows: {
+              0: Arrow(
+                const Point2(0, 0),
+                const Point2(3, 0),
+                branchOut: out.joining(const ItemRef.atom(7)),
+              ),
+            },
+          ),
+        ),
+      ).arrows[0]!.branchOut!.joins,
+      const ItemRef.atom(7),
+    );
     expect((arrows[1] as Map).containsKey('branchOut'), isFalse);
     ((arrows[0] as Map)['branchOut'] as Map)['junction'] = 2;
     final json = jsonDecode(text) as Map..['arrows'] = arrows;
