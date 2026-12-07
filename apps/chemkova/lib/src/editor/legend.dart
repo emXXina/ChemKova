@@ -155,11 +155,16 @@ List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
               ? written
               : unknown.contains(label)
               ? label
-              : null),
+              : unknown.where((u) => _drawnText(u) == written).firstOrNull),
     );
   }
   return labels;
 }
+
+/// Free text on an atom without the ^, _ and braces that raise or lower
+/// part of it, so [Pd^0] is named by a text's [Pd⁰].
+String _drawnText(String label) =>
+    [for (final (piece, _) in labelScripts(label)) piece].join();
 
 /// How far above or below a definition's line a fragment's attachment
 /// point may lie, and how far after the text it may start, in points.

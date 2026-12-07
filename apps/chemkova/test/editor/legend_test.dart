@@ -649,6 +649,28 @@ void main() {
       }
     });
 
+    test('a raised part names it as drawn, typed or added', () {
+      for (final (label, raised) in [('[Pd^0]', '0'), ('[Pd^{II}]', 'II')]) {
+        final typed = editorWith(
+          labelled(
+            label,
+            texts: {
+              0: TextItem([
+                const TextRun('[Pd'),
+                TextRun(raised, script: TextScript.superscript),
+                const TextRun('] = Pd(PPh3)2'),
+              ], position: const Point2(0, -3)),
+            },
+          ),
+        );
+        expect(typed.legend.optionsFor(label), hasLength(1));
+        expect(typed.warnings, isEmpty);
+        final added = editorWith(labelled(label))..addDefinition(1, '');
+        expect(added.legend.optionsFor(label), hasLength(1));
+        expect(added.warnings, isEmpty);
+      }
+    });
+
     test('an RGfile keeps its definition', () {
       final editor = editorWith(labelled('Pol'))..addDefinition(1, '');
       final opened = editorWith(reopened(editor.document));
