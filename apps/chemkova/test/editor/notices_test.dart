@@ -53,7 +53,7 @@ void main() {
       reason: 'latestVersion in website/public/notices.json',
     );
     // The first release has no older copies to tell.
-    if (version > Version.parse('0.1.0')) {
+    if (version > Version.parse('1.0.0')) {
       final notice = notices.notices.where((n) => n.id == appVersion);
       expect(
         notice,

@@ -15,7 +15,7 @@ How a version gets from the repository to people's computers. The order matters:
    ```powershell
    .\tool\release.ps1
    ```
-   - It suggests the version: the one in `pubspec.yaml` while that has no tag yet, so the first release is 0.1.0, and after that the next minor version, such as 0.2.0. Enter takes the suggestion, which the question names, as in "Version to release (Enter for 0.1.0)"; typing another, such as 0.1.1 for a bug fix, takes that, and so does passing it, as in `.\tool\release.ps1 0.1.1`.
+   - It suggests the version: the one in `pubspec.yaml` while that has no tag yet, and after that the next minor version, such as 1.1.0 after 1.0.0. Enter takes the suggestion, which the question names, as in "Version to release (Enter for 1.1.0)"; typing another, such as 1.0.1 for a bug fix, takes that, and so does passing it, as in `.\tool\release.ps1 1.0.1`. The first release, 1.0.0, was passed this way, as `pubspec.yaml` still said 0.1.0.
    - It sets `version:` in `pubspec.yaml`, raising the build number after the `+`, and `appVersion` in `lib/src/editor/notices.dart`.
    - It asks for the notice's title and text in English and German, offering "ChemKova 0.2.0 is out" and "ChemKova 0.2.0 ist da" as titles, and adds it to `website/public/notices.json` with today's date, `before` set to the new version and a link to its GitHub release, and sets `latestVersion`. The first release gets no notice, as no older copies exist to tell.
    - It shows the notice back, in case umlauts still arrive garbled, although `release.ps1` switches the console to UTF-8 for them. Fix them in `notices.json` before answering y; longer texts with line breaks (`\n`) go there too.

@@ -69,8 +69,8 @@ Future<void> _release(List<String> arguments) async {
   final current = _parse(versionLine.group(1)!)!;
   final build = int.parse(versionLine.group(2)!);
 
-  // The pubspec's version is released as it is until it has a tag, so the
-  // first release is 0.1.0, not the one after it.
+  // The pubspec's version is suggested as it is until it has a tag, so the
+  // first release isn't the one after it.
   final suggested = released != null && _compare(current, released) <= 0
       ? [released[0], released[1] + 1, 0]
       : current;
