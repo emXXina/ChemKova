@@ -124,9 +124,11 @@ const List<HelpSection> helpSections = [
         'Draws a group, such as CO₂Me, as its atoms.',
       ),
       (
-        'Add Definition in the popup of R, X or Ar',
-        'Writes "R¹ =" below the drawing, with a bond to draw what R¹ stands '
-            'for.',
+        'Add Definition in the popup of R, X, Ar or other text',
+        'Writes "R¹ =" below the drawing, with an attachment point for each '
+            'of its bonds, to draw what R¹ stands for. Text ChemKova doesn\'t '
+            'know, such as Pol, is defined the same way, which settles its '
+            'warning.',
       ),
       (
         'Drag a definition\'s text, such as "R¹ = Me"',
@@ -320,9 +322,10 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Add Number, Renumber, Add Formula, Delocalise, '
-            'Add Brackets, Group, Ungroup, Mirror, aligning, distributing '
-            'and the trash can.',
+        'Pictures, named by their tooltips: Copy, Cut, Save as Template…, '
+            'Save as Group…, number, formula, delocalised bonds, brackets, '
+            'Mirror, Group, Ungroup, aligning, distributing and the trash '
+            'can.',
       ),
       (
         'Align pictures in its popup',
@@ -339,10 +342,10 @@ const List<HelpSection> helpSections = [
             'or an arrow match the rest.',
       ),
       (
-        'Delocalise in its popup',
+        'Delocalised picture in its popup',
         'Draws the selected conjugated bonds with a curve, as in an '
             'allyl cation, an enolate or a carboxylate, or a whole aromatic '
-            'ring with a circle. Localise draws them as their orders say '
+            'ring with a circle. Again draws them as their orders say '
             'again.',
       ),
       ('Ctrl+C, Ctrl+X', 'Copy or cut it.'),
@@ -354,8 +357,8 @@ const List<HelpSection> helpSections = [
     entries: [
       (
         'Hold and let go, or right-click',
-        'Opens a popup with Paste and Text. Held, a dot shows where; drag '
-            'on to select instead.',
+        'Opens a popup with Paste, Text, a plus, a minus and arrows. '
+            'Held, a dot shows where; drag on to select instead.',
       ),
       (
         'Ctrl+V',
@@ -450,6 +453,14 @@ const List<HelpSection> helpSections = [
         'Puts it on the arrow, as reagents or conditions.',
       ),
       (
+        'Drop a structure beside an arrow',
+        'Puts it on the arrow as a reagent, centred on the arrow and '
+            'stacked with its texts, so H₂O can be drawn rather than '
+            'written; the arrow grows to fit it, and its captions come '
+            'along. Dragged away, the structure is free again; Shift '
+            'keeps it free.',
+      ),
+      (
         'Shift while dropping a text',
         'Turns snapping off, so it joins nothing and stays free.',
       ),
@@ -458,6 +469,19 @@ const List<HelpSection> helpSections = [
         'Places a plus, as in A + B → C, joined to the structures or texts '
             'on either side, side by side, above each other or slanting, so '
             'it stays halfway between them as they move.',
+      ),
+      (
+        '− over empty canvas, or the − in its popup',
+        'Places a minus, which marks a reagent an arrow removes, as in '
+            '− H₂O above it. Dropped before a structure or text on an '
+            'arrow, a − or + becomes its sign; a minus elsewhere stays free.',
+      ),
+      (
+        'Drop a + or − before a reagent on an arrow',
+        'Makes it the reagent\'s sign, + for what\'s added along the arrow '
+            'and − for what\'s removed, standing before it and moving with '
+            'it, highlighted as you go. Dragged away it\'s free again, and '
+            'it\'s deleted with the reagent.',
       ),
       (
         'Drag a plus',
@@ -494,17 +518,18 @@ const List<HelpSection> helpSections = [
             'drawn there.',
       ),
       (
-        'Click, double-click or right-click a plus, or hold and let go',
+        'Click, double-click or right-click a plus or minus, or hold and '
+            'let go',
         'Opens its popup, to select or delete it.',
       ),
       (
-        'Add Number in the selection\'s popup',
+        'Number picture in the selection\'s popup (a bold 1)',
         'Adds a bold compound number under the structure, or under a '
             'selected text such as NADH: the number of the same compound '
             'elsewhere in the drawing, or the next free one.',
       ),
       (
-        'Add Number in a text\'s popup',
+        'Number picture in a text\'s popup (a bold 1)',
         'Adds a compound number under the text, such as a reagent too large '
             'to draw. Texts with the same name, without a + or − in front, '
             'get the same number.',
@@ -514,13 +539,13 @@ const List<HelpSection> helpSections = [
         'Makes it the text\'s compound number, which moves with it.',
       ),
       (
-        'Renumber in the selection\'s popup',
-        'Numbers the selected compounds again, row by row from the top and '
-            'left to right, from their lowest number. All other numbers, and '
-            'numbers such as 3a, stay as they are.',
+        'Point at a compound number and type up to three digits',
+        'Changes it to that number. Digits typed within a second of each '
+            'other make one number, such as 12; after a pause, they start a '
+            'new one.',
       ),
       (
-        'Add Formula in the selection\'s popup',
+        'Formula picture in the selection\'s popup (C₃H₈)',
         'Adds the formula and molar mass under the structure, updated as it '
             'changes.',
       ),
@@ -539,6 +564,12 @@ const List<HelpSection> helpSections = [
       (
         'A over empty canvas',
         'Places a reaction arrow at the pointer the same way.',
+      ),
+      (
+        'Type a text of just ->, <-, <->, <=>, => or <=',
+        'Makes it that arrow, placed the same way: → or ←, ↔ for '
+            'resonance, ⇌ for equilibrium, ⇒ or ⇐ for retrosynthesis, as a '
+            'text of just + is a plus.',
       ),
       (
         'Drag an arrow',
@@ -658,7 +689,7 @@ const List<HelpSection> helpSections = [
     title: 'Brackets',
     entries: [
       (
-        'Add Brackets in the selection\'s popup',
+        'Brackets picture in the selection\'s popup',
         'Puts square brackets around it, which follow what they enclose as '
             'it moves and changes; clicking again makes them round, then '
             'curly, then square again.',
@@ -693,12 +724,17 @@ const List<HelpSection> helpSections = [
         'Shows the whole drawing, zooming out only if it doesn\'t fit.',
       ),
       (
+        'Resize the window',
+        'Fits the drawing into it, as Fit does.',
+      ),
+      (
         '− and +, and the arrows below them',
         'Zoom, and move the view, without a keyboard.',
       ),
       (
         'Click the zoom percentage',
-        'Type a zoom, such as 400, and press Enter; Escape keeps the old one.',
+        'Type a zoom, such as 150, and press Enter; Escape keeps the old one. '
+        '100% is the usual size for drawing, and 50% is print size.',
       ),
     ],
   ),

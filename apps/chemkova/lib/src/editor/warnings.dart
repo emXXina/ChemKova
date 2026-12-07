@@ -18,12 +18,14 @@ final class AtomWarning {
     this.actions = const [],
   }) : textId = null;
 
-  const AtomWarning.onText(int this.textId, this.message)
-    : atomId = null,
-      bondIds = const [],
-      link = null,
-      aboutExports = false,
-      actions = const [];
+  const AtomWarning.onText(
+    int this.textId,
+    this.message, {
+    this.aboutExports = false,
+  }) : atomId = null,
+       bondIds = const [],
+       link = null,
+       actions = const [];
 
   /// Null for a warning on a text.
   final int? atomId;
@@ -95,7 +97,12 @@ enum WarningDisplay {
   off,
 }
 
-List<AtomWarning> findWarnings(Molecule molecule) {
+/// [defined] holds the labels a legend defines (see `readLegend`), which
+/// settles that free text ChemKova doesn't know stands for something.
+List<AtomWarning> findWarnings(
+  Molecule molecule, {
+  Set<String> defined = const {},
+}) {
   // SMILES analyses the structure with groups such as Me as their atoms, so
   // the warnings must too: a drawn CH₃ and a Me label are then identical
   // neighbours, and Me and Et no longer are. Expanding keeps the ids of the
@@ -111,7 +118,7 @@ List<AtomWarning> findWarnings(Molecule molecule) {
       if (_drawingGroupWarning(molecule, atomId) case final warning?)
         warning
       else if (!chargeNeeded.containsKey(atomId))
-        if (_message(molecule, atomId)
+        if (_message(molecule, atomId, defined)
             case (final message, :final aboutExports)?)
           AtomWarning(atomId, message, aboutExports: aboutExports),
       if (stereo.ignoredCentres[atomId] case final problem?)
@@ -345,7 +352,11 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
       '${bond.stereo.name} to turn it around.';
 }
 
-(String, {bool aboutExports})? _message(Molecule molecule, int atomId) {
+(String, {bool aboutExports})? _message(
+  Molecule molecule,
+  int atomId,
+  Set<String> defined,
+) {
   final atom = molecule.atoms[atomId]!;
   final symbol = atom.element.symbol;
   final used = molecule.usedValence(atomId);
@@ -358,27 +369,27 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
       aboutExports: false,
     );
   }
+  // Placeholders take any number of bonds; `legendWarnings` compares them
+  // with their definitions' attachment points.
   if (placeholderOf(atom) case final placeholder?) {
-    final bonds = molecule.bondOrderSum(atomId);
-    final most = placeholderBonds(atom);
-    if (bonds <= most) return null;
+    if (placeholder.kind != PlaceholderKind.unknown ||
+        defined.contains(placeholder.label)) {
+      return null;
+    }
     return (
-      '${placeholderName(placeholder)} has ${_bonds(bonds)}, but stands '
-          'for a group that forms ${most == 1 ? 'only 1' : 'at most $most'}.',
-      aboutExports: false,
+      '"${withCharge(placeholder.label, atom.charge)}" isn\'t an element or '
+          'a group ChemKova knows, so SMILES and molfile exports write it '
+          'as any atom, *. To make it one, draw it out, select it and '
+          'choose Save as Group…, or say what it stands for with Add '
+          'Definition in its popup.',
+      aboutExports: true,
     );
   }
   if (atom.alias case final alias?) {
     final typed = withCharge(alias, atom.charge);
+    // Anything else would be a placeholder or a drawing's own group.
     final group = findAbbreviation(alias, charge: atom.charge);
-    if (group == null) {
-      return (
-        '"$typed" isn\'t an element or a group ChemKova knows, so '
-            'SMILES and molfile exports write it as $symbol. To make it '
-            'one, draw it out, select it and choose Save as Group….',
-        aboutExports: true,
-      );
-    }
+    if (group == null) return null;
     final bonds = molecule.bondOrderSum(atomId);
     if (bonds > group.bonds) {
       return (
@@ -458,7 +469,7 @@ String _missingChargeMessage(int charge) {
       'carbons for 4n + 2 π electrons by Hückel\'s rule. $kekule';
 }
 
-/// As drawn, such as R¹ or R′, for messages.
+/// As drawn, such as R¹ or R′, or free text as typed, for messages.
 String placeholderName(Placeholder placeholder) {
   final digits = placeholder.number?.toString().split('');
   return switch (placeholder.kind) {
@@ -467,6 +478,7 @@ String placeholderName(Placeholder placeholder) {
           '${'′' * placeholder.primes}',
     PlaceholderKind.halogen => 'X',
     PlaceholderKind.aryl => 'Ar',
+    PlaceholderKind.unknown => placeholder.label,
   };
 }
 

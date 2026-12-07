@@ -412,7 +412,7 @@ void main() {
         ['H'],
       ]);
       expect(labels[1].anchor.x, anchor.x);
-      expect(labels[1].anchor.y, anchor.y + AcsStyle.fontSize);
+      expect(labels[1].anchor.y, anchor.y + stackedHydrogenSpacing);
       // Turned over, they go above.
       final flipped = Molecule(
         atoms: {
@@ -426,7 +426,7 @@ void main() {
       );
       expect(
         renderMolecule(flipped).whereType<LabelOp>().last.anchor.y,
-        anchor.y - AcsStyle.fontSize,
+        anchor.y - stackedHydrogenSpacing,
       );
     });
 
@@ -459,6 +459,15 @@ void main() {
         'O',
         'H',
       ]);
+    });
+
+    test('as typed for an atom without bonds', () {
+      LabelOp water({required bool hydrogensFirst}) => renderMolecule(
+        Molecule(atoms: {0: Atom(oxygen, hydrogensFirst: hydrogensFirst)}),
+      ).whereType<LabelOp>().single;
+
+      expect(spansOf(water(hydrogensFirst: true)), ['H', '2', 'O']);
+      expect(spansOf(water(hydrogensFirst: false)), ['O', 'H', '2']);
     });
 
     test('before the symbol with their count for a carbon', () {
@@ -593,6 +602,67 @@ void main() {
       final label = labelWithBondTo(modelBondLength, 'COR');
       expect(spansOf(label), [('CO', false), ('R', false)]);
       expect(label.lead.text, 'R');
+    });
+
+    test('is centred with its bond straight up or down', () {
+      LabelOp withBondUp(String alias, {double up = modelBondLength}) =>
+          renderMolecule(
+            Molecule(
+              atoms: {
+                0: Atom(carbon, alias: alias),
+                1: Atom(carbon, position: Point2(0, up)),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ).whereType<LabelOp>().single;
+      for (final up in [modelBondLength, -modelBondLength]) {
+        final rest = withBondUp('Rest', up: up);
+        expect(spansOf(rest), [('Rest', false)]);
+        expect(rest.lead.text, 'Rest');
+      }
+      // A known group keeps the atom it's bonded through on the bond.
+      expect(withBondUp('OMe').lead.text, 'O');
+    });
+
+    test('a link in a chain is placed as a known one is', () {
+      // Ethyl–Pol–methyl, zigzagging as drawn.
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon, position: const Point2(-2.598, 0)),
+          1: Atom(carbon, position: const Point2(-1.299, 0.75)),
+          2: Atom(carbon, alias: 'Pol'),
+          3: Atom(carbon, position: const Point2(1.299, 0.75)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2), 2: const Bond(2, 3)},
+      );
+      final label = renderMolecule(molecule).whereType<LabelOp>().single;
+      expect(label.lead.text, 'P');
+      final atom = modelToPage(const Point2(0, 0));
+      final methyl = modelToPage(const Point2(1.299, 0.75));
+      final onward = renderMolecule(molecule).whereType<LineOp>().singleWhere(
+        (line) => line.to.distanceTo(methyl) < 1e-6,
+      );
+      expect(onward.from.x, greaterThan(atom.x + AcsStyle.fontSize * 0.6));
+    });
+
+    test('is centred with a bond to the left and more to the right', () {
+      final label = renderMolecule(
+        Molecule(
+          atoms: {
+            0: Atom(carbon, alias: 'Rest'),
+            1: Atom(carbon, position: const Point2(-1.299, -0.75)),
+            2: Atom(carbon, position: const Point2(1.299, 0.75)),
+            3: Atom(carbon, position: const Point2(1.299, -0.75)),
+          },
+          bonds: {
+            0: const Bond(0, 1),
+            1: const Bond(0, 2),
+            2: const Bond(0, 3),
+          },
+        ),
+      ).whereType<LabelOp>().single;
+      expect(spansOf(label), [('Rest', false)]);
+      expect(label.lead.text, 'Rest');
     });
 
     test('a known group is written the other way round on the right', () {

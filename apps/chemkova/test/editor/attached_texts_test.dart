@@ -87,9 +87,9 @@ void main() {
 
     final box = structureBox(molecule, {0, 1, 2}, editor.metrics);
 
-    // The N's H is stacked above it, a font size up, its line a half cap
-    // height tall either way.
-    expect(box.topLeft.y, closeTo(-10 - 3.6, 1e-6));
+    // The N's H is stacked above it, its line a half cap height tall either
+    // way.
+    expect(box.topLeft.y, closeTo(-stackedHydrogenSpacing - 3.6, 1e-6));
   });
 
   test('a caption moves with its structure and stays centred as it grows', () {
@@ -411,8 +411,8 @@ void main() {
       expect(editor.document.texts[id]!.text, 'CH3R');
       expect(
         editor.warnings.singleWhere((warning) => warning.textId == id).message,
-        'The molar mass is left out, as R isn\'t an element or a group '
-        'ChemKova knows.',
+        'The molar mass is left out, as R stands for a part of the '
+        'structure left open.',
       );
     });
 

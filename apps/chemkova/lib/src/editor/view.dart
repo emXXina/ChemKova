@@ -19,7 +19,8 @@ final class CanvasView {
 
   /// Relative to print size: at 1, structures are as large on screen as in
   /// documents, at 96 pixels per inch. ACS sizes are small for drawing, so
-  /// ChemKova starts at twice that.
+  /// ChemKova starts at twice that, and shows that as 100% ([percent]).
+  /// Kept relative to print size so sessions saved before keep their view.
   final double zoom;
 
   static const defaultZoom = 2.0;
@@ -29,9 +30,8 @@ final class CanvasView {
   /// Where the − and + buttons stop, in order.
   static const steps = [
     0.1,
-    0.25,
+    0.2,
     0.5,
-    0.75,
     1.0,
     1.5,
     2.0,
@@ -52,8 +52,12 @@ final class CanvasView {
 
   double get pixelsPerPoint => zoom * pixelsPerPointAtPrintSize;
 
-  /// The zoom as the scale in the corner shows it, such as 200 for 200%.
-  int get percent => (zoom * 100).round();
+  /// The zoom as the scale in the corner shows it, relative to the
+  /// default, so 100% is the size people draw at and print size is 50%.
+  int get percent => (zoom / defaultZoom * 100).round();
+
+  /// The [zoom] that [percent] shows as [shown].
+  static double zoomForPercent(double shown) => shown / 100 * defaultZoom;
 
   Point2 toPage(Point2 screen) => origin + screen * (1 / pixelsPerPoint);
 

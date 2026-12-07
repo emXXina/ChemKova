@@ -63,6 +63,7 @@ final class Atom {
     this.chargeAngle,
     this.electronPairs = const [],
     this.radicalAngles = const [],
+    this.hydrogensFirst = false,
   });
 
   final ChemicalElement element;
@@ -77,8 +78,10 @@ final class Atom {
   final int? explicitHydrogens;
 
   /// Free text shown instead of the element, such as "COOH" or "R". The atom
-  /// gets no implicit hydrogens and no valence checks, but formats without
-  /// aliases, such as SMILES, still write [element].
+  /// gets no implicit hydrogens and no valence checks. Formats without
+  /// aliases, such as SMILES, write a group ChemKova knows as its atoms,
+  /// a placeholder (see `placeholderOf`) as any atom, and otherwise
+  /// [element].
   final String? alias;
 
   /// Where the charge sign sits, as the direction from the atom in degrees,
@@ -98,6 +101,28 @@ final class Atom {
   /// place it, as are the dots a shorter list leaves out. Only layout:
   /// chemistry and exchange formats ignore it.
   final List<double?> radicalAngles;
+
+  /// Whether the label was typed with its hydrogens first, as H₂O, so they
+  /// stay before the symbol where no bonds decide their side. Only layout,
+  /// like [chargeAngle].
+  final bool hydrogensFirst;
+
+
+  /// This atom at [position], everything else kept, its charge, electron
+  /// pairs and radical's dots where they were around it.
+  Atom movedTo(Point2 position) => Atom(
+    element,
+    position: position,
+    charge: charge,
+    isotope: isotope,
+    radical: radical,
+    explicitHydrogens: explicitHydrogens,
+    alias: alias,
+    chargeAngle: chargeAngle,
+    electronPairs: electronPairs,
+    radicalAngles: radicalAngles,
+    hydrogensFirst: hydrogensFirst,
+  );
 }
 
 enum BondOrder {

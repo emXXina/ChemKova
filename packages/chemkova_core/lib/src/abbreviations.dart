@@ -147,6 +147,7 @@ Abbreviation drawnGroup(String label, String? backwards, Molecule molecule) {
       radical: atom.radical,
       explicitHydrogens: atom.explicitHydrogens,
       alias: atom.alias,
+      hydrogensFirst: atom.hydrogensFirst,
     );
     layout[i] = _turned(
       Point2(
@@ -756,6 +757,7 @@ Molecule? expandAbbreviation(
             for (final angle in moved.radicalAngles)
               angle == null ? null : move.applyToDegrees(angle),
           ],
+          hydrogensFirst: moved.hydrogensFirst,
         ),
       );
     }

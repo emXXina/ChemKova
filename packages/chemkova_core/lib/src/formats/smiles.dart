@@ -37,7 +37,8 @@ const Map<String, List<int>> _organicSubset = {
 /// - Stereochemistry has the limits described on [analyzeStereo].
 ///
 /// R groups are written as `[*:1]`, numbered as [rGroupNumbers] numbers
-/// them, and X, Ar and attachment points as `*`, any atom.
+/// them, and X, Ar, free text ChemKova doesn't know and attachment points
+/// as `*`, any atom.
 String writeSmiles(Molecule molecule) {
   final writer = _SmilesWriter(resolveDrawnBonds(molecule));
   return writer.write();

@@ -356,6 +356,7 @@ final class Arrow {
     this.tailStretch = 1,
     this.headStretch = 1,
     this.otherSide = false,
+    this.reagents = const {},
   });
 
   /// As close as one Bézier piece comes to an arc of a circle whose
@@ -379,7 +380,8 @@ final class Arrow {
        headTurn = 0,
        tailStretch = 1,
        headStretch = 1,
-       otherSide = false;
+       otherSide = false,
+       reagents = const {};
 
   final Point2 tail;
   final Point2 head;
@@ -449,11 +451,18 @@ final class Arrow {
 
   bool get isAnchored => tailPart != null || headPart != null;
 
+  /// The structures written on this arrow as reagents, such as H₂O added
+  /// or removed along it, each by one of its atoms, as captions hold
+  /// theirs, so atoms drawn onto it later count too. They stand beside
+  /// the arrow with its texts, and a + or − text before one is its sign.
+  final Set<int> reagents;
+
   int? get fromAtom => from?.atomId;
   int? get toAtom => to?.atomId;
 
-  /// With what it joins and is anchored to kept. [tailReach] and
-  /// [headReach] change only when given, as null means the default.
+  /// With what it joins, its reagents and what it's anchored to kept.
+  /// [tailReach] and [headReach] change only when given, as null means the
+  /// default.
   Arrow copyWith({
     Point2? tail,
     Point2? head,
@@ -486,6 +495,7 @@ final class Arrow {
     tailStretch: tailStretch ?? this.tailStretch,
     headStretch: headStretch ?? this.headStretch,
     otherSide: otherSide ?? this.otherSide,
+    reagents: reagents,
   );
 
   /// Mirrored across the line from tail to head, as a reflection of the
@@ -498,8 +508,8 @@ final class Arrow {
     headTurn: -headTurn,
   );
 
-  /// Joining [from] and [to], or nothing at an end for null, keeping its
-  /// parts.
+  /// Joining [from] and [to], or nothing at an end for null, its parts and
+  /// reagents kept.
   Arrow joining(ItemRef? from, ItemRef? to) => Arrow(
     tail,
     head,
@@ -518,6 +528,7 @@ final class Arrow {
     tailStretch: tailStretch,
     headStretch: headStretch,
     otherSide: otherSide,
+    reagents: reagents,
   );
 
   /// Anchored to [tailPart] and [headPart], or to nothing at an end for
@@ -544,8 +555,32 @@ final class Arrow {
       tailStretch: anchored ? tailStretch : 1,
       headStretch: anchored ? headStretch : 1,
       otherSide: anchored && otherSide,
+      reagents: reagents,
     );
   }
+
+  /// With [reagents] written on it instead, what it joins and is anchored
+  /// to kept.
+  Arrow withReagents(Set<int> reagents) => Arrow(
+    tail,
+    head,
+    kind: kind,
+    tailAngle: tailAngle,
+    headAngle: headAngle,
+    tailReach: tailReach,
+    headReach: headReach,
+    points: points,
+    from: from,
+    to: to,
+    tailPart: tailPart,
+    headPart: headPart,
+    tailTurn: tailTurn,
+    headTurn: headTurn,
+    tailStretch: tailStretch,
+    headStretch: headStretch,
+    otherSide: otherSide,
+    reagents: reagents,
+  );
 }
 
 /// How far a tangent at an arrow's end reaches, as a fraction of the line

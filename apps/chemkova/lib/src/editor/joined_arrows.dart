@@ -14,6 +14,7 @@ import 'geometry.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'reaction_plus.dart';
+import 'reagents.dart';
 
 abstract final class JoinedArrowLayout {
   /// From the atoms, labels and bonds of a structure, or a text's box, to
@@ -35,25 +36,21 @@ abstract final class JoinedArrowLayout {
 
 typedef _End = ({
   JoinedItem item,
-  Point2 anchor,
   Set<int> atoms,
   List<Box> captions,
 });
 
-/// The item [ref] stands for in [document], with where an arrow joining it
-/// alone stands by ([anchorOf]), a structure's atoms, and the boxes of its
-/// captions or a text's number, or null when it's gone.
+/// The item [ref] stands for in [document], with a structure's atoms and
+/// the boxes of its captions or a text's number, or null when it's gone.
 _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
   final item = joinedItem(document, ref, metrics);
-  final anchor = anchorOf(document, ref, metrics);
-  if (item == null || anchor == null) return null;
+  if (item == null) return null;
   final atoms = switch (ref!.atomId) {
     final atomId? => structureOf(document.molecule, atomId),
     null => const <int>{},
   };
   return (
     item: item,
-    anchor: anchor,
     atoms: atoms,
     captions: [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
@@ -67,8 +64,7 @@ _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
 Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
-/// The middle of [end]'s item, or with [alone] where an arrow joining it
-/// alone stands by, its atom or [at], and how far from there in direction
+/// The middle of [end]'s item, and how far from there in direction
 /// [d], a unit vector, an arrow's end goes: [gap] clear of a structure's
 /// atoms, labels, charges and bonds, the brackets around it with their
 /// corner texts, or of a text's box, or past every caption or number its
@@ -80,12 +76,10 @@ Box _boxOf((Point2, Point2) bounds) =>
   _End end,
   Point2 d,
   LabelMetrics metrics,
-  double gap, {
-  bool alone = false,
-  Point2? at,
-}) {
+  double gap,
+) {
   final box = end.item.box;
-  final from = at ?? (alone ? end.anchor : end.item.middle);
+  final from = end.item.middle;
   var distance =
       clearDistance(
         document.molecule,
@@ -243,7 +237,8 @@ double Function(ItemRef) reactionGap(
 /// [document]: the structures, texts, reaction pluses and arrows joined to
 /// them by pluses and arrows, as [reactionGap] reads a reaction, with
 /// whole structures for their atoms. A plus or an arrow given joins in what
-/// it joins.
+/// it joins. Reagents on the arrows, and their signs, aren't part of it:
+/// they follow their arrow by its layout.
 ({Set<int> atoms, Set<int> texts, Set<int> arrows}) reactionParts(
   Document document, {
   Set<int> atomIds = const {},
@@ -293,7 +288,7 @@ double Function(ItemRef) reactionGap(
       }
     }
     for (final MapEntry(key: id, value: text) in document.texts.entries) {
-      if (!isReactionPlus(text)) continue;
+      if (!isReactionPlus(text) || isReagentSign(document, text)) continue;
       if (!texts.contains(id) &&
           !has(text.plusAfter) &&
           !has(text.plusBefore)) {
@@ -316,12 +311,10 @@ double Function(ItemRef) reactionGap(
 /// what they join as the reaction's pluses, a curved one keeping its curve
 /// along that line. An arrow joining an item at one end only keeps its
 /// direction, length and curve, the way it leaves or arrives at that end
-/// running through the atom it stands by, or a text's middle
-/// ([anchorOf]), so it stays where it was put beside a large structure, or
-/// through the item's middle while it runs in the level band through it
-/// ([besideLine]), where the line between two items would run. Ends clear
-/// the captions their line crosses. The document itself when everything is
-/// in place already.
+/// running through the item's middle as when it joins two, so it's already
+/// where it stays once the other end joins too. Ends clear the captions
+/// their line crosses. The document itself when everything is in place
+/// already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
   final gapOf = reactionGap(document, metrics);
@@ -379,8 +372,6 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         out,
         metrics,
         gap,
-        alone: true,
-        at: _middleBandAnchor(document, arrow.from, tail, out, metrics),
       );
       placedTail = middle + out * end;
       placedHead = placedTail + (head - tail);
@@ -393,8 +384,6 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         into * -1,
         metrics,
         gap,
-        alone: true,
-        at: _middleBandAnchor(document, arrow.to, head, into, metrics),
       );
       placedHead = middle - into * end;
       placedTail = placedHead - (head - tail);
@@ -412,22 +401,6 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     );
   }
   return result;
-}
-
-/// Where an arrow joining [ref] alone stands by instead of its atom: the
-/// item's middle, for an arrow along the level band through it
-/// ([besideLine]), so a horizontal arrow at mid-height beside a tall ring
-/// runs level with its middle, or null for the atom as usual.
-Point2? _middleBandAnchor(
-  Document document,
-  ItemRef? ref,
-  Point2 end,
-  Point2 d,
-  LabelMetrics metrics,
-) {
-  final line = besideLine(document, ref, end, metrics);
-  if (line == null) return null;
-  return line.direction.dot(d).abs() >= 1 - 1e-9 ? line.anchor : null;
 }
 
 /// [document] with arrows [arrowIds] that join two items but were turned

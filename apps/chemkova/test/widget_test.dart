@@ -2152,43 +2152,43 @@ void main() {
     Editor editorOf(WidgetTester tester) =>
         tester.widget<DrawingCanvas>(find.byType(DrawingCanvas)).editor;
 
-    testWidgets('starts at 200%, and − and + step the zoom', (tester) async {
+    testWidgets('starts at 100%, and − and + step the zoom', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
-      expect(find.text('200%'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
 
       await tester.tap(find.byTooltip(zoomIn));
       await tester.pump();
-      expect(find.text('300%'), findsOneWidget);
+      expect(find.text('150%'), findsOneWidget);
 
       await tester.tap(find.byTooltip(zoomOut));
       await tester.tap(find.byTooltip(zoomOut));
       await tester.pump();
-      expect(find.text('150%'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
     });
 
     testWidgets('a zoom typed into the percentage applies on Enter', (
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
-      await tester.tap(find.text('200%'));
+      await tester.tap(find.text('100%'));
       await tester.pump();
 
-      await tester.enterText(find.byType(TextField), '400');
+      await tester.enterText(find.byType(TextField), '200');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(editorOf(tester).view.zoom, 4);
-      expect(find.text('400%'), findsOneWidget);
+      expect(find.text('200%'), findsOneWidget);
 
-      await tester.tap(find.text('400%'));
+      await tester.tap(find.text('200%'));
       await tester.pump();
       await tester.enterText(find.byType(TextField), '50');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(editorOf(tester).view.zoom, 4);
 
-      await tester.tap(find.text('400%'));
+      await tester.tap(find.text('200%'));
       await tester.pump();
-      await tester.enterText(find.byType(TextField), '12,5%');
+      await tester.enterText(find.byType(TextField), '6,25%');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(editorOf(tester).view.zoom, 0.125);
@@ -2291,7 +2291,36 @@ void main() {
         atom.y,
         inInclusiveRange(canvas.height * 0.35, canvas.height * 0.45),
       );
-      expect(find.text('200%'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+    });
+
+    testWidgets('resizing the window fits the drawing', (tester) async {
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      await click(tester, tester.getCenter(find.byType(DrawingCanvas)));
+      await tester.pump();
+      editor.view = const CanvasView(origin: Point2(5000, 5000));
+      final size = tester.view.physicalSize;
+
+      tester.view.physicalSize = size * 0.9;
+      await tester.pump();
+      await tester.pump();
+
+      Point2 atomOnScreen() => editor.view.toScreen(
+        modelToPage(editor.molecule.atoms.values.single.position),
+      );
+      var canvas = tester.getRect(find.byType(DrawingCanvas));
+      expect(atomOnScreen().x, closeTo(canvas.width / 2, 30));
+      expect(find.text('100%'), findsOneWidget);
+
+      editor.view = const CanvasView(origin: Point2(-5000, 5000));
+      tester.view.physicalSize = size;
+      await tester.pump();
+      await tester.pump();
+      canvas = tester.getRect(find.byType(DrawingCanvas));
+      expect(editor.view.zoom, CanvasView.defaultZoom);
+      expect(atomOnScreen().x, closeTo(canvas.width / 2, 30));
     });
 
     testWidgets('Ctrl and + or − zoom too', (tester) async {
@@ -2300,7 +2329,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.minus);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      expect(find.text('150%'), findsOneWidget);
+      expect(find.text('75%'), findsOneWidget);
     });
 
     testWidgets('the arrow keys and the arrows below the zoom move it', (
@@ -2414,6 +2443,96 @@ void main() {
       expect(editor.molecule.atoms.values.single.element.symbol, 'S');
       expect(editor.view.origin.y, closeTo(0, 1e-9));
     });
+
+    Future<void> undo(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    testWidgets('keys find a pointer that stays still after a click or edit', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: centre);
+      addTearDown(mouse.removePointer);
+      await mouse.down(centre);
+      await mouse.up();
+      await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+      expect(editor.molecule.atoms, hasLength(1));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.pump(const Duration(seconds: 1));
+      expect(editor.molecule.atoms.values.single.element.symbol, 'N');
+
+      await undo(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.pump();
+      expect(editor.molecule.atoms, isEmpty);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+      final arrow = editor.document.arrows.values.single;
+      final middle = editor.view.toScreen(
+        modelToPage(
+          Point2(
+            (arrow.tail.x + arrow.head.x) / 2,
+            (arrow.tail.y + arrow.head.y) / 2,
+          ),
+        ),
+      );
+      expect(middle.x, closeTo((centre - origin).dx, 1e-6));
+      expect(middle.y, closeTo((centre - origin).dy, 1e-6));
+
+      await undo(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadAdd);
+      await tester.pump();
+      expect(editor.document.texts, hasLength(1));
+
+      await undo(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit6);
+      await tester.pump();
+      expect(editor.molecule.atoms, hasLength(6));
+    });
+
+    testWidgets('A after a drag places the arrow where the drag ended', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final start = centre - const Offset(150, 100);
+      final end = centre + const Offset(150, 100);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: start);
+      addTearDown(mouse.removePointer);
+      await mouse.down(start);
+      await mouse.moveTo(centre);
+      await mouse.moveTo(end);
+      await mouse.up();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.pump();
+
+      final arrow = editor.document.arrows.values.single;
+      final middle = editor.view.toScreen(
+        modelToPage(
+          Point2(
+            (arrow.tail.x + arrow.head.x) / 2,
+            (arrow.tail.y + arrow.head.y) / 2,
+          ),
+        ),
+      );
+      expect(middle.x, closeTo((end - origin).dx, 1e-6));
+      expect(middle.y, closeTo((end - origin).dy, 1e-6));
+    });
   });
 
   group('selection', () {
@@ -2526,16 +2645,6 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
-      bool enabled(String name) =>
-          tester
-              .widget<TextButton>(find.widgetWithText(TextButton, name))
-              .onPressed !=
-          null;
-
-      // One structure: nothing to group, no group to split, nothing to
-      // line up with.
-      expect(enabled('Group'), isFalse);
-      expect(enabled('Ungroup'), isFalse);
       bool pictureEnabled(String tooltip) =>
           tester
               .widget<IconButton>(
@@ -2546,6 +2655,11 @@ void main() {
               )
               .onPressed !=
           null;
+
+      // One structure: nothing to group, no group to split, nothing to
+      // line up with.
+      expect(pictureEnabled(DrawingCanvasState.groupTooltip), isFalse);
+      expect(pictureEnabled(DrawingCanvasState.ungroupTooltip), isFalse);
       expect(pictureEnabled('Align left edges'), isFalse);
       expect(
         pictureEnabled(
@@ -2553,11 +2667,12 @@ void main() {
         ),
         isFalse,
       );
-      expect(enabled('Add Formula'), isTrue);
+      const addFormula = DrawingCanvasState.addFormulaTooltip;
+      expect(pictureEnabled(addFormula), isTrue);
 
-      await tester.tap(find.text('Add Formula'));
+      await tester.tap(find.byTooltip(addFormula));
       await tester.pump();
-      expect(enabled('Add Formula'), isFalse);
+      expect(pictureEnabled(addFormula), isFalse);
       expect(find.byTooltip('Mirror'), findsOneWidget);
     });
 
@@ -2624,7 +2739,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      await tester.tap(find.text('Copy'));
+      await tester.tap(find.byTooltip(DrawingCanvasState.copyTooltip));
       await waitFor(tester, () => clipboard != null);
       expect(clipboard!['emf'], isNotNull);
       expect(clipboard!['png'], isNotNull);
@@ -2637,10 +2752,13 @@ void main() {
         buttons: kSecondaryMouseButton,
       );
       await tester.pump();
-      final button = find.widgetWithText(TextButton, 'Paste');
+      final button = find.ancestor(
+        of: find.byTooltip(DrawingCanvasState.pasteTooltip),
+        matching: find.byType(IconButton),
+      );
       await waitFor(
         tester,
-        () => tester.widget<TextButton>(button).onPressed != null,
+        () => tester.widget<IconButton>(button).onPressed != null,
       );
       await tester.tap(button);
       await waitFor(tester, () => editor.molecule.atoms.length == 4);
@@ -2686,8 +2804,11 @@ void main() {
         buttons: kSecondaryMouseButton,
       );
       await waitFor(tester, () => false, tries: 10);
-      final button = find.widgetWithText(TextButton, 'Paste');
-      expect(tester.widget<TextButton>(button).onPressed, isNull);
+      final button = find.ancestor(
+        of: find.byTooltip(DrawingCanvasState.pasteTooltip),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
     });
 
     testWidgets('a click away clears it without drawing', (tester) async {
@@ -2811,7 +2932,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.widgetWithText(TextButton, 'Text'));
+      await tester.tap(find.byTooltip(DrawingCanvasState.textTooltip));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '1');
       // With nothing selected, it's for what's typed next, until the caret
@@ -2997,7 +3118,9 @@ void main() {
 
       await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add Number'));
+      await tester.tap(
+        find.byTooltip(DrawingCanvasState.addTextNumberTooltip),
+      );
       await tester.pumpAndSettle();
 
       final number = editor.document.texts.values.singleWhere(
@@ -3024,7 +3147,9 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      await tester.tap(find.text('Add Brackets'));
+      await tester.tap(
+        find.byTooltip(DrawingCanvasState.addBracketsTooltip),
+      );
       await tester.pumpAndSettle();
       final editor = editorOf(tester);
       final id = editor.document.brackets.keys.single;

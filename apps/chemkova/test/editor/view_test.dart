@@ -12,9 +12,11 @@ void main() {
     expect(actual.y, closeTo(expected.y, 1e-9));
   }
 
-  test('starts at twice print size, at the top left of the page', () {
+  test('starts at twice print size, shown as 100%, at the top left of the '
+      'page', () {
     const view = CanvasView();
-    expect(view.percent, 200);
+    expect(view.percent, 100);
+    expect(const CanvasView(zoom: 1).percent, 50);
     expect(view.pixelsPerPoint, closeTo(2 * 96 / 72, 1e-12));
     expectPoint(view.toPage(const Point2(0, 0)), const Point2(0, 0));
   });
@@ -52,6 +54,8 @@ void main() {
 
     final between = const CanvasView(zoom: 1.2).stepped(centre, inwards: false);
     expect(between.zoom, 1.0);
+    final low = const CanvasView(zoom: 0.5).stepped(centre, inwards: false);
+    expect(low.percent, 10);
     final top = const CanvasView(zoom: CanvasView.maxZoom)
         .stepped(centre, inwards: true);
     expect(top.zoom, CanvasView.maxZoom);

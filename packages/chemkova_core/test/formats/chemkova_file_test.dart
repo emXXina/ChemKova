@@ -32,6 +32,7 @@ void main() {
           chargeAngle: 135,
           electronPairs: const [ElectronPair(angle: -45), ElectronPair()],
           radicalAngles: const [30],
+          hydrogensFirst: true,
         ),
       },
       bonds: {
@@ -66,6 +67,8 @@ void main() {
     expect(read.atoms[3]!.chargeAngle, isNull);
     expect(read.atoms[3]!.electronPairs, isEmpty);
     expect(read.atoms[3]!.radicalAngles, isEmpty);
+    expect(nitrogenAtom.hydrogensFirst, isTrue);
+    expect(read.atoms[3]!.hydrogensFirst, isFalse);
     expect(read.atoms[3]!.position.x, 1.5);
     expect(read.atoms[3]!.position.y, -0.25);
     final bond = read.bonds[5]!;
@@ -312,6 +315,23 @@ void main() {
     expect(read.arrows[1]!.fromAtom, isNull);
     expect(read.arrows[1]!.toAtom, 4);
     expect(written.split('fromAtom'), hasLength(2));
+  });
+
+  test('round-trips the structures written on an arrow as reagents', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(Point2(0, 0), Point2(3, 0), reagents: {7, 3}),
+        1: const Arrow(Point2(0, 2), Point2(3, 2)),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.arrows[0]!.reagents, {3, 7});
+    expect(read.arrows[1]!.reagents, isEmpty);
+    expect(written.split('reagents'), hasLength(2));
+    expect(written, contains('[\n        3,\n        7\n      ]'));
   });
 
   test('round-trips the texts an arrow joins', () {

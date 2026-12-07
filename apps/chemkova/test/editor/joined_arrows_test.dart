@@ -12,6 +12,7 @@ import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/joined_arrows.dart';
 import 'package:chemkova/src/editor/reaction_plus.dart';
 import 'package:chemkova/src/editor/renderer.dart';
+import 'package:chemkova/src/editor/ring_template.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,6 +83,66 @@ void main() {
     expect(arrow.toAtom, 2);
     expectPage(tailOf(editor, id), joinedTail);
     expectPage(headOf(editor, id), joinedHead);
+  });
+
+  test('a text typed as an arrow becomes that arrow', () {
+    expect(typedArrow(const [TextRun('->')])?.kind, ArrowKind.reaction);
+    expect(typedArrow(const [TextRun(' <−')])?.back, isTrue);
+    expect(typedArrow(const [TextRun('<->')])?.kind, ArrowKind.resonance);
+    expect(typedArrow(const [TextRun('<=>')])?.kind, ArrowKind.equilibrium);
+    expect(typedArrow(const [TextRun('=>')])?.kind, ArrowKind.retrosynthesis);
+    expect(typedArrow(const [TextRun('<=')])?.back, isTrue);
+    expect(typedArrow(const [TextRun('A ->')]), isNull);
+  });
+
+  test('-> typed between structures is an arrow joining them', () {
+    final editor = editorWith(twoEthanes);
+
+    expect(
+      editor.setText(null, const Point2(57, 3), const [TextRun('->')]),
+      isNull,
+    );
+
+    expect(editor.document.texts, isEmpty);
+    final id = editor.document.arrows.keys.single;
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 0);
+    expect(arrow.toAtom, 2);
+    expectPage(tailOf(editor, id), joinedTail);
+    expectPage(headOf(editor, id), joinedHead);
+    expect(editor.selectedArrowIds, {id});
+  });
+
+  test('<- typed between structures points back at the first', () {
+    final editor = editorWith(twoEthanes)
+      ..setText(null, const Point2(57, 3), const [TextRun('<-')]);
+
+    final id = editor.document.arrows.keys.single;
+    final arrow = editor.document.arrows[id]!;
+    expect(arrow.fromAtom, 2);
+    expect(arrow.toAtom, 0);
+    expectPage(tailOf(editor, id), joinedHead);
+    expectPage(headOf(editor, id), joinedTail);
+  });
+
+  test('a text retyped as <=> becomes an equilibrium arrow in its place', () {
+    final editor = Editor();
+    final textId = editor.setText(null, const Point2(50, 0), const [
+      TextRun('heat'),
+    ])!;
+
+    editor.setText(textId, const Point2(50, 0), const [TextRun('<=>')]);
+
+    expect(editor.document.texts, isEmpty);
+    final arrow = editor.document.arrows.values.single;
+    expect(arrow.kind, ArrowKind.equilibrium);
+    expectPage(
+      (modelToPage(arrow.tail) + modelToPage(arrow.head)) * 0.5,
+      const Point2(50, 0),
+    );
+    editor.undo();
+    expect(editor.document.texts[textId]!.runs.single.text, 'heat');
+    expect(editor.document.arrows, isEmpty);
   });
 
   test('an arrow keeps its gap from what is drawn near its line, not from '
@@ -221,6 +282,24 @@ void main() {
     });
   });
 
+  test('a ring dragged up to a free arrow head shows the join before the '
+      'drop', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(14.4, 0)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(50, 3));
+    editor.clearSelection();
+    final ahead = Point2(headOf(editor, id).x + 25, 0);
+
+    editor.dragRing(RingTemplate.benzene, ahead + const Point2(0, 200));
+    expect(editor.drawing.whereType<AtomHighlightOp>(), isEmpty);
+
+    editor.dragRing(RingTemplate.benzene, ahead);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    expect(editor.drawing.whereType<AtomHighlightOp>(), hasLength(8));
+
+    editor.dropRing();
+    expect(editor.document.arrows[id]!.toAtom, isNotNull);
+  });
+
   test('a structure snaps onto an arrow from the left and one down from it '
       'at once', () {
     final editor = editorWith(
@@ -344,6 +423,17 @@ void main() {
     expect(editor.document.arrows[id]!.fromAtom, isNotNull);
     expect(tailOf(editor, id).y, closeTo(50, 1e-6));
     expect(headOf(editor, id).y, closeTo(50, 1e-6));
+  });
+
+  test('an arrow placed beside the top atom of an upright structure runs '
+      'level with its middle, as it will once its head joins', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(0, 14.4)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(36, 0));
+    editor.clearSelection();
+
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(tailOf(editor, id).y, closeTo(7.2, 1e-6));
+    expect(headOf(editor, id).y, closeTo(7.2, 1e-6));
   });
 
   test('curving a joined arrow keeps it joined, curved between them', () {

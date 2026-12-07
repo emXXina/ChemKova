@@ -26,20 +26,24 @@ const ambiguousLabels = {
 /// Reads a typed atom label: an element symbol, optionally followed by its
 /// hydrogens, such as "O", "Cl" or "NH2", or preceded by them, such as "HO"
 /// or "H2N". The first letter may be lower case.
-/// [hydrogens] is null when the label names none. Returns null for anything
-/// else, including "CO", whose capital O can't belong to the symbol, and
-/// Ac, Pr, Ts and Ar, which are groups.
-({ChemicalElement element, int? hydrogens})? parseAtomLabel(String text) {
+/// [hydrogens] is null when the label names none, and [hydrogensFirst] says
+/// whether they come before the symbol. Returns null for anything else,
+/// including "CO", whose capital O can't belong to the symbol, and Ac, Pr,
+/// Ts and Ar, which are groups.
+({ChemicalElement element, int? hydrogens, bool hydrogensFirst})?
+parseAtomLabel(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty) return null;
   final normalised = trimmed[0].toUpperCase() + trimmed.substring(1);
   if (ambiguousLabels.containsKey(normalised)) return null;
   final String symbol;
   final String? hydrogens;
+  var hydrogensFirst = false;
   if (_labelPattern.firstMatch(normalised) case final match?) {
     (symbol, hydrogens) = (match[1]!, match[2]);
   } else if (_hydrogensFirstPattern.firstMatch(normalised) case final match?) {
     (symbol, hydrogens) = (match[2]!, match[1]);
+    hydrogensFirst = true;
   } else {
     return null;
   }
@@ -52,6 +56,7 @@ const ambiguousLabels = {
         : hydrogens.isEmpty
         ? 1
         : int.parse(hydrogens),
+    hydrogensFirst: hydrogensFirst,
   );
 }
 

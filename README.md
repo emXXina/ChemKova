@@ -56,7 +56,9 @@ ChemKova is being built for a university chemistry faculty, as a free alternativ
 - **Labels that know their chemistry.** Type OMe, Boc, CO₂Me or CH₂OH: groups turn to face their bond, so OMe becomes MeO on the left, and Expand draws them as atoms in one step.
 - **Gentle warnings.** ChemKova never stops you drawing. A carbon with five bonds is marked in light orange with a plain-language note, and you decide. Drawing something unusual on purpose? Turn them off.
 - **Reaction schemes.** Reaction, equilibrium, resonance and retrosynthesis arrows, curved arrows and fishhooks, reaction pluses, reagents on arrows, brackets, compound numbers, and formula captions with molar masses.
-- **Into Word, LaTeX or Python.** Copy pastes sharp vector images into Word and PowerPoint. Export as PDF, SVG, PNG or JPG at ACS sizes, as SMILES with stereochemistry for RDKit, or as a molfile for other chemistry programs.
+- **Copy, paste, done.** Select, press Ctrl+C, and press Ctrl+V in Word, PowerPoint or a chat: no export dialog, no files. Word and PowerPoint get sharp vector images that stay crisp at any zoom.
+- **PDFs that fit your drawing.** A PDF export is one page cropped to the structure, so it drops straight into LaTeX with `\includegraphics` or onto a slide without cropping.
+- **Into any other program.** Export as SVG, PNG or JPG at ACS sizes, as SMILES with stereochemistry for RDKit and Python, or as a molfile for other chemistry programs.
 - **Picks up where you left off.** Close ChemKova and it reopens with your drawing, its unsaved changes and its full undo history.
 
 ## Have your say

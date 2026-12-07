@@ -21,11 +21,11 @@ import '../molecule.dart';
 /// reaches of arrows' tangents and points added on them came without a
 /// new version, as earlier readers only lose the anchoring or draw the
 /// curve with its default reaches and without the points.
-/// Groups, captions, texts on arrows, delocalised bonds, and italic and
-/// small capitals in texts came without a new version, as earlier readers
-/// ignore them and only lose the grouping, what a text belongs to, the
-/// circle or curve, showing the Kekulé structure kept underneath, or the
-/// style.
+/// Groups, captions, texts on arrows, delocalised bonds, italic and small
+/// capitals in texts, and structures written on arrows as reagents came
+/// without a new version, as earlier readers ignore them and only lose the
+/// grouping, what a text or structure belongs to, the circle or curve,
+/// showing the Kekulé structure kept underneath, or the style.
 const chemKovaFormatVersion = 8;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind, ArrowPartKind and
@@ -160,6 +160,8 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (arrow.tailStretch != 1) 'tailStretch': arrow.tailStretch,
           if (arrow.headStretch != 1) 'headStretch': arrow.headStretch,
           if (arrow.otherSide) 'otherSide': true,
+          if (arrow.reagents.isNotEmpty)
+            'reagents': arrow.reagents.toList()..sort(),
         },
     ],
   if (document.groups.isNotEmpty)
@@ -304,6 +306,7 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     tailStretch: _readReach(arrow, 'tailStretch', where) ?? 1,
     headStretch: _readReach(arrow, 'headStretch', where) ?? 1,
     otherSide: _field<bool?>(arrow, 'otherSide', where) ?? false,
+    reagents: _ids(arrow, 'reagents', where),
   );
 }
 
@@ -461,6 +464,7 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
           ],
         if (atom.radicalAngles.any((angle) => angle != null))
           'radicalAngles': atom.radicalAngles,
+        if (atom.hydrogensFirst) 'hydrogensFirst': true,
       },
   ],
   'bonds': [
@@ -623,6 +627,7 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
           ),
         },
     ],
+    hydrogensFirst: _field<bool?>(atom, 'hydrogensFirst', where) ?? false,
   );
 }
 

@@ -38,9 +38,11 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// selected, as the selection's highlight would be hidden behind them.
 /// [dashedDelocalisation] draws delocalised bonds' curves dashed.
 /// [electronPairLines] draws electron pairs as lines rather than dots.
+/// [defined] holds the labels a legend defines, as [findWarnings] takes it.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
+  Set<String> defined = const {},
   Set<int> quietAtomIds = const {},
   bool circledCharges = false,
   bool dashedDelocalisation = false,
@@ -62,7 +64,7 @@ List<DrawOp> renderMolecule(
     dashed: dashedDelocalisation,
   );
   return [
-    for (final warning in findWarnings(molecule))
+    for (final warning in findWarnings(molecule, defined: defined))
       if (warning.atomId != editedAtomId &&
           !quietAtomIds.contains(warning.atomId))
         if (warning.bondIds.isEmpty)
@@ -156,6 +158,7 @@ List<DrawOp> renderDocument(
   ...renderMolecule(
     document.molecule,
     editedAtomId: editedAtomId,
+    defined: readLegend(document, widthOf).labels,
     quietAtomIds: quietAtomIds,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
@@ -717,6 +720,11 @@ LabelOp drawnLabel(Molecule molecule, int atomId) {
       : LabelOp(label.anchor, [label.lead]);
 }
 
+/// How far [stackedHydrogens] stand from their symbol's baseline. A full line
+/// left a wide gap between the capitals, which have no ascenders or
+/// descenders to fill it.
+const stackedHydrogenSpacing = AcsStyle.fontSize * 0.9;
+
 /// The hydrogens of an atom whose bonds leave no room beside it, as for NH
 /// in the middle of a chain, centred above or below its symbol, or null
 /// where they go beside it.
@@ -726,7 +734,10 @@ LabelOp? stackedHydrogens(Molecule molecule, int atomId) {
   final count = molecule.hydrogenCount(atomId);
   final anchor = modelToPage(molecule.atoms[atomId]!.position);
   return LabelOp(
-    Point2(anchor.x, anchor.y + (below ? 1 : -1) * AcsStyle.fontSize),
+    Point2(
+      anchor.x,
+      anchor.y + (below ? 1 : -1) * stackedHydrogenSpacing,
+    ),
     [
       const LabelSpan('H'),
       if (count > 1) LabelSpan('$count', subscript: true),
@@ -781,11 +792,17 @@ LabelOp fullLabel(Molecule molecule, int atomId, {int? writtenCount}) {
       : LabelOp(anchor, [symbol, ...hydrogens]);
 }
 
+/// Without bonds, or with bonds straight up or down or balanced on both
+/// sides, hydrogens go where they were typed, as in H₂O, and otherwise on
+/// the right, where they're read after the symbol.
+bool _hydrogensOnLeft(Molecule molecule, int atomId) =>
+    bondsPutHydrogensFirst(molecule, atomId) ??
+    molecule.atoms[atomId]!.hydrogensFirst;
+
 /// ACS style writes hydrogens on the side away from the bonds, as in
-/// HO–CH₂ or H₃C–, so bonds don't run into them. Bonds straight up or down,
-/// or balanced on both sides, leave them on the right, where they're read
-/// after the symbol.
-bool _hydrogensOnLeft(Molecule molecule, int atomId) {
+/// HO–CH₂ or H₃C–, so bonds don't run into them. Null where the bonds
+/// leave the side open: none, straight up or down, or balanced.
+bool? bondsPutHydrogensFirst(Molecule molecule, int atomId) {
   final position = molecule.atoms[atomId]!.position;
   var lean = 0.0;
   for (final bondId in molecule.bondIdsOf(atomId)) {
@@ -795,7 +812,8 @@ bool _hydrogensOnLeft(Molecule molecule, int atomId) {
     if (offset.length > 0) lean += offset.unit.x;
   }
   // Leaves out rounding noise from bonds drawn straight up or down.
-  return lean > 1e-6;
+  if (lean.abs() <= 1e-6) return null;
+  return lean > 0;
 }
 
 /// Carbons with bonds go unlabelled unless something about them differs from
@@ -863,6 +881,10 @@ bool _isPlainEnd(Molecule molecule, int atomId) {
 /// bonds stays centred. A group ChemKova knows is written the other way
 /// round when its bonds go to the right, as OMe becomes MeO, so the atom
 /// it's bonded through stays next to the bond, whichever way it was typed.
+/// Text without a reading has no such atom, so where no end can face its
+/// bonds it's centred, as without bonds (see [_noEndFacesBonds]).
+/// Otherwise it's placed as a group is, so a link in a chain such as
+/// –Pol– passes its bond on from its far letter, as CO₂ does.
 LabelOp _aliasLabel(
   Molecule molecule,
   int atomId,
@@ -879,7 +901,8 @@ LabelOp _aliasLabel(
     _ when atEnd => group.reversed,
     _ => group.name,
   });
-  if (molecule.bondIdsOf(atomId).isEmpty) {
+  if (molecule.bondIdsOf(atomId).isEmpty ||
+      group == null && _noEndFacesBonds(molecule, atomId)) {
     return LabelOp(anchor, spans);
   }
   final characters = [
@@ -941,6 +964,29 @@ LabelOp _aliasLabel(
   ], leadIndex: before.length);
 }
 
+/// Whether no end of [atomId]'s label can face its bonds: they all go
+/// straight up or down, leaving out rounding noise, as
+/// `labelWrittenBackwards` does, or one goes off to the left, so the label
+/// reads from its atom, and more than one to the right, where only one can
+/// leave from its far letter.
+bool _noEndFacesBonds(Molecule molecule, int atomId) {
+  final at = molecule.atoms[atomId]!.position;
+  var left = 0;
+  var right = 0;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final other =
+        molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position;
+    final dx = other.x - at.x;
+    if (dx.abs() <= 1e-6 * other.distanceTo(at)) continue;
+    if (dx < 0) {
+      left++;
+    } else {
+      right++;
+    }
+  }
+  return left == 0 && right == 0 || left > 0 && right > 1;
+}
+
 /// Neighbouring characters merged into spans again, where they're on the
 /// line, subscripts or raised alike, unless the second starts a stack.
 List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
@@ -989,13 +1035,15 @@ List<LabelSpan> _aliasSpans(String alias) {
 /// R groups as ACS style writes them, with numbers raised, as in R¹, since
 /// a subscript would read as a count, and primes as ′ rather than the
 /// apostrophes they're typed and kept as. The R sits on the atom. A
-/// [count] above 1 is a subscript, under the number, as in R₂².
+/// [count] above 1 is a subscript, under the number, as in R₂². Free text
+/// ChemKova doesn't know is drawn as other free text is.
 List<LabelSpan> placeholderSpans(Placeholder placeholder, {int count = 1}) => [
-  LabelSpan(switch (placeholder.kind) {
-    PlaceholderKind.rGroup => 'R${'′' * placeholder.primes}',
-    PlaceholderKind.halogen => 'X',
-    PlaceholderKind.aryl => 'Ar',
-  }),
+  ...switch (placeholder.kind) {
+    PlaceholderKind.rGroup => [LabelSpan('R${'′' * placeholder.primes}')],
+    PlaceholderKind.halogen => const [LabelSpan('X')],
+    PlaceholderKind.aryl => const [LabelSpan('Ar')],
+    PlaceholderKind.unknown => _aliasSpans(placeholder.label),
+  },
   if (placeholder.number case final number?)
     LabelSpan('$number', raised: true),
   if (count > 1)
@@ -1932,6 +1980,7 @@ Point2? delocalisedChargeSpot(Molecule molecule, int atomId) {
             radical: atom.radical,
             explicitHydrogens: atom.explicitHydrogens,
             alias: atom.alias,
+            hydrogensFirst: atom.hydrogensFirst,
           ),
         );
   return _delocalisation(

@@ -136,9 +136,15 @@ void main() {
     expect(
       findWarnings(molecule).single.message,
       '"COR" isn\'t an element or a group ChemKova knows, so SMILES and '
-      'molfile exports write it as C. To make it one, draw it out, select it '
-      'and choose Save as Group….',
+      'molfile exports write it as any atom, *. To make it one, draw it out, '
+      'select it and choose Save as Group…, or say what it stands for with '
+      'Add Definition in its popup.',
     );
+  });
+
+  test('free text a legend defines has none, whatever its bonds', () {
+    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COR'));
+    expect(findWarnings(molecule, defined: {'COR'}), isEmpty);
   });
 
   test('finds nothing wrong with a known group on one bond', () {

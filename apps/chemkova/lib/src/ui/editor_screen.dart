@@ -35,6 +35,7 @@ import '../editor/legend.dart';
 import '../editor/notices.dart';
 import '../editor/number_keys.dart';
 import '../editor/pdf_export.dart';
+import '../editor/problem_report.dart';
 import '../editor/renderer.dart' show bondEndLabels;
 import '../editor/ring_template.dart';
 import '../editor/session.dart';
@@ -272,6 +273,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _sessionTimer?.cancel();
     _noticeTimer?.cancel();
     _elementKeyTimer?.cancel();
+    _numberKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     _libraryRead.dispose();
     super.dispose();
@@ -1236,6 +1238,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (event is! KeyDownEvent) return false;
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
+    if (!_isTyping && !_menuOpen) _canvasKey.currentState?.refreshHover();
     for (final MapEntry(key: activator, value: action) in _shortcuts.entries) {
       if (_textEditingShortcuts.contains(activator) && _isTyping) continue;
       if (activator.accepts(event, HardwareKeyboard.instance)) {
@@ -1278,7 +1281,9 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_onElementKey(event)) return true;
     if (_chargeChange(event) case final change?) {
       if (_editor.changeHoveredCharge(change) ||
-          (change > 0 && _editor.placePlusAtPointer())) {
+          (change > 0
+              ? _editor.placePlusAtPointer()
+              : _editor.placeMinusAtPointer())) {
         setState(() {});
         return true;
       }
@@ -1293,7 +1298,7 @@ class _EditorScreenState extends State<EditorScreen> {
       return true;
     }
     if (_digit(event) case final digit?) {
-      if (_placeForNumberKey(digit)) {
+      if (_typeOnNumber(digit) || _placeForNumberKey(digit)) {
         setState(() {});
         return true;
       }
@@ -1446,6 +1451,25 @@ class _EditorScreenState extends State<EditorScreen> {
       _ => null,
     };
   }
+
+  /// Retypes the compound number under the pointer as [digit], or adds it
+  /// to the digits typed on it within [_numberKeyPause] before. Returns
+  /// whether the pointer was over a number.
+  bool _typeOnNumber(int digit) {
+    final continues = _numberKeyTimer?.isActive ?? false;
+    _numberKeyTimer?.cancel();
+    if (!_editor.typeOnHoveredNumber(digit, continues: continues)) {
+      return false;
+    }
+    _numberKeyTimer = Timer(_numberKeyPause, () {});
+    return true;
+  }
+
+  Timer? _numberKeyTimer;
+
+  /// How long after a digit on a compound number the next one still adds
+  /// to it, longer than [_elementKeyPause], as nothing else waits on it.
+  static const _numberKeyPause = Duration(seconds: 1);
 
   /// 3 to 8 place a ring of that size: whatever key types the digit on the
   /// keyboard's layout, such as Shift+3 on French keyboards, or the digit
@@ -1703,6 +1727,25 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _showHelp() =>
       showDialog<void>(context: context, builder: (_) => const HelpDialog());
+
+  Future<void> _reportProblem() async {
+    final link = problemReportUrl(
+      version: appVersion,
+      system: '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+    );
+    var opened = false;
+    try {
+      opened = await launchUrl(link);
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened) {
+      _showMessage(
+        "Couldn't open the browser. Please report the problem at "
+        'github.com/emXXina/ChemKova/issues.',
+      );
+    }
+  }
 
   /// Copies or writes the drawing in another format. The drawing keeps its
   /// own file and unsaved changes, because exports can lose information.
@@ -2017,6 +2060,7 @@ class _EditorScreenState extends State<EditorScreen> {
                 onLibrary: _showLibraryDialog,
                 onNumberKeys: _showNumberKeysDialog,
                 onHelp: _showHelp,
+                onReportProblem: _reportProblem,
                 onOpenChanged: (open) => _menuOpen = open,
               ),
               const Divider(height: 1),
@@ -2867,6 +2911,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onLibrary,
     required this.onNumberKeys,
     required this.onHelp,
+    required this.onReportProblem,
     required this.onOpenChanged,
   });
 
@@ -2911,6 +2956,7 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback onLibrary;
   final VoidCallback onNumberKeys;
   final VoidCallback onHelp;
+  final VoidCallback onReportProblem;
   final ValueChanged<bool> onOpenChanged;
 
   @override
@@ -3085,6 +3131,10 @@ class _AppMenuBar extends StatelessWidget {
                   MenuItemButton(
                     onPressed: onHelp,
                     child: const Text(HelpDialog.title),
+                  ),
+                  MenuItemButton(
+                    onPressed: onReportProblem,
+                    child: const Text('Report a Problem'),
                   ),
                   MenuItemButton(
                     onPressed: () => showLicenses(context),

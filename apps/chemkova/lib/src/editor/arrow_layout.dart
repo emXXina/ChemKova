@@ -434,3 +434,18 @@ List<(Point2, Point2)> arrowPieces(Arrow arrow) {
     Point2(right + reach, bottom + reach),
   );
 }
+
+/// The arrow a text typed as nothing but -> (→), <- (←), <-> (↔), <=> (⇌),
+/// => (⇒) or <= (⇐) stands for, as a lone + is a reaction plus, with
+/// whether it points back, or null for any other text. Auto-formatting
+/// may have made its - a minus.
+({ArrowKind kind, bool back})? typedArrow(List<TextRun> runs) =>
+    switch (runs.map((run) => run.text).join().trim().replaceAll('−', '-')) {
+      '->' => (kind: ArrowKind.reaction, back: false),
+      '<-' => (kind: ArrowKind.reaction, back: true),
+      '<->' => (kind: ArrowKind.resonance, back: false),
+      '<=>' => (kind: ArrowKind.equilibrium, back: false),
+      '=>' => (kind: ArrowKind.retrosynthesis, back: false),
+      '<=' => (kind: ArrowKind.retrosynthesis, back: true),
+      _ => null,
+    };

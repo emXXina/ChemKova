@@ -58,6 +58,33 @@ void main() {
       );
     });
 
+    test('reads free text ChemKova doesn\'t know as a placeholder', () {
+      final pol = findAliasPlaceholders('Pol')!;
+      expect(pol.placeholder.kind, PlaceholderKind.unknown);
+      expect(pol.placeholder.label, 'Pol');
+      expect(pol.count, 1);
+      expect(
+        findAliasPlaceholders('R1')?.placeholder.kind,
+        PlaceholderKind.rGroup,
+      );
+      expect(findAliasPlaceholders('OMe'), isNull);
+      expect(findAliasPlaceholders('OMe', charge: 1)?.placeholder.label, 'OMe');
+      expect(findAliasPlaceholders(attachmentPointAlias), isNull);
+      expect(findAliasPlaceholders(null), isNull);
+      expect(placeholderOf(Atom(_carbon, alias: 'Pol'))?.label, 'Pol');
+      expect(placeholderNamed('Pol').kind, PlaceholderKind.unknown);
+      expect(placeholderNamed('R1').number, 1);
+    });
+
+    test('leaves labels a drawing defines its own way to their warning', () {
+      useDrawingGroups([
+        (label: 'Qet', backwards: null, drawing: chainWith(['*'])),
+      ]);
+      addTearDown(() => useDrawingGroups(const []));
+      expect(findAliasPlaceholders('Qet'), isNull);
+      expect(findAliasPlaceholders('Qet', charge: 1), isNotNull);
+    });
+
     test('reads labels typed in lower case', () {
       expect(placeholderSpellingIgnoringCase('r1'), 'R1');
       expect(placeholderSpellingIgnoringCase('x'), 'X');
@@ -84,6 +111,7 @@ void main() {
       expect(writeSmiles(chainWith(['R', 'X'])), 'C([*:1])*');
       expect(writeSmiles(chainWith(['Ar'])), 'C*');
       expect(writeSmiles(chainWith(['R2'])), 'C[*:2]');
+      expect(writeSmiles(chainWith(['Pol'])), 'C*');
     });
 
     test('keeps a charge on a placeholder', () {
@@ -111,6 +139,8 @@ void main() {
       );
       expect(writeSmiles(centre('R1', 'R2')), contains('@'));
       expect(writeSmiles(centre('R', 'R')), isNot(contains('@')));
+      expect(writeSmiles(centre('Pol', 'Sub')), contains('@'));
+      expect(writeSmiles(centre('Pol', 'Pol')), isNot(contains('@')));
     });
   });
 
@@ -132,6 +162,13 @@ void main() {
         [for (final atom in read.atoms.values) atom.alias],
         [null, 'R', 'R2', 'X', 'Ar', "R'"],
       );
+    });
+
+    test('writes free text ChemKova doesn\'t know as * with its label', () {
+      final text = writeMolfile(chainWith(['Pol']));
+      expect(text, contains(' *   0'));
+      expect(text, contains('A    2\nPol\n'));
+      expect(readMolfile(text).atoms[1]!.alias, 'Pol');
     });
 
     test('writes two R groups as their R group with the label', () {

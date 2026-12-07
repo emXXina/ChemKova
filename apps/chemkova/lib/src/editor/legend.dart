@@ -27,8 +27,8 @@ final class LabelOption extends DefinitionOption {
 }
 
 /// A fragment drawn after the definition's text, connecting at its
-/// attachment points: one, or two for a placeholder with two bonds, such
-/// as a linker –R–.
+/// attachment points, one for each of the placeholder's bonds, such as two
+/// for a linker –R–.
 final class FragmentOption extends DefinitionOption {
   const FragmentOption(this.atomIds, this.attachmentPoints);
 
@@ -39,14 +39,14 @@ final class FragmentOption extends DefinitionOption {
   final List<int> attachmentPoints;
 }
 
-/// A definition's text, such as "R¹ = Me" or "R¹, R² = H", and what it
-/// gives the placeholders it names.
+/// A definition's text, such as "R¹ = Me", "R¹, R² = H" or "Pol =", and
+/// what it gives the placeholders it names.
 final class Definition {
   const Definition(this.textId, this.labels, this.options);
 
   final int textId;
 
-  /// As aliases hold them, such as R1 for R¹.
+  /// As aliases hold them, such as R1 for R¹, or Pol for free text.
   final List<String> labels;
   final List<DefinitionOption> options;
 }
@@ -60,6 +60,11 @@ final class Legend {
   static const empty = Legend([]);
 
   final List<Definition> definitions;
+
+  /// The labels the definitions name.
+  Set<String> get labels => {
+    for (final definition in definitions) ...definition.labels,
+  };
 
   /// What [label] stands for, the definitions' options in order. With
   /// [bonds], only fragments with as many attachment points.
@@ -102,12 +107,24 @@ final class Legend {
 /// perhaps labels, separated by commas.
 final _definitionText = RegExp(r'^\s*([^=]+?)\s*=\s*(.*?)\s*$');
 
+/// The labels of free text ChemKova doesn't know in [molecule]. Only these
+/// can be defined, so a text such as "T = 25 °C" isn't read as a
+/// definition unless an atom is labelled T.
+Set<String> _unknownLabels(Molecule molecule) => {
+  for (final atom in molecule.atoms.values)
+    if (placeholderOf(atom) case final placeholder?
+        when placeholder.kind == PlaceholderKind.unknown)
+      placeholder.label,
+};
+
 /// The placeholders named before the equals sign at [end] of [text]'s
 /// first line, one for each part between commas, as labels read them:
 /// digits raised, as in R¹, or on the line, as in R1, are the number, and
 /// digits lowered are a count, as in R₂ for two R groups, so R₂ = Me
-/// defines R and R₂² = Me defines R². Null for a part that names none.
-List<String?> _definedLabels(TextItem text, int end) {
+/// defines R and R₂² = Me defines R². Any other part names one of the
+/// [unknown] labels, as typed, whatever its formatting, so Pol₂ names the
+/// Pol2 an atom holds. Null for a part that names none.
+List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
   final scripts = [
     for (final run in text.runs)
       for (var i = 0; i < run.text.length; i++) run.script,
@@ -131,7 +148,15 @@ List<String?> _definedLabels(TextItem text, int end) {
     }
     start += part.length + 1;
     final label = '$base$raised${lowered.isEmpty ? '' : '_$lowered'}';
-    labels.add(findPlaceholders(label)?.placeholder.label);
+    final written = part.trim();
+    labels.add(
+      findPlaceholders(label)?.placeholder.label ??
+          (unknown.contains(written)
+              ? written
+              : unknown.contains(label)
+              ? label
+              : null),
+    );
   }
   return labels;
 }
@@ -143,13 +168,15 @@ const _textReach = 10 * AcsStyle.bondLength;
 
 /// The placeholders [text] defines and the labels written after its equals
 /// sign, from its first line, or null when it isn't a definition's text.
+/// [unknown] holds the labels of free text that may be defined.
 ({List<String> labels, List<String> written})? _definitionParts(
   TextItem text,
+  Set<String> unknown,
 ) {
   final firstLine = text.text.split(RegExp('\r\n|\r|\n')).first;
   final match = _definitionText.firstMatch(firstLine);
   if (match == null) return null;
-  final labels = _definedLabels(text, firstLine.indexOf('='));
+  final labels = _definedLabels(text, firstLine.indexOf('='), unknown);
   if (labels.isEmpty || labels.contains(null)) return null;
   return (
     labels: labels.nonNulls.toList(),
@@ -160,13 +187,16 @@ const _textReach = 10 * AcsStyle.bondLength;
   );
 }
 
-/// Whether [text] is a definition's text, such as "R¹ =" or "X = Cl".
-bool isDefinitionText(TextItem text) => _definitionParts(text) != null;
+/// Whether [text] is a definition's text, such as "R¹ =" or "X = Cl", or
+/// "Pol =" with an atom of [molecule] labelled Pol.
+bool isDefinitionText(TextItem text, Molecule molecule) =>
+    _definitionParts(text, _unknownLabels(molecule)) != null;
 
 Legend readLegend(Document document, SpanWidth widthOf) {
   final texts = <(int, List<String>, List<String>, Point2, Point2)>[];
+  final unknown = _unknownLabels(document.molecule);
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
-    final parts = _definitionParts(text);
+    final parts = _definitionParts(text, unknown);
     if (parts == null) continue;
     final (topLeft, bottomRight) = textBounds(renderText(id, text), widthOf);
     texts.add((
@@ -207,8 +237,7 @@ Legend readLegend(Document document, SpanWidth widthOf) {
   ]);
 }
 
-/// The parts of [molecule] with one or two attachment points, each bonded
-/// once.
+/// The parts of [molecule] with attachment points, each bonded once.
 List<FragmentOption> _fragments(Molecule molecule) {
   final seen = <int>{};
   final found = <FragmentOption>[];
@@ -228,7 +257,7 @@ List<FragmentOption> _fragments(Molecule molecule) {
       for (final id in part)
         if (isAttachmentPoint(molecule.atoms[id]!)) id,
     ];
-    if ((points.length == 1 || points.length == 2) &&
+    if (points.isNotEmpty &&
         part.length > points.length &&
         points.every((id) => molecule.bondIdsOf(id).length == 1)) {
       found.add(FragmentOption(part, attachmentOrder(molecule, points)));
@@ -366,7 +395,7 @@ Point2? definitionTextSnapShift(
   SpanWidth widthOf, {
   required double reach,
 }) {
-  if (!isDefinitionText(moved)) return null;
+  if (!isDefinitionText(moved, document.molecule)) return null;
   final textEnd = textBounds(renderText(textId, moved), widthOf).$2.x;
   final line = modelToPage(moved.position).y;
   final molecule = document.molecule;
@@ -474,9 +503,15 @@ Point2 definitionSnapShift(
 /// without an R², on their texts, and on fragments whose attachment points
 /// don't match the bonds of the placeholder they define, such as one
 /// attachment point for an R with two bonds, as Expand can't put them in.
-/// Placeholders drawn with different numbers of bonds leave it open which
-/// is meant, so their fragments get none. A placeholder in another
-/// definition's fragment counts as used, as in R¹ = CH₂R².
+/// A fragment that fits none of the counts its placeholder is drawn with
+/// gets one, and so does a placeholder whose count none of its fragments
+/// fits while another drawing of it is fitted, as with R² drawn with one
+/// bond and with two, defined by a fragment with one attachment point, so
+/// one mismatch never gets two warnings. A placeholder in another
+/// definition's fragment counts as used, as in R¹ = CH₂R². Definitions of
+/// a placeholder with more bonds than RGfiles can mark attachment points
+/// for get one on their texts too, which Export As lists, as Save molfile
+/// with R groups… leaves them out ([writeRGroupMolfile]).
 List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
   final legend = readLegend(document, widthOf);
   if (legend.definitions.isEmpty) return const [];
@@ -485,9 +520,14 @@ List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
   final bonds = <String, Set<int>>{};
   for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
     final label = placeholderOf(atom)?.label;
-    if (label == null || inFragments.contains(id)) continue;
-    (bonds[label] ??= {}).add(molecule.bondIdsOf(id).length);
+    final count = molecule.bondIdsOf(id).length;
+    if (label == null || inFragments.contains(id) || count == 0) continue;
+    (bonds[label] ??= {}).add(count);
   }
+  final points = {
+    for (final label in legend.labels)
+      label: ?_attachmentCounts(legend, label),
+  };
   bool used(Definition definition) {
     final own = {
       for (final option in definition.options)
@@ -502,7 +542,7 @@ List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
 
   String names(Definition definition) => [
     for (final label in definition.labels)
-      placeholderName(findPlaceholder(label)!),
+      placeholderName(placeholderNamed(label)),
   ].join(' or ');
 
   return [
@@ -519,35 +559,113 @@ List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
           if (_mismatch(definition, option, bonds) case (final label, final n)?)
             AtomWarning(
               option.attachmentPoints.first,
-              '${placeholderName(findPlaceholder(label)!)} has '
-              '${n == 1 ? '1 bond' : '$n bonds'}, so what it stands for '
-              'needs ${n == 1 ? '1 attachment point' : '$n attachment points'}'
-              ', but this fragment has ${option.attachmentPoints.length}.',
+              '${placeholderName(placeholderNamed(label))} has '
+              '${_counted(n, 'bond')}, so what it stands for needs '
+              '${_counted(n, 'attachment point')}, but this fragment has '
+              '${option.attachmentPoints.length}.',
             ),
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      if (placeholderOf(atom) case final placeholder?
+          when !inFragments.contains(id))
+        if (_unfitted(
+              placeholder.label,
+              molecule.bondIdsOf(id).length,
+              bonds,
+              points,
+            )
+            case final fitting?)
+          AtomWarning(
+            id,
+            'This ${placeholderName(placeholder)} has '
+            '${_counted({molecule.bondIdsOf(id).length}, 'bond')}, but the '
+            'fragments it\'s defined as have '
+            '${_counted(fitting, 'attachment point')}.',
+          ),
+    for (final definition in legend.definitions)
+      if (definition.options.isNotEmpty)
+        if (_beyondRGroupFiles(definition, bonds) case (final label, final n)?)
+          AtomWarning.onText(
+            definition.textId,
+            'RGfiles mark at most $_rGroupFileBonds attachment points, so Save '
+            'molfile with R groups… leaves out what '
+            '${placeholderName(placeholderNamed(label))} stands for, as it '
+            'has $n bonds.',
+            aboutExports: true,
+          ),
   ];
 }
 
-(String, int)? _mismatch(
+/// The most attachment points an RGfile marks for a fragment, 1 and 2 in
+/// `M  APO`, so it can't define a placeholder with more bonds.
+const _rGroupFileBonds = 2;
+
+/// A label of [definition] drawn with more bonds than RGfiles can define,
+/// with the most it's drawn with, by [bonds].
+(String, int)? _beyondRGroupFiles(
+  Definition definition,
+  Map<String, Set<int>> bonds,
+) {
+  for (final label in definition.labels) {
+    final most = (bonds[label] ?? const <int>{}).fold(0, math.max);
+    if (most > _rGroupFileBonds) return (label, most);
+  }
+  return null;
+}
+
+/// A label of [definition] whose bond counts, by [bonds], [option] fits
+/// none of, with those counts.
+(String, Set<int>)? _mismatch(
   Definition definition,
   FragmentOption option,
   Map<String, Set<int>> bonds,
 ) {
   for (final label in definition.labels) {
     final counts = bonds[label];
-    if (counts == null || counts.length != 1) continue;
-    final count = counts.single;
-    if (count >= 1 &&
-        count <= 2 &&
-        count != option.attachmentPoints.length) {
-      return (label, count);
+    if (counts == null || counts.contains(option.attachmentPoints.length)) {
+      continue;
     }
+    return (label, counts);
   }
   return null;
 }
 
+/// How many attachment points [label]'s fragments have, by [points], when
+/// none fits a drawing of it with [count] bonds while another drawing's
+/// count, by [bonds], is fitted, or null.
+Set<int>? _unfitted(
+  String label,
+  int count,
+  Map<String, Set<int>> bonds,
+  Map<String, Set<int>> points,
+) {
+  final fitting = points[label];
+  if (count == 0 || fitting == null || fitting.contains(count)) return null;
+  return (bonds[label] ?? const {}).any(fitting.contains) ? fitting : null;
+}
+
+/// How many attachment points [label]'s fragments have, or null without
+/// any.
+Set<int>? _attachmentCounts(Legend legend, String label) {
+  final counts = {
+    for (final option in legend.optionsFor(label))
+      if (option is FragmentOption) option.attachmentPoints.length,
+  };
+  return counts.isEmpty ? null : counts;
+}
+
+/// [counts] of [noun], such as "1 bond", "2 bonds" or "1 or 3 bonds".
+String _counted(Set<int> counts, String noun) {
+  final sorted = counts.toList()..sort();
+  final numbers = sorted.length == 1
+      ? '${sorted.single}'
+      : '${sorted.sublist(0, sorted.length - 1).join(', ')} or ${sorted.last}';
+  final plural = sorted.length > 1 || sorted.single != 1;
+  return '$numbers ${plural ? '${noun}s' : noun}';
+}
+
 /// [option] as a molecule of its own with its attachment points, such as
-/// for an RGfile: a fragment's atoms, or a label on an atom bonded to
-/// [bonds] of them, with known groups as their atoms.
+/// for an RGfile: a fragment's atoms, or a label on an atom bonded to one
+/// of them, or two for more [bonds], with known groups as their atoms.
 Molecule optionMolecule(
   Molecule molecule,
   DefinitionOption option,
@@ -612,6 +730,7 @@ Atom _labelledAtom(String label, Point2 position) {
           position: position,
           charge: typed.charge,
           explicitHydrogens: read.hydrogens,
+          hydrogensFirst: read.hydrogensFirst,
         );
 }
 
@@ -657,7 +776,9 @@ String _subscript(int count) =>
 /// attachment point takes the placeholder's second neighbour's place: what
 /// lies beyond that neighbour moves there as a whole, turned so its bond
 /// comes in along the attachment bond, unless it's joined to the rest some
-/// other way, as in a ring, where the bond stretches instead. Of the
+/// other way, as in a ring, where the bond stretches instead. With more,
+/// each further neighbour's bond stretches to the atom its attachment
+/// point was bonded to, and nothing moves. Of the
 /// fragment and its mirror image, the one clearer of the other atoms is
 /// taken, with wedges and hashes swapped in a mirror image, so its
 /// stereocentres stay as drawn. Null unless the placeholder has as many
@@ -750,9 +871,27 @@ Molecule? expandFragment(
         )
         .$1;
   }
-  if (neighbours.length == 2) {
-    final second = neighbours.last;
-    final secondAnchor = newIds[anchorOf(points.last)]!;
+  for (var i = 1; i < neighbours.length; i++) {
+    final neighbour = neighbours[i];
+    final pointAnchor = newIds[anchorOf(points[i])]!;
+    final bondId = molecule.bondIdsOf(atomId).firstWhere(
+      (id) => molecule.bonds[id]!.otherAtom(atomId) == neighbour,
+    );
+    final bond = molecule.bonds[bondId]!;
+    if (pointAnchor != atomId) {
+      result = result.removeBond(bondId).addBond(
+        Bond(
+          bond.begin == atomId ? pointAnchor : bond.begin,
+          bond.end == atomId ? pointAnchor : bond.end,
+          order: bond.order,
+          stereo: bond.stereo,
+          doubleBondSide: bond.doubleBondSide,
+          delocalised: bond.delocalised,
+        ),
+      ).$1;
+    }
+  }
+  if (tail.isNotEmpty) {
     final point = place(
       molecule.atoms[points.last]!.position,
       mirrored: mirrored,
@@ -761,41 +900,22 @@ Molecule? expandFragment(
       molecule.atoms[anchorOf(points.last)]!.position,
       mirrored: mirrored,
     );
-    final bondId = molecule.bondIdsOf(atomId).firstWhere(
-      (id) => molecule.bonds[id]!.otherAtom(atomId) == second,
-    );
-    final bond = molecule.bonds[bondId]!;
-    if (secondAnchor != atomId) {
-      result = result.removeBond(bondId).addBond(
-        Bond(
-          bond.begin == atomId ? secondAnchor : bond.begin,
-          bond.end == atomId ? secondAnchor : bond.end,
-          order: bond.order,
-          stereo: bond.stereo,
-          doubleBondSide: bond.doubleBondSide,
-          delocalised: bond.delocalised,
+    final from = molecule.atoms[neighbours.last]!.position;
+    final turn = _angle(pointFrom, point) - _angle(target, from);
+    for (final id in tail) {
+      final atom = result.atoms[id]!;
+      final moved = _rotated(atom.position - from, turn);
+      result = result.replaceAtom(
+        id,
+        _movedAtom(
+          atom,
+          Point2(point.x + moved.x, point.y + moved.y),
+          chargeAngle: atom.chargeAngle == null
+              ? null
+              : atom.chargeAngle! + turn * 180 / math.pi,
+          turn: turn,
         ),
-      ).$1;
-    }
-    if (tail.isNotEmpty) {
-      final from = molecule.atoms[second]!.position;
-      final turn =
-          _angle(pointFrom, point) - _angle(target, from);
-      for (final id in tail) {
-        final atom = result.atoms[id]!;
-        final moved = _rotated(atom.position - from, turn);
-        result = result.replaceAtom(
-          id,
-          _movedAtom(
-            atom,
-            Point2(point.x + moved.x, point.y + moved.y),
-            chargeAngle: atom.chargeAngle == null
-                ? null
-                : atom.chargeAngle! + turn * 180 / math.pi,
-            turn: turn,
-          ),
-        );
-      }
+      );
     }
   }
   return result;
@@ -844,6 +964,7 @@ Atom _movedAtom(
     for (final angle in atom.radicalAngles)
       angle == null ? null : angle + turn * 180 / math.pi,
   ],
+  hydrogensFirst: atom.hydrogensFirst,
 );
 
 BondStereo _mirroredStereo(BondStereo stereo) => switch (stereo) {
@@ -874,7 +995,8 @@ Molecule withoutLegend(Document document, SpanWidth widthOf) {
 
 /// An RGfile of [document]: the structure, without the legend's fragments
 /// and with known groups as superatoms, as a molfile writes it, and the
-/// legend's definitions of its placeholders.
+/// legend's definitions of its placeholders. RGfiles mark at most two
+/// attachment points, so placeholders with more bonds stay undefined.
 String writeRGroupMolfile(Document document, SpanWidth widthOf) {
   final legend = readLegend(document, widthOf);
   final structure = withoutLegend(document, widthOf);
@@ -892,7 +1014,7 @@ String writeRGroupMolfile(Document document, SpanWidth widthOf) {
   final fragments = {
     for (final label in labels)
       if (legend.optionsFor(label, bonds: bondsOf(label)) case final options
-          when options.isNotEmpty)
+          when options.isNotEmpty && bondsOf(label) <= _rGroupFileBonds)
         label: [
           for (final option in options)
             optionMoleculeWithGroups(
@@ -946,8 +1068,7 @@ Document documentFromRGroupFile(RGroupFile file, SpanWidth widthOf) {
 
   for (final MapEntry(key: label, value: fragments)
       in file.definitions.entries) {
-    final placeholder = findPlaceholder(label);
-    if (placeholder == null) continue;
+    final placeholder = placeholderNamed(label);
     final written = [
       for (final fragment in fragments) ?_writtenLabel(fragment),
     ];
@@ -959,12 +1080,7 @@ Document documentFromRGroupFile(RGroupFile file, SpanWidth widthOf) {
     var firstRow = true;
     while (firstRow || pending.isNotEmpty) {
       final runs = [
-        for (final span in placeholderSpans(placeholder))
-          TextRun(
-            span.text,
-            script: span.raised ? TextScript.superscript : TextScript.normal,
-          ),
-        const TextRun(' ='),
+        ...definitionTextRuns(placeholder),
         if (firstRow && written.isNotEmpty)
           ..._typed(' ${written.join(', ')}').toRuns(),
       ];
@@ -1045,6 +1161,21 @@ String? _writtenLabel(RGroupFragment fragment) {
     molecule.atoms[id]!.charge,
   );
 }
+
+/// The start of a definition's text, the placeholder as drawn and an
+/// equals sign, such as R¹ = or Et₃N =.
+List<TextRun> definitionTextRuns(Placeholder placeholder) => [
+  for (final span in placeholderSpans(placeholder))
+    TextRun(
+      span.text,
+      script: span.raised
+          ? TextScript.superscript
+          : span.subscript
+          ? TextScript.subscript
+          : TextScript.normal,
+    ),
+  const TextRun(' ='),
+];
 
 /// [text] styled as typing it would, such as CO₂Me with its subscript.
 StyledText _typed(String text) {
