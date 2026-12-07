@@ -272,6 +272,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _sessionTimer?.cancel();
     _noticeTimer?.cancel();
     _elementKeyTimer?.cancel();
+    _numberKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     _libraryRead.dispose();
     super.dispose();
@@ -1279,7 +1280,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (_digit(event) case final digit?) {
-      if (_placeForNumberKey(digit)) {
+      if (_typeOnNumber(digit) || _placeForNumberKey(digit)) {
         setState(() {});
         return true;
       }
@@ -1432,6 +1433,25 @@ class _EditorScreenState extends State<EditorScreen> {
       _ => null,
     };
   }
+
+  /// Retypes the compound number under the pointer as [digit], or adds it
+  /// to the digits typed on it within [_numberKeyPause] before. Returns
+  /// whether the pointer was over a number.
+  bool _typeOnNumber(int digit) {
+    final continues = _numberKeyTimer?.isActive ?? false;
+    _numberKeyTimer?.cancel();
+    if (!_editor.typeOnHoveredNumber(digit, continues: continues)) {
+      return false;
+    }
+    _numberKeyTimer = Timer(_numberKeyPause, () {});
+    return true;
+  }
+
+  Timer? _numberKeyTimer;
+
+  /// How long after a digit on a compound number the next one still adds
+  /// to it, longer than [_elementKeyPause], as nothing else waits on it.
+  static const _numberKeyPause = Duration(seconds: 1);
 
   /// 3 to 8 place a ring of that size: whatever key types the digit on the
   /// keyboard's layout, such as Shift+3 on French keyboards, or the digit

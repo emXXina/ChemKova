@@ -1152,6 +1152,9 @@ final class Editor {
     return true;
   }
 
+  static bool _sameSet(Set<int> a, Set<int> b) =>
+      a.length == b.length && a.containsAll(b);
+
   static const _nextBracketKind = {
     BracketKind.square: BracketKind.round,
     BracketKind.round: BracketKind.curly,
@@ -3595,49 +3598,73 @@ final class Editor {
     return true;
   }
 
-  ({Document document, _Parts selected, Document result})? _renumbering;
-
-  /// The drawing with the selection renumbered, kept while neither
-  /// changes, as comparing structures is too slow to repeat for every
-  /// frame that asks.
-  Document get _renumberedDocument {
-    final selected = _selectedParts;
-    final kept = _renumbering;
-    if (kept != null &&
-        identical(kept.document, _document) &&
-        _sameSet(kept.selected.atoms, selected.atoms) &&
-        _sameSet(kept.selected.texts, selected.texts)) {
-      return kept.result;
-    }
-    final result = renumbered(
-      _document,
-      atomIds: selected.atoms,
-      textIds: selected.texts,
-      metrics: metrics,
-    );
-    _renumbering = (document: _document, selected: selected, result: result);
-    return result;
+  /// The compound number under the pointer, or null when there's none.
+  int? get _hoveredNumberId {
+    final textId = _hoveredTextId;
+    if (textId == null || _gesture != null) return null;
+    final text = _document.texts[textId];
+    return text != null && compoundNumber(text) != null ? textId : null;
   }
 
-  static bool _sameSet(Set<int> a, Set<int> b) =>
-      a.length == b.length && a.containsAll(b);
+  /// Whether the pointer is over a compound number, which digit keys then
+  /// retype ([typeOnHoveredNumber]).
+  bool get isOverNumber => _hoveredNumberId != null;
 
-  /// Whether Renumber would change a compound number of the selection.
-  bool get canRenumber =>
-      _gesture == null &&
-      hasSelection &&
-      !identical(_renumberedDocument, _document);
-
-  /// Numbers the compounds the selection has a share in again in reading
-  /// order from their lowest number, closing gaps and keeping every other
-  /// number, in one undo step. Returns whether any number changed.
-  bool renumber() {
-    if (!canRenumber) return false;
+  /// Retypes the compound number under the pointer as [digit], or, when
+  /// [continues] and nothing has changed since the last digit on it, adds
+  /// [digit] to the digits typed so far, up to three, in their undo step.
+  /// A number doesn't start with 0, so a first 0 changes nothing. Keeps
+  /// the number's style. Returns whether the pointer was over a number.
+  bool typeOnHoveredNumber(int digit, {required bool continues}) {
+    final textId = _hoveredNumberId;
+    if (textId == null) return false;
+    final step = _numberStep;
+    final extending =
+        continues &&
+        step != null &&
+        step.textId == textId &&
+        identical(step.after, _document) &&
+        step.digits.length < 3;
+    final digits = '${extending ? step.digits : ''}$digit';
+    if (digits == '0') return true;
+    if (extending) {
+      if (!identical(step.before, step.after)) {
+        if (_undoStack.isEmpty || !identical(_undoStack.last, step.before)) {
+          return true;
+        }
+        _undoStack.removeLast();
+      }
+      _document = step.before;
+    }
     final before = _document;
-    _document = _renumberedDocument;
+    final text = _document.texts[textId]!;
+    final first = text.runs.firstOrNull;
+    _document = _document.replaceText(
+      textId,
+      text.withRuns([
+        TextRun(
+          digits,
+          bold: first?.bold ?? false,
+          italic: first?.italic ?? false,
+          smallCaps: first?.smallCaps ?? false,
+        ),
+      ]),
+    );
     _recordChangeFrom(before);
+    _numberStep = (
+      textId: textId,
+      digits: digits,
+      before: before,
+      after: _document,
+    );
     return true;
   }
+
+  /// The number the last digit key retyped, the digits typed on it so far,
+  /// and the drawing before and after, so [typeOnHoveredNumber] can add
+  /// the next digit.
+  ({int textId, String digits, Document before, Document after})?
+  _numberStep;
 
   /// Whether the selection has a share in a group.
   bool get canUngroupSelection =>

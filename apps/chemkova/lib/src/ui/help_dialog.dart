@@ -306,7 +306,7 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Copy, Cut, Add Number, Renumber, Add Formula, Delocalise, '
+        'Copy, Cut, Add Number, Add Formula, Delocalise, '
             'Add Brackets, Group, Ungroup, Mirror, aligning, distributing '
             'and the trash can.',
       ),
@@ -500,10 +500,10 @@ const List<HelpSection> helpSections = [
         'Makes it the text\'s compound number, which moves with it.',
       ),
       (
-        'Renumber in the selection\'s popup',
-        'Numbers the selected compounds again, row by row from the top and '
-            'left to right, from their lowest number. All other numbers, and '
-            'numbers such as 3a, stay as they are.',
+        'Point at a compound number and type up to three digits',
+        'Changes it to that number. Digits typed within a second of each '
+            'other make one number, such as 12; after a pause, they start a '
+            'new one.',
       ),
       (
         'Add Formula in the selection\'s popup',

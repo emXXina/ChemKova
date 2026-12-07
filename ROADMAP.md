@@ -38,7 +38,7 @@ Curved arrows for electron pushing: full-headed for an electron pair, fishhooks 
 - [ ] **Arrange in Cycle** places the selected structures evenly around a circle in their order, joined by arcs that stop short of each one. A structure dragged near the circle snaps onto it, and dragging the circle's edge resizes it.
 - [ ] **Side arrows** attach to an arc and curl in or out, with a substrate or product at their end, as in catalytic cycles.
 - [ ] Branches leading into the cycle, such as I → II → III above it, use ordinary arrows with their reagents and conditions.
-- [ ] Intermediates in a cycle can be numbered with Roman numerals (I, II, III), and Renumber counts round the cycle from the top.
+- [ ] Intermediates in a cycle can be numbered with Roman numerals (I, II, III).
 
 ## Later
 
@@ -74,7 +74,7 @@ ChemKova reads tetrahedral stereocentres and E/Z double bonds from wedges and wr
 
 ### Interface
 
-- [ ] **A tidier selection popup.** It has grown long with Add Number, Renumber, Add Formula, Add Brackets, Group, Ungroup, Mirror, Align and Distribute, and wraps onto more rows in small windows.
+- [ ] **A tidier selection popup.** It has grown long with Add Number, Add Formula, Add Brackets, Group, Ungroup, Mirror, Align and Distribute, and wraps onto more rows in small windows.
 - [ ] **The Templates panel along the top or bottom of the window** laid out so that opening or closing a section moves the others around less.
 
 ### Touch screens
@@ -176,6 +176,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Monday, 7 December 2026
+
+- [x] Pointing at a compound number and typing up to three digits changes it, replacing Renumber in the selection's popup
+
 ### Sunday, 6 December 2026
 
 - [x] Link previews: messengers, email programs and social media show the icon beside a shared link to chemkova.com (`og:image`, `assets/preview.png`)
@@ -250,13 +254,13 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 - [x] Curved arrows, first as free arcs for mechanisms: any arrow bends by a handle in its middle, the Templates panel has a fishhook arrow, and bends are arcs of circles, so reaction cycles can build on them
 - [x] Telling compounds apart for compound numbers (`sameStructure`) takes every aromatic ring as aromatic, fused ones too, so naphthalene in any Kekulé form is one compound
-- [x] Compound numbers for texts, such as NADH and NAD⁺ written on an arrow (Reaktionsgleichung1): Add Number in the selection's popup and in the text's popup puts a bold number under the text, the same for texts with the same name without their + or −, counted together with the structures' numbers and renumbered with them in reading order. On an arrow, the text and its number stack as one block, so a number above the arrow stands between its text and the line. A whole number typed under a text becomes its number, and it moves, copies and is deleted with its text
+- [x] Compound numbers for texts, such as NADH and NAD⁺ written on an arrow (Reaktionsgleichung1): Add Number in the selection's popup and in the text's popup puts a bold number under the text, the same for texts with the same name without their + or −, counted together with the structures' numbers. On an arrow, the text and its number stack as one block, so a number above the arrow stands between its text and the line. A whole number typed under a text becomes its number, and it moves, copies and is deleted with its text
 - [x] Brackets: Add Brackets in the selection's popup puts square brackets around it, such as resonance structures (Mechanismus3), a complex ion or a polymer's repeating unit, which follow what they enclose as it moves and changes, worked out from its boxes like Align's. Its popup makes them round, square or curly, shown as pictures, or deletes them, and dragging them moves what they enclose. Clicking Add Brackets again turns them round, then curly, then square, instead of adding another pair. Hovering them or opening their popup highlights what they enclose, as for definitions. Align and Distribute line up what they enclose as one item, by the brackets' box, when the selection reaches beyond them, and the items inside when it lies within them. Text typed or dropped at the top or bottom right corner, such as a charge or n, stands there. `.chemkova` files went to version 6
 - [x] Conjugation and aromaticity: Aromatise in the ring's popup makes a ring aromatic, by Hückel's rule and including charged ones such as the cyclopentadienyl anion and tropylium, with alternating double bonds if needed, and draws it with a circle; conjugated bonds, such as an allyl cation's, an enolate's or a carboxylate's, can be drawn with a curve, or an arc of the ring's circle as for the cyclohexadienyl cation, each bond only when chosen: from Delocalised in the bond's popup, or Delocalise in the selection's popup for several. The Kekulé structure stays underneath, and SMILES writes circled rings with lower-case aromatic atoms
 - [x] Delocalised bonds' curves are solid, or dashed with Settings → Dashed Delocalisation, and a charge on them sits in the middle of their curve or circle, where a dragged charge snaps back
 - [x] The ring's popup says Saturate and Unsaturate, what its buttons do, instead of Saturated and Unsaturated
 - [x] Choosing the marked Unsaturate again in the ring's popup rotates the double bonds, as the marked Double switches a bond's side, instead of a Rotate Double Bonds button
-- [x] Add Number in the selection's popup adds a bold compound number under each selected structure without one: the number of the same compound elsewhere in the drawing (compared as SMILES would read it, with stereo, groups written out and benzene rings in either Kekulé form), or the next after the highest. Renumber numbers the selected compounds again in reading order, row by row from the top and left to right, starting from their lowest number, so numbers that count on across a thesis keep their start, and closing gaps; all other numbers, and numbers such as 3a, stay as they are, and a selected compound drawn elsewhere with a number takes that one. A number typed over stays bold
+- [x] Add Number in the selection's popup adds a bold compound number under each selected structure without one: the number of the same compound elsewhere in the drawing (compared as SMILES would read it, with stereo, groups written out and benzene rings in either Kekulé form), or the next after the highest. A number typed over stays bold
 - [x] Align and Distribute: pictures in the selection's popup, like the bond popup's, lines up items by their boxes (left, centre, right, top, middle, bottom) or spaces them evenly across or down, each one undo step, with groups and definitions with their fragments as one item and captions and joined arrows following
 - [x] Dragging an R-group definition's text moves its fragments with it, as captions move with their structure, without snapping or merging them onto atoms they pass; a fragment dragged by itself still moves alone, and Shift moves the text alone. Fragments dragged near a definition snap into place after its text or its other fragments, and definitions snap into line with one another, left edges and lines, or stacked half a bond length apart as Add Definition stacks them
 - [x] A Settings menu holds every setting under View, Style and Files headings, replacing the View and Style menus and the closing question in the File menu, so it's clear what can be changed

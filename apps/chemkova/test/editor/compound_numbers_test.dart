@@ -70,16 +70,6 @@ Set<int> _structure(Molecule molecule, int atomId) {
   return found;
 }
 
-/// Selects what lies between [left] and [right] on the top row, by
-/// dragging a box over it from empty canvas.
-void selectBetween(Editor editor, double left, double right) {
-  editor
-    ..clearSelection()
-    ..press(Point2(left, -20))
-    ..move(Point2(right, 15))
-    ..release(Point2(right, 15));
-}
-
 void main() {
   group('Add Number', () {
     test('numbers each selected structure with the next free number', () {
@@ -137,92 +127,58 @@ void main() {
     });
   });
 
-  group('Renumber', () {
-    test('counts from the lowest number in reading order', () {
-      final editor = editorWith(
-        propaneAt(200, 0, onto: propaneAt(100, 0, onto: ethaneAt(0, 0))),
-      );
-      caption(editor, 0, '16');
-      caption(editor, 100, '14');
-      caption(editor, 200, '20');
-      expect(editor.canRenumber, isFalse);
-      editor.selectAll();
-      expect(editor.canRenumber, isTrue);
+  group('Typing over a number', () {
+    test('retypes it with up to three digits in one undo step', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final number = caption(editor, 0, '1');
+      editor.hover(editor.pageAnchorOf(number));
+      expect(editor.isOverNumber, isTrue);
 
-      expect(editor.renumber(), isTrue);
-      expect(numbersOf(editor, [0, 2, 5]), ['14', '15', '15']);
-      expect(editor.canRenumber, isFalse);
+      expect(editor.typeOnHoveredNumber(4, continues: false), isTrue);
+      expect(editor.typeOnHoveredNumber(2, continues: true), isTrue);
+      expect(numbersOf(editor, [0]), ['42']);
+      expect(editor.document.texts[number]!.runs.single.bold, isTrue);
+      editor.typeOnHoveredNumber(7, continues: true);
+      expect(numbersOf(editor, [0]), ['427']);
 
       editor.undo();
-      expect(numbersOf(editor, [0, 2, 5]), ['16', '14', '20']);
+      expect(numbersOf(editor, [0]), ['1']);
     });
 
-    test('reads rows from the top, each left to right', () {
-      var molecule = ethaneAt(100, 0);
-      molecule = propaneAt(0, 0, onto: molecule);
-      molecule = chain(const [
-        Point2(0, 100),
-        Point2(14.4, 100),
-        Point2(28.8, 100),
-        Point2(43.2, 100),
-      ], onto: molecule);
-      final editor = editorWith(molecule);
-      editor.setText(null, const Point2(107, 25), const [TextRun('1')]);
-      editor.setText(null, const Point2(12, 25), const [TextRun('3')]);
-      editor.setText(null, const Point2(21, 125), const [TextRun('2')]);
+    test('starts a new number after three digits or a pause', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final number = caption(editor, 0, '1');
+      editor.hover(editor.pageAnchorOf(number));
 
+      for (final digit in [1, 2, 3, 5]) {
+        editor.typeOnHoveredNumber(digit, continues: true);
+      }
+      expect(numbersOf(editor, [0]), ['5']);
+      editor.typeOnHoveredNumber(8, continues: false);
+      expect(numbersOf(editor, [0]), ['8']);
+    });
+
+    test('doesn\'t start a number with 0', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final number = caption(editor, 0, '3');
+      editor.hover(editor.pageAnchorOf(number));
+
+      expect(editor.typeOnHoveredNumber(0, continues: false), isTrue);
+      expect(numbersOf(editor, [0]), ['3']);
       editor
-        ..selectAll()
-        ..renumber();
-
-      expect(numbersOf(editor, [0, 2, 5]), ['2', '1', '3']);
+        ..typeOnHoveredNumber(1, continues: true)
+        ..typeOnHoveredNumber(0, continues: true);
+      expect(numbersOf(editor, [0]), ['10']);
     });
 
-    test('keeps the numbers of what isn\'t selected', () {
-      final editor = editorWith(
-        propaneAt(300, 0, onto: propaneAt(200, 0, onto: ethaneAt(0, 0))),
-      );
-      // Butane, at 100.
-      final molecule = chain(const [
-        Point2(100, 0),
-        Point2(114.4, 0),
-        Point2(128.8, 0),
-        Point2(143.2, 0),
-      ], onto: editor.molecule);
-      editor.load(Document(molecule: molecule));
-      caption(editor, 0, '5');
-      caption(editor, 100, '9');
-      caption(editor, 200, '6');
-      caption(editor, 300, '8');
-      selectBetween(editor, 90, 360);
+    test('leaves other texts and numbers such as 3a alone', () {
+      final editor = editorWith(ethaneAt(0, 0));
+      final related = caption(editor, 0, '3a');
+      editor.hover(editor.pageAnchorOf(related));
 
-      expect(editor.renumber(), isTrue);
-      expect(numbersOf(editor, [0, 8, 2, 5]), ['5', '6', '7', '7']);
-    });
-
-    test('gives a selected structure the number of the same one left out', () {
-      final editor = editorWith(
-        ethaneAt(200, 0, onto: propaneAt(100, 0, onto: ethaneAt(0, 0))),
-      );
-      caption(editor, 0, '2');
-      caption(editor, 100, '9');
-      caption(editor, 200, '4');
-      selectBetween(editor, 90, 260);
-
-      expect(editor.renumber(), isTrue);
-      expect(numbersOf(editor, [0, 2, 5]), ['2', '4', '2']);
-    });
-
-    test('leaves numbers such as 3a as they are', () {
-      final editor = editorWith(
-        propaneAt(100, 0, onto: ethaneAt(0, 0)),
-      );
-      caption(editor, 0, '3a');
-      caption(editor, 100, '7');
-      editor.selectAll();
-
-      expect(editor.canRenumber, isFalse);
-      expect(numbersOf(editor, [0, 2]), ['3a', '7']);
+      expect(editor.isOverNumber, isFalse);
+      expect(editor.typeOnHoveredNumber(4, continues: false), isFalse);
+      expect(numbersOf(editor, [0]), ['3a']);
     });
   });
 
@@ -325,23 +281,6 @@ void main() {
       editor.deleteText(name);
 
       expect(editor.document.texts, isEmpty);
-    });
-
-    test('are renumbered in reading order with structures', () {
-      final editor = editorWith(ethaneAt(100, 0));
-      caption(editor, 100, '3');
-      final name = editor.setText(null, const Point2(20, 0), const [
-        TextRun('NADH'),
-      ])!;
-      editor.addNumberTo(name);
-      expect(numberOf(editor, name).value.text, '4');
-
-      editor
-        ..selectAll()
-        ..renumber();
-
-      expect(numberOf(editor, name).value.text, '3');
-      expect(numbersOf(editor, [0]), ['4']);
     });
 
     test('aren\'t added to captions or numbers', () {
