@@ -50,18 +50,26 @@ void drag(Editor editor, Point2 from, Point2 to) {
     ..release(to);
 }
 
-/// Drags arrow [id]'s shaping handle at [end], as with its popup open, to
-/// [to] on the page.
-void shape(Editor editor, int id, ArrowEnd end, Point2 to) {
-  final handle = editor
+/// Drags the tangent handle at arrow [id]'s [end], as with its popup open,
+/// so the curve leaves its tail or arrives at its head [pointing] that
+/// way, its tangent as long as it was.
+void shape(Editor editor, int id, ArrowEnd end, Point2 pointing) {
+  final op = editor
       .highlighting(arrowId: id, shapesArrow: true)
       .whereType<ArrowShapeHandleOp>()
-      .elementAt(end.index)
-      .centre;
-  expect(editor.arrowShapeHandleAt(id, handle), end);
+      .elementAt(end.index);
+  final handle = (
+    part: end == ArrowEnd.tail ? ArrowShapePart.tail : ArrowShapePart.head,
+    index: 0,
+  );
+  expect(editor.arrowShapeHandleAt(id, op.centre), handle);
+  final reach = op.centre.distanceTo(op.end);
+  final u = pointing.unit;
   editor
-    ..startShapingArrow(id, end, handle)
-    ..shapeArrow(to)
+    ..startShapingArrow(id, handle, op.centre)
+    ..shapeArrow(
+      end == ArrowEnd.tail ? op.end + u * reach : op.end - u * reach,
+    )
     ..finishShapingArrow();
 }
 
@@ -70,8 +78,8 @@ void shape(Editor editor, int id, ArrowEnd end, Point2 to) {
 int archedArrow(Editor editor) {
   final id = editor.addArrow(ArrowKind.reaction, at: page);
   editor.clearSelection();
-  shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
-  shape(editor, id, ArrowEnd.head, page + half + const Point2(-10, -10));
+  shape(editor, id, ArrowEnd.tail, const Point2(10, -10));
+  shape(editor, id, ArrowEnd.head, const Point2(10, 10));
   return id;
 }
 
@@ -139,12 +147,13 @@ void main() {
       bend: -math.pi,
     );
 
-    test('equal and opposite angles make one arc of a circle', () {
+    test('equal and opposite angles make a curve as close to an arc as a '
+        'Bézier piece comes', () {
       final path = ArrowPath(arch);
       expectPage(path.at(0), page - half);
       expectPage(path.at(path.length), page + half);
       expectPage(path.middle, page - const Point2(0, 1) * half.x);
-      expect(path.length, closeTo(math.pi * half.x, 1e-9));
+      expect(path.length, closeTo(math.pi * half.x, 0.02 * math.pi * half.x));
       expect(path.bulge, closeTo(half.x, 1e-9));
       final (topLeft, bottomRight) = arrowBounds(arch);
       expect(topLeft.y, closeTo(page.y - half.x - 2, 1e-9));
@@ -190,8 +199,7 @@ void main() {
       expect(hook.points[1].x, greaterThan(hook.points[2].x));
     });
 
-    test('uneven angles make two arcs that meet smoothly, leaving and '
-        'arriving as given', () {
+    test('uneven angles leave and arrive as given, smoothly', () {
       // Leaving 60° up from its line on the page, arriving level.
       final path = ArrowPath(
         Arrow(
@@ -216,27 +224,45 @@ void main() {
       }
     });
 
-    test('a loop round an atom is one round arc', () {
-      final loop = ArrowPath(
-        Arrow.arc(
-          pageToModel(page - half),
-          pageToModel(page + half),
-          bend: 2 * maxArrowAngle,
-        ),
+    test('a longer tangent pulls the curve further along it', () {
+      Arrow leaving(double? reach) => Arrow(
+        pageToModel(page - half),
+        pageToModel(page + half),
+        tailAngle: math.pi / 2,
+        headAngle: -math.pi / 2,
+        tailReach: reach,
+        headReach: reach,
       );
-      final points = loop.points(0, loop.length);
-      final turns = [
-        for (var i = 0; i + 2 < points.length; i++)
-          math.atan2(
-            (points[i + 1] - points[i]).cross(points[i + 2] - points[i + 1]),
-            (points[i + 1] - points[i]).dot(points[i + 2] - points[i + 1]),
-          ),
-      ];
-      for (final turn in turns) {
-        expect(turn, closeTo(turns.first, 1e-6));
-      }
-      final total = turns.fold(0.0, (sum, turn) => sum + turn) + turns.first;
-      expect(total.abs(), closeTo(2 * maxArrowAngle, 1e-6));
+      final short = ArrowPath(leaving(null)).bulge.abs();
+      final long = ArrowPath(leaving(1.2)).bulge.abs();
+      expect(long, greaterThan(short + 5));
+    });
+
+    test('a point on the curve passes it through the point, smoothly along '
+        'its tangent', () {
+      const point = ArrowPoint(
+        along: 0.5,
+        across: 0.25,
+        angle: 0,
+        backReach: 0.2,
+        forwardReach: 0.4,
+      );
+      final arrow = Arrow(
+        pageToModel(page - half),
+        pageToModel(page + half),
+        points: const [point],
+      );
+      final path = ArrowPath(arrow);
+      expect(path.isStraight, isFalse);
+      // A quarter of the line to the left of it, which is up on the page.
+      final through = page - Point2(0, 0.25 * 2 * half.x);
+      final nearest = path
+          .points(0, path.length)
+          .map((p) => p.distanceTo(through))
+          .reduce(math.min);
+      expect(nearest, lessThan(0.5));
+      expect(path.controls, hasLength(7));
+      expectPage(path.controls[3], through);
     });
 
     test('every kind can curve, its lines following the curve', () {
@@ -390,8 +416,8 @@ void main() {
   });
 
   group('shaping', () {
-    test('with its popup open, each end has a shaping handle out along its '
-        'direction', () {
+    test('with its popup open, each end has a tangent handle where its '
+        'curve is pulled', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
@@ -401,11 +427,12 @@ void main() {
           .toList();
 
       expect(handles, hasLength(2));
-      const reach = Point2(ArrowLayout.shapeHandleReach, 0);
+      // A third of the way along a straight arrow from each end.
+      final third = Point2(2 * half.x / 3, 0);
       expectPage(handles.first.end, page - half);
-      expectPage(handles.first.centre, page - half + reach);
+      expectPage(handles.first.centre, page - half + third);
       expectPage(handles.last.end, page + half);
-      expectPage(handles.last.centre, page + half - reach);
+      expectPage(handles.last.centre, page + half - third);
     });
 
     test('a shaping handle turns the way the curve leaves its end, the ends '
@@ -413,7 +440,7 @@ void main() {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
-      shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
+      shape(editor, id, ArrowEnd.tail, const Point2(10, -10));
 
       expectPage(tailOf(editor, id), page - half);
       expectPage(headOf(editor, id), page + half);
@@ -432,7 +459,7 @@ void main() {
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
       // Behind the head and below its line, so it comes up into it.
-      shape(editor, id, ArrowEnd.head, page + half + const Point2(-10, 10));
+      shape(editor, id, ArrowEnd.head, const Point2(10, -10));
 
       final path = ArrowPath(editor.document.arrows[id]!);
       final arriving = path.directionAt(path.length);
@@ -443,9 +470,9 @@ void main() {
     test('mirrored angles snap into one arc', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
-      shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
+      shape(editor, id, ArrowEnd.tail, const Point2(10, -10));
 
-      shape(editor, id, ArrowEnd.head, page + half + const Point2(-10, -9));
+      shape(editor, id, ArrowEnd.head, const Point2(10, 9));
 
       final arrow = editor.document.arrows[id]!;
       expect(arrow.headAngle, -arrow.tailAngle);
@@ -455,8 +482,8 @@ void main() {
     test('dragged back near the line, its end is straight again', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
-      shape(editor, id, ArrowEnd.tail, page - half + const Point2(10, -10));
-      final nearLine = page - half + const Point2(10, -1);
+      shape(editor, id, ArrowEnd.tail, const Point2(10, -10));
+      const nearLine = Point2(10, -1);
 
       shape(editor, id, ArrowEnd.tail, nearLine);
       expect(editor.document.arrows[id]!.isStraight, isTrue);
@@ -473,7 +500,7 @@ void main() {
       final id = editor.addArrow(ArrowKind.reaction, at: page);
 
       // Behind the tail, just above its line.
-      shape(editor, id, ArrowEnd.tail, page - half + const Point2(-10, -0.1));
+      shape(editor, id, ArrowEnd.tail, const Point2(-10, -0.1));
 
       expect(
         editor.document.arrows[id]!.tailAngle,
@@ -481,20 +508,114 @@ void main() {
       );
     });
 
-    test("a short arrow's shaping handles stay apart", () {
+    test('a tangent handle dragged further out pulls the curve further', () {
       final editor = Editor();
-      final id = editor.addArrow(ArrowKind.reaction, at: page);
-      drag(editor, page + half, page - half);
-
-      final handles = editor
+      final id = archedArrow(editor);
+      final before = ArrowPath(editor.document.arrows[id]!).bulge.abs();
+      final op = editor
           .highlighting(arrowId: id, shapesArrow: true)
           .whereType<ArrowShapeHandleOp>()
-          .toList();
+          .first;
 
-      expect(
-        handles.first.centre.distanceTo(handles.last.centre),
-        greaterThan(2 * ArrowHandleOp.radius),
-      );
+      const handle = (part: ArrowShapePart.tail, index: 0);
+      editor
+        ..startShapingArrow(id, handle, op.centre)
+        ..shapeArrow(op.end + (op.centre - op.end) * 2)
+        ..finishShapingArrow();
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.tailReach, isNotNull);
+      expect(ArrowPath(arrow).bulge.abs(), greaterThan(before));
+    });
+
+    test('Add Point splits the curve without changing it, and the point '
+        'then shapes it and can be taken off, each one undo step', () {
+      final editor = Editor();
+      final id = archedArrow(editor);
+      final before = ArrowPath(editor.document.arrows[id]!);
+
+      editor.addArrowPoint(id);
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.points, hasLength(1));
+      // The old curve's middle still lies on it.
+      final after = ArrowPath(arrow);
+      final points = after.points(0, after.length);
+      final off = [
+        for (var i = 0; i + 1 < points.length; i++)
+          distanceToSegment(before.middle, points[i], points[i + 1]),
+      ].reduce(math.min);
+      expect(off, lessThan(0.05));
+      final marker = editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowPointHandleOp>()
+          .single
+          .centre;
+      expect(editor.arrowShapeHandleAt(id, marker), (
+        part: ArrowShapePart.point,
+        index: 0,
+      ));
+
+      editor
+        ..startShapingArrow(id, (part: ArrowShapePart.point, index: 0), marker)
+        ..shapeArrow(marker - const Point2(0, 10))
+        ..finishShapingArrow();
+      expectPage(editor.arrowPointAt(id, 0)!, marker - const Point2(0, 10));
+
+      editor.deleteArrowPoint(id, 0);
+      expect(editor.document.arrows[id]!.points, isEmpty);
+      editor.undo();
+      expect(editor.document.arrows[id]!.points, hasLength(1));
+    });
+
+    test('a point dragged near the curve slides along it, keeping its '
+        'shape', () {
+      final editor = Editor();
+      final id = archedArrow(editor);
+      editor.addArrowPoint(id);
+      final before = ArrowPath(editor.document.arrows[id]!);
+      final marker = editor.arrowPointAt(id, 0)!;
+      final points = before.points(0, before.length);
+      double offCurve(Point2 p) => [
+        for (var i = 0; i + 1 < points.length; i++)
+          distanceToSegment(p, points[i], points[i + 1]),
+      ].reduce(math.min);
+      // Towards the head and a little off the curve.
+      final target = before.at(before.length * 0.7) + const Point2(0, 2);
+
+      editor
+        ..startShapingArrow(id, (part: ArrowShapePart.point, index: 0), marker)
+        ..shapeArrow(target)
+        ..finishShapingArrow();
+
+      final moved = editor.arrowPointAt(id, 0)!;
+      expect(offCurve(moved), lessThan(0.05));
+      expect(moved.distanceTo(marker), greaterThan(5));
+      final after = ArrowPath(editor.document.arrows[id]!);
+      expect(after.middle.distanceTo(before.middle), lessThan(1.5));
+    });
+
+    test("a point's tangent snaps to as long as its other side", () {
+      final editor = Editor();
+      final id = archedArrow(editor);
+      editor.addArrowPoint(id);
+      final point = editor.document.arrows[id]!.points.single;
+      final op = editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowShapeHandleOp>()
+          .toList()[3];
+      final arm = op.centre - op.end;
+      final ratio = point.backReach / point.forwardReach;
+      final longer = op.end + arm * (ratio * 1.05);
+      const forward = (part: ArrowShapePart.forward, index: 0);
+
+      editor
+        ..startShapingArrow(id, forward, op.centre)
+        ..shapeArrow(longer)
+        ..finishShapingArrow();
+
+      final shaped = editor.document.arrows[id]!.points.single;
+      expect(shaped.forwardReach, shaped.backReach);
     });
 
     test('dragging a curved arrow moves it, keeping its curve', () {

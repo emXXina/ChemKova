@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:math' as math;
+
 import 'molecule.dart';
 
 enum TextScript { normal, subscript, superscript }
@@ -206,9 +208,135 @@ enum ArrowKind {
   fishhook,
 }
 
+/// The kinds of [ArrowPart].
+enum ArrowPartKind {
+  /// An atom, where an arrow's electrons end up as a lone pair or a
+  /// charge, or which they leave from a lone pair not drawn.
+  atom,
+
+  /// A bond, which an arrow's electrons leave, breaking it or shifting a
+  /// π bond, or come to, raising its order.
+  bond,
+
+  /// An atom's electron pair or one of its radical's electrons.
+  electron,
+
+  /// An atom's charge, standing in for a lone pair not drawn, as on HO⁻.
+  charge,
+
+  /// Between two atoms, where a new bond forms.
+  newBond,
+}
+
+/// A part of a structure that an end of an electron-pushing arrow is
+/// anchored to, so it follows that part.
+final class ArrowPart {
+  const ArrowPart.atom(int this.atomId)
+    : kind = ArrowPartKind.atom,
+      bondId = null,
+      index = null,
+      otherAtomId = null;
+
+  const ArrowPart.bond(int this.bondId)
+    : kind = ArrowPartKind.bond,
+      atomId = null,
+      index = null,
+      otherAtomId = null;
+
+  /// Mark [index] of atom [atomId]: its electron pairs in their order,
+  /// then its radical's electrons, as they're drawn.
+  const ArrowPart.electron(int this.atomId, int this.index)
+    : kind = ArrowPartKind.electron,
+      bondId = null,
+      otherAtomId = null;
+
+  const ArrowPart.charge(int this.atomId)
+    : kind = ArrowPartKind.charge,
+      bondId = null,
+      index = null,
+      otherAtomId = null;
+
+  /// Between [atomId], usually the atom the arrow's electrons come from,
+  /// and [otherAtomId].
+  const ArrowPart.newBond(int this.atomId, int this.otherAtomId)
+    : kind = ArrowPartKind.newBond,
+      bondId = null,
+      index = null;
+
+  final ArrowPartKind kind;
+  final int? atomId;
+  final int? bondId;
+  final int? index;
+  final int? otherAtomId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ArrowPart &&
+      other.kind == kind &&
+      other.atomId == atomId &&
+      other.bondId == bondId &&
+      other.index == index &&
+      other.otherAtomId == otherAtomId;
+
+  @override
+  int get hashCode => Object.hash(kind, atomId, bondId, index, otherAtomId);
+}
+
+/// A point added on a curved arrow, which its curve passes through, with
+/// a tangent of its own. Everything is relative to the line from the
+/// arrow's tail to its head, as fractions of its length and angles from
+/// it, so the shape keeps when the arrow is moved, turned, scaled or
+/// stretched, and a reflection only flips [across] and [angle].
+final class ArrowPoint {
+  const ArrowPoint({
+    required this.along,
+    required this.across,
+    required this.angle,
+    required this.backReach,
+    required this.forwardReach,
+  });
+
+  /// How far along the line from tail to head, from 0 at the tail to 1 at
+  /// the head.
+  final double along;
+
+  /// How far to the left of that line, anticlockwise in molfile
+  /// coordinates, or to the right for less than 0.
+  final double across;
+
+  /// The way the curve runs through it, in radians anticlockwise from the
+  /// line from tail to head.
+  final double angle;
+
+  /// How far its tangent reaches back towards the tail and on towards the
+  /// head, which pulls the curve along it on that side. The tangent has
+  /// one direction, so the curve stays smooth through it.
+  final double backReach;
+  final double forwardReach;
+
+  ArrowPoint copyWith({
+    double? along,
+    double? across,
+    double? angle,
+    double? backReach,
+    double? forwardReach,
+  }) => ArrowPoint(
+    along: along ?? this.along,
+    across: across ?? this.across,
+    angle: angle ?? this.angle,
+    backReach: backReach ?? this.backReach,
+    forwardReach: forwardReach ?? this.forwardReach,
+  );
+
+  /// Mirrored across the line from tail to head.
+  ArrowPoint get reflected => copyWith(across: -across, angle: -angle);
+}
+
 /// An arrow from [tail] to [head], in molfile coordinates like atoms, so it
-/// moves and turns with them: straight, or curved when [tailAngle] or
-/// [headAngle] isn't 0, such as an electron-pushing arrow in a mechanism.
+/// moves and turns with them: straight, or a curve of cubic Bézier pieces,
+/// such as an electron-pushing arrow in a mechanism, tangent at each end to
+/// [tailAngle] and [headAngle] for [tailReach] and [headReach], and
+/// through [points].
 final class Arrow {
   const Arrow(
     this.tail,
@@ -216,13 +344,23 @@ final class Arrow {
     this.kind = ArrowKind.reaction,
     this.tailAngle = 0,
     this.headAngle = 0,
+    this.tailReach,
+    this.headReach,
+    this.points = const [],
     this.from,
     this.to,
+    this.tailPart,
+    this.headPart,
+    this.tailTurn = 0,
+    this.headTurn = 0,
+    this.tailStretch = 1,
+    this.headStretch = 1,
+    this.otherSide = false,
   });
 
-  /// A single arc of a circle whose direction turns by [bend] radians from
-  /// tail to head, anticlockwise for more than 0, so it bulges to the right
-  /// of the way it points.
+  /// As close as one Bézier piece comes to an arc of a circle whose
+  /// direction turns by [bend] radians from tail to head, anticlockwise for
+  /// more than 0, so it bulges to the right of the way it points.
   const Arrow.arc(
     this.tail,
     this.head, {
@@ -231,7 +369,17 @@ final class Arrow {
     this.from,
     this.to,
   }) : tailAngle = -bend / 2,
-       headAngle = bend / 2;
+       headAngle = bend / 2,
+       tailReach = null,
+       headReach = null,
+       points = const [],
+       tailPart = null,
+       headPart = null,
+       tailTurn = 0,
+       headTurn = 0,
+       tailStretch = 1,
+       headStretch = 1,
+       otherSide = false;
 
   final Point2 tail;
   final Point2 head;
@@ -241,13 +389,26 @@ final class Arrow {
   /// line from tail to head, and less than half a turn either way. Angles
   /// from that line rather than directions keep the shape when the arrow is
   /// moved, turned, scaled or stretched, and a reflection only flips their
-  /// signs. Equal and opposite angles make one arc of a circle.
+  /// signs. Equal and opposite angles make a curve as close to one arc of a
+  /// circle as a Bézier piece comes.
   final double tailAngle;
 
   /// The way the arrow arrives at its head, as [tailAngle].
   final double headAngle;
 
-  bool get isStraight => tailAngle == 0 && headAngle == 0;
+  /// How far its tangent at the tail reaches along [tailAngle], as a
+  /// fraction of the line from tail to head, which pulls the curve along
+  /// it, or null for as far as makes the curve an arc
+  /// ([defaultArrowReach]).
+  final double? tailReach;
+
+  /// The same at its head.
+  final double? headReach;
+
+  /// Points added on the curve, from tail to head.
+  final List<ArrowPoint> points;
+
+  bool get isStraight => tailAngle == 0 && headAngle == 0 && points.isEmpty;
 
   /// The item before the arrow, at its tail, such as a starting material,
   /// or null when it joins none there. A structure's atom may be any of
@@ -257,36 +418,145 @@ final class Arrow {
   /// The item after the arrow, at its head, such as a product, or null.
   final ItemRef? to;
 
+  /// The part of a structure its tail is anchored to, such as a lone pair
+  /// pushing electrons, or null. An end joins a whole item ([from]) or is
+  /// anchored to a part, not both.
+  final ArrowPart? tailPart;
+
+  /// The part of a structure its head is anchored to, such as the atom the
+  /// electrons go to, or null.
+  final ArrowPart? headPart;
+
+  /// While it's anchored, how far the way it leaves its tail is turned from
+  /// where the layout points it, in radians anticlockwise, so a curve
+  /// shaped by hand keeps following its parts.
+  final double tailTurn;
+
+  /// The same for the way it arrives at its head.
+  final double headTurn;
+
+  /// While it's anchored, how much longer than the layout makes it its
+  /// tangent at the tail reaches.
+  final double tailStretch;
+
+  /// The same for its tangent at the head.
+  final double headStretch;
+
+  /// While it's anchored, whether it curves round the other side from the
+  /// one the layout picks, such as to the right of a C=O instead of the
+  /// left.
+  final bool otherSide;
+
+  bool get isAnchored => tailPart != null || headPart != null;
+
   int? get fromAtom => from?.atomId;
   int? get toAtom => to?.atomId;
 
-  /// With what it joins kept.
+  /// With what it joins and is anchored to kept. [tailReach] and
+  /// [headReach] change only when given, as null means the default.
   Arrow copyWith({
     Point2? tail,
     Point2? head,
     ArrowKind? kind,
     double? tailAngle,
     double? headAngle,
+    double? Function()? tailReach,
+    double? Function()? headReach,
+    List<ArrowPoint>? points,
+    double? tailTurn,
+    double? headTurn,
+    double? tailStretch,
+    double? headStretch,
+    bool? otherSide,
   }) => Arrow(
     tail ?? this.tail,
     head ?? this.head,
     kind: kind ?? this.kind,
     tailAngle: tailAngle ?? this.tailAngle,
     headAngle: headAngle ?? this.headAngle,
+    tailReach: tailReach == null ? this.tailReach : tailReach(),
+    headReach: headReach == null ? this.headReach : headReach(),
+    points: points ?? this.points,
     from: from,
     to: to,
+    tailPart: tailPart,
+    headPart: headPart,
+    tailTurn: tailTurn ?? this.tailTurn,
+    headTurn: headTurn ?? this.headTurn,
+    tailStretch: tailStretch ?? this.tailStretch,
+    headStretch: headStretch ?? this.headStretch,
+    otherSide: otherSide ?? this.otherSide,
   );
 
-  /// Joining [from] and [to], or nothing at an end for null.
+  /// Mirrored across the line from tail to head, as a reflection of the
+  /// whole drawing leaves it.
+  Arrow get reflectedShape => copyWith(
+    tailAngle: -tailAngle,
+    headAngle: -headAngle,
+    points: [for (final point in points) point.reflected],
+    tailTurn: -tailTurn,
+    headTurn: -headTurn,
+  );
+
+  /// Joining [from] and [to], or nothing at an end for null, keeping its
+  /// parts.
   Arrow joining(ItemRef? from, ItemRef? to) => Arrow(
     tail,
     head,
     kind: kind,
     tailAngle: tailAngle,
     headAngle: headAngle,
+    tailReach: tailReach,
+    headReach: headReach,
+    points: points,
     from: from,
     to: to,
+    tailPart: tailPart,
+    headPart: headPart,
+    tailTurn: tailTurn,
+    headTurn: headTurn,
+    tailStretch: tailStretch,
+    headStretch: headStretch,
+    otherSide: otherSide,
   );
+
+  /// Anchored to [tailPart] and [headPart], or to nothing at an end for
+  /// null, keeping what it joins. Once it's anchored to nothing, the turns
+  /// and stretches the layout's shape was adjusted by go, as does
+  /// [otherSide], and its shape is its own.
+  Arrow anchoring(ArrowPart? tailPart, ArrowPart? headPart) {
+    final anchored = tailPart != null || headPart != null;
+    return Arrow(
+      tail,
+      head,
+      kind: kind,
+      tailAngle: tailAngle,
+      headAngle: headAngle,
+      tailReach: tailReach,
+      headReach: headReach,
+      points: points,
+      from: from,
+      to: to,
+      tailPart: tailPart,
+      headPart: headPart,
+      tailTurn: anchored ? tailTurn : 0,
+      headTurn: anchored ? headTurn : 0,
+      tailStretch: anchored ? tailStretch : 1,
+      headStretch: anchored ? headStretch : 1,
+      otherSide: anchored && otherSide,
+    );
+  }
+}
+
+/// How far a tangent at an arrow's end reaches, as a fraction of the line
+/// between its ends, for a curve leaving or arriving [angle] radians off
+/// that line, by default: as far as makes one Bézier piece closest to an
+/// arc of a circle when the angles at its ends mirror each other, a third
+/// of the line for a straight one, and at most 4 lines for an angle near a
+/// half turn.
+double defaultArrowReach(double angle) {
+  final half = math.cos(angle / 2);
+  return math.min(4, 1 / (3 * half * half));
 }
 
 /// The shapes of [Bracket]s.

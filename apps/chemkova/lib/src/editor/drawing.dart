@@ -953,13 +953,23 @@ final class ArrowHandleOp extends SelectionOp {
   static const radius = 2.5;
 }
 
-/// A handle at [centre] that turns the way an arrow's curve leaves or
-/// arrives at its end [end], joined to it by a thin line, shown while the
-/// arrow's popup is open.
+/// A handle at [centre] at the far end of a tangent of an arrow's curve
+/// from [end], an end of the arrow or a point added on it, joined to it by
+/// a thin line, shown while the arrow's popup is open. Dragged, it turns
+/// the tangent and sets how far it reaches.
 final class ArrowShapeHandleOp extends SelectionOp {
   const ArrowShapeHandleOp(this.end, this.centre);
 
   final Point2 end;
+  final Point2 centre;
+}
+
+/// A point added on an arrow's curve, at [centre], shown while the arrow's
+/// popup is open: dragged, it moves the point, and clicked, it opens the
+/// point's popup.
+final class ArrowPointHandleOp extends SelectionOp {
+  const ArrowPointHandleOp(this.centre);
+
   final Point2 centre;
 }
 

@@ -17,7 +17,10 @@ import '../molecule.dart';
 /// hashes, which earlier readers don't know, version 6 brackets, and
 /// version 7 bent arrows and fishhooks, and version 8 arrows curved by
 /// the way they leave their tail and arrive at their head, which replaced
-/// version 7's single bend.
+/// version 7's single bend. Arrows anchored to parts of structures, the
+/// reaches of arrows' tangents and points added on them came without a
+/// new version, as earlier readers only lose the anchoring or draw the
+/// curve with its default reaches and without the points.
 /// Groups, captions, texts on arrows, delocalised bonds, and italic and
 /// small capitals in texts came without a new version, as earlier readers
 /// ignore them and only lose the grouping, what a text belongs to, the
@@ -25,8 +28,9 @@ import '../molecule.dart';
 /// style.
 const chemKovaFormatVersion = 8;
 
-// The names of Radical, BondStereo, TextScript, ArrowKind and BracketKind
-// values are written into files, so renaming them breaks existing files.
+// The names of Radical, BondStereo, TextScript, ArrowKind, ArrowPartKind and
+// BracketKind values are written into files, so renaming them breaks
+// existing files.
 
 /// [group] is the label and backwards spelling of a custom group, which
 /// Save as Group… writes beside its drawing, without a new version, as
@@ -130,10 +134,32 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
             'tailAngle': arrow.tailAngle * 180 / math.pi,
           if (arrow.headAngle != 0)
             'headAngle': arrow.headAngle * 180 / math.pi,
+          'tailReach': ?arrow.tailReach,
+          'headReach': ?arrow.headReach,
+          if (arrow.points.isNotEmpty)
+            'points': [
+              for (final point in arrow.points)
+                {
+                  'along': point.along,
+                  'across': point.across,
+                  'angle': point.angle * 180 / math.pi,
+                  'backReach': point.backReach,
+                  'forwardReach': point.forwardReach,
+                },
+            ],
           'fromAtom': ?arrow.fromAtom,
           'fromText': ?arrow.from?.textId,
           'toAtom': ?arrow.toAtom,
           'toText': ?arrow.to?.textId,
+          if (arrow.tailPart case final part?)
+            'tailPart': _arrowPartToJson(part),
+          if (arrow.headPart case final part?)
+            'headPart': _arrowPartToJson(part),
+          if (arrow.tailTurn != 0) 'tailTurn': arrow.tailTurn * 180 / math.pi,
+          if (arrow.headTurn != 0) 'headTurn': arrow.headTurn * 180 / math.pi,
+          if (arrow.tailStretch != 1) 'tailStretch': arrow.tailStretch,
+          if (arrow.headStretch != 1) 'headStretch': arrow.headStretch,
+          if (arrow.otherSide) 'otherSide': true,
         },
     ],
   if (document.groups.isNotEmpty)
@@ -263,7 +289,85 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     headAngle: bend == 0 ? angle('headAngle') : bend / 2 * math.pi / 180,
     from: _readArrowEnd(arrow, 'from', where),
     to: _readArrowEnd(arrow, 'to', where),
+    tailPart: _readArrowPart(arrow, 'tailPart', where),
+    headPart: _readArrowPart(arrow, 'headPart', where),
+    tailReach: _readReach(arrow, 'tailReach', where),
+    headReach: _readReach(arrow, 'headReach', where),
+    points: [
+      for (final (i, entry)
+          in (_field<List<Object?>?>(arrow, 'points', where) ?? const [])
+              .indexed)
+        _readArrowPoint(_object(entry, '$where point'), '$where point $i'),
+    ],
+    tailTurn: angle('tailTurn'),
+    headTurn: angle('headTurn'),
+    tailStretch: _readReach(arrow, 'tailStretch', where) ?? 1,
+    headStretch: _readReach(arrow, 'headStretch', where) ?? 1,
+    otherSide: _field<bool?>(arrow, 'otherSide', where) ?? false,
   );
+}
+
+/// A length [key] of [object], which can't be negative, or null when it
+/// isn't given.
+double? _readReach(
+  Map<String, Object?> object,
+  String key,
+  String where,
+) {
+  final value = _field<num?>(object, key, where)?.toDouble();
+  if (value != null && !(value >= 0 && value.isFinite)) {
+    throw FormatException('$key $value of $where is negative');
+  }
+  return value;
+}
+
+ArrowPoint _readArrowPoint(Map<String, Object?> point, String where) {
+  double number(String key) => _field<num>(point, key, where).toDouble();
+  final angle = number('angle');
+  if (!(angle.abs() <= 180)) {
+    throw FormatException('angle $angle of $where is over half a turn');
+  }
+  return ArrowPoint(
+    along: number('along'),
+    across: number('across'),
+    angle: angle * math.pi / 180,
+    backReach: _readReach(point, 'backReach', where) ?? number('backReach'),
+    forwardReach:
+        _readReach(point, 'forwardReach', where) ?? number('forwardReach'),
+  );
+}
+
+Map<String, Object?> _arrowPartToJson(ArrowPart part) => {
+  'kind': part.kind.name,
+  'atom': ?part.atomId,
+  'bond': ?part.bondId,
+  'index': ?part.index,
+  'otherAtom': ?part.otherAtomId,
+};
+
+/// The part of a structure an arrow's end is anchored to, written as
+/// [key], or null when it has none.
+ArrowPart? _readArrowPart(
+  Map<String, Object?> arrow,
+  String key,
+  String where,
+) {
+  final part = _field<Map<String, Object?>?>(arrow, key, where);
+  if (part == null) return null;
+  final at = '$where $key';
+  int id(String name) => _field<int>(part, name, at);
+  return switch (_byName(
+    ArrowPartKind.values,
+    _field<String>(part, 'kind', at),
+    at,
+    'kind',
+  )) {
+    ArrowPartKind.atom => ArrowPart.atom(id('atom')),
+    ArrowPartKind.bond => ArrowPart.bond(id('bond')),
+    ArrowPartKind.electron => ArrowPart.electron(id('atom'), id('index')),
+    ArrowPartKind.charge => ArrowPart.charge(id('atom')),
+    ArrowPartKind.newBond => ArrowPart.newBond(id('atom'), id('otherAtom')),
+  };
 }
 
 /// What an arrow joins at an end, written as `fromAtom` or `fromText` for

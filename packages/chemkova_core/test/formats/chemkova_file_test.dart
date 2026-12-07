@@ -446,6 +446,106 @@ void main() {
     );
   });
 
+  test('round-trips arrows anchored to parts of structures', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(
+          Point2(0, 0),
+          Point2(1, 0),
+          tailPart: ArrowPart.electron(3, 1),
+          headPart: ArrowPart.newBond(3, 7),
+          tailTurn: math.pi / 6,
+        ),
+        1: const Arrow(
+          Point2(0, 1),
+          Point2(1, 1),
+          tailPart: ArrowPart.bond(4),
+          headPart: ArrowPart.atom(2),
+          headTurn: -math.pi / 4,
+        ),
+        2: const Arrow(
+          Point2(0, 2),
+          Point2(1, 2),
+          tailPart: ArrowPart.charge(5),
+        ),
+        3: const Arrow(Point2(0, 3), Point2(1, 3)),
+      },
+    );
+
+    final text = writeChemKovaFile(document);
+    final read = readChemKovaFile(text).arrows;
+    final arrows = (jsonDecode(text) as Map)['arrows'] as List;
+
+    for (final id in document.arrows.keys) {
+      final arrow = document.arrows[id]!;
+      expect(read[id]!.tailPart, arrow.tailPart);
+      expect(read[id]!.headPart, arrow.headPart);
+      expect(read[id]!.tailTurn, closeTo(arrow.tailTurn, 1e-12));
+      expect(read[id]!.headTurn, closeTo(arrow.headTurn, 1e-12));
+    }
+    expect((arrows[0] as Map)['tailPart'], {
+      'kind': 'electron',
+      'atom': 3,
+      'index': 1,
+    });
+    expect((arrows[0] as Map)['tailTurn'], closeTo(30, 1e-9));
+    expect((arrows[3] as Map).containsKey('tailPart'), isFalse);
+    expect(
+      () => readChemKovaFile(text.replaceFirst('"electron"', '"lonePair"')),
+      throwsFormatException,
+    );
+  });
+
+  test('round-trips tangent reaches and points on arrows', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(
+          Point2(0, 0),
+          Point2(1, 0),
+          tailAngle: math.pi / 2,
+          headAngle: -math.pi / 2,
+          tailReach: 1.25,
+          points: [
+            ArrowPoint(
+              along: 0.5,
+              across: 0.75,
+              angle: math.pi / 6,
+              backReach: 0.25,
+              forwardReach: 0.5,
+            ),
+          ],
+          tailStretch: 1.5,
+          otherSide: true,
+        ),
+        1: const Arrow(Point2(0, 1), Point2(1, 1)),
+      },
+    );
+
+    final text = writeChemKovaFile(document);
+    final read = readChemKovaFile(text).arrows;
+    final arrows = (jsonDecode(text) as Map)['arrows'] as List;
+
+    expect(read[0]!.tailReach, 1.25);
+    expect(read[0]!.headReach, isNull);
+    expect(read[0]!.tailStretch, 1.5);
+    expect(read[0]!.headStretch, 1);
+    expect(read[0]!.otherSide, isTrue);
+    expect(read[1]!.otherSide, isFalse);
+    expect((arrows[1] as Map).containsKey('otherSide'), isFalse);
+    final point = read[0]!.points.single;
+    expect(point.along, 0.5);
+    expect(point.across, 0.75);
+    expect(point.angle, closeTo(math.pi / 6, 1e-12));
+    expect(point.backReach, 0.25);
+    expect(point.forwardReach, 0.5);
+    expect((arrows[1] as Map).containsKey('points'), isFalse);
+    expect((arrows[1] as Map).containsKey('tailReach'), isFalse);
+    expect(
+      () => readChemKovaFile(text.replaceFirst('1.25', '-1.25')),
+      throwsFormatException,
+    );
+  });
+
   test("reads version 7's bend as one arc", () {
     final text = writeChemKovaFile(
       Document(arrows: {0: const Arrow(Point2(0, 0), Point2(1, 0))}),

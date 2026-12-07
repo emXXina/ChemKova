@@ -543,7 +543,8 @@ const List<HelpSection> helpSections = [
       (
         'Drag an arrow',
         'Moves its whole reaction while it joins something, so it all stays '
-            'joined; Shift turns snapping off, so it all lands just where '
+            'joined, and a mechanism arrow the structures it\'s anchored '
+            'to; Shift turns snapping off, so it all lands just where '
             'it\'s dropped. An arrow joining nothing moves alone, as when '
             'held first.',
       ),
@@ -552,8 +553,10 @@ const List<HelpSection> helpSections = [
         'Moves only the arrow, joining and turning it to what\'s around it '
             'as you go, as a plus does, at any angle round an atom or text, '
             'snapping level, upright or at 45° near them, and level with a '
-            'tall structure\'s middle; Shift turns snapping off, so it '
-            'moves as it is and joins nothing.',
+            'tall structure\'s middle, or anchoring its ends to the parts '
+            'of structures they\'re dropped on; Shift turns snapping off, '
+            'so it moves as it is, curve and all, and joins and anchors '
+            'nothing.',
       ),
       (
         'Drag an arrow\'s end',
@@ -562,21 +565,59 @@ const List<HelpSection> helpSections = [
             'turns snapping off, so it turns freely and joins nothing.',
       ),
       (
-        'Drag a filled handle near an arrow\'s end, with its popup open',
-        'Curves it: the handle turns the way the arrow leaves its tail or '
-            'arrives at its head, while both ends stay. Back near the line '
-            'between the ends, that end is straight again, and near the '
-            'other end\'s angle, mirrored, the curve is one even arc; Shift '
-            'turns snapping off.',
+        'Drag an arrow\'s end onto an atom, bond, electron pair, radical '
+            'electron or charge',
+        'Anchors it there, as electron-pushing arrows in mechanisms are '
+            'drawn: it follows that part, and ChemKova curves it, leaving a '
+            'pair or charge outward and arriving at an atom or bond from '
+            'its side. Dropped between the atom its electrons come from '
+            'and another, its head anchors where a new bond forms. The '
+            'parts it would anchor to light up while it\'s dragged; Shift '
+            'anchors nothing.',
+      ),
+      (
+        'Drag the filled handle at the end of a thin line from an arrow\'s '
+            'end, with its popup open',
+        'Curves it: the line is the tangent the arrow leaves its tail or '
+            'arrives at its head along, and the further out the handle, the '
+            'further the curve keeps that way before it bends. Both ends '
+            'stay. Near level or upright on the page, it snaps there; back '
+            'near the line between the ends, that end is '
+            'straight again, near the other end\'s angle, mirrored, the '
+            'curve is an even arc, and near the length that makes one, the '
+            'tangent goes back to it; Shift turns snapping off.',
+      ),
+      (
+        'Other Side in an arrow\'s popup (⟵|⟶, as for Mirror)',
+        'Curves it round the other side of the line between its ends, such '
+            'as to the right of a C=O instead of the left, the way ChemKova '
+            'curves an arrow anchored to parts of structures included.',
+      ),
+      (
+        'Add Point in an arrow\'s popup (the curve with a square and a +)',
+        'Adds a point halfway along the curve, shown as a square, without '
+            'changing it. Dragged near the curve, the square slides along '
+            'it, keeping its shape; pulled further off, it reshapes the '
+            'curve through it, and Shift always does. The handles on its '
+            'own tangent turn the curve through it and set how far it keeps '
+            'that way on either side, snapping to as long as the other '
+            'side.',
+      ),
+      (
+        'Click or right-click a point on an arrow, or hold and let go, with '
+            'the arrow\'s popup open',
+        'Opens its popup, whose trash can takes the point off; Delete '
+            'does too.',
       ),
       (
         'Fishhook arrow in the popup of empty canvas',
         'Moves one electron in a mechanism; curve it, as any arrow, by the '
-            'handles near its ends with its popup open.',
+            'handles at its ends with its popup open.',
       ),
       (
         'Click or right-click an arrow, or hold and let go',
-        'Opens its popup, to change its kind, curve it or delete it.',
+        'Opens its popup, to change its kind, curve it, add points to it '
+            'or delete it.',
       ),
       (
         'Put an arrow between two structures or texts',

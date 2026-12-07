@@ -208,6 +208,15 @@ class DrawingPainter extends CustomPainter {
           canvas
             ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleFill)
             ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleArrow);
+        case ArrowPointHandleOp(:final centre):
+          final square = Rect.fromCenter(
+            center: _offset(centre),
+            width: 2 * ArrowHandleOp.radius,
+            height: 2 * ArrowHandleOp.radius,
+          );
+          canvas
+            ..drawRect(square, _handleFill)
+            ..drawRect(square, _handleArrow);
         case ArrowShapeHandleOp(:final end, :final centre):
           canvas
             ..drawLine(_offset(end), _offset(centre), _shapeHandleLine)

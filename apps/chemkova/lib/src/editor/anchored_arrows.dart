@@ -1,0 +1,650 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'dart:math' as math;
+
+import 'package:chemkova_core/chemkova_core.dart';
+
+import 'acs_style.dart';
+import 'arrow_layout.dart';
+import 'attached_texts.dart';
+import 'charge_layout.dart';
+import 'coordinates.dart';
+import 'drawing.dart';
+import 'electron_layout.dart';
+import 'geometry.dart';
+import 'label_metrics.dart';
+import 'renderer.dart';
+
+/// An anchored arrow's ends on the page, the ways it leaves and arrives,
+/// clockwise from the line between them as seen, and how far its tangents
+/// reach, as fractions of that line, or null for the default.
+typedef _Shape = ({
+  Point2 tail,
+  Point2 head,
+  double tailAngle,
+  double headAngle,
+  double? tailReach,
+  double? headReach,
+});
+
+/// Sizes for arrows anchored to parts of structures, in points.
+abstract final class AnchoredArrowLayout {
+  /// An end dropped within this of a part, its atom's label, its mark or
+  /// its bond's line, anchors to it.
+  static const reach = 0.3 * AcsStyle.bondLength;
+
+  /// Between an end and the electron pair, radical electron or charge it
+  /// starts at.
+  static const markGap = 2.5;
+
+  /// Between an end and the label of the atom it's at, or the atom itself
+  /// when it's drawn without one.
+  static const atomGap = 1.5;
+  static const bareAtomGap = 0.2 * AcsStyle.bondLength;
+
+  /// How far to one side of a bond's middle an end at it sits, clear of a
+  /// double bond's second line.
+  static const bondOffset = 0.25 * AcsStyle.bondLength;
+
+  /// How far off the line between two atoms the head of an arrow forming a
+  /// bond between them sits.
+  static const newBondOffset = 0.15 * AcsStyle.bondLength;
+
+  /// How far a curve shaped by ChemKova turns from tail to head, as
+  /// mechanism arrows are drawn, unless an end leaves a mark along its
+  /// direction.
+  static const bend = 2 * math.pi / 3;
+
+  /// How far the tangents at the tail and head of an arrow from a bond onto
+  /// one of its own atoms reach, so it swings out wide, as textbooks draw a
+  /// C=O breaking onto its oxygen. The head's is longer, so the curve is
+  /// nearly straight where the head sits and the head points into the atom.
+  static const ownAtomTailReach = 1.1 * AcsStyle.bondLength;
+  static const ownAtomHeadReach = 1.5 * AcsStyle.bondLength;
+
+  /// How far at least a curve shaped by ChemKova bulges out from the line
+  /// between its ends, so a short one loops out far enough to be seen and
+  /// to leave room for its handles.
+  static const minBulge = 0.45 * AcsStyle.bondLength;
+
+  /// Atoms and bonds' middles closer than this to a curve crowd it, so
+  /// ChemKova curves it the other way where that's clearer.
+  static const crowding = 0.5 * AcsStyle.bondLength;
+}
+
+/// Where [part] is in [document] on the page, and for an electron pair,
+/// radical electron or charge the way out from its atom to it, or null
+/// when it's gone.
+({Point2 at, Point2? out})? _spotOf(
+  Document document,
+  ArrowPart part,
+  LabelMetrics metrics,
+) {
+  final molecule = document.molecule;
+  Point2? atom(int? id) => switch (molecule.atoms[id]) {
+    final atom? => modelToPage(atom.position),
+    null => null,
+  };
+  switch (part.kind) {
+    case ArrowPartKind.atom:
+      final at = atom(part.atomId);
+      return at == null ? null : (at: at, out: null);
+    case ArrowPartKind.bond:
+      final bond = molecule.bonds[part.bondId];
+      if (bond == null) return null;
+      return (at: (atom(bond.begin)! + atom(bond.end)!) * 0.5, out: null);
+    case ArrowPartKind.newBond:
+      final (a, b) = (atom(part.atomId), atom(part.otherAtomId));
+      if (a == null || b == null || part.atomId == part.otherAtomId) {
+        return null;
+      }
+      return (at: (a + b) * 0.5, out: null);
+    case ArrowPartKind.electron:
+      final at = atom(part.atomId);
+      if (at == null) return null;
+      final marks = marksOf(molecule, part.atomId!, metrics).marks;
+      if (marks == null) return null;
+      final shapes = electronMarkShapes(marks, metrics.widthOf);
+      if (part.index! >= shapes.length) return null;
+      final shape = shapes[part.index!];
+      return (at: shape.centre, out: unitAt(shape.direction));
+    case ArrowPartKind.charge:
+      final at = atom(part.atomId);
+      if (at == null) return null;
+      final charge = marksOf(molecule, part.atomId!, metrics).charge;
+      if (charge == null) return null;
+      final centre = chargeShape(charge, metrics.widthOf).centre;
+      final out = centre - at;
+      return (at: centre, out: out.length == 0 ? null : out.unit);
+  }
+}
+
+/// The charge, electron pairs and radical electrons of [atomId] in
+/// [molecule], as drawn.
+({ChargeOp? charge, ElectronMarksOp? marks}) marksOf(
+  Molecule molecule,
+  int atomId,
+  LabelMetrics metrics,
+) {
+  final label = atomLabel(molecule, atomId);
+  final charge = chargeOf(
+    molecule,
+    atomId,
+    label,
+    circled: metrics.circledCharges,
+    electronPairLines: metrics.electronPairLines,
+  );
+  return (
+    charge: charge,
+    marks: electronMarksOf(
+      molecule,
+      atomId,
+      label,
+      charge: charge,
+      lines: metrics.electronPairLines,
+    ),
+  );
+}
+
+/// The atoms [part] is about, which a curve near them isn't crowded by.
+Set<int> _atomsOf(Molecule molecule, ArrowPart part) => switch (part.kind) {
+  ArrowPartKind.bond => switch (molecule.bonds[part.bondId]) {
+    final bond? => {bond.begin, bond.end},
+    null => const {},
+  },
+  _ => {?part.atomId, ?part.otherAtomId},
+};
+
+/// The atoms of the structures [arrow]'s parts belong to, which dragging
+/// the arrow moves.
+Set<int> anchoredAtoms(Molecule molecule, Arrow arrow) => {
+  for (final part in [?arrow.tailPart, ?arrow.headPart])
+    ..._atomsOf(molecule, part).where(molecule.atoms.containsKey),
+};
+
+/// The part of a structure in [document] an end of an arrow dropped at
+/// [position] anchors to, or null when none is within
+/// [AnchoredArrowLayout.reach]: the nearest of the atoms, measured from
+/// their labels, the bonds, measured from their lines, the electron pairs,
+/// radical electrons and charges, measured from their marks, and for a
+/// [head], the middle of the line from an atom of [tailPart] to another
+/// atom, where a bond would form. Electrons arrive at an atom, so a head
+/// dropped on a mark or a charge anchors to its atom. Atoms in [skipped],
+/// such as the legend's fragments, and their bonds anchor nothing.
+ArrowPart? arrowPartAt(
+  Document document,
+  Point2 position,
+  LabelMetrics metrics, {
+  required bool head,
+  ArrowPart? tailPart,
+  Set<int> skipped = const {},
+}) {
+  const reach = AnchoredArrowLayout.reach;
+  final molecule = document.molecule;
+  ArrowPart? nearest;
+  var nearestDistance = reach;
+  void consider(ArrowPart part, double distance) {
+    if (distance <= nearestDistance) {
+      nearest = part;
+      nearestDistance = distance;
+    }
+  }
+
+  double toBox(Point2 topLeft, Point2 bottomRight) {
+    final dx = math.max(
+      0.0,
+      math.max(topLeft.x - position.x, position.x - bottomRight.x),
+    );
+    final dy = math.max(
+      0.0,
+      math.max(topLeft.y - position.y, position.y - bottomRight.y),
+    );
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
+    if (skipped.contains(bond.begin) || skipped.contains(bond.end)) continue;
+    final from = modelToPage(molecule.atoms[bond.begin]!.position);
+    final to = modelToPage(molecule.atoms[bond.end]!.position);
+    consider(ArrowPart.bond(id), distanceToSegment(position, from, to));
+  }
+  if (head && tailPart != null) {
+    final sources = _atomsOf(molecule, tailPart);
+    for (final source in sources) {
+      final from = molecule.atoms[source];
+      if (from == null) continue;
+      // Already bonded atoms have a bond there to anchor to instead.
+      final bonded = {
+        for (final bond in molecule.bonds.values)
+          if (bond.begin == source)
+            bond.end
+          else if (bond.end == source)
+            bond.begin,
+      };
+      for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
+        if (sources.contains(id) ||
+            bonded.contains(id) ||
+            skipped.contains(id)) {
+          continue;
+        }
+        final middle = modelToPage((from.position + atom.position) * 0.5);
+        consider(ArrowPart.newBond(source, id), position.distanceTo(middle));
+      }
+    }
+  }
+  for (final id in molecule.atoms.keys) {
+    if (skipped.contains(id)) continue;
+    final box = atomBox(molecule, id, metrics, withCharges: false);
+    consider(ArrowPart.atom(id), toBox(box.topLeft, box.bottomRight));
+    final (:charge, :marks) = marksOf(molecule, id, metrics);
+    if (charge != null) {
+      final shape = chargeShape(charge, metrics.widthOf);
+      consider(
+        head ? ArrowPart.atom(id) : ArrowPart.charge(id),
+        toBox(shape.topLeft, shape.bottomRight),
+      );
+    }
+    if (marks == null) continue;
+    for (final (index, shape)
+        in electronMarkShapes(marks, metrics.widthOf).indexed) {
+      consider(
+        head ? ArrowPart.atom(id) : ArrowPart.electron(id, index),
+        toBox(shape.topLeft, shape.bottomRight),
+      );
+    }
+  }
+  return nearest;
+}
+
+/// [document] with arrows whose parts are gone, such as a deleted atom,
+/// an electron pair taken away or a charge cleared, no longer anchored at
+/// that end, which stays where it is.
+Document withLiveArrowParts(Document document, LabelMetrics metrics) {
+  var result = document;
+  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+    if (!arrow.isAnchored) continue;
+    ArrowPart? live(ArrowPart? part) =>
+        part != null && _spotOf(document, part, metrics) != null ? part : null;
+    final (tail, head) = (live(arrow.tailPart), live(arrow.headPart));
+    if (tail == arrow.tailPart && head == arrow.headPart) continue;
+    result = result.replaceArrow(id, arrow.anchoring(tail, head));
+  }
+  return result;
+}
+
+/// [document] with every arrow anchored to parts of structures placed and
+/// shaped by them ([anchoredShape]). An end anchored to nothing stays where
+/// it is; arrows anchored to a structure that's moved are moved with it.
+Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
+  var result = document;
+  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+    if (!arrow.isAnchored) continue;
+    final shaped = anchoredShape(document, arrow, metrics);
+    if (shaped == null ||
+        (modelToPage(shaped.tail).distanceTo(modelToPage(arrow.tail)) <
+                1e-9 &&
+            modelToPage(shaped.head).distanceTo(modelToPage(arrow.head)) <
+                1e-9 &&
+            (shaped.tailAngle - arrow.tailAngle).abs() < 1e-12 &&
+            (shaped.headAngle - arrow.headAngle).abs() < 1e-12 &&
+            shaped.tailReach == arrow.tailReach &&
+            shaped.headReach == arrow.headReach)) {
+      continue;
+    }
+    result = result.replaceArrow(id, shaped);
+  }
+  return result;
+}
+
+/// [arrow], anchored to parts of [document]'s structures, with its ends at
+/// them and the curve ChemKova gives it, turned by [Arrow.tailTurn] and
+/// [Arrow.headTurn], or with [turned] false, ChemKova's alone. Null when
+/// its parts are gone.
+///
+/// Its tail sits just beyond an electron pair, radical electron or charge
+/// it starts at, leaving along that mark's direction, out from its atom;
+/// just off a bond's middle on the side it leaves towards; or just beyond
+/// an atom's label. Its head sits just short of an atom's label, arriving
+/// from the side it comes from; just off a bond's middle on that side; or
+/// near the middle of the line between two atoms, a little off it towards
+/// where it comes from. A curve leaving a mark ends in the arc that mark's
+/// direction gives; otherwise it turns by [AnchoredArrowLayout.bend], or
+/// more to bulge out at least [AnchoredArrowLayout.minBulge], the way
+/// [Arrow.otherSide] doesn't pick if it's set, or else the
+/// way that keeps it clearer of other atoms and bonds, or else bulges away
+/// from the middle of its structures.
+Arrow? anchoredShape(
+  Document document,
+  Arrow arrow,
+  LabelMetrics metrics, {
+  bool turned = true,
+}) {
+  final molecule = document.molecule;
+  final tailPart = arrow.tailPart;
+  final headPart = arrow.headPart;
+  final tailSpot = tailPart == null
+      ? null
+      : _spotOf(document, tailPart, metrics);
+  final headSpot = headPart == null
+      ? null
+      : _spotOf(document, headPart, metrics);
+  if (tailSpot == null && headSpot == null) return null;
+  final oldTail = modelToPage(arrow.tail);
+  final oldHead = modelToPage(arrow.head);
+  final fixedOut = switch (tailPart?.kind) {
+    ArrowPartKind.electron || ArrowPartKind.charge => tailSpot?.out,
+    _ => null,
+  };
+
+  _Shape? shape(double side) {
+    var tail = tailSpot?.at ?? oldTail;
+    var head = headSpot?.at ?? oldHead;
+    var (tailAngle, headAngle) = (0.0, 0.0);
+    // The ends depend on the way the curve leaves and arrives, which
+    // depends on the line between them, so a few rounds settle both.
+    for (var i = 0; i < 3; i++) {
+      final chord = head - tail;
+      if (chord.length < 1e-9) return null;
+      final d = chord.unit;
+      if (fixedOut != null) {
+        tailAngle = _clamped(_signedAngle(d, fixedOut));
+        headAngle = -tailAngle;
+      } else {
+        // Short ones, such as a C=O breaking onto its oxygen, loop out far
+        // enough to be seen and shaped, round the atom.
+        final bend = math.min(
+          2 * maxArrowAngle,
+          math.max(
+            AnchoredArrowLayout.bend,
+            4 *
+                math.atan(
+                  2 * AnchoredArrowLayout.minBulge / chord.length,
+                ),
+          ),
+        );
+        tailAngle = -side * bend / 2;
+        headAngle = side * bend / 2;
+      }
+      final placedTail = tailSpot == null
+          ? null
+          : _tailAt(
+              document,
+              tailPart!,
+              tailSpot,
+              _turned(d, tailAngle),
+              metrics,
+            );
+      final placedHead = headSpot == null
+          ? null
+          : _headAt(
+              document,
+              headPart!,
+              headSpot,
+              _turned(d, headAngle),
+              metrics,
+            );
+      tail = placedTail ?? oldTail;
+      head = placedHead ?? oldHead;
+    }
+    return (
+      tail: tail,
+      head: head,
+      tailAngle: tailAngle,
+      headAngle: headAngle,
+      tailReach: null,
+      headReach: null,
+    );
+  }
+
+  final own = {
+    if (tailPart != null) ..._atomsOf(molecule, tailPart),
+    if (headPart != null) ..._atomsOf(molecule, headPart),
+  };
+  // A bond breaking onto one of its own atoms, such as a C=O onto its
+  // oxygen, is drawn leaving the bond's side and arriving at the atom from
+  // that side.
+  final ontoOwnAtom =
+      tailPart?.kind == ArrowPartKind.bond &&
+      headPart?.kind == ArrowPartKind.atom &&
+      tailSpot != null &&
+      headSpot != null &&
+      _atomsOf(molecule, tailPart!).contains(headPart!.atomId);
+  _Shape? onto(double side) => _ontoOwnAtom(
+    document,
+    headPart!.atomId!,
+    tailSpot!.at,
+    side,
+    metrics,
+  );
+  final shaped = ontoOwnAtom
+      ? _clearer(molecule, own, onto(1), onto(-1), other: arrow.otherSide)
+      : fixedOut != null
+      ? shape(1)
+      : _clearer(
+          molecule,
+          own,
+          shape(1),
+          shape(-1),
+          other: arrow.otherSide,
+        );
+  if (shaped == null) return null;
+  // Angles on the page are clockwise, the arrow's anticlockwise.
+  final tailAngle = _clamped(
+    -shaped.tailAngle + (turned ? arrow.tailTurn : 0),
+  );
+  final headAngle = _clamped(
+    -shaped.headAngle + (turned ? arrow.headTurn : 0),
+  );
+  double? reach(double? own, double angle, double stretch) =>
+      own == null && stretch == 1
+      ? null
+      : (own ?? defaultArrowReach(angle)) * stretch;
+  return arrow.copyWith(
+    tail: pageToModel(shaped.tail),
+    head: pageToModel(shaped.head),
+    tailAngle: tailAngle,
+    headAngle: headAngle,
+    tailReach: () => reach(
+      shaped.tailReach,
+      shaped.tailAngle,
+      turned ? arrow.tailStretch : 1,
+    ),
+    headReach: () => reach(
+      shaped.headReach,
+      shaped.headAngle,
+      turned ? arrow.headStretch : 1,
+    ),
+  );
+}
+
+/// The curve from beside a bond's [middle] onto its atom [atomId], on the
+/// bond's [side], as textbooks draw a C=O breaking onto its oxygen: it
+/// leaves square to the bond and arrives at the atom from that side, square
+/// to the bond, pointing into it, its tangents reaching
+/// [AnchoredArrowLayout.ownAtomTailReach] and
+/// [AnchoredArrowLayout.ownAtomHeadReach], so it swings out wide between
+/// them.
+_Shape? _ontoOwnAtom(
+  Document document,
+  int atomId,
+  Point2 middle,
+  double side,
+  LabelMetrics metrics,
+) {
+  final atom = modelToPage(document.molecule.atoms[atomId]!.position);
+  final towards = atom - middle;
+  if (towards.length == 0) return null;
+  final out = towards.unit.perpendicular * side;
+  final tail = middle + out * AnchoredArrowLayout.bondOffset;
+  final head = _beyondAtom(document, atomId, out, metrics);
+  final d = head - tail;
+  if (d.length == 0) return null;
+  return (
+    tail: tail,
+    head: head,
+    tailAngle: _clamped(_signedAngle(d.unit, out)),
+    headAngle: _clamped(_signedAngle(d.unit, out * -1)),
+    tailReach: AnchoredArrowLayout.ownAtomTailReach / d.length,
+    headReach: AnchoredArrowLayout.ownAtomHeadReach / d.length,
+  );
+}
+
+/// Where an arrow anchored at [part], at [spot], starts, leaving along
+/// [leaving].
+Point2 _tailAt(
+  Document document,
+  ArrowPart part,
+  ({Point2 at, Point2? out}) spot,
+  Point2 leaving,
+  LabelMetrics metrics,
+) => switch (part.kind) {
+  ArrowPartKind.electron || ArrowPartKind.charge =>
+    spot.at + (spot.out ?? leaving) * AnchoredArrowLayout.markGap,
+  ArrowPartKind.bond => _besideBond(document, part, spot.at, leaving),
+  _ => _beyondAtom(document, part.atomId!, leaving, metrics),
+};
+
+/// Where an arrow anchored at [part], at [spot], ends, arriving along
+/// [arriving].
+Point2 _headAt(
+  Document document,
+  ArrowPart part,
+  ({Point2 at, Point2? out}) spot,
+  Point2 arriving,
+  LabelMetrics metrics,
+) => switch (part.kind) {
+  ArrowPartKind.bond => _besideBond(document, part, spot.at, arriving * -1),
+  ArrowPartKind.newBond => _besideNewBond(document, part, spot.at, arriving),
+  _ => _beyondAtom(document, part.atomId!, arriving * -1, metrics),
+};
+
+/// [middle] of bond [part]'s line moved [AnchoredArrowLayout.bondOffset] to
+/// its side [towards] points to.
+Point2 _besideBond(
+  Document document,
+  ArrowPart part,
+  Point2 middle,
+  Point2 towards,
+) {
+  final bond = document.molecule.bonds[part.bondId]!;
+  final along =
+      modelToPage(document.molecule.atoms[bond.end]!.position) -
+      modelToPage(document.molecule.atoms[bond.begin]!.position);
+  if (along.length == 0) return middle;
+  var normal = along.unit.perpendicular;
+  if (normal.dot(towards) < 0) normal = normal * -1;
+  return middle + normal * AnchoredArrowLayout.bondOffset;
+}
+
+/// [middle] of the line between [part]'s two atoms moved
+/// [AnchoredArrowLayout.newBondOffset] to the side [arriving] comes from.
+Point2 _besideNewBond(
+  Document document,
+  ArrowPart part,
+  Point2 middle,
+  Point2 arriving,
+) {
+  final molecule = document.molecule;
+  final along =
+      modelToPage(molecule.atoms[part.otherAtomId]!.position) -
+      modelToPage(molecule.atoms[part.atomId]!.position);
+  if (along.length == 0) return middle;
+  var normal = along.unit.perpendicular;
+  if (normal.dot(arriving) > 0) normal = normal * -1;
+  return middle + normal * AnchoredArrowLayout.newBondOffset;
+}
+
+/// Just beyond atom [atomId]'s label, or the atom itself without one, in
+/// direction [out].
+Point2 _beyondAtom(
+  Document document,
+  int atomId,
+  Point2 out,
+  LabelMetrics metrics,
+) {
+  final molecule = document.molecule;
+  final centre = modelToPage(molecule.atoms[atomId]!.position);
+  if (atomLabel(molecule, atomId) == null) {
+    return centre + out * AnchoredArrowLayout.bareAtomGap;
+  }
+  final box = atomBox(molecule, atomId, metrics, withCharges: false);
+  // How far from the centre a ray in direction [out] leaves the box.
+  double reach(double before, double after, double d) =>
+      d == 0 ? double.infinity : (d > 0 ? after : before) / d.abs();
+  final toEdge = math.min(
+    reach(centre.x - box.topLeft.x, box.bottomRight.x - centre.x, out.x),
+    reach(centre.y - box.topLeft.y, box.bottomRight.y - centre.y, out.y),
+  );
+  return centre + out * (toEdge + AnchoredArrowLayout.atomGap);
+}
+
+/// Of the curves from [first] and [second], the one fewer atoms and bonds
+/// crowd, leaving out the atoms the arrow is anchored at, [own], or with
+/// both as clear, the one whose middle lies further from the middle of
+/// its structures, or with [other], the one that isn't.
+_Shape? _clearer(
+  Molecule molecule,
+  Set<int> own,
+  _Shape? first,
+  _Shape? second, {
+  bool other = false,
+}) {
+  if (first == null || second == null) return first ?? second;
+  final obstacles = [
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+      if (!own.contains(id)) modelToPage(atom.position),
+    for (final bond in molecule.bonds.values)
+      if (!own.contains(bond.begin) || !own.contains(bond.end))
+        modelToPage(
+          (molecule.atoms[bond.begin]!.position +
+                  molecule.atoms[bond.end]!.position) *
+              0.5,
+        ),
+  ];
+  final structure = <int>{};
+  for (final id in own) {
+    if (molecule.atoms.containsKey(id)) {
+      structure.addAll(structureOf(molecule, id));
+    }
+  }
+  final centre = structure.isEmpty
+      ? null
+      : structure
+                .map((id) => modelToPage(molecule.atoms[id]!.position))
+                .reduce((a, b) => a + b) *
+            (1 / structure.length);
+  double crowding(_Shape shape) {
+    final path = ArrowPath.between(
+      shape.tail,
+      shape.head,
+      tailAngle: shape.tailAngle,
+      headAngle: shape.headAngle,
+      tailReach: shape.tailReach,
+      headReach: shape.headReach,
+    );
+    var sum = 0.0;
+    for (final point in path.points(0, path.length)) {
+      for (final obstacle in obstacles) {
+        final near = AnchoredArrowLayout.crowding - point.distanceTo(obstacle);
+        if (near > 0) sum += near * near;
+      }
+    }
+    // A little for bulging towards the middle of the structures, so with
+    // nothing in the way it bulges away from them.
+    if (centre != null) sum -= 1e-3 * path.middle.distanceTo(centre);
+    return sum;
+  }
+
+  final secondIsClearer = crowding(second) < crowding(first);
+  return secondIsClearer != other ? second : first;
+}
+
+/// [d] turned [angle] radians clockwise on the page.
+Point2 _turned(Point2 d, double angle) => unitAt(d.angle + angle);
+
+/// From [a] to [b], clockwise on the page, between −π and π.
+double _signedAngle(Point2 a, Point2 b) =>
+    math.atan2(a.cross(b), a.dot(b));
+
+double _clamped(double angle) => angle.clamp(-maxArrowAngle, maxArrowAngle);

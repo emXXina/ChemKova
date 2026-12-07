@@ -21,14 +21,10 @@ abstract final class ArrowLayout {
   /// the head stays clear.
   static const minLength = AcsStyle.bondLength;
 
-  /// How far out along a curve's direction at each end its shaping handle
-  /// sits, at most, while the arrow's popup is open, off the curve so it
-  /// isn't hidden by it.
+  /// How far beside each end, square to its curve, its shaping handle sits
+  /// while the arrow's popup is open, so it's clear of the arrow and its
+  /// end handles.
   static const shapeHandleReach = 0.6 * AcsStyle.bondLength;
-
-  /// A shaping handle dragged within this of the line between the ends
-  /// leaves that end straight on it.
-  static const straightSnap = 0.2 * AcsStyle.bondLength;
 
   static const headLength = 6.0;
   static const headHalfWidth = 2.0;
@@ -44,98 +40,180 @@ abstract final class ArrowLayout {
   static const openHeadOverhang = 2.2;
 }
 
-/// The bend the popup of a curved arrow shows its kinds with: an arch
-/// over the line between their ends, as electron-pushing arrows are drawn.
-const curvedArrowBend = -2 * math.pi / 3;
-
 /// The furthest an arrow's direction leaves the line between its ends, in
-/// radians either way, so one arc turns by at most twice this, a little
-/// under a full turn: enough to loop round an atom, as one round a C=O
-/// pushing electrons onto the O, without its circle growing huge.
+/// radians either way: enough to loop round an atom, as one round a C=O
+/// pushing electrons onto the O.
 const maxArrowAngle = 0.875 * math.pi;
 
-/// The line of an arrow on the page, from [tail] to [head]: straight, or
-/// two arcs of circles joined smoothly (a biarc), leaving the tail and
-/// arriving at the head the ways its angles give. Equal and opposite angles
-/// make one arc. Distances along it are in points from the tail.
-final class ArrowPath {
-  /// [arrow]'s line. Angles anticlockwise in molfile coordinates are
-  /// clockwise on the page.
-  factory ArrowPath(Arrow arrow) => ArrowPath.between(
-    modelToPage(arrow.tail),
-    modelToPage(arrow.head),
-    tailAngle: -arrow.tailAngle,
-    headAngle: -arrow.headAngle,
-  );
+/// The control points of [arrow]'s curve in molfile coordinates: its tail,
+/// then for each cubic Bézier piece its two controls and the point it ends
+/// at, the last its head. A piece ends at each point added on the arrow.
+List<Point2> arrowControls(Arrow arrow) {
+  final chord = arrow.head - arrow.tail;
+  final length = chord.length;
+  if (length == 0) return [arrow.tail, arrow.tail, arrow.head, arrow.head];
+  final u = chord * (1 / length);
+  // Anticlockwise in molfile coordinates, as the arrow's angles are.
+  final n = Point2(-u.y, u.x);
+  Point2 along(double angle) => u * math.cos(angle) + n * math.sin(angle);
+  final controls = [
+    arrow.tail,
+    arrow.tail +
+        along(arrow.tailAngle) *
+            ((arrow.tailReach ?? defaultArrowReach(arrow.tailAngle)) * length),
+  ];
+  for (final point in arrow.points) {
+    final at =
+        arrow.tail + u * (point.along * length) + n * (point.across * length);
+    final d = along(point.angle);
+    controls.addAll([
+      at - d * (point.backReach * length),
+      at,
+      at + d * (point.forwardReach * length),
+    ]);
+  }
+  controls.addAll([
+    arrow.head -
+        along(arrow.headAngle) *
+            ((arrow.headReach ?? defaultArrowReach(arrow.headAngle)) * length),
+    arrow.head,
+  ]);
+  return controls;
+}
 
-  /// From [tail] to [head], leaving and arriving [tailAngle] and
-  /// [headAngle] clockwise from the line between them, as seen on the page.
+/// The line of an arrow on the page, from [tail] to [head]: cubic Bézier
+/// pieces, one, or one more for each point added on it, which is straight
+/// when its controls lie on the line between its ends. Distances along it
+/// are in points from the tail.
+final class ArrowPath {
+  /// [arrow]'s line.
+  factory ArrowPath(Arrow arrow) => ArrowPath._([
+    for (final point in arrowControls(arrow)) modelToPage(point),
+  ]);
+
+  /// One piece from [tail] to [head], leaving and arriving [tailAngle] and
+  /// [headAngle] clockwise from the line between them, as seen on the page,
+  /// its tangents reaching [tailReach] and [headReach] of that line, or by
+  /// default as far as makes it closest to an arc ([defaultArrowReach]).
   factory ArrowPath.between(
     Point2 tail,
     Point2 head, {
     double tailAngle = 0,
     double headAngle = 0,
+    double? tailReach,
+    double? headReach,
   }) {
     final chord = head - tail;
-    if (chord.length == 0 ||
-        (tailAngle.abs() < 1e-9 && headAngle.abs() < 1e-9)) {
-      return ArrowPath._(tail, head, [_Arc(tail, head, 0)]);
-    }
+    final length = chord.length;
+    if (length == 0) return ArrowPath._([tail, tail, head, head]);
     final leaving = unitAt(chord.angle + tailAngle);
     final arriving = unitAt(chord.angle + headAngle);
-    // Both arcs' tangents are the same length out from their ends, which
-    // fixes where they meet: halfway between the tangents' far ends.
-    final along = chord.dot(leaving + arriving);
-    final squared = chord.dot(chord);
-    final spread = 2 * (1 - leaving.dot(arriving)) * squared;
-    final reach = squared / (along + math.sqrt(along * along + spread));
-    final joint = reach.isFinite && reach > 0
-        ? (tail + leaving * reach + head - arriving * reach) * 0.5
-        : (tail + head) * 0.5;
-    return ArrowPath._(tail, head, [
-      _Arc.leaving(tail, leaving, joint),
-      _Arc.arriving(joint, head, arriving),
+    return ArrowPath._([
+      tail,
+      tail + leaving * ((tailReach ?? defaultArrowReach(tailAngle)) * length),
+      head - arriving * ((headReach ?? defaultArrowReach(headAngle)) * length),
+      head,
     ]);
   }
 
-  ArrowPath._(this.tail, this.head, this._arcs);
-
-  final Point2 tail;
-  final Point2 head;
-  final List<_Arc> _arcs;
-
-  bool get isStraight => _arcs.every((arc) => arc.turn == 0);
-
-  /// How far its direction turns along the arc into its head, positive
-  /// for clockwise as seen.
-  double get turnAtHead => _arcs.last.turn;
-
-  late final double length = _arcs.fold(0.0, (sum, arc) => sum + arc.length);
-
-  /// The arc at [distance] and how far along it that is.
-  (_Arc, double) _arcAt(double distance) {
-    var start = 0.0;
-    for (final arc in _arcs) {
-      if (distance <= start + arc.length || identical(arc, _arcs.last)) {
-        return (arc, distance - start);
+  ArrowPath._(this.controls) {
+    var distance = 0.0;
+    var previous = controls.first;
+    _samples.add((piece: 0, t: 0, distance: 0));
+    for (var piece = 0; piece < _pieces; piece++) {
+      for (var i = 1; i <= _samplesPerPiece; i++) {
+        final t = i / _samplesPerPiece;
+        final point = _point(piece, t);
+        distance += point.distanceTo(previous);
+        previous = point;
+        _samples.add((piece: piece, t: t, distance: distance));
       }
-      start += arc.length;
     }
-    throw StateError('An arrow path has arcs');
+  }
+
+  /// The tail, then each piece's two controls and the point it ends at, on
+  /// the page.
+  final List<Point2> controls;
+  final _samples = <({int piece, double t, double distance})>[];
+
+  Point2 get tail => controls.first;
+  Point2 get head => controls.last;
+  int get _pieces => (controls.length - 1) ~/ 3;
+
+  bool get isStraight {
+    final chord = head - tail;
+    if (chord.length == 0) return true;
+    final d = chord.unit;
+    return controls.every((point) => d.cross(point - tail).abs() < 1e-9);
+  }
+
+  late final double length = _samples.last.distance;
+
+  /// How far along it its tail, each point added on it and its head are.
+  List<double> get nodeDistances => [
+    0,
+    for (final sample in _samples)
+      if (sample.t == 1) sample.distance,
+  ];
+
+  Point2 _point(int piece, double t) {
+    final [a, b, c, d] = controls.sublist(3 * piece, 3 * piece + 4);
+    final s = 1 - t;
+    return a * (s * s * s) +
+        b * (3 * s * s * t) +
+        c * (3 * s * t * t) +
+        d * (t * t * t);
+  }
+
+  Point2 _derivative(int piece, double t) {
+    final [a, b, c, d] = controls.sublist(3 * piece, 3 * piece + 4);
+    final s = 1 - t;
+    return (b - a) * (3 * s * s) +
+        (c - b) * (6 * s * t) +
+        (d - c) * (3 * t * t);
+  }
+
+  /// The piece and its parameter at [distance] along the line.
+  (int, double) _locate(double distance) {
+    if (distance <= 0) return (0, 0);
+    if (distance >= length) return (_pieces - 1, 1);
+    var (low, high) = (0, _samples.length - 1);
+    while (high - low > 1) {
+      final mid = (low + high) ~/ 2;
+      if (_samples[mid].distance < distance) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    final (before, after) = (_samples[low], _samples[high]);
+    final span = after.distance - before.distance;
+    final f = span == 0 ? 0.0 : (distance - before.distance) / span;
+    final startT = before.piece == after.piece ? before.t : 0.0;
+    return (after.piece, startT + (after.t - startT) * f);
   }
 
   /// The ends exactly, so heads sit on them however the sums round.
   Point2 at(double distance) {
-    if (distance == 0) return tail;
-    if (distance == length) return head;
-    final (arc, along) = _arcAt(distance);
-    return arc.at(along);
+    if (distance <= 0) return tail;
+    if (distance >= length) return head;
+    final (piece, t) = _locate(distance);
+    return _point(piece, t);
   }
 
   /// The way it points at [distance], as a unit vector.
   Point2 directionAt(double distance) {
-    final (arc, along) = _arcAt(distance);
-    return arc.directionAt(along);
+    final (piece, t) = _locate(distance);
+    final d = _derivative(piece, t);
+    if (d.length > 1e-9) return d.unit;
+    // A control on its end leaves no tangent there; the curve still leaves
+    // towards the next control.
+    final near = _point(piece, t < 0.5 ? t + 1e-3 : t - 1e-3);
+    final here = _point(piece, t);
+    final step = t < 0.5 ? near - here : here - near;
+    if (step.length > 1e-12) return step.unit;
+    final chord = head - tail;
+    return chord.length == 0 ? const Point2(1, 0) : chord.unit;
   }
 
   /// A quarter turn to the left of [directionAt], which is up for an arrow
@@ -156,36 +234,34 @@ final class ArrowPath {
     return (middle - (tail + head) * 0.5).dot(Point2(d.y, -d.x));
   }
 
+  /// Which way it turns over the last head length into its head: more
+  /// than 0 for clockwise as seen, less for anticlockwise, 0 when straight.
+  double get turnAtHead {
+    final reach = math.min(ArrowLayout.headLength, length);
+    return directionAt(length - reach).cross(directionAt(length));
+  }
+
+  /// The same over the first head length out of its tail.
+  double get turnAtTail {
+    final reach = math.min(ArrowLayout.headLength, length);
+    return directionAt(0).cross(directionAt(reach));
+  }
+
   /// Points along it from [from] to [to], close enough that straight pieces
   /// between them look smooth, as a bracket's curves are drawn, shifted
-  /// [offset] to its left.
-  List<Point2> points(double from, double to, {double offset = 0}) => [
-    for (final distance in _distances(from, to)) _shifted(distance, offset),
-  ];
-
-  /// Distances from [from] to [to], at most [_pieceTurn] of a turn apart
-  /// and with every joint between arcs among them.
-  List<double> _distances(double from, double to) {
-    if (from > to) return _distances(to, from).reversed.toList();
-    final distances = [from];
-    var start = 0.0;
-    for (final arc in _arcs) {
-      final end = start + arc.length;
-      final (a, b) = (math.max(from, start), math.min(to, end));
-      if (b > a) {
-        final count = math.max(
-          1,
-          (arc.turn.abs() * (b - a) / arc.length / _pieceTurn).ceil(),
-        );
-        for (var i = 1; i <= count; i++) {
-          distances.add(a + (b - a) * i / count);
-        }
-      }
-      start = end;
-    }
-    if (distances.length == 1) distances.add(to);
-    distances.last = to;
-    return distances;
+  /// [offset] to its left, or only those two for a straight arrow.
+  List<Point2> points(double from, double to, {double offset = 0}) {
+    if (isStraight) return [_shifted(from, offset), _shifted(to, offset)];
+    final reversed = from > to;
+    final (low, high) = reversed ? (to, from) : (from, to);
+    final distances = [
+      low,
+      for (final sample in _samples)
+        if (sample.distance > low && sample.distance < high) sample.distance,
+      high,
+    ];
+    final ordered = reversed ? distances.reversed : distances;
+    return [for (final distance in ordered) _shifted(distance, offset)];
   }
 
   Point2 _shifted(double distance, double offset) =>
@@ -205,90 +281,7 @@ final class ArrowPath {
     return (tip, (tip - from).unit);
   }
 
-  /// Each straight piece is at most this much of a turn.
-  static const _pieceTurn = math.pi / 36;
-}
-
-/// One arc of an [ArrowPath], from [start] to [end], whose direction turns
-/// by [turn] radians, positive for clockwise as seen, or a straight line
-/// for 0.
-final class _Arc {
-  factory _Arc(Point2 start, Point2 end, double turn) {
-    final chord = end - start;
-    final kept = turn.clamp(-2 * maxArrowAngle, 2 * maxArrowAngle);
-    if (kept.abs() < 1e-9 || chord.length == 0) {
-      return _Arc._(start, end, 0, start, 0, 0, chord.length);
-    }
-    // The centre lies on the side it turns towards, which for a clockwise
-    // turn on the page is a quarter turn clockwise from the chord.
-    final centre =
-        (start + end) * 0.5 +
-        chord.unit.perpendicular * (chord.length / 2 / math.tan(kept / 2));
-    final radius = start.distanceTo(centre);
-    return _Arc._(
-      start,
-      end,
-      kept,
-      centre,
-      radius,
-      (start - centre).angle,
-      radius * kept.abs(),
-    );
-  }
-
-  /// From [start], leaving it along [direction], to [end].
-  factory _Arc.leaving(Point2 start, Point2 direction, Point2 end) {
-    final chord = end - start;
-    return _Arc(
-      start,
-      end,
-      2 * math.atan2(direction.cross(chord), direction.dot(chord)),
-    );
-  }
-
-  /// From [start] to [end], arriving there along [direction].
-  factory _Arc.arriving(Point2 start, Point2 end, Point2 direction) {
-    final chord = end - start;
-    return _Arc(
-      start,
-      end,
-      2 * math.atan2(chord.cross(direction), chord.dot(direction)),
-    );
-  }
-
-  _Arc._(
-    this.start,
-    this.end,
-    this.turn,
-    this._centre,
-    this._radius,
-    this._startAngle,
-    this.length,
-  );
-
-  final Point2 start;
-  final Point2 end;
-  final double turn;
-  final Point2 _centre;
-  final double _radius;
-  final double _startAngle;
-  final double length;
-
-  Point2 at(double distance) {
-    if (turn == 0) {
-      return length == 0 ? start : start + (end - start) * (distance / length);
-    }
-    return _centre + unitAt(_startAngle + turn * distance / length) * _radius;
-  }
-
-  Point2 directionAt(double distance) {
-    if (turn == 0) {
-      return length == 0 ? const Point2(1, 0) : (end - start).unit;
-    }
-    return unitAt(
-      _startAngle + turn * distance / length + turn.sign * math.pi / 2,
-    );
-  }
+  static const _samplesPerPiece = 48;
 }
 
 /// [arrow] as lines and filled shapes on the page, so every export draws it

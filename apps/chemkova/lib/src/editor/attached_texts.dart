@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
+import 'anchored_arrows.dart';
 import 'arrow_layout.dart';
 import 'brackets.dart';
 import 'charge_layout.dart';
@@ -269,7 +270,7 @@ Document laidOutAttachedTexts(Document document, LabelMetrics metrics) {
   final captioned = _laidOutCaptions(document, metrics);
   final joined = withArrowTextsCarried(
     captioned,
-    laidOutJoinedArrows(captioned, metrics),
+    laidOutAnchoredArrows(laidOutJoinedArrows(captioned, metrics), metrics),
   );
   return _laidOutTextNumbers(
     laidOutBracketTexts(

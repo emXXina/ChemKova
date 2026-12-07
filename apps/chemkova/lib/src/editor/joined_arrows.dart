@@ -327,6 +327,8 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final gapOf = reactionGap(document, metrics);
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+    // Arrows anchored to parts follow them instead.
+    if (arrow.isAnchored) continue;
     final from = _end(document, arrow.from, metrics);
     var to = _end(document, arrow.to, metrics);
     if (sameItem(molecule, arrow.from, arrow.to)) to = null;
@@ -518,23 +520,28 @@ Document withArrowsJoinedWhereDropped(
     ItemRef? to;
     if (_endsOf(arrow) case final ends? when joins) {
       items ??= joinableItems(document, metrics, skippedAtoms: excluded);
-      from = _joinedAt(
-        document,
-        items,
-        ends.tail,
-        ends.tailOut,
-        ends.middle,
-        metrics,
-      );
-      to = _joinedAt(
-        document,
-        items,
-        ends.head,
-        ends.headOut,
-        ends.middle,
-        metrics,
-        not: from,
-      );
+      // An end anchored to a part joins no whole item.
+      from = arrow.tailPart != null
+          ? null
+          : _joinedAt(
+              document,
+              items,
+              ends.tail,
+              ends.tailOut,
+              ends.middle,
+              metrics,
+            );
+      to = arrow.headPart != null
+          ? null
+          : _joinedAt(
+              document,
+              items,
+              ends.head,
+              ends.headOut,
+              ends.middle,
+              metrics,
+              not: from,
+            );
     }
     if (from == arrow.from && to == arrow.to) continue;
     result = result.replaceArrow(id, arrow.joining(from, to));
@@ -623,9 +630,10 @@ List<LineSnap> joinedArrowShift(
   return snaps;
 }
 
-/// The free ends of [arrow]: where each is on the page, the way it points
-/// on, away from the arrow, the middle of its curve, whether it's the
-/// head, and the item joined at the other end, if any.
+/// The free ends of [arrow], joined to nothing and anchored to nothing:
+/// where each is on the page, the way it points on, away from the arrow,
+/// the middle of its curve, whether it's the head, and the item joined at
+/// the other end, if any.
 List<
   ({Point2 end, Point2 d, Point2 middle, bool isHead, ItemRef? other})
 >
@@ -633,7 +641,7 @@ _freeEnds(Arrow arrow) {
   final ends = _endsOf(arrow);
   if (ends == null) return const [];
   return [
-    if (arrow.from == null)
+    if (arrow.from == null && arrow.tailPart == null)
       (
         end: ends.tail,
         d: ends.tailOut,
@@ -641,7 +649,7 @@ _freeEnds(Arrow arrow) {
         isHead: false,
         other: arrow.to,
       ),
-    if (arrow.to == null)
+    if (arrow.to == null && arrow.headPart == null)
       (
         end: ends.head,
         d: ends.headOut,

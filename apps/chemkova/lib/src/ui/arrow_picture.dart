@@ -17,34 +17,26 @@ String arrowName(ArrowKind kind) => switch (kind) {
   ArrowKind.fishhook => 'Fishhook arrow',
 };
 
-/// An arrow drawn as it will be placed, with lines thick enough to see at
-/// this size, an arc turning by [bend] as [Arrow.arc]'s, as the popup of a
-/// curved arrow shows its kinds.
+/// An arrow drawn as it will be placed, straight, with lines thick enough
+/// to see at this size.
 class ArrowPicture extends StatelessWidget {
-  const ArrowPicture(
-    this.kind, {
-    super.key,
-    this.bend = 0,
-    required this.width,
-  });
+  const ArrowPicture(this.kind, {super.key, required this.width});
 
   final ArrowKind kind;
-  final double bend;
   final double width;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: width,
     height: width / 2,
-    child: CustomPaint(painter: _ArrowPainter(kind, bend)),
+    child: CustomPaint(painter: _ArrowPainter(kind)),
   );
 }
 
 class _ArrowPainter extends CustomPainter {
-  _ArrowPainter(this.kind, this.bend);
+  _ArrowPainter(this.kind);
 
   final ArrowKind kind;
-  final double bend;
 
   /// In points, short, so the head is large beside it.
   static const _length = 24.0;
@@ -53,11 +45,10 @@ class _ArrowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final scale = size.width / (_length + 2);
-    final arrow = Arrow.arc(
+    final arrow = Arrow(
       pageToModel(const Point2(0, 0)),
       pageToModel(const Point2(_length, 0)),
       kind: kind,
-      bend: bend,
     );
     final (topLeft, bottomRight) = arrowBounds(arrow);
     final ops = [
@@ -80,5 +71,5 @@ class _ArrowPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ArrowPainter oldDelegate) =>
-      kind != oldDelegate.kind || bend != oldDelegate.bend;
+      kind != oldDelegate.kind;
 }

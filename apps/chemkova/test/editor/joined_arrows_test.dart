@@ -357,8 +357,9 @@ void main() {
         .centre;
 
     editor
-      ..startShapingArrow(id, ArrowEnd.tail, handle)
-      ..shapeArrow(handle - const Point2(0, 10))
+      ..startShapingArrow(id, (part: ArrowShapePart.tail, index: 0), handle)
+      // Up off the arrow's line, so it leaves its tail turned.
+      ..shapeArrow(handle - const Point2(0, 8))
       ..finishShapingArrow();
 
     final arrow = editor.document.arrows[id]!;

@@ -37,7 +37,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../editor/acs_style.dart';
-import '../editor/arrow_layout.dart';
 import '../editor/atom_label.dart';
 import '../editor/brackets.dart';
 import '../editor/coordinates.dart';
@@ -53,6 +52,7 @@ import '../editor/text_format.dart';
 import '../editor/view.dart';
 import '../editor/warnings.dart';
 import 'arrow_picture.dart';
+import 'arrow_shape_picture.dart';
 import 'bond_picture.dart';
 import 'bracket_picture.dart';
 import 'drawing_painter.dart';
@@ -271,6 +271,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _shapingPointer;
   bool _overShapeHandle = false;
 
+  /// The shaping handle being dragged and where the press was, as a press
+  /// on a point that doesn't move opens the point's popup.
+  ArrowShapeHandle? _shapingHandle;
+  Offset? _shapingFrom;
+
+  /// The point on the arrow whose popup is open, which has its own popup
+  /// with the trash can, in place of the arrow's.
+  ({int arrowId, int index})? _editedArrowPoint;
+
   /// The trackpad pinch's scale so far, to zoom by each change of it.
   double _pinchScale = 1;
 
@@ -391,10 +400,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (_editedArrowId case final arrowId? when _activePointer == null) {
       final position = _toPage(event.localPosition);
-      if (_editor.arrowShapeHandleAt(arrowId, position) case final end?) {
+      if (_editor.arrowShapeHandleAt(arrowId, position) case final handle?) {
         _readModifiers();
-        _editor.startShapingArrow(arrowId, end, position);
-        setState(() => _shapingPointer = event.pointer);
+        _editor.startShapingArrow(arrowId, handle, position);
+        setState(() {
+          _shapingPointer = event.pointer;
+          _shapingHandle = handle;
+          _shapingFrom = event.localPosition;
+          _editedArrowPoint = null;
+        });
         widget.onChanged();
         return;
       }
@@ -540,6 +554,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_isActivationClick || widget.isInputBlocked()) return;
     if (_activePointer != null) return;
     _lastClick = null;
+    // A point on the arrow whose popup is open opens its own popup, as a
+    // click on it does.
+    if (_editedArrowId case final arrowId?) {
+      final handle = _editor.arrowShapeHandleAt(
+        arrowId,
+        _toPage(event.localPosition),
+      );
+      if (handle != null && handle.part == ArrowShapePart.point) {
+        setState(
+          () => _editedArrowPoint = (arrowId: arrowId, index: handle.index),
+        );
+        widget.onChanged();
+        return;
+      }
+    }
     final wasEditing = _isEditing;
     if (_editedAtomId != null) {
       _applyLabel();
@@ -611,8 +640,31 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onUp(PointerUpEvent event) {
     if (event.pointer == _shapingPointer) {
-      _editor.finishShapingArrow();
-      setState(() => _shapingPointer = null);
+      final handle = _shapingHandle;
+      final from = _shapingFrom;
+      final clicked =
+          from != null &&
+          (event.localPosition - from).distance <=
+              computePanSlop(event.kind, null);
+      if (handle != null &&
+          handle.part == ArrowShapePart.point &&
+          clicked &&
+          _editedArrowId != null) {
+        _editor.cancelShapingArrow();
+        setState(
+          () => _editedArrowPoint = (
+            arrowId: _editedArrowId!,
+            index: handle.index,
+          ),
+        );
+      } else {
+        _editor.finishShapingArrow();
+      }
+      setState(() {
+        _shapingPointer = null;
+        _shapingHandle = null;
+        _shapingFrom = null;
+      });
       widget.onChanged();
       return;
     }
@@ -857,6 +909,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// Takes a point off the arrow, leaving the arrow's popup open.
+  void _deleteArrowPoint(int arrowId, int index) {
+    _editor.deleteArrowPoint(arrowId, index);
+    setState(() => _editedArrowPoint = null);
+    widget.onChanged();
+  }
+
+  void _addArrowPoint(int arrowId) {
+    _editor.addArrowPoint(arrowId);
+    widget.onChanged();
+  }
+
   void _startEditingBracket(int bracketId) {
     if (!mounted) return;
     _editor
@@ -1038,6 +1102,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteRing(ring);
       return true;
     }
+    if (_editedArrowPoint case (:final arrowId, :final index)?) {
+      _deleteArrowPoint(arrowId, index);
+      return true;
+    }
     if (_editedArrowId case final arrowId?) {
       _deleteArrow(arrowId);
       return true;
@@ -1055,6 +1123,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _stopEditing() => setState(() {
     _overShapeHandle = false;
+    _editedArrowPoint = null;
     _editedAtomId = null;
     _editedBondId = null;
     _editedTextId = null;
@@ -1414,7 +1483,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _textActions(anchor),
         ],
         if (editedBondId != null) _bondActions(editedBondId),
-        if (_editedArrowId case final arrowId?) _arrowActions(arrowId),
+        if (_editedArrowPoint case (:final arrowId, :final index)?)
+          ?_arrowPointActions(arrowId, index)
+        else if (_editedArrowId case final arrowId?)
+          _arrowActions(arrowId),
         if (_editedBracketId case final bracketId?)
           _bracketActions(bracketId),
         if (_fixedTextId case final textId?)
@@ -2502,7 +2574,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Below the arrow, laid out like the bond's: a picture of each kind,
-  /// drawn as the Templates panel draws them, curved for a curved arrow, with
+  /// straight whatever its shape, as they're about the kinds, with
   /// the one it is marked and tooltips naming them, then the trash can.
   /// Delete and Backspace delete it too, as for bonds.
   Widget _arrowActions(int arrowId) {
@@ -2524,7 +2596,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _pictureAction(
             ArrowPicture(
               option,
-              bend: arrow.isStraight ? 0 : curvedArrowBend,
               width: BondPicture.size.width,
             ),
             arrowName(option),
@@ -2532,10 +2603,46 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             selected: option == kind,
           ),
         _actionDivider,
+        // Mirror's ⟵|⟶, as the curve is mirrored to the other side.
+        // Greyed out where there's no other side.
+        _pictureAction(
+          const CustomPaint(
+            size: Size.square(20),
+            painter: _MirrorIconPainter(),
+          ),
+          'Other Side',
+          _editor.canTurnArrowOver(arrowId)
+              ? () {
+                  _editor.turnArrowOver(arrowId);
+                  widget.onChanged();
+                }
+              : null,
+        ),
+        _pictureAction(
+          const AddPointPicture(),
+          'Add Point',
+          () => _addArrowPoint(arrowId),
+        ),
+        _actionDivider,
         _deleteAction(() => _deleteArrow(arrowId)),
       ],
       takesFocus: true,
       top: bounds.topLeft.y,
+    );
+  }
+
+  /// Below point [index] on arrow [arrowId], which its square handle opened
+  /// with a click: the trash can, which takes the point off. Null once the
+  /// point is gone.
+  Widget? _arrowPointActions(int arrowId, int index) {
+    final point = _editor.arrowPointAt(arrowId, index);
+    if (point == null) return null;
+    return _actionBar(
+      _toScreen(point),
+      _popupGap(ArrowHandleOp.radius),
+      [_deleteAction(() => _deleteArrowPoint(arrowId, index))],
+      takesFocus: true,
+      top: point.y,
     );
   }
 

@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
+import 'anchored_arrows.dart';
 import 'arrow_layout.dart';
 import 'atom_label.dart';
 import 'attached_texts.dart';
@@ -61,10 +62,17 @@ final class Editor {
   /// The end of [_hoveredArrowId] under the pointer, which a drag stretches.
   ArrowEnd? _hoveredArrowEnd;
 
-  /// The arrow whose curve a shaping handle is turning, while its popup is
-  /// open: which end, how far the press was from the handle's centre, and
-  /// the arrow as shaped so far.
-  ({int arrowId, ArrowEnd end, Point2 grabbed, Arrow shaped})? _shaping;
+  /// The arrow whose curve a shaping handle is changing, while its popup
+  /// is open: which handle, how far the press was from its centre, and the
+  /// arrow as shaped so far.
+  ({
+    int arrowId,
+    ArrowShapeHandle handle,
+    Point2 grabbed,
+    ArrowPath track,
+    Arrow shaped,
+  })?
+  _shaping;
 
   /// The atom whose charge is under the pointer.
   int? _hoveredChargeAtomId;
@@ -276,7 +284,7 @@ final class Editor {
           if (!before.arrows.containsKey(id)) id,
       },
     ));
-    _document = laidOutAttachedTexts(
+    final live = withLiveArrowParts(
       _withLiveGroups(
         withLiveJoinedArrows(
           before,
@@ -294,6 +302,7 @@ final class Editor {
       ),
       metrics,
     );
+    _document = laidOutAttachedTexts(live, metrics);
     _undoStack.add(before);
     _redoStack.clear();
   }
@@ -471,7 +480,10 @@ final class Editor {
         atomHighlight(_molecule, atomId),
       if (bondId != null) bondHighlight(_molecule, bondId, widthOf: spanWidth),
       if (text != null) TextHighlightOp(metrics.text(textId, text)),
-      if (arrow != null) ...arrowHighlight(arrow),
+      if (arrow != null) ...[
+        ...arrowHighlight(arrow),
+        ..._partHighlights(pending.molecule, arrow, ops),
+      ],
       if (bracketId != null && pending.brackets.containsKey(bracketId)) ...[
         ...bracketHighlight(pending, bracketId, metrics),
         ..._bracketContent(pending, bracketId),
@@ -491,8 +503,11 @@ final class Editor {
         ArrowHandleOp(modelToPage(arrow.tail)),
         ArrowHandleOp(modelToPage(arrow.head)),
         if (shapesArrow)
-          for (final (end: _, :from, :centre) in _shapeHandles(arrow))
-            ArrowShapeHandleOp(from, centre),
+          for (final (handle: _, :from, :centre) in _shapeHandles(arrow))
+            if (from == null)
+              ArrowPointHandleOp(centre)
+            else
+              ArrowShapeHandleOp(from, centre),
       ],
       // On top of everything, as a press on it turns the selection whatever
       // lies underneath.
@@ -996,6 +1011,45 @@ final class Editor {
     return null;
   }
 
+  /// Highlights of the parts of [molecule] that [arrow] is anchored to, so
+  /// it's clear where its electrons come from and go to, and while an end
+  /// is dragged, what it would anchor to. Marks are found among [ops], as
+  /// drawn.
+  Iterable<DrawOp> _partHighlights(
+    Molecule molecule,
+    Arrow arrow,
+    List<DrawOp> ops,
+  ) sync* {
+    for (final part in [?arrow.tailPart, ?arrow.headPart]) {
+      switch (part.kind) {
+        case ArrowPartKind.atom || ArrowPartKind.newBond:
+          for (final id in [?part.atomId, ?part.otherAtomId]) {
+            if (molecule.atoms.containsKey(id)) {
+              yield atomHighlight(molecule, id);
+            }
+          }
+        case ArrowPartKind.bond:
+          if (molecule.bonds.containsKey(part.bondId)) {
+            yield bondHighlight(molecule, part.bondId!, widthOf: spanWidth);
+          }
+        case ArrowPartKind.charge:
+          for (final op in ops) {
+            if (op is ChargeOp && op.atomId == part.atomId) {
+              yield ChargeHighlightOp(op);
+            }
+          }
+        case ArrowPartKind.electron:
+          for (final op in ops) {
+            if (op is ElectronMarksOp &&
+                op.atomId == part.atomId &&
+                part.index! < op.marks.length) {
+              yield ElectronMarkHighlightOp(op, part.index!);
+            }
+          }
+      }
+    }
+  }
+
   /// The arrow at a point on the page, or null.
   int? arrowAt(Point2 pagePosition) => _arrowAt(pagePosition)?.id;
 
@@ -1044,7 +1098,7 @@ final class Editor {
     final arrow = _document.arrows[arrowId]!;
     var (topLeft, bottomRight) = arrowBounds(arrow);
     const reach = Point2(ArrowHandleOp.radius, ArrowHandleOp.radius);
-    for (final (end: _, from: _, :centre) in _shapeHandles(arrow)) {
+    for (final (handle: _, from: _, :centre) in _shapeHandles(arrow)) {
       topLeft = Point2(
         math.min(topLeft.x, centre.x - reach.x),
         math.min(topLeft.y, centre.y - reach.y),
@@ -1097,63 +1151,84 @@ final class Editor {
   }
 
   /// The shaping handles of [arrow] on the page, shown while its popup is
-  /// open: one for each end, out along the way its curve leaves or arrives
-  /// there, so off the curve, and nearer on short arrows so they stay
-  /// apart.
-  static List<({ArrowEnd end, Point2 from, Point2 centre})> _shapeHandles(
-    Arrow arrow,
-  ) {
-    final path = ArrowPath(arrow);
-    final reach = math.min(
-      ArrowLayout.shapeHandleReach,
-      math.max(_arrowEndGrabRadius, path.tail.distanceTo(path.head) * 0.3),
-    );
+  /// open: at each end its tangent's far end, [from] the end, and for each
+  /// point added on it the point itself, with no [from], and its tangent's
+  /// two ends, [from] the point. They're where the curve's Bézier controls
+  /// are, so what's dragged is what shapes it.
+  static List<({ArrowShapeHandle handle, Point2? from, Point2 centre})>
+  _shapeHandles(Arrow arrow) {
+    final controls = ArrowPath(arrow).controls;
+    final last = controls.length - 1;
     return [
       (
-        end: ArrowEnd.tail,
-        from: path.tail,
-        centre: path.tail + path.directionAt(0) * reach,
+        handle: (part: ArrowShapePart.tail, index: 0),
+        from: controls[0],
+        centre: controls[1],
       ),
       (
-        end: ArrowEnd.head,
-        from: path.head,
-        centre: path.head - path.directionAt(path.length) * reach,
+        handle: (part: ArrowShapePart.head, index: 0),
+        from: controls[last],
+        centre: controls[last - 1],
       ),
+      for (var i = 0; i < arrow.points.length; i++) ...[
+        (
+          handle: (part: ArrowShapePart.back, index: i),
+          from: controls[3 * i + 3],
+          centre: controls[3 * i + 2],
+        ),
+        (
+          handle: (part: ArrowShapePart.forward, index: i),
+          from: controls[3 * i + 3],
+          centre: controls[3 * i + 4],
+        ),
+        (
+          handle: (part: ArrowShapePart.point, index: i),
+          from: null,
+          centre: controls[3 * i + 3],
+        ),
+      ],
     ];
   }
 
-  /// The end of arrow [arrowId] whose shaping handle is within reach of
-  /// [pagePosition], the nearer, or null.
-  ArrowEnd? arrowShapeHandleAt(int arrowId, Point2 pagePosition) {
+  /// The shaping handle of arrow [arrowId] within reach of [pagePosition],
+  /// the nearest, points before tangents where they meet, or null.
+  ArrowShapeHandle? arrowShapeHandleAt(int arrowId, Point2 pagePosition) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return null;
-    ArrowEnd? nearest;
+    ArrowShapeHandle? nearest;
     var nearestDistance = _arrowEndGrabRadius;
-    for (final (:end, from: _, :centre) in _shapeHandles(arrow)) {
-      final distance = centre.distanceTo(pagePosition);
+    for (final (:handle, :from, :centre) in _shapeHandles(arrow)) {
+      final distance = centre.distanceTo(pagePosition) - (from == null ? 1 : 0);
       if (distance <= nearestDistance) {
-        nearest = end;
+        nearest = handle;
         nearestDistance = distance;
       }
     }
     return nearest;
   }
 
-  /// Starts turning the way arrow [arrowId]'s curve leaves or arrives at
-  /// [end], by its shaping handle pressed at [pagePosition].
-  void startShapingArrow(int arrowId, ArrowEnd end, Point2 pagePosition) {
+  /// Starts changing arrow [arrowId]'s curve by its shaping [handle],
+  /// pressed at [pagePosition].
+  void startShapingArrow(
+    int arrowId,
+    ArrowShapeHandle handle,
+    Point2 pagePosition,
+  ) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return;
-    final handle = _shapeHandles(arrow).firstWhere((h) => h.end == end);
+    final centre = _shapeHandles(
+      arrow,
+    ).firstWhere((h) => h.handle == handle).centre;
     _shaping = (
       arrowId: arrowId,
-      end: end,
-      grabbed: handle.centre - pagePosition,
+      handle: handle,
+      grabbed: centre - pagePosition,
+      track: ArrowPath(arrow),
       shaped: arrow,
     );
   }
 
-  /// Turns the curve so its shaping handle follows the pointer at
+  /// Changes the curve so the shaping handle follows the pointer at
   /// [pagePosition] ([_withArrowShaped]).
   void shapeArrow(Point2 pagePosition) {
     final shaping = _shaping;
@@ -1161,12 +1236,15 @@ final class Editor {
     if (shaping == null || arrow == null) return;
     _shaping = (
       arrowId: shaping.arrowId,
-      end: shaping.end,
+      handle: shaping.handle,
       grabbed: shaping.grabbed,
+      track: shaping.track,
       shaped: _withArrowShaped(
+        _document,
         arrow,
-        shaping.end,
+        shaping.handle,
         pagePosition + shaping.grabbed,
+        track: shaping.track,
       ),
     );
   }
@@ -1185,38 +1263,325 @@ final class Editor {
 
   void cancelShapingArrow() => _shaping = null;
 
-  /// [arrow] with the way its curve leaves or arrives at [end] turned so
-  /// that end's shaping handle points at [handle], its ends staying, within
-  /// [maxArrowAngle] of the line between them. Unless snapping is off, the
-  /// handle near that line leaves the end straight on it
-  /// ([ArrowLayout.straightSnap]), and an angle near the other end's,
-  /// mirrored, makes one arc of a circle ([_arcSnap]). It keeps what it
-  /// joins.
-  Arrow _withArrowShaped(Arrow arrow, ArrowEnd end, Point2 handle) {
-    final path = ArrowPath(arrow);
-    final chord = path.head - path.tail;
-    final from = end == ArrowEnd.tail ? path.tail : path.head;
-    final pointing = end == ArrowEnd.tail ? handle - from : from - handle;
-    if (chord.length == 0 || pointing.length == 0) return arrow;
-    // Clockwise from the line between the ends, as seen on the page.
-    var angle = math.atan2(chord.cross(pointing), chord.dot(pointing));
-    final other = -(end == ArrowEnd.tail ? arrow.headAngle : arrow.tailAngle);
-    if (snaps &&
-        pointing.dot(chord) > 0 &&
-        chord.unit.cross(handle - from).abs() < ArrowLayout.straightSnap) {
-      angle = 0;
-    } else if (snaps && other != 0 && (angle + other).abs() < _arcSnap) {
-      angle = -other;
+  /// Adds a point on arrow [arrowId]'s curve, in one undo step, halfway
+  /// along its longest piece, which splits that piece in two without
+  /// changing the curve, so the point only shapes it once it's dragged.
+  void addArrowPoint(int arrowId) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null) return;
+    final controls = arrowControls(arrow);
+    final pieces = (controls.length - 1) ~/ 3;
+    double span(int piece) => controls[3 * piece].distanceTo(
+      controls[3 * piece + 3],
+    );
+    var longest = 0;
+    for (var piece = 1; piece < pieces; piece++) {
+      if (span(piece) > span(longest)) longest = piece;
     }
-    angle = angle.clamp(-maxArrowAngle, maxArrowAngle);
-    return end == ArrowEnd.tail
-        ? arrow.copyWith(tailAngle: -angle)
-        : arrow.copyWith(headAngle: -angle);
+    // De Casteljau's split at the middle of the piece's parameter.
+    final [a, b, c, d] = controls.sublist(3 * longest, 3 * longest + 4);
+    final ab = (a + b) * 0.5;
+    final bc = (b + c) * 0.5;
+    final cd = (c + d) * 0.5;
+    final abc = (ab + bc) * 0.5;
+    final bcd = (bc + cd) * 0.5;
+    final middle = (abc + bcd) * 0.5;
+    final split = [
+      ...controls.sublist(0, 3 * longest),
+      a,
+      ab,
+      abc,
+      middle,
+      bcd,
+      cd,
+      ...controls.sublist(3 * longest + 4),
+    ];
+    final before = _document;
+    _document = _document.replaceArrow(
+      arrowId,
+      _withControls(arrow, split),
+    );
+    _recordChangeFrom(before);
+  }
+
+  /// Whether arrow [arrowId] can go round the other side: it's curved, or
+  /// anchored to parts of structures, which ChemKova curves, but not from
+  /// an electron pair, radical electron or charge, which it always leaves
+  /// along that mark.
+  bool canTurnArrowOver(int arrowId) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null) return false;
+    if (arrow.isAnchored) {
+      return switch (arrow.tailPart?.kind) {
+        ArrowPartKind.electron || ArrowPartKind.charge => false,
+        _ => true,
+      };
+    }
+    return !arrow.isStraight;
+  }
+
+  /// Arrow [arrowId] curved round the other side of the line between its
+  /// ends, in one undo step: for an anchored arrow, the other side from
+  /// the one ChemKova picks ([Arrow.otherSide]), such as to the right of a
+  /// C=O instead of the left, with the turns and points shaped by hand
+  /// mirrored along; for any other, its curve mirrored.
+  void turnArrowOver(int arrowId) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || !canTurnArrowOver(arrowId)) return;
+    final mirrored = arrow.reflectedShape;
+    final before = _document;
+    _document = _document.replaceArrow(
+      arrowId,
+      arrow.isAnchored
+          ? mirrored.copyWith(otherSide: !arrow.otherSide)
+          : mirrored,
+    );
+    _recordChangeFrom(before);
+  }
+
+  /// Takes point [index] off arrow [arrowId], in one undo step.
+  void deleteArrowPoint(int arrowId, int index) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || index >= arrow.points.length) return;
+    final before = _document;
+    _document = _document.replaceArrow(
+      arrowId,
+      arrow.copyWith(points: [...arrow.points]..removeAt(index)),
+    );
+    _recordChangeFrom(before);
+  }
+
+  /// [arrow] with its curve given by [controls] in molfile coordinates, as
+  /// [arrowControls] lists them, its ends staying.
+  static Arrow _withControls(Arrow arrow, List<Point2> controls) {
+    final chord = arrow.head - arrow.tail;
+    final length = chord.length;
+    if (length == 0) return arrow;
+    double angleOf(Point2 v) => math.atan2(chord.cross(v), chord.dot(v));
+    final last = controls.length - 1;
+    final leaving = controls[1] - controls[0];
+    final arriving = controls[last] - controls[last - 1];
+    return arrow.copyWith(
+      tailAngle: angleOf(leaving),
+      tailReach: () => leaving.length / length,
+      headAngle: angleOf(arriving),
+      headReach: () => arriving.length / length,
+      points: [
+        for (var i = 3; i < last; i += 3)
+          () {
+            final at = controls[i] - arrow.tail;
+            final back = controls[i] - controls[i - 1];
+            final forward = controls[i + 1] - controls[i];
+            return ArrowPoint(
+              along: chord.dot(at) / (length * length),
+              across: chord.cross(at) / (length * length),
+              angle: angleOf(forward.length > 0 ? forward : back),
+              backReach: back.length / length,
+              forwardReach: forward.length / length,
+            );
+          }(),
+      ],
+    );
+  }
+
+  /// Point [index] of arrow [arrowId] on the page, for placing its popup,
+  /// or null when it's gone.
+  Point2? arrowPointAt(int arrowId, int index) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || index >= arrow.points.length) return null;
+    return ArrowPath(arrow).controls[3 * index + 3];
+  }
+
+  /// [arrow] with its shaping [handle] dragged to [target] on the page, its
+  /// ends staying. An end's handle sets the way the curve leaves or
+  /// arrives there, within [maxArrowAngle] of the line between the ends,
+  /// and how far its tangent reaches. Unless snapping is off, any tangent
+  /// near level or upright on the page snaps to it ([_onAxis]), within
+  /// [_straightSnap] of that line the end is straight on it, an angle near
+  /// the other end's, mirrored, makes the curve an arc ([_arcSnap]), and a
+  /// reach near the one that makes an arc goes back to it. A point's handle
+  /// slides the point along [track], the curve as it was when the drag
+  /// started, while it's near it, unless snapping is off ([_slidAlong]),
+  /// and elsewhere moves it, reshaping the curve. Its tangent's handles
+  /// turn its tangent and set how far it reaches on that side, snapping to
+  /// the other side's reach near it. An arrow anchored to parts of
+  /// structures keeps its ends' turns and stretches from ChemKova's own
+  /// curve ([anchoredShape]) instead, back to none near it, so it goes on
+  /// following its parts.
+  Arrow _withArrowShaped(
+    Document document,
+    Arrow arrow,
+    ArrowShapeHandle handle,
+    Point2 target, {
+    ArrowPath? track,
+  }) {
+    final chord = arrow.head - arrow.tail;
+    final length = chord.length;
+    if (length == 0) return arrow;
+    final to = pageToModel(target);
+    double angleOf(Point2 v) => math.atan2(chord.cross(v), chord.dot(v));
+    final index = handle.index;
+    switch (handle.part) {
+      case ArrowShapePart.point:
+        if (snaps && track != null) {
+          if (_slidAlong(arrow, index, target, track) case final slid?) {
+            return slid;
+          }
+        }
+        final at = to - arrow.tail;
+        return arrow.copyWith(
+          points: [...arrow.points]
+            ..[index] = arrow.points[index].copyWith(
+              along: chord.dot(at) / (length * length),
+              across: chord.cross(at) / (length * length),
+            ),
+        );
+      case ArrowShapePart.back || ArrowShapePart.forward:
+        final point = arrow.points[index];
+        final at =
+            arrow.tail +
+            chord * point.along +
+            Point2(-chord.y, chord.x) * point.across;
+        final forward = handle.part == ArrowShapePart.forward;
+        final v = _onAxis(forward ? to - at : at - to);
+        if (v.length == 0) return arrow;
+        // Near the other side's reach, the tangent is as long both ways.
+        final other = forward ? point.backReach : point.forwardReach;
+        final dragged = v.length / length;
+        final reach =
+            snaps && other > 0 && (dragged / other - 1).abs() < _reachSnap
+            ? other
+            : dragged;
+        return arrow.copyWith(
+          points: [...arrow.points]
+            ..[index] = forward
+                ? point.copyWith(angle: angleOf(v), forwardReach: reach)
+                : point.copyWith(angle: angleOf(v), backReach: reach),
+        );
+      case ArrowShapePart.tail || ArrowShapePart.head:
+        final tail = handle.part == ArrowShapePart.tail;
+        final v = _onAxis(tail ? to - arrow.tail : arrow.head - to);
+        if (v.length == 0) return arrow;
+        var angle = angleOf(v);
+        var reach = v.length / length;
+        if (arrow.isAnchored) {
+          final own = anchoredShape(document, arrow, metrics, turned: false);
+          if (own == null) return arrow;
+          final ownAngle = tail ? own.tailAngle : own.headAngle;
+          final ownReach =
+              (tail ? own.tailReach : own.headReach) ??
+              defaultArrowReach(ownAngle);
+          var turn = angle - ownAngle;
+          turn = math.atan2(math.sin(turn), math.cos(turn));
+          var stretch = ownReach == 0 ? 1.0 : reach / ownReach;
+          if (snaps && turn.abs() < _arcSnap) turn = 0;
+          if (snaps && (stretch - 1).abs() < _reachSnap) stretch = 1;
+          return tail
+              ? arrow.copyWith(tailTurn: turn, tailStretch: stretch)
+              : arrow.copyWith(headTurn: turn, headStretch: stretch);
+        }
+        final other = tail ? arrow.headAngle : arrow.tailAngle;
+        if (snaps && angle.abs() < _straightSnap) {
+          angle = 0;
+        } else if (snaps && other != 0 && (angle + other).abs() < _arcSnap) {
+          angle = -other;
+        }
+        angle = angle.clamp(-maxArrowAngle, maxArrowAngle);
+        final arc = defaultArrowReach(angle);
+        final kept = snaps && (reach / arc - 1).abs() < _reachSnap
+            ? null
+            : reach;
+        return tail
+            ? arrow.copyWith(tailAngle: angle, tailReach: () => kept)
+            : arrow.copyWith(headAngle: angle, headReach: () => kept);
+    }
   }
 
   /// How near a shaping handle's angle has to come to the other end's,
-  /// mirrored, to snap into one arc.
+  /// mirrored, to snap into an arc, or to ChemKova's own on an anchored
+  /// arrow.
   static const _arcSnap = math.pi / 30;
+
+  /// How near the line between its ends a shaping handle turns an end for
+  /// it to snap straight onto that line.
+  static const _straightSnap = math.pi / 18;
+
+  /// How near, as a fraction, a tangent's reach has to come to the one
+  /// that makes an arc, or ChemKova's own, or the other side's of a point,
+  /// to snap to it.
+  static const _reachSnap = 0.1;
+
+  /// [v] turned onto the nearest of level and upright, if it's within
+  /// [_axisSnap] of it and snapping is on, so a tangent can be drawn level
+  /// or upright on the page.
+  Point2 _onAxis(Point2 v) {
+    if (!snaps || v.length == 0) return v;
+    const quarter = math.pi / 2;
+    final axis = (v.angle / quarter).round() * quarter;
+    return (v.angle - axis).abs() < _axisSnap ? unitAt(axis) * v.length : v;
+  }
+
+  /// How near level or upright a tangent has to come to snap to it.
+  static const _axisSnap = math.pi / 36;
+
+  /// How near the curve a dragged point has to stay to slide along it.
+  static const _slideSnap = 0.3 * AcsStyle.bondLength;
+
+  /// [arrow] with point [index] slid along [track], the curve as it was
+  /// when the drag started, to where it comes nearest [target], or null
+  /// when that's further than [_slideSnap]: kept between the points either
+  /// side of it, its tangent along the curve there, reaching a third of
+  /// the way to each, as a piece split there would, so the curve keeps
+  /// close to its shape.
+  static Arrow? _slidAlong(
+    Arrow arrow,
+    int index,
+    Point2 target,
+    ArrowPath track,
+  ) {
+    final points = track.points(0, track.length);
+    var nearest = double.infinity;
+    var along = 0.0;
+    var walked = 0.0;
+    for (var i = 0; i + 1 < points.length; i++) {
+      final (a, b) = (points[i], points[i + 1]);
+      final span = a.distanceTo(b);
+      final t = span == 0
+          ? 0.0
+          : ((target - a).dot(b - a) / (span * span)).clamp(0.0, 1.0);
+      final distance = target.distanceTo(a + (b - a) * t);
+      if (distance < nearest) {
+        nearest = distance;
+        along = walked + span * t;
+      }
+      walked += span;
+    }
+    if (nearest > _slideSnap) return null;
+    final nodes = track.nodeDistances;
+    if (index + 2 >= nodes.length) return null;
+    final (before, after) = (nodes[index], nodes[index + 2]);
+    if (after - before < 1e-6) return null;
+    final margin = 1e-3 * (after - before);
+    along = along.clamp(before + margin, after - margin);
+    final chord = arrow.head - arrow.tail;
+    final length = chord.length;
+    final pageChord = track.head.distanceTo(track.tail);
+    if (length == 0 || pageChord == 0) return null;
+    final at = pageToModel(track.at(along)) - arrow.tail;
+    final d = track.directionAt(along);
+    // Up on the page is up in molfile coordinates too, the other way.
+    final v = Point2(d.x, -d.y);
+    return arrow.copyWith(
+      points: [...arrow.points]
+        ..[index] = arrow.points[index].copyWith(
+          along: chord.dot(at) / (length * length),
+          across: chord.cross(at) / (length * length),
+          angle: math.atan2(chord.cross(v), chord.dot(v)),
+          backReach: (along - before) / 3 / pageChord,
+          forwardReach: (after - along) / 3 / pageChord,
+        ),
+    );
+  }
 
   void setArrowKind(int arrowId, ArrowKind kind) {
     final arrow = _document.arrows[arrowId];
@@ -2877,8 +3242,14 @@ final class Editor {
     }
     if (item.arrowId case final arrowId? when item.arrowEnd == null) {
       final arrow = _document.arrows[arrowId]!;
-      if (arrow.from != null || arrow.to != null) {
-        return reactionParts(_document, arrowIds: {arrowId});
+      if (arrow.from != null || arrow.to != null || arrow.isAnchored) {
+        // An anchored arrow takes its structures along, with their
+        // reactions.
+        return reactionParts(
+          _document,
+          atomIds: anchoredAtoms(_molecule, arrow),
+          arrowIds: {arrowId},
+        );
       }
     }
     return null;
@@ -4100,8 +4471,18 @@ final class Editor {
       return text.captioning(copiedAtom(atomId));
     }
 
-    Arrow copiedArrow(Arrow arrow) =>
-        arrow.joining(copiedItem(arrow.from), copiedItem(arrow.to));
+    // Parts left out of the copy leave their ends anchored to nothing.
+    final copiedAtoms = {for (final id in ids) id: id};
+    final copiedBonds = {
+      for (final MapEntry(key: id, value: bond) in _molecule.bonds.entries)
+        if (ids.contains(bond.begin) && ids.contains(bond.end)) id: id,
+    };
+    Arrow copiedArrow(Arrow arrow) => arrow
+        .joining(copiedItem(arrow.from), copiedItem(arrow.to))
+        .anchoring(
+          _partMapped(arrow.tailPart, copiedAtoms, copiedBonds),
+          _partMapped(arrow.headPart, copiedAtoms, copiedBonds),
+        );
 
     return _withLiveGroups(
       Document(
@@ -4185,6 +4566,42 @@ final class Editor {
   Point2 _modelShift(Point2 shift) =>
       pageToModel(shift) - pageToModel(const Point2(0, 0));
 
+  /// [part] with its atoms and bonds given the ids [atomIds] and [bondIds]
+  /// map them to, or null when one of them isn't there.
+  static ArrowPart? _partMapped(
+    ArrowPart? part,
+    Map<int, int> atomIds,
+    Map<int, int> bondIds,
+  ) {
+    if (part == null) return null;
+    int? atom(int? id) => id == null ? null : atomIds[id];
+    return switch (part.kind) {
+      ArrowPartKind.atom => switch (atom(part.atomId)) {
+        final id? => ArrowPart.atom(id),
+        null => null,
+      },
+      ArrowPartKind.charge => switch (atom(part.atomId)) {
+        final id? => ArrowPart.charge(id),
+        null => null,
+      },
+      ArrowPartKind.electron => switch (atom(part.atomId)) {
+        final id? => ArrowPart.electron(id, part.index!),
+        null => null,
+      },
+      ArrowPartKind.bond => switch (bondIds[part.bondId]) {
+        final id? => ArrowPart.bond(id),
+        null => null,
+      },
+      ArrowPartKind.newBond => switch ((
+        atom(part.atomId),
+        atom(part.otherAtomId),
+      )) {
+        (final a?, final b?) => ArrowPart.newBond(a, b),
+        _ => null,
+      },
+    };
+  }
+
   /// [document] with [part] added, shifted by [delta] in model coordinates,
   /// with new ids, and what it became.
   ({Document document, _Parts parts}) _withPart(
@@ -4205,8 +4622,11 @@ final class Editor {
       );
       ids[id] = newId;
     }
-    for (final bond in part.molecule.bonds.values) {
-      (molecule, _) = molecule.addBond(
+    final bondIds = <int, int>{};
+    for (final MapEntry(key: bondId, value: bond)
+        in part.molecule.bonds.entries) {
+      final int newBondId;
+      (molecule, newBondId) = molecule.addBond(
         Bond(
           ids[bond.begin]!,
           ids[bond.end]!,
@@ -4216,6 +4636,7 @@ final class Editor {
           delocalised: bond.delocalised,
         ),
       );
+      bondIds[bondId] = newBondId;
     }
     ItemRef? pastedAtom(ItemRef? ref) => switch (ids[ref?.atomId]) {
       final id? => ItemRef.atom(id),
@@ -4228,7 +4649,11 @@ final class Editor {
       (document, newId) = document.addArrow(
         arrow
             .copyWith(tail: arrow.tail + delta, head: arrow.head + delta)
-            .joining(pastedAtom(arrow.from), pastedAtom(arrow.to)),
+            .joining(pastedAtom(arrow.from), pastedAtom(arrow.to))
+            .anchoring(
+              _partMapped(arrow.tailPart, ids, bondIds),
+              _partMapped(arrow.headPart, ids, bondIds),
+            ),
       );
       arrowIds[id] = newId;
     }
@@ -4970,6 +5395,32 @@ final class Editor {
       final (fixed, moved) = end == ArrowEnd.head
           ? (arrow.tail, arrow.head + offset)
           : (arrow.head, arrow.tail + offset);
+      if (snaps) {
+        final part = arrowPartAt(
+          document,
+          modelToPage(moved),
+          metrics,
+          head: end == ArrowEnd.head,
+          tailPart: arrow.tailPart,
+          skipped: readLegend(document, spanWidth).fragmentAtomIds,
+        );
+        // Dropped on a part, the end anchors to it, and the layout puts it
+        // beside the part.
+        if (part != null) {
+          return document.replaceArrow(
+            id,
+            end == ArrowEnd.head
+                ? arrow
+                      .copyWith(head: moved)
+                      .anchoring(arrow.tailPart, part)
+                      .joining(arrow.from, null)
+                : arrow
+                      .copyWith(tail: moved)
+                      .anchoring(part, arrow.headPart)
+                      .joining(null, arrow.to),
+          );
+        }
+      }
       final pointing = moved - fixed;
       final angle = snaps
           ? (pointing.angle / _angleStep).round() * _angleStep
@@ -4989,8 +5440,12 @@ final class Editor {
         placed = pageToModel(page + shift);
       }
       changed = end == ArrowEnd.head
-          ? arrow.copyWith(head: placed)
-          : arrow.copyWith(tail: placed);
+          ? arrow
+                .copyWith(head: placed)
+                .anchoring(arrow.tailPart, null)
+          : arrow
+                .copyWith(tail: placed)
+                .anchoring(null, arrow.headPart);
     } else {
       var moved = arrow.copyWith(
         tail: arrow.tail + offset,
@@ -5009,14 +5464,46 @@ final class Editor {
         );
       }
       if (snaps) {
-        final page = ArrowPath(moved);
+        // Held and dragged, it moves alone, its ends anchoring to the parts
+        // they're dropped on.
+        final skipped = readLegend(document, spanWidth).fragmentAtomIds;
+        final tailPart = arrowPartAt(
+          document,
+          modelToPage(moved.tail),
+          metrics,
+          head: false,
+          skipped: skipped,
+        );
+        final headPart = arrowPartAt(
+          document,
+          modelToPage(moved.head),
+          metrics,
+          head: true,
+          tailPart: tailPart,
+          skipped: skipped,
+        );
+        if (tailPart != null || headPart != null) {
+          return document.replaceArrow(
+            id,
+            moved
+                .anchoring(tailPart, headPart)
+                .joining(
+                  tailPart == null ? moved.from : null,
+                  headPart == null ? moved.to : null,
+                ),
+          );
+        }
+        final free = moved.anchoring(null, null);
+        final page = ArrowPath(free);
         return document.replaceArrow(
           id,
-          _arrowAround(document, moved, (page.tail + page.head) * 0.5) ??
-              moved.joining(null, null),
+          _arrowAround(document, free, (page.tail + page.head) * 0.5) ??
+              free.joining(null, null),
         );
       }
-      changed = moved;
+      // With Shift it goes where it's dropped, as it is: anchored to
+      // nothing, so the layout doesn't pull it back, and keeping its curve.
+      changed = moved.anchoring(null, null);
     }
     final joined = _withArrowsJoined(document.replaceArrow(id, changed), [id]);
     // Stretching one end keeps what the other joins, as it stays.
@@ -5485,15 +5972,22 @@ final class Editor {
       final text = moved.texts[id]!;
       moved = moved.replaceText(id, text.movedTo(move(text.position)));
     }
-    for (final id in parts.arrows) {
+    // Arrows anchored only to structures that move go with them, so an
+    // end anchored to nothing keeps its place beside them.
+    final arrowIds = {
+      ...parts.arrows,
+      for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+        if (anchoredAtoms(molecule, arrow) case final atoms
+            when atoms.isNotEmpty && parts.atoms.containsAll(atoms))
+          id,
+    };
+    for (final id in arrowIds) {
       final arrow = moved.arrows[id]!;
       moved = moved.replaceArrow(
         id,
-        arrow.copyWith(
+        (reflects ? arrow.reflectedShape : arrow).copyWith(
           tail: move(arrow.tail),
           head: move(arrow.head),
-          tailAngle: reflects ? -arrow.tailAngle : null,
-          headAngle: reflects ? -arrow.headAngle : null,
         ),
       );
     }
@@ -6424,12 +6918,19 @@ final class Editor {
       : molecule.addBond(Bond(a, b)).$1;
 }
 
+/// What a shaping handle of an arrow shapes: the tangent at its tail or
+/// head, or a point added on it, by the point itself or its tangent's end
+/// back towards the tail or on towards the head.
+enum ArrowShapePart { tail, head, point, back, forward }
+
+/// A shaping handle of an arrow: what it shapes, and for a point's handles
+/// which point.
+typedef ArrowShapeHandle = ({ArrowShapePart part, int index});
+
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }
 
-/// An end of an arrow, whose handle stretches it, or, while its popup is
-/// open, whose shaping handle turns the way its curve leaves or arrives
-/// there.
+/// An end of an arrow, whose handle stretches it.
 enum ArrowEnd { tail, head }
 
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
