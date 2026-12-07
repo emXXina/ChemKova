@@ -591,10 +591,10 @@ Nearby? nearestAround(List<Nearby> near, {double reach = joinReach}) {
   return nearest;
 }
 
-/// The point a plus or an arrow beside [ref] alone stands by: its atom,
-/// any of the structure's, or a text's middle. A labelled atom's is its
-/// label's middle across, without its charge, as CH₄ is drawn from the
-/// middle of its C, at the atom's height, level with the label's letters.
+/// The point a plus beside [ref] alone stands by: its atom, any of the
+/// structure's, or a text's middle. A labelled atom's is its label's
+/// middle across, without its charge, as CH₄ is drawn from the middle of
+/// its C, at the atom's height, level with the label's letters.
 /// Null when it's gone.
 Point2? anchorOf(Document document, ItemRef? ref, LabelMetrics metrics) {
   if (ref == null) return null;
@@ -635,11 +635,11 @@ double? boxExit(Box box, Point2 from, Point2 d) {
   return far >= near ? far : null;
 }
 
-/// The line a plus or an arrow beside [ref] alone stands on, from where
-/// towards where: level with the item's middle while [at] is in the level
-/// band through it, within [sideSnapOffset] up or down and more across
-/// than away, as a row reads, so it sits at mid-height beside a tall ring
-/// though no atom is there, where the line between two items would run.
+/// The line a plus beside [ref] alone stands on, from where towards
+/// where: level with the item's middle while [at] is in the level band
+/// through it, within [sideSnapOffset] up or down and more across than
+/// away, as a row reads, so it sits at mid-height beside a tall ring though
+/// no atom is there, where the line between two items would run.
 /// Else from the atom it stands by, or a text's middle ([anchorOf]),
 /// across, down or at 45° near one ([sideDirection], with [placed] for
 /// where one is put rather than laid out). Null when [ref] is gone or

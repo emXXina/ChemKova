@@ -36,25 +36,21 @@ abstract final class JoinedArrowLayout {
 
 typedef _End = ({
   JoinedItem item,
-  Point2 anchor,
   Set<int> atoms,
   List<Box> captions,
 });
 
-/// The item [ref] stands for in [document], with where an arrow joining it
-/// alone stands by ([anchorOf]), a structure's atoms, and the boxes of its
-/// captions or a text's number, or null when it's gone.
+/// The item [ref] stands for in [document], with a structure's atoms and
+/// the boxes of its captions or a text's number, or null when it's gone.
 _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
   final item = joinedItem(document, ref, metrics);
-  final anchor = anchorOf(document, ref, metrics);
-  if (item == null || anchor == null) return null;
+  if (item == null) return null;
   final atoms = switch (ref!.atomId) {
     final atomId? => structureOf(document.molecule, atomId),
     null => const <int>{},
   };
   return (
     item: item,
-    anchor: anchor,
     atoms: atoms,
     captions: [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
@@ -68,8 +64,7 @@ _End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
 Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
-/// The middle of [end]'s item, or with [alone] where an arrow joining it
-/// alone stands by, its atom or [at], and how far from there in direction
+/// The middle of [end]'s item, and how far from there in direction
 /// [d], a unit vector, an arrow's end goes: [gap] clear of a structure's
 /// atoms, labels, charges and bonds, the brackets around it with their
 /// corner texts, or of a text's box, or past every caption or number its
@@ -81,12 +76,10 @@ Box _boxOf((Point2, Point2) bounds) =>
   _End end,
   Point2 d,
   LabelMetrics metrics,
-  double gap, {
-  bool alone = false,
-  Point2? at,
-}) {
+  double gap,
+) {
   final box = end.item.box;
-  final from = at ?? (alone ? end.anchor : end.item.middle);
+  final from = end.item.middle;
   var distance =
       clearDistance(
         document.molecule,
@@ -316,11 +309,9 @@ double Function(ItemRef) reactionGap(
 /// their middle height when they stand side by side, with its ends its
 /// reaction's gap ([reactionGap]) clear of them, so they're as far from
 /// what they join as the reaction's pluses. An arrow joining an item at
-/// one end only keeps its direction and length, its line through the atom
-/// it stands by, or a text's middle ([anchorOf]), so it stays where it was
-/// put beside a large structure, or through the item's middle while it
-/// runs in the level band through it ([besideLine]), where the line
-/// between two items would run. Ends clear the captions their line
+/// one end only keeps its direction and length, its line through the
+/// item's middle as when it joins two, so it's already where it stays once
+/// the other end joins too. Ends clear the captions their line
 /// crosses. The document itself when everything is in place already.
 Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   final molecule = document.molecule;
@@ -375,8 +366,6 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         d,
         metrics,
         gap,
-        alone: true,
-        at: _middleBandAnchor(document, arrow.from, tail, d, metrics),
       );
       placedTail = middle + d * end;
       placedHead = placedTail + d * length;
@@ -387,8 +376,6 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
         d * -1,
         metrics,
         gap,
-        alone: true,
-        at: _middleBandAnchor(document, arrow.to, head, d, metrics),
       );
       placedHead = middle - d * end;
       placedTail = placedHead - d * length;
@@ -406,22 +393,6 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     );
   }
   return result;
-}
-
-/// Where an arrow joining [ref] alone stands by instead of its atom: the
-/// item's middle, for an arrow along the level band through it
-/// ([besideLine]), so a horizontal arrow at mid-height beside a tall ring
-/// runs level with its middle, or null for the atom as usual.
-Point2? _middleBandAnchor(
-  Document document,
-  ItemRef? ref,
-  Point2 end,
-  Point2 d,
-  LabelMetrics metrics,
-) {
-  final line = besideLine(document, ref, end, metrics);
-  if (line == null) return null;
-  return line.direction.dot(d).abs() >= 1 - 1e-9 ? line.anchor : null;
 }
 
 /// [document] with arrows [arrowIds] that join two items but were turned

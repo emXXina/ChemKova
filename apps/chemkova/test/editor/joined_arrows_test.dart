@@ -426,6 +426,17 @@ void main() {
     expect(headOf(editor, id).y, closeTo(50, 1e-6));
   });
 
+  test('an arrow placed beside the top atom of an upright structure runs '
+      'level with its middle, as it will once its head joins', () {
+    final editor = editorWith(chain(const [Point2(0, 0), Point2(0, 14.4)]));
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(36, 0));
+    editor.clearSelection();
+
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(tailOf(editor, id).y, closeTo(7.2, 1e-6));
+    expect(headOf(editor, id).y, closeTo(7.2, 1e-6));
+  });
+
   test('bending an arrow frees it', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
