@@ -3413,6 +3413,12 @@ void main() {
       expect(editor.document.brackets[id]!.kind, BracketKind.curly);
       expect(editor.molecule.atoms, hasLength(2));
       expect(find.byTooltip('Curly brackets'), findsNothing);
+
+      await click(tester, origin + Offset(left.x, left.y));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(PopupButtons.transitionState.tooltip));
+      await tester.pumpAndSettle();
+      expect(editor.isTransitionState(id), isTrue);
     });
   });
 

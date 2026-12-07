@@ -69,8 +69,8 @@ class StyledTextController extends TextEditingController {
   /// A word typed in lower case that reads as a formula, such as ch3 or
   /// thf, is written as one once it ends, or once the caret leaves it,
   /// and its hyphens as dashes once it ends, and Backspace right after a
-  /// word end puts it back as typed. A LaTeX command for a Greek letter,
-  /// such as \alpha, becomes the letter as soon as its name is typed.
+  /// word end puts it back as typed. A LaTeX command for a symbol, such as
+  /// \alpha or \ddagger, becomes the symbol as soon as its name is typed.
   @override
   set value(TextEditingValue newValue) {
     // The field sets the value again unchanged, which keeps the row.
@@ -108,15 +108,15 @@ class StyledTextController extends TextEditingController {
           newValue.selection.isCollapsed &&
           caret > 0 &&
           caret <= newValue.text.length;
-      final greek = typedOne ? edited.withGreekLetterBefore(caret) : null;
-      if (greek != null) {
+      final symbol = typedOne ? edited.withSymbolBefore(caret) : null;
+      if (symbol != null) {
         newValue = newValue.copyWith(
-          text: greek.text,
+          text: symbol.text,
           selection: TextSelection.collapsed(
-            offset: caret - edited.text.length + greek.text.length,
+            offset: caret - edited.text.length + symbol.text.length,
           ),
         );
-        edited = greek;
+        edited = symbol;
       } else if (typedOne && edited.endsWordAt(caret - 1)) {
         if (edited.withWordFinishedBefore(caret - 1, kept: _kept)
             case final finished?) {

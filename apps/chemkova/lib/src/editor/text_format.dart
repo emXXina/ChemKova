@@ -3,7 +3,7 @@
 
 import 'package:chemkova_core/chemkova_core.dart';
 
-import 'greek_letters.dart';
+import 'latex_symbols.dart';
 import 'text_formula.dart';
 
 /// How one character of a text object is drawn.
@@ -429,15 +429,15 @@ final class StyledText {
     return (start, end);
   }
 
-  /// This text with the LaTeX command for a Greek letter that ends at
-  /// [end], such as \alpha, written as that letter, α, in the backslash's
-  /// style, as [greekCommandBefore] reads it; or null when none ends there.
-  StyledText? withGreekLetterBefore(int end) {
-    final command = greekCommandBefore(text, end);
+  /// This text with the LaTeX command for a symbol that ends at [end], such
+  /// as \alpha, written as that symbol, α, in the backslash's style, as
+  /// [symbolCommandBefore] reads it; or null when none ends there.
+  StyledText? withSymbolBefore(int end) {
+    final command = symbolCommandBefore(text, end);
     if (command == null) return null;
-    final (:start, :letter) = command;
+    final (:start, :symbol) = command;
     return StyledText(
-      text.substring(0, start) + letter + text.substring(end),
+      text.substring(0, start) + symbol + text.substring(end),
       [...styles.take(start + 1), ...styles.skip(end)],
     );
   }

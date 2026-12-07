@@ -1812,6 +1812,33 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// Whether bracket [bracketId] has a ‡ at its corner, marking what it
+  /// encloses as a transition state.
+  bool isTransitionState(int bracketId) =>
+      transitionStateMarkOf(_document, bracketId) != null;
+
+  /// Marks what bracket [bracketId] encloses as a transition state with a
+  /// ‡ at its top corner, or takes the ‡ away, in one undo step.
+  void toggleTransitionState(int bracketId) {
+    final frame = bracketFrame(_document, bracketId, metrics);
+    if (frame == null) return;
+    final before = _document;
+    if (transitionStateMarkOf(_document, bracketId) case final id?) {
+      _document = _document.removeText(id);
+    } else {
+      // At the top end, so the layout puts it at the top corner.
+      final (document, _) = _document.addText(
+        TextItem(
+          const [TextRun(transitionStateMark)],
+          position: pageToModel(Point2(frame.bottomRight.x, frame.topLeft.y)),
+          onBracket: bracketId,
+        ),
+      );
+      _document = document;
+    }
+    _recordChangeFrom(before);
+  }
+
   /// Deletes bracket [bracketId] with the texts at its corners, leaving
   /// what it enclosed.
   void deleteBracket(int bracketId) {

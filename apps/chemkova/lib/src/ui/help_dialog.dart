@@ -438,6 +438,11 @@ const List<HelpSection> helpSections = [
         'Types the Greek letter, such as α, β or Δ, as LaTeX writes them.',
       ),
       (
+        '\\ddagger or \\dagger in a text or label',
+        'Types ‡ or †, as LaTeX writes them, such as ‡ for a transition '
+            'state or ΔG‡.',
+      ),
+      (
         'Backspace right after a word was formatted',
         'Puts it back as typed, such as thf instead of THF, or C-H '
             'instead of C—H.',
@@ -747,8 +752,9 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Click or right-click a bracket, or hold and let go',
-        'Opens its popup, to make the brackets round, square or curly, or '
-            'delete them, leaving what they enclose.',
+        'Opens its popup, to make the brackets round, square or curly, mark '
+            'what they enclose as a transition state with ‡, or delete them, '
+            'leaving what they enclose.',
       ),
       ('Drag a bracket, held first or not', 'Moves what it encloses.'),
       (

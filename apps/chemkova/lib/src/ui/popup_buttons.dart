@@ -355,6 +355,13 @@ abstract final class PopupButtons {
       BracketKind.curly => 'Curly brackets',
     },
   );
+
+  static const transitionState = (
+    picture: BracketPicture(BracketKind.square, transitionState: true),
+    tooltip:
+        'Transition state: puts ‡ at the top corner (click again to take '
+        'it away)',
+  );
 }
 
 /// What Help → Popup Buttons lists: Select and the trash can once, as most
@@ -428,6 +435,7 @@ List<PopupButtonSection> popupButtonSections() => [
     title: 'Brackets',
     buttons: [
       for (final kind in BracketKind.values) PopupButtons.bracket(kind),
+      PopupButtons.transitionState,
     ],
   ),
   (

@@ -294,6 +294,42 @@ void main() {
       expect(editor.document.texts[far]!.onBracket, isNull);
     });
 
+    test('Transition state puts ‡ at the top corner, and takes it away', () {
+      final editor = bracketedEthane();
+      final bracketId = editor.document.brackets.keys.single;
+      expect(editor.isTransitionState(bracketId), isFalse);
+
+      editor.toggleTransitionState(bracketId);
+
+      expect(editor.isTransitionState(bracketId), isTrue);
+      final (id, text) = editor.document.texts.entries
+          .map((entry) => (entry.key, entry.value))
+          .single;
+      expect(text.text, transitionStateMark);
+      expect(text.onBracket, bracketId);
+      final (topLeft, bottomRight) = boundsOf(editor, id);
+      expect(topLeft.x, closeTo(right + BracketLayout.textGap, 1e-9));
+      expect((topLeft.y + bottomRight.y) / 2, closeTo(top, 1e-9));
+
+      editor.toggleTransitionState(bracketId);
+      expect(editor.document.texts, isEmpty);
+      editor.undo();
+      expect(editor.isTransitionState(bracketId), isTrue);
+      editor.undo();
+      expect(editor.document.texts, isEmpty);
+    });
+
+    test('a ‡ typed at its corner marks a transition state too', () {
+      final editor = bracketedEthane();
+      editor.setText(null, const Point2(right + 6, top - 3), [
+        const TextRun(transitionStateMark),
+      ]);
+      final bracketId = editor.document.brackets.keys.single;
+      expect(editor.isTransitionState(bracketId), isTrue);
+      editor.toggleTransitionState(bracketId);
+      expect(editor.document.texts, isEmpty);
+    });
+
     test('a text it encloses stands for itself, not at a corner', () {
       final editor = Editor();
       final id = editor.setText(null, const Point2(50, 50), [

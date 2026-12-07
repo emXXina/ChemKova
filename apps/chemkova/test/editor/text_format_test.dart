@@ -365,20 +365,21 @@ void main() {
     });
   });
 
-  group('Greek letters from LaTeX commands', () {
+  group('Symbols from LaTeX commands', () {
     test('write the letter in place of the command', () {
       final styled = StyledText.plain(r'5 \mu').withStyle(2, 5, bold: true);
-      final greek = styled.withGreekLetterBefore(5)!;
+      final greek = styled.withSymbolBefore(5)!;
       expect(greek.text, '5 μ');
       expect(greek.styles.last.bold, isTrue);
-      expect(StyledText.plain(r'\Delta').withGreekLetterBefore(6)!.text, 'Δ');
+      expect(StyledText.plain(r'\Delta').withSymbolBefore(6)!.text, 'Δ');
+      expect(StyledText.plain(r'\ddagger').withSymbolBefore(8)!.text, '‡');
     });
 
     test('need a complete command', () {
-      expect(StyledText.plain(r'\alph').withGreekLetterBefore(5), isNull);
-      expect(StyledText.plain('alpha').withGreekLetterBefore(5), isNull);
-      expect(StyledText.plain(r'\Alpha').withGreekLetterBefore(6), isNull);
-      expect(StyledText.plain(r'\').withGreekLetterBefore(1), isNull);
+      expect(StyledText.plain(r'\alph').withSymbolBefore(5), isNull);
+      expect(StyledText.plain('alpha').withSymbolBefore(5), isNull);
+      expect(StyledText.plain(r'\Alpha').withSymbolBefore(6), isNull);
+      expect(StyledText.plain(r'\').withSymbolBefore(1), isNull);
     });
   });
 

@@ -38,6 +38,22 @@ abstract final class BracketLayout {
 
 typedef BracketItems = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
 
+/// The double dagger at a bracket's top corner that marks what it encloses
+/// as a transition state.
+const transitionStateMark = '‡';
+
+/// The text at bracket [bracketId] that marks it as a transition state,
+/// [transitionStateMark] alone, or null.
+int? transitionStateMarkOf(Document document, int bracketId) {
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (text.onBracket == bracketId &&
+        text.text.trim() == transitionStateMark) {
+      return id;
+    }
+  }
+  return null;
+}
+
 /// What bracket [bracketId] encloses in [document]: the whole structures of
 /// its atoms, or only those atoms, and its texts and arrows still there,
 /// leaving out texts at its own corners.

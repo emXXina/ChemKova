@@ -184,6 +184,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Monday, 7 December 2026
 
+- [x] Transition states: Transition state in the bracket's popup puts ‡ at the brackets' top corner, or takes it away, and \ddagger and \dagger type ‡ and † in texts and labels, as in ΔG‡
 - [x] A member of a round reaction cycle dragged near its circle snaps onto it, and into its place evenly spaced from the others, as structures snap level with arrows, rather than the circle being kept by layout. Shift turns it off
 - [x] Charges, electron pairs and radical electrons have a small popup of their own, as a point on an arrow does, opened by a click, double-click, right-click, or holding and letting go: the trash can, which takes off that one mark, as Delete does while it's open. A click on one did nothing before, and a right-click opened the atom's popup, which could only delete the whole atom
 - [x] A round reaction cycle's circle resized by a handle on it while the cycle's popup is open, its members staying evenly spaced round it and the arcs following

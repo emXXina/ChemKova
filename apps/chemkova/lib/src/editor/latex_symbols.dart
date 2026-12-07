@@ -1,26 +1,31 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// The LaTeX command for a Greek letter that ends at [end] in [text], such
-/// as \alpha, with where its backslash is and the letter it stands for, α;
-/// or null when none ends there. No letter's name starts another's, so the
-/// command can be written as soon as its name is complete.
-({int start, String letter})? greekCommandBefore(String text, int end) {
+/// The LaTeX command for a symbol in [latexSymbols] that ends at [end] in
+/// [text], such as \alpha, with where its backslash is and the symbol it
+/// stands for, α; or null when none ends there. No symbol's name starts
+/// another's, so the command can be written as soon as its name is
+/// complete.
+({int start, String symbol})? symbolCommandBefore(String text, int end) {
   if (end < 2) return null;
   final start = text.lastIndexOf(r'\', end - 2);
   if (start < 0) return null;
-  final letter = greekLetters[text.substring(start + 1, end)];
-  return letter == null ? null : (start: start, letter: letter);
+  final symbol = latexSymbols[text.substring(start + 1, end)];
+  return symbol == null ? null : (start: start, symbol: symbol);
 }
 
-/// The Greek letters LaTeX's commands name, without the backslash, such as
-/// alpha for α or Delta for Δ. LaTeX has no commands for the capitals that
-/// look like Latin letters, such as A for Alpha.
+/// The symbols LaTeX's commands name, without the backslash: the Greek
+/// letters, such as alpha for α or Delta for Δ, and the daggers, ‡ marking
+/// a transition state and its activation energy, as in ΔG‡. LaTeX has no
+/// commands for the capitals that look like Latin letters, such as A for
+/// Alpha. \ddag and \dag, LaTeX's shorter names for the daggers, are left
+/// out, as each starts the longer one and would be written before it's
+/// complete.
 ///
 /// LaTeX draws \epsilon and \phi in other shapes than \varepsilon and
 /// \varphi, a distinction of math fonts: text fonts such as Arial draw the
 /// Greek letters ε and φ in the shapes chemists write, so both get those.
-const greekLetters = {
+const latexSymbols = {
   'alpha': 'α',
   'beta': 'β',
   'gamma': 'γ',
@@ -61,4 +66,6 @@ const greekLetters = {
   'Phi': 'Φ',
   'Psi': 'Ψ',
   'Omega': 'Ω',
+  'dagger': '†',
+  'ddagger': '‡',
 };

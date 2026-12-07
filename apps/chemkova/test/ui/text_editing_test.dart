@@ -115,13 +115,15 @@ void main() {
     expect(controller.text, 'in CH3');
   });
 
-  test('writes LaTeX commands for Greek letters as the letters', () {
+  test('writes LaTeX commands for symbols as the symbols', () {
     final controller = empty();
     type(controller, r'\DeltaG, \alpha-helix, 5 \mu');
     expect(controller.text, 'ΔG, α-helix, 5 μ');
     expect(controller.selection, const TextSelection.collapsed(offset: 16));
     type(controller, 'L');
     expect(controller.text, 'ΔG, α-helix, 5 μL');
+    type(controller, r' \DeltaG\ddagger');
+    expect(controller.text, 'ΔG, α-helix, 5 μL ΔG‡');
   });
 
   test('^ stays until its word ends, then raises what follows it', () {
