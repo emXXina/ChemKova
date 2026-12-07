@@ -8,6 +8,7 @@ import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/joined_arrows.dart';
 import 'package:chemkova/src/editor/joined_items.dart';
 import 'package:chemkova/src/editor/reaction_cycles.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -105,6 +106,119 @@ void main() {
     );
 
     expect(reactionCycles(document), isEmpty);
+  });
+
+  group('cycles joined by a branched arrow', () {
+    /// The triangle's cycle, with a second one through arrow 0's branches:
+    /// from the ethane at 6 coming in to the one at 8 going out, then by
+    /// arrows 3 and 4 by the one at 10 back.
+    Document joined() {
+      final arrow = joining(0, 2);
+      return Document(
+        molecule: ethanes(const [
+          Point2(0, 0),
+          Point2(120, 10),
+          Point2(40, 90),
+          Point2(-20, -90),
+          Point2(130, -70),
+          Point2(60, -160),
+        ]),
+        arrows: {
+          0: arrow.copyWith(
+            branchIn: () => newArrowBranch(
+              arrow,
+              out: false,
+            ).joining(const ItemRef.atom(6)),
+            branchOut: () => newArrowBranch(
+              arrow,
+              out: true,
+            ).joining(const ItemRef.atom(8)),
+          ),
+          1: joining(2, 4),
+          2: joining(4, 0),
+          3: joining(8, 10),
+          4: joining(10, 6),
+        },
+      );
+    }
+
+    ReactionCycle second(Editor editor) => reactionCycles(
+      editor.document,
+    ).singleWhere((cycle) => cycle.arrows.contains(3));
+
+    test('are both found', () {
+      final cycles = reactionCycles(joined());
+
+      expect(cycles, hasLength(2));
+      final second = cycles.singleWhere((cycle) => cycle.arrows.contains(3));
+      expect(second.arrows, [0, 3, 4]);
+      expect(second.members, const [
+        ItemRef.atom(6),
+        ItemRef.atom(8),
+        ItemRef.atom(10),
+      ]);
+      expect(second.steps, [
+        CycleStep.inToOut,
+        CycleStep.tailToHead,
+        CycleStep.tailToHead,
+      ]);
+    });
+
+    test('the one through the branches is made round', () {
+      final editor = editorWith(joined());
+
+      expect(editor.canMakeRound(second(editor)), isTrue);
+      expect(editor.makeRound(second(editor)), isTrue);
+
+      final cycle = second(editor);
+      final middles = middlesOf(editor, cycle);
+      for (var i = 0; i < 3; i++) {
+        expect(
+          middles[i].distanceTo(middles[(i + 1) % 3]),
+          closeTo(middles[0].distanceTo(middles[1]), 1e-6),
+        );
+      }
+      final arrow = editor.document.arrows[0]!;
+      for (final (out, member) in [(false, 0), (true, 1)]) {
+        expect(
+          branchEnd(arrow, out: out)!.end.distanceTo(middles[member]),
+          lessThan(2 * 14.4),
+        );
+      }
+      expect(editor.canMakeRound(cycle), isFalse);
+      expect(editor.cycleRadiusHandle(cycle, near: middles[0]), isNotNull);
+      expect(reactionCycles(editor.document), hasLength(2));
+    });
+
+    test('the other made round carries this one along', () {
+      final editor = editorWith(joined());
+      final branches = [
+        editor.document.arrows[0]!.branchIn,
+        editor.document.arrows[0]!.branchOut,
+      ];
+      List<double> gaps() => [
+        for (final (out, atom) in [(false, 6), (true, 8), (true, 10)])
+          branchEnd(editor.document.arrows[0]!, out: out)!.end.distanceTo(
+            joinedItem(
+              editor.document,
+              ItemRef.atom(atom),
+              editor.metrics,
+            )!.middle,
+          ),
+      ];
+      final before = gaps();
+      final first = reactionCycles(
+        editor.document,
+      ).singleWhere((cycle) => !cycle.arrows.contains(3));
+
+      expect(editor.makeRound(first), isTrue);
+
+      final arrow = editor.document.arrows[0]!;
+      expect([arrow.branchIn, arrow.branchOut], branches);
+      for (final (i, gap) in gaps().indexed) {
+        expect(gap, closeTo(before[i], 1e-6));
+      }
+    });
   });
 
   group('Make Round', () {

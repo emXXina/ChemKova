@@ -2655,15 +2655,132 @@ final class Editor {
       };
       result = _transformed(result, parts, (point) => point + shift, 0);
     }
+    // Other cycles running through the branches of arrows made arcs
+    // here, and what those branches join, with the junction they meet at
+    // and the way the curve runs there, so they move and turn with it,
+    // keeping the branches' shape.
+    final carriedAlong =
+        <
+          ({
+            int arrow,
+            bool out,
+            Point2 junction,
+            Point2 direction,
+            List<ItemRef> members,
+          })
+        >[];
+    final cycles = reactionCycles(document);
+    for (final (i, id) in cycle.arrows.indexed) {
+      if (!cycle.steps[i].alongCurve) continue;
+      final arrow = document.arrows[id]!;
+      if (!arrow.isBranched) continue;
+      for (final other in cycles) {
+        if (other == cycle) continue;
+        final j = other.arrows.indexOf(id);
+        if (j < 0 || other.steps[j].alongCurve) continue;
+        final out = !other.steps[j].viaIn;
+        final branch = out ? arrow.branchOut! : arrow.branchIn!;
+        final frame = branchFrame(ArrowPath(arrow), branch);
+        carriedAlong.add((
+          arrow: id,
+          out: out,
+          junction: frame.junction,
+          direction: frame.direction,
+          members: [
+            for (final ref in other.members)
+              if (!cycle.members.contains(ref)) ref,
+          ],
+        ));
+      }
+      for (final (:out, :branch, path: _) in arrowBranches(arrow)) {
+        final ref = switch (branch.joins) {
+          ItemRef(:final atomId?)
+              when document.molecule.atoms.containsKey(atomId) =>
+            ItemRef.atom(
+              _structureOf(document.molecule, atomId).reduce(math.min),
+            ),
+          ItemRef(atomId: null) && final text => text,
+          _ => null,
+        };
+        if (ref == null || cycle.members.contains(ref)) continue;
+        final frame = branchFrame(ArrowPath(arrow), branch);
+        carriedAlong.add((
+          arrow: id,
+          out: out,
+          junction: frame.junction,
+          direction: frame.direction,
+          members: [ref],
+        ));
+      }
+    }
+    // What a branch joins would go back to the branch's end, so the end
+    // comes to it instead, running along the circle.
+    final centre =
+        placement.middles.reduce((a, b) => a + b) *
+        (1 / placement.middles.length);
+    Document branchEndsBrought(Document document) {
+      var result = document;
+      for (final (i, id) in cycle.arrows.indexed) {
+        final step = cycle.steps[i];
+        for (final (out, member) in [
+          if (step.viaIn) (false, i),
+          if (step.viaOut) (true, (i + 1) % cycle.length),
+        ]) {
+          final radial = placement.middles[member] - centre;
+          final along =
+              Point2(-radial.y, radial.x).unit * placement.sweep.sign;
+          result = withBranchEndAt(
+            result,
+            id,
+            metrics,
+            out: out,
+            along: along,
+          );
+        }
+      }
+      return result;
+    }
+
     // Captions follow first, as the arcs' ends keep clear of those they
     // cross, so a second Make Round finds nothing to change.
-    result = laidOutAttachedTexts(result, metrics);
-    for (final id in cycle.arrows) {
+    result = laidOutAttachedTexts(branchEndsBrought(result), metrics);
+    for (final (i, id) in cycle.arrows.indexed) {
+      if (!cycle.steps[i].alongCurve) continue;
       final arrow = result.arrows[id]!;
       final arc = arcJoining(result, arrow, placement.sweep, metrics);
       if (arc != null) result = result.replaceArrow(id, arc);
     }
-    final laidOut = laidOutAttachedTexts(result, metrics);
+    final carried = <ItemRef>{};
+    for (final joined in carriedAlong) {
+      final arrow = result.arrows[joined.arrow]!;
+      final branch = joined.out ? arrow.branchOut! : arrow.branchIn!;
+      final frame = branchFrame(ArrowPath(arrow), branch);
+      final turn = frame.direction.angle - joined.direction.angle;
+      final (cos, sin) = (math.cos(turn), math.sin(turn));
+      for (final ref in joined.members) {
+        if (!carried.add(ref)) continue;
+        final before = joinedItem(document, ref, metrics);
+        final item = joinedItem(result, ref, metrics);
+        if (before == null || item == null) continue;
+        final v = before.middle - joined.junction;
+        final to =
+            frame.junction +
+            Point2(cos * v.x - sin * v.y, sin * v.x + cos * v.y);
+        final shift = pageToModel(to) - pageToModel(item.middle);
+        if (shift.length < 1e-12) continue;
+        final parts = switch (ref.atomId) {
+          final atomId? => (
+            atoms: _structureOf(result.molecule, atomId),
+            texts: <int>{},
+            arrows: <int>{},
+          ),
+          null => (atoms: <int>{}, texts: {ref.textId!}, arrows: <int>{}),
+        };
+        result = _transformed(result, parts, (point) => point + shift, 0);
+      }
+    }
+    // Again, once the members' captions have followed them.
+    final laidOut = laidOutAttachedTexts(branchEndsBrought(result), metrics);
     return _sameDrawing(laidOut, document) ? document : laidOut;
   }
 

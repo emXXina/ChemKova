@@ -1012,6 +1012,68 @@ Point2 branchItemSide(Point2 away) {
   return unitAt((away.angle / step).round() * step);
 }
 
+/// [document] with the free end of arrow [arrowId]'s branch going [out],
+/// or coming in, brought to what it joins, where [laidOutBranchItems]
+/// would put that from the end, so the item stays where it is: running
+/// [along] there, a unit direction on the page into the end for a branch
+/// going out and out of it for one coming in, when given, as a cycle made
+/// round has it run along its circle. The document itself when the branch
+/// joins nothing or is in place already.
+Document withBranchEndAt(
+  Document document,
+  int arrowId,
+  LabelMetrics metrics, {
+  required bool out,
+  Point2? along,
+}) {
+  final arrow = document.arrows[arrowId];
+  final before = out ? arrow?.branchOut : arrow?.branchIn;
+  final ref = before?.joins;
+  if (arrow == null || before == null || ref == null) return document;
+  if (arrow.kind != ArrowKind.reaction) return document;
+  final item = _end(document, ref, metrics);
+  if (item == null) return document;
+  final main = ArrowPath(arrow);
+  var branch = before;
+  if (along != null) {
+    final d = branchFrame(main, branch).direction;
+    final turn = d.angle - along.angle;
+    branch = branch.copyWith(
+      angle: math.atan2(math.sin(turn), math.cos(turn)),
+    );
+  }
+  final frame = branchFrame(main, branch);
+  final side = branchItemSide(
+    out ? frame.endDirection : frame.endDirection * -1,
+  );
+  final (middle, distance) = _middleAndEnd(
+    document,
+    item,
+    side * -1,
+    metrics,
+    reactionGap(document, metrics)(ref),
+  );
+  final end = middle - side * distance;
+  if (end.distanceTo(frame.end) < 1e-6 &&
+      (branch.angle - before.angle).abs() < 1e-9) {
+    return document;
+  }
+  final offset = end - frame.junction;
+  final scale = modelToPage(const Point2(1, 0)).x;
+  final d = frame.direction;
+  final left = Point2(d.y, -d.x);
+  final moved = branch.copyWith(
+    along: offset.dot(d) / scale,
+    across: offset.dot(left) / scale,
+  );
+  return document.replaceArrow(
+    arrowId,
+    out
+        ? arrow.copyWith(branchOut: () => moved)
+        : arrow.copyWith(branchIn: () => moved),
+  );
+}
+
 /// [document] with item [ref] moved whole by [shift] on the page.
 Document _movedItem(Document document, ItemRef ref, Point2 shift) {
   final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));

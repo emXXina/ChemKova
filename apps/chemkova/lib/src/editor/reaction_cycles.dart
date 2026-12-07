@@ -29,11 +29,28 @@ abstract final class ReactionCycleLayout {
   static const roundTolerance = 0.1 * AcsStyle.bondLength;
 }
 
+/// The way a cycle runs through one of its arrows: along its curve, from
+/// tail to head or, for an equilibrium arrow, back, or in or out by a
+/// branch, as a second cycle joined to a first runs through its branches.
+enum CycleStep {
+  tailToHead,
+  headToTail,
+  tailToOut,
+  inToHead,
+  inToOut;
+
+  bool get alongCurve => this == tailToHead || this == headToTail;
+
+  bool get viaIn => this == inToHead || this == inToOut;
+
+  bool get viaOut => this == tailToOut || this == inToOut;
+}
+
 /// Structures and texts joined by arrows leading from one to the next and
 /// back to the first, all pointing the same way round. Nothing of it is
 /// stored: it's read from the arrows, as rings are from bonds.
 final class ReactionCycle {
-  const ReactionCycle(this.members, this.arrows);
+  const ReactionCycle(this.members, this.arrows, this.steps);
 
   /// In the order its arrows lead, a structure by its lowest atom id.
   final List<ItemRef> members;
@@ -41,16 +58,25 @@ final class ReactionCycle {
   /// Arrow `arrows[i]` leads from `members[i]` to the member after it.
   final List<int> arrows;
 
+  /// How it runs through `arrows[i]`.
+  final List<CycleStep> steps;
+
   int get length => members.length;
+
+  // An equilibrium arrow's two ways round are one cycle.
+  Set<(int, bool, bool)> get _key => {
+    for (final (i, id) in arrows.indexed)
+      (id, steps[i].viaIn, steps[i].viaOut),
+  };
 
   @override
   bool operator ==(Object other) =>
       other is ReactionCycle &&
       other.arrows.length == arrows.length &&
-      other.arrows.toSet().containsAll(arrows);
+      other._key.containsAll(_key);
 
   @override
-  int get hashCode => Object.hashAllUnordered(arrows);
+  int get hashCode => Object.hashAllUnordered(_key);
 }
 
 /// The item [ref] stands for as one key: a structure by its lowest atom
@@ -66,26 +92,36 @@ ItemRef? _memberKey(Document document, ItemRef? ref) {
 }
 
 /// The cycles in [document]: for each arrow that can lead round one, the
-/// shortest way back from its head to its tail, as the smallest rings are
-/// read from bonds. Reaction arrows lead from tail to head, and
-/// equilibrium arrows either way; the other kinds, arrows anchored to
-/// parts of structures and those joining nothing at an end lead nowhere.
-/// Each cycle once, starting at its arrow with the lowest id.
+/// shortest way back from where it leads to where it comes from, as the
+/// smallest rings are read from bonds. Reaction arrows lead from tail to
+/// head, and from their tail or the free end of their branch coming in to
+/// their head or the free end of their branch going out, so cycles joined
+/// by a branched arrow are each found; equilibrium arrows lead either way;
+/// the other kinds, arrows anchored to parts of structures and ends
+/// joining nothing lead nowhere. Each cycle once, starting at its arrow
+/// with the lowest id.
 List<ReactionCycle> reactionCycles(Document document) {
-  final edges = <ItemRef, List<(ItemRef, int)>>{};
-  void lead(ItemRef from, ItemRef to, int id) =>
-      (edges[from] ??= []).add((to, id));
+  final edges = <ItemRef, List<_Lead>>{};
+  void lead(ItemRef? from, ItemRef? to, int id, CycleStep step) {
+    if (from == null || to == null || from == to) return;
+    (edges[from] ??= []).add((to: to, arrow: id, step: step));
+  }
+
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     if (arrow.isAnchored) continue;
     final from = _memberKey(document, arrow.from);
     final to = _memberKey(document, arrow.to);
-    if (from == null || to == null || from == to) continue;
     switch (arrow.kind) {
       case ArrowKind.reaction:
-        lead(from, to, id);
+        final into = _memberKey(document, arrow.branchIn?.joins);
+        final out = _memberKey(document, arrow.branchOut?.joins);
+        lead(from, to, id, CycleStep.tailToHead);
+        lead(from, out, id, CycleStep.tailToOut);
+        lead(into, to, id, CycleStep.inToHead);
+        lead(into, out, id, CycleStep.inToOut);
       case ArrowKind.equilibrium:
-        lead(from, to, id);
-        lead(to, from, id);
+        lead(from, to, id, CycleStep.tailToHead);
+        lead(to, from, id, CycleStep.headToTail);
       case ArrowKind.resonance ||
           ArrowKind.retrosynthesis ||
           ArrowKind.fishhook:
@@ -97,12 +133,16 @@ List<ReactionCycle> reactionCycles(Document document) {
   final ids = document.arrows.keys.toList()..sort();
   for (final id in ids) {
     for (final MapEntry(key: from, value: leads) in edges.entries) {
-      for (final (to, arrowId) in leads) {
-        if (arrowId != id) continue;
+      for (final (:to, :arrow, :step) in leads) {
+        if (arrow != id) continue;
         if (_shortestWay(edges, to, from, id) case final way?) {
-          final members = [from, to, ...way.members];
-          final arrows = [id, ...way.arrows];
-          cycles.add(_startingAtLowest(members, arrows));
+          cycles.add(
+            _startingAtLowest(
+              [from, to, ...way.members],
+              [id, ...way.arrows],
+              [step, ...way.steps],
+            ),
+          );
         }
       }
     }
@@ -110,36 +150,42 @@ List<ReactionCycle> reactionCycles(Document document) {
   return cycles.toList();
 }
 
+typedef _Lead = ({ItemRef to, int arrow, CycleStep step});
+
 /// The shortest way from [start] to [goal] along [edges] without arrow
 /// [skipped]: the members after [start] up to before [goal], and the
-/// arrows taken, or null when there's none.
-({List<ItemRef> members, List<int> arrows})? _shortestWay(
-  Map<ItemRef, List<(ItemRef, int)>> edges,
+/// arrows taken and how, or null when there's none.
+({List<ItemRef> members, List<int> arrows, List<CycleStep> steps})?
+_shortestWay(
+  Map<ItemRef, List<_Lead>> edges,
   ItemRef start,
   ItemRef goal,
   int skipped,
 ) {
-  final cameFrom = <ItemRef, (ItemRef, int)>{};
+  final cameFrom = <ItemRef, (ItemRef, int, CycleStep)>{};
   final queue = Queue.of([start]);
   final seen = {start};
   while (queue.isNotEmpty) {
     final at = queue.removeFirst();
-    for (final (next, arrowId) in edges[at] ?? const <(ItemRef, int)>[]) {
-      if (arrowId == skipped || !seen.add(next)) continue;
-      cameFrom[next] = (at, arrowId);
+    for (final (to: next, :arrow, :step) in edges[at] ?? const <_Lead>[]) {
+      if (arrow == skipped || !seen.add(next)) continue;
+      cameFrom[next] = (at, arrow, step);
       if (next == goal) {
         final members = <ItemRef>[];
         final arrows = <int>[];
-        var step = goal;
-        while (step != start) {
-          final (before, arrow) = cameFrom[step]!;
+        final steps = <CycleStep>[];
+        var back = goal;
+        while (back != start) {
+          final (before, arrow, step) = cameFrom[back]!;
           arrows.add(arrow);
+          steps.add(step);
           if (before != start) members.add(before);
-          step = before;
+          back = before;
         }
         return (
           members: members.reversed.toList(),
           arrows: arrows.reversed.toList(),
+          steps: steps.reversed.toList(),
         );
       }
       queue.add(next);
@@ -148,15 +194,41 @@ List<ReactionCycle> reactionCycles(Document document) {
   return null;
 }
 
-ReactionCycle _startingAtLowest(List<ItemRef> members, List<int> arrows) {
+ReactionCycle _startingAtLowest(
+  List<ItemRef> members,
+  List<int> arrows,
+  List<CycleStep> steps,
+) {
   var first = 0;
   for (var i = 1; i < arrows.length; i++) {
     if (arrows[i] < arrows[first]) first = i;
   }
-  return ReactionCycle(
-    [...members.skip(first), ...members.take(first)],
-    [...arrows.skip(first), ...arrows.take(first)],
-  );
+  List<T> turned<T>(List<T> list) => [
+    ...list.skip(first),
+    ...list.take(first),
+  ];
+  return ReactionCycle(turned(members), turned(arrows), turned(steps));
+}
+
+/// The line a cycle runs along through [arrow] by [step], on the page.
+List<Point2> _stepLine(Arrow arrow, CycleStep step) {
+  final path = ArrowPath(arrow);
+  if (step == CycleStep.tailToHead) return path.points(0, path.length);
+  if (step == CycleStep.headToTail) return path.points(path.length, 0);
+  final branches = {
+    for (final branch in arrowBranches(arrow, path)) branch.out: branch,
+  };
+  final into = step.viaIn ? branches[false] : null;
+  final out = step.viaOut ? branches[true] : null;
+  double junction(ArrowBranch branch) =>
+      branch.junction.clamp(0.0, 1.0) * path.length;
+  final from = into == null ? 0.0 : junction(into.branch);
+  final to = out == null ? path.length : junction(out.branch);
+  return [
+    if (into != null) ...into.path.points(0, into.path.length),
+    ...path.points(from, to),
+    if (out != null) ...out.path.points(0, out.path.length),
+  ];
 }
 
 /// The loop round [cycle] on the page: each member's middle, then its
@@ -171,10 +243,9 @@ List<Point2>? _loop(
     final member = joinedItem(document, cycle.members[i], metrics);
     final arrow = document.arrows[cycle.arrows[i]];
     if (member == null || arrow == null) return null;
-    final path = ArrowPath(arrow);
     loop
       ..add(member.middle)
-      ..addAll(path.points(0, path.length));
+      ..addAll(_stepLine(arrow, cycle.steps[i]));
   }
   return loop;
 }
@@ -229,9 +300,8 @@ bool _nearEdge(
   LabelMetrics metrics,
 ) {
   const reach = ReactionCycleLayout.band;
-  for (final id in cycle.arrows) {
-    final path = ArrowPath(document.arrows[id]!);
-    final points = path.points(0, path.length);
+  for (final (i, id) in cycle.arrows.indexed) {
+    final points = _stepLine(document.arrows[id]!, cycle.steps[i]);
     for (var i = 1; i < points.length; i++) {
       if (distanceToSegment(point, points[i - 1], points[i]) <= reach) {
         return true;
