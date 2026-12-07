@@ -29,6 +29,7 @@ import 'package:chemkova/src/ui/text_style_picture.dart';
 import 'package:chemkova/src/ui/window_title.dart';
 import 'package:chemkova_core/chemkova_core.dart'
     show
+        Arrow,
         ArrowKind,
         Atom,
         Bond,
@@ -3459,6 +3460,36 @@ void main() {
       expect(editor.document.arrows.values.single.kind, ArrowKind.equilibrium);
       expect(editor.molecule.atoms, isEmpty);
       expect(equilibrium, findsNothing);
+    });
+
+    testWidgets('its popup branches a reaction arrow and stays open, while '
+        'other kinds have the branches greyed out', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await placeArrow(tester, centre, 'Reaction arrow (A)');
+      final editor = editorOf(tester);
+      Arrow arrow() => editor.document.arrows.values.single;
+
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      final out = PopupButtons.branches(out: true, into: false).tooltip;
+      await tester.tap(find.byTooltip(out));
+      await tester.pumpAndSettle();
+      expect(arrow().branchOut, isNotNull);
+      expect(arrow().branchIn, isNull);
+
+      final none = PopupButtons.branches(out: false, into: false).tooltip;
+      await tester.tap(find.byTooltip(none));
+      await tester.pumpAndSettle();
+      expect(arrow().isBranched, isFalse);
+
+      await tester.tap(find.byTooltip('Equilibrium arrow'));
+      await tester.pumpAndSettle();
+      await click(tester, centre);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(out), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(arrow().isBranched, isFalse);
     });
 
     testWidgets('its popup\'s trash can deletes it', (tester) async {

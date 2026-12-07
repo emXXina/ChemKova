@@ -9,6 +9,7 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/svg_export.dart';
+import 'package:chemkova/src/editor/view.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -379,6 +380,18 @@ void main() {
       expect(editor.isOverMovable, isTrue);
     });
 
+    test('zoomed in, its end handles are grabbed as near as they look', () {
+      final editor = Editor();
+      editor.addArrow(ArrowKind.reaction, at: page);
+      final nearEnd = page + half + const Point2(0, 3.5);
+
+      editor.hover(nearEnd);
+      expect(editor.isOverArrowEnd, isTrue);
+      editor.view = const CanvasView(zoom: 2 * CanvasView.defaultZoom);
+      editor.hover(nearEnd);
+      expect(editor.isOverArrowEnd, isFalse);
+    });
+
     test('a click on an arrow is pressed for its popup, not drawn on', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.reaction, at: page);
@@ -691,6 +704,212 @@ void main() {
       final mirrored = editor.document.arrows[id]!;
       expect(mirrored.tailAngle, closeTo(-arrow.tailAngle, 1e-9));
       expect(mirrored.headAngle, closeTo(-arrow.headAngle, 1e-9));
+    });
+  });
+
+  group('branches', () {
+    void expectNear(Point2 actual, Point2 expected) {
+      expect(actual.x, closeTo(expected.x, 1e-6));
+      expect(actual.y, closeTo(expected.y, 1e-6));
+    }
+
+    double pageAngle(Point2 from, Point2 to) =>
+        math.atan2(from.cross(to), from.dot(to));
+
+    Point2 turnedBy(Point2 v, double angle) => Point2(
+      v.x * math.cos(angle) - v.y * math.sin(angle),
+      v.x * math.sin(angle) + v.y * math.cos(angle),
+    );
+
+    /// A reaction arrow at [page] with the branches given, its popup's
+    /// handles shown, and nothing selected.
+    int branched(Editor editor, {bool out = true, bool into = false}) {
+      final id = editor.addArrow(ArrowKind.reaction, at: page);
+      editor
+        ..clearSelection()
+        ..setArrowBranches(id, out: out, into: into);
+      return id;
+    }
+
+    // A new branch sweeps 60° off the middle of the arrow, ending 30° off
+    // its line, 1.25 bond lengths away.
+    final reach = Point2(
+      ArrowLayout.branchLength * math.cos(math.pi / 6),
+      -ArrowLayout.branchLength * math.sin(math.pi / 6),
+    );
+
+    test('the popup adds a branch out at the middle, sweeping up to a '
+        'head, and one in, each in one undo step', () {
+      final editor = Editor();
+      final id = branched(editor);
+      final arrow = editor.document.arrows[id]!;
+
+      final [(:out, branch: _, :path)] = arrowBranches(arrow);
+      expect(out, isTrue);
+      expectNear(path.tail, page);
+      expectNear(path.head, page + reach);
+      // Along the arrow at the junction, and an arc.
+      expect(path.directionAt(0).x, closeTo(1, 1e-6));
+      expect(
+        pageAngle(path.head - path.tail, path.directionAt(path.length)),
+        closeTo(-math.pi / 6, 1e-3),
+      );
+      expect(arrowOps(arrow).whereType<PolygonOp>(), hasLength(2));
+
+      editor.setArrowBranches(id, out: true, into: true);
+      final both = editor.document.arrows[id]!;
+      final into = arrowBranches(both).last.path;
+      expectNear(into.head, page);
+      expectNear(into.tail, page + Point2(-reach.x, reach.y));
+      expect(both.branchOut, arrow.branchOut);
+      // Coming in, it has no head of its own.
+      expect(arrowOps(both).whereType<PolygonOp>(), hasLength(2));
+
+      editor.setArrowBranches(id, out: false, into: false);
+      expect(editor.document.arrows[id]!.isBranched, isFalse);
+      editor.undo();
+      expect(editor.document.arrows[id]!.branchIn, isNotNull);
+      editor.undo();
+      expect(editor.document.arrows[id]!.branchIn, isNull);
+      expect(editor.document.arrows[id]!.branchOut, isNotNull);
+    });
+
+    test('only reaction arrows have them, and another kind drops them', () {
+      final editor = Editor();
+      final id = branched(editor);
+
+      editor.setArrowKind(id, ArrowKind.equilibrium);
+      expect(editor.document.arrows[id]!.isBranched, isFalse);
+      expect(editor.canBranchArrow(id), isFalse);
+      final before = editor.document;
+      editor.setArrowBranches(id, out: true, into: false);
+      expect(editor.document, same(before));
+    });
+
+    test('a branch is part of the arrow under the pointer, with a handle '
+        'on its free end', () {
+      final editor = Editor();
+      final id = branched(editor);
+      final path = arrowBranches(editor.document.arrows[id]!).single.path;
+
+      expect(editor.arrowAt(path.middle), id);
+      editor.hover(path.middle);
+      expect(editor.drawing.whereType<ArrowHandleOp>(), hasLength(3));
+      editor.hover(path.head);
+      expect(editor.isOverArrowEnd, isTrue);
+    });
+
+    test('dragging its free end moves it in 15° steps from the junction, '
+        'keeping it an arc', () {
+      final editor = Editor();
+      final id = branched(editor);
+      final end = page + reach;
+
+      drag(editor, end, end + const Point2(0, -10));
+
+      final path = arrowBranches(editor.document.arrows[id]!).single.path;
+      final pointing = path.head - page;
+      expect(pointing.angle, closeTo(-math.pi / 4, 1e-9));
+      expectNear(path.tail, page);
+      final chord = path.head - path.tail;
+      expect(
+        pageAngle(chord, path.directionAt(path.length)),
+        closeTo(-pageAngle(chord, path.directionAt(0)), 1e-3),
+      );
+      expectPage(tailOf(editor, id), page - half);
+    });
+
+    test('the junction handle slides it along the arrow, snapping to the '
+        'middle and staying clear of the head', () {
+      final editor = Editor();
+      final id = branched(editor);
+      const handle = (part: ArrowShapePart.junction, index: 0);
+      double junction() => editor.document.arrows[id]!.branchOut!.junction;
+      Point2 marker() => editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowJunctionHandleOp>()
+          .single
+          .centre;
+      expect(editor.arrowShapeHandleAt(id, marker()), handle);
+
+      void slide(Point2 by) {
+        final at = marker();
+        editor
+          ..startShapingArrow(id, handle, at)
+          ..shapeArrow(at + by)
+          ..finishShapingArrow();
+      }
+
+      slide(const Point2(8, 0));
+      expect(junction(), closeTo(29.6 / 43.2, 1e-6));
+      slide(const Point2(-6.5, 0));
+      expect(junction(), 0.5);
+      slide(const Point2(100, 0));
+      const length = ArrowLayout.defaultLength;
+      expect(
+        junction(),
+        closeTo((length - 2 * ArrowLayout.headLength) / length, 1e-6),
+      );
+      editor.undo();
+      expect(junction(), 0.5);
+    });
+
+    test('its tangent handle at the free end shapes it as the ends do, '
+        'snapping back into an arc', () {
+      final editor = Editor();
+      final id = branched(editor);
+      ArrowShapeHandleOp op() => editor
+          .highlighting(arrowId: id, shapesArrow: true)
+          .whereType<ArrowShapeHandleOp>()
+          .elementAt(2);
+      const handle = (part: ArrowShapePart.branchEnd, index: 0);
+      final first = op();
+      expect(editor.arrowShapeHandleAt(id, first.centre), handle);
+      final before = editor.document.arrows[id]!.branchOut!;
+
+      editor
+        ..startShapingArrow(id, handle, first.centre)
+        ..shapeArrow(first.end + (first.centre - first.end) * 2)
+        ..finishShapingArrow();
+      final longer = editor.document.arrows[id]!.branchOut!;
+      expect(longer.angle, closeTo(before.angle, 1e-9));
+      expect(longer.reach, closeTo(2 * defaultArrowReach(math.pi / 6), 1e-6));
+
+      final second = op();
+      final turned =
+          second.end + turnedBy(second.centre - second.end, 0.05) * 0.5;
+      editor
+        ..startShapingArrow(id, handle, second.centre)
+        ..shapeArrow(turned)
+        ..finishShapingArrow();
+      final back = editor.document.arrows[id]!.branchOut!;
+      expect(back.angle, closeTo(before.angle, 1e-9));
+      expect(back.reach, isNull);
+    });
+
+    test('Other Side mirrors them on a straight arrow, as does mirroring', () {
+      final editor = Editor();
+      final id = branched(editor);
+      expect(editor.canTurnArrowOver(id), isTrue);
+
+      editor.turnArrowOver(id);
+      final path = arrowBranches(editor.document.arrows[id]!).single.path;
+      expectNear(path.head, page + Point2(reach.x, -reach.y));
+
+      editor
+        ..selectAll()
+        ..reflectSelection();
+      expect(editor.document.arrows[id]!.branchOut!.across, greaterThan(0));
+    });
+
+    test('they move with the arrow', () {
+      final editor = Editor();
+      final id = branched(editor);
+
+      drag(editor, page - const Point2(10, 0), page + const Point2(10, 30));
+
+      final path = arrowBranches(editor.document.arrows[id]!).single.path;
+      expectNear(path.head, page + reach + const Point2(20, 30));
     });
   });
 

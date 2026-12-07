@@ -570,6 +570,54 @@ void main() {
     );
   });
 
+  test('round-trips branches of reaction arrows, the angle in degrees', () {
+    final document = Document(
+      arrows: {
+        0: const Arrow(
+          Point2(0, 0),
+          Point2(3, 0),
+          branchOut: ArrowBranch(
+            junction: 0.25,
+            along: 1.5,
+            across: 0.75,
+            angle: math.pi / 3,
+            reach: 0.5,
+          ),
+          branchIn: ArrowBranch(along: -1.5, across: -0.75, angle: 0.5),
+        ),
+        1: const Arrow(Point2(0, 1), Point2(1, 1)),
+      },
+    );
+
+    final text = writeChemKovaFile(document);
+    final read = readChemKovaFile(text).arrows;
+    final arrows = (jsonDecode(text) as Map)['arrows'] as List;
+
+    final out = read[0]!.branchOut!;
+    expect(out.junction, 0.25);
+    expect(out.along, 1.5);
+    expect(out.across, 0.75);
+    expect(out.angle, closeTo(math.pi / 3, 1e-12));
+    expect(out.reach, 0.5);
+    expect(
+      ((arrows[0] as Map)['branchOut'] as Map)['angle'],
+      closeTo(60, 1e-9),
+    );
+    final into = read[0]!.branchIn!;
+    expect(into.junction, 0.5);
+    expect(into.across, -0.75);
+    expect(into.reach, isNull);
+    expect(
+      ((arrows[0] as Map)['branchIn'] as Map).containsKey('reach'),
+      isFalse,
+    );
+    expect(read[1]!.isBranched, isFalse);
+    expect((arrows[1] as Map).containsKey('branchOut'), isFalse);
+    ((arrows[0] as Map)['branchOut'] as Map)['junction'] = 2;
+    final json = jsonDecode(text) as Map..['arrows'] = arrows;
+    expect(() => readChemKovaFile(jsonEncode(json)), throwsFormatException);
+  });
+
   test("reads version 7's bend as one arc", () {
     final text = writeChemKovaFile(
       Document(arrows: {0: const Arrow(Point2(0, 0), Point2(1, 0))}),

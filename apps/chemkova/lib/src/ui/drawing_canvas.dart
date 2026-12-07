@@ -1700,6 +1700,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                           : _editor.drawing,
                       _pixelsPerPoint,
                       origin: _editor.view.origin,
+                      handleScale: _editor.view.handleScale,
                     ),
                     child: const SizedBox.expand(),
                   ),
@@ -1863,7 +1864,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Widget? _rotationHandleTooltip() {
     final centre = _editor.restingRotationHandle;
     if (centre == null) return null;
-    final reach = Editor.rotationHandleGrabRadius * _pixelsPerPoint;
+    final reach = _editor.rotationHandleGrabRadius * _pixelsPerPoint;
     final screen = _toScreen(centre);
     return Positioned(
       left: screen.dx - reach,
@@ -1904,7 +1905,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     var top = bounds.topLeft.y;
     var bottom = bounds.bottomRight.y;
     if (_editor.restingRotationHandle case final handle?) {
-      const reach = Editor.rotationHandleGrabRadius;
+      final reach = _editor.rotationHandleGrabRadius;
       top = math.min(top, handle.y - reach);
       bottom = math.max(bottom, handle.y + reach);
     }
@@ -2699,7 +2700,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Below the arrow, laid out like the bond's: a picture of each kind,
   /// straight whatever its shape, as they're about the kinds, with
-  /// the one it is marked and tooltips naming them, then the trash can.
+  /// the one it is marked and tooltips naming them, then its branches,
+  /// Other Side, Add Point and the trash can.
   /// Delete and Backspace delete it too, as for bonds.
   Widget _arrowActions(int arrowId) {
     final bounds = _editor.arrowBoundsOf(arrowId);
@@ -2712,7 +2714,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           bounds.bottomRight.y,
         ),
       ),
-      _popupGap(ArrowHandleOp.radius),
+      _popupGap(_handleRadius),
       [
         _selectAction(() => _selectItems(arrows: {arrowId})),
         _actionDivider,
@@ -2721,6 +2723,22 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             PopupButtons.arrow(option),
             () => _setArrowKind(arrowId, option),
             selected: option == kind,
+          ),
+        _actionDivider,
+        // Greyed out on kinds that have no branches.
+        for (final (:out, :into) in PopupButtons.branchChoices)
+          _button(
+            PopupButtons.branches(out: out, into: into),
+            _editor.canBranchArrow(arrowId)
+                ? () {
+                    _editor.setArrowBranches(arrowId, out: out, into: into);
+                    widget.onChanged();
+                  }
+                : null,
+            selected:
+                _editor.canBranchArrow(arrowId) &&
+                (arrow.branchOut != null) == out &&
+                (arrow.branchIn != null) == into,
           ),
         _actionDivider,
         // Greyed out where there's no other side.
@@ -2751,7 +2769,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (point == null) return null;
     return _actionBar(
       _toScreen(point),
-      _popupGap(ArrowHandleOp.radius),
+      _popupGap(_handleRadius),
       [_deleteAction(() => _deleteArrowPoint(arrowId, index))],
       takesFocus: true,
       top: point.y,
@@ -2899,10 +2917,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final below = handle != null && handle.y > at.y;
     return _actionBar(
       _toScreen(below ? handle : at),
-      below ? _popupGap(ArrowHandleOp.radius) : _popupRoom,
+      below ? _popupGap(_handleRadius) : _popupRoom,
       top: handle == null
           ? null
-          : math.min(at.y, handle.y - ArrowHandleOp.radius),
+          : math.min(at.y, handle.y - _handleRadius),
       [
         _selectAction(
           () => _selectItems(
@@ -3011,6 +3029,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The gap below an anchor for a popup, past a highlight reaching [reach]
   /// points below it.
   double _popupGap(double reach) => reach * _pixelsPerPoint + _popupRoom;
+
+  /// An arrow's handle's radius on the page, as it's drawn at this zoom.
+  double get _handleRadius => ArrowHandleOp.radius * _editor.view.handleScale;
 
   /// From an atom to the edge of its label field, in points.
   static const _labelFieldReach = 0.75 * AcsStyle.fontSize;

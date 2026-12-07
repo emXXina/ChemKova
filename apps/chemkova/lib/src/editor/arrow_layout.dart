@@ -26,6 +26,19 @@ abstract final class ArrowLayout {
   /// end handles.
   static const shapeHandleReach = 0.6 * AcsStyle.bondLength;
 
+  /// How far along a branch from its junction the junction's handle sits,
+  /// so a branch going out and one coming in at one junction each have
+  /// their own.
+  static const junctionHandleReach = 0.4 * AcsStyle.bondLength;
+
+  /// How far a new branch's free end lies from its junction, so the
+  /// branch reads as a short sweep off the arrow.
+  static const branchLength = 1.25 * AcsStyle.bondLength;
+
+  /// How far a new branch turns from its junction to its free end, as
+  /// substrates and products sweep in and out of catalytic cycles.
+  static const branchTurn = math.pi / 3;
+
   static const headLength = 6.0;
   static const headHalfWidth = 2.0;
 
@@ -284,6 +297,107 @@ final class ArrowPath {
   static const _samplesPerPiece = 48;
 }
 
+/// Where [branch] of an arrow whose line is [main] lies on the page: its
+/// [junction] on that line and the unit [direction] the line runs there,
+/// its free [end], and the unit direction the branch runs at the free end
+/// ([endDirection]), into it for a branch going out and out of it for one
+/// coming in.
+({Point2 junction, Point2 direction, Point2 end, Point2 endDirection})
+branchFrame(ArrowPath main, ArrowBranch branch) {
+  final distance = branch.junction.clamp(0.0, 1.0) * main.length;
+  final junction = main.at(distance);
+  final d = main.directionAt(distance);
+  // To the left as seen, as anticlockwise is in molfile coordinates.
+  final left = Point2(d.y, -d.x);
+  final scale = modelToPage(const Point2(1, 0)).x;
+  // Anticlockwise as seen is the other way round in page coordinates.
+  final (c, s) = (math.cos(branch.angle), math.sin(branch.angle));
+  return (
+    junction: junction,
+    direction: d,
+    end: junction + (d * branch.along + left * branch.across) * scale,
+    endDirection: Point2(d.x * c + d.y * s, d.y * c - d.x * s),
+  );
+}
+
+/// [branch]'s line on the page, of an arrow whose line is [main], in the
+/// way the reaction runs along it: from the junction to the free end for
+/// a branch going [out], else from the free end to the junction. At the
+/// junction it runs along [main], and its tangents reach as far as make it
+/// an arc, unless [ArrowBranch.reach] says otherwise at the free end.
+ArrowPath branchPath(
+  ArrowPath main,
+  ArrowBranch branch, {
+  required bool out,
+}) {
+  final (:junction, :direction, :end, :endDirection) = branchFrame(
+    main,
+    branch,
+  );
+  final (from, to) = out ? (junction, end) : (end, junction);
+  final chord = to - from;
+  final length = chord.length;
+  if (length == 0) return ArrowPath._([from, from, to, to]);
+  double angleFrom(Point2 v) => math.atan2(chord.cross(v), chord.dot(v));
+  final junctionReach = defaultArrowReach(angleFrom(direction)) * length;
+  final endReach =
+      (branch.reach ?? defaultArrowReach(angleFrom(endDirection))) * length;
+  return ArrowPath._(
+    out
+        ? [
+            junction,
+            junction + direction * junctionReach,
+            end - endDirection * endReach,
+            end,
+          ]
+        : [
+            end,
+            end + endDirection * endReach,
+            junction - direction * junctionReach,
+            junction,
+          ],
+  );
+}
+
+/// [arrow]'s branches with their lines on the page, the one going out
+/// first, for a reaction arrow, which alone has them.
+List<({bool out, ArrowBranch branch, ArrowPath path})> arrowBranches(
+  Arrow arrow, [
+  ArrowPath? main,
+]) {
+  if (arrow.kind != ArrowKind.reaction || !arrow.isBranched) return const [];
+  final line = main ?? ArrowPath(arrow);
+  return [
+    if (arrow.branchOut case final branch?)
+      (out: true, branch: branch, path: branchPath(line, branch, out: true)),
+    if (arrow.branchIn case final branch?)
+      (out: false, branch: branch, path: branchPath(line, branch, out: false)),
+  ];
+}
+
+/// A new branch for [arrow], going [out] or coming in, at the middle of its
+/// curve, sweeping [ArrowLayout.branchTurn] off it as an arc
+/// [ArrowLayout.branchLength] long: on the side its other branch is on, or
+/// else outside its bulge, or to its left when it's straight, which Other
+/// Side mirrors.
+ArrowBranch newArrowBranch(Arrow arrow, {required bool out}) {
+  final other = out ? arrow.branchIn : arrow.branchOut;
+  final bulge = ArrowPath(arrow).bulge;
+  final side = other != null && other.across != 0
+      ? other.across.sign
+      : bulge < 0
+      ? -1.0
+      : 1.0;
+  final length = pageToModel(const Point2(ArrowLayout.branchLength, 0)).x;
+  // An arc turning by branchTurn leaves its chord at half that.
+  const half = ArrowLayout.branchTurn / 2;
+  return ArrowBranch(
+    along: (out ? 1 : -1) * length * math.cos(half),
+    across: side * length * math.sin(half),
+    angle: (out ? 1 : -1) * side * ArrowLayout.branchTurn,
+  );
+}
+
 /// [arrow] as lines and filled shapes on the page, so every export draws it
 /// as the screen does. A bent one's curves are short straight lines, which
 /// round caps join smoothly.
@@ -310,24 +424,13 @@ List<DrawOp> arrowOps(Arrow arrow) {
   PolygonOp halfHead(Point2 tip, Point2 d, Point2 outward) =>
       PolygonOp([tip, tip - d * length + outward * half, back(tip, d)]);
 
-  // Along the line from [from] to [to], [offset] to its left, starting and
-  // ending exactly at [start] and [stop] where they're given, such as at the
-  // back of a head.
   List<LineOp> along(
     double from,
     double to, {
     double offset = 0,
     Point2? start,
     Point2? stop,
-  }) {
-    final points = path.points(from, to, offset: offset);
-    if (start != null) points.first = start;
-    if (stop != null) points.last = stop;
-    return [
-      for (var i = 0; i + 1 < points.length; i++)
-        LineOp(points[i], points[i + 1]),
-    ];
-  }
+  }) => _linesAlong(path, from, to, offset: offset, start: start, stop: stop);
 
   final (tip, d) = path.endAt(end);
   switch (arrow.kind) {
@@ -335,6 +438,8 @@ List<DrawOp> arrowOps(Arrow arrow) {
       return [
         ...along(0, end - (length - notch), stop: back(tip, d)),
         fullHead(tip, d),
+        for (final (:out, branch: _, path: line) in arrowBranches(arrow, path))
+          ..._branchOps(line, out: out, back: back, head: fullHead),
       ];
     case ArrowKind.fishhook:
       // The barb on the outside of a curve, where it's clear of the line,
@@ -389,6 +494,47 @@ List<DrawOp> arrowOps(Arrow arrow) {
   }
 }
 
+/// A branch along [line], with a [head] at its free end if it goes [out],
+/// its line stopping at the head's [back].
+List<DrawOp> _branchOps(
+  ArrowPath line, {
+  required bool out,
+  required Point2 Function(Point2 tip, Point2 d) back,
+  required PolygonOp Function(Point2 tip, Point2 d) head,
+}) {
+  if (!out) return _linesAlong(line, 0, line.length);
+  final (tip, d) = line.endAt(line.length);
+  return [
+    ..._linesAlong(
+      line,
+      0,
+      line.length - (ArrowLayout.headLength - ArrowLayout.headNotch),
+      stop: back(tip, d),
+    ),
+    head(tip, d),
+  ];
+}
+
+/// Along [path] from [from] to [to], [offset] to its left, starting and
+/// ending exactly at [start] and [stop] where they're given, such as at the
+/// back of a head.
+List<LineOp> _linesAlong(
+  ArrowPath path,
+  double from,
+  double to, {
+  double offset = 0,
+  Point2? start,
+  Point2? stop,
+}) {
+  final points = path.points(from, to, offset: offset);
+  if (start != null) points.first = start;
+  if (stop != null) points.last = stop;
+  return [
+    for (var i = 0; i + 1 < points.length; i++)
+      LineOp(points[i], points[i + 1]),
+  ];
+}
+
 /// How far [kind]'s lines and heads reach to either side of its axis.
 double arrowHalfWidth(ArrowKind kind) => switch (kind) {
   ArrowKind.reaction ||
@@ -410,14 +556,21 @@ List<BondHighlightOp> arrowHighlight(Arrow arrow) => [
     BondHighlightOp(from, to, arrowBandWidth(arrow)),
 ];
 
-/// [arrow]'s line on the page as straight pieces, one for a straight arrow,
-/// for its band and for finding it under the pointer.
+/// [arrow]'s line and its branches' on the page as straight pieces, one for
+/// a straight line, for its band and for finding it under the pointer.
 List<(Point2, Point2)> arrowPieces(Arrow arrow) {
   final path = ArrowPath(arrow);
-  final points = path.points(0, path.length);
-  return [
-    for (var i = 0; i + 1 < points.length; i++) (points[i], points[i + 1]),
-  ];
+  final pieces = <(Point2, Point2)>[];
+  for (final line in [
+    path,
+    for (final branch in arrowBranches(arrow, path)) branch.path,
+  ]) {
+    final points = line.points(0, line.length);
+    for (var i = 0; i + 1 < points.length; i++) {
+      pieces.add((points[i], points[i + 1]));
+    }
+  }
+  return pieces;
 }
 
 /// The box around [arrow] on the page.
@@ -426,7 +579,11 @@ List<(Point2, Point2)> arrowPieces(Arrow arrow) {
   final reach = arrowHalfWidth(arrow.kind);
   var (left, top) = (double.infinity, double.infinity);
   var (right, bottom) = (double.negativeInfinity, double.negativeInfinity);
-  for (final point in path.points(0, path.length)) {
+  for (final point in [
+    ...path.points(0, path.length),
+    for (final (out: _, branch: _, path: line) in arrowBranches(arrow, path))
+      ...line.points(0, line.length),
+  ]) {
     left = math.min(left, point.x);
     top = math.min(top, point.y);
     right = math.max(right, point.x);

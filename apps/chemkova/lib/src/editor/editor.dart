@@ -540,14 +540,14 @@ final class Editor {
       if (previewLabel != null)
         HoverLabelOp(previewLabel, hydrogens: previewHydrogens),
       if (arrow != null) ...[
-        ArrowHandleOp(modelToPage(arrow.tail)),
-        ArrowHandleOp(modelToPage(arrow.head)),
+        for (final (_, point) in _arrowEnds(arrow)) ArrowHandleOp(point),
         if (shapesArrow)
-          for (final (handle: _, :from, :centre) in _shapeHandles(arrow))
-            if (from == null)
-              ArrowPointHandleOp(centre)
-            else
-              ArrowShapeHandleOp(from, centre),
+          for (final (:handle, :from, :centre) in _shapeHandles(arrow))
+            switch (handle.part) {
+              ArrowShapePart.point => ArrowPointHandleOp(centre),
+              ArrowShapePart.junction => ArrowJunctionHandleOp(centre),
+              _ => ArrowShapeHandleOp(from!, centre),
+            },
       ],
       if (cycle != null && cycleHandleNear != null)
         if (cycleRadiusHandle(cycle, near: cycleHandleNear) case final handle?)
@@ -1153,10 +1153,7 @@ final class Editor {
     ({int id, ArrowEnd? end})? nearest;
     var nearestDistance = _arrowEndGrabRadius;
     for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
-      for (final (end, point) in [
-        (ArrowEnd.tail, modelToPage(arrow.tail)),
-        (ArrowEnd.head, modelToPage(arrow.head)),
-      ]) {
+      for (final (end, point) in _arrowEnds(arrow)) {
         final distance = point.distanceTo(pagePosition);
         if (distance <= nearestDistance) {
           nearest = (id: id, end: end);
@@ -1175,8 +1172,21 @@ final class Editor {
     return null;
   }
 
-  /// A little more than the handle, so it's easy to grab.
-  static const _arrowEndGrabRadius = ArrowHandleOp.radius + 1.5;
+  /// [arrow]'s ends on the page, with its branches' free ends, which have
+  /// handles of their own.
+  static List<(ArrowEnd, Point2)> _arrowEnds(Arrow arrow) => [
+    (ArrowEnd.tail, modelToPage(arrow.tail)),
+    (ArrowEnd.head, modelToPage(arrow.head)),
+    for (final (:out, branch: _, :path) in arrowBranches(arrow))
+      out
+          ? (ArrowEnd.branchOut, path.head)
+          : (ArrowEnd.branchIn, path.tail),
+  ];
+
+  /// A little more than the handle, so it's easy to grab, shrinking as the
+  /// handle does when zoomed in ([CanvasView.handleScale]).
+  double get _arrowEndGrabRadius =>
+      (ArrowHandleOp.radius + 1.5) * view.handleScale;
 
   /// The arrow under the current press, until the press turns into a drag,
   /// which moves or stretches it.
@@ -1190,7 +1200,8 @@ final class Editor {
   PageBox arrowBoundsOf(int arrowId) {
     final arrow = _document.arrows[arrowId]!;
     var (topLeft, bottomRight) = arrowBounds(arrow);
-    const reach = Point2(ArrowHandleOp.radius, ArrowHandleOp.radius);
+    final radius = ArrowHandleOp.radius * view.handleScale;
+    final reach = Point2(radius, radius);
     for (final (handle: _, from: _, :centre) in _shapeHandles(arrow)) {
       topLeft = Point2(
         math.min(topLeft.x, centre.x - reach.x),
@@ -1260,10 +1271,15 @@ final class Editor {
   /// open: at each end its tangent's far end, [from] the end, and for each
   /// point added on it the point itself, with no [from], and its tangent's
   /// two ends, [from] the point. They're where the curve's Bézier controls
-  /// are, so what's dragged is what shapes it.
-  static List<({ArrowShapeHandle handle, Point2? from, Point2 centre})>
+  /// are, so what's dragged is what shapes it. Each branch has its
+  /// junction's, with no [from], on the branch
+  /// [ArrowLayout.junctionHandleReach] from the junction, nearer when
+  /// zoomed in, as the handles shrink then, and its tangent's
+  /// at its free end, [from] that end.
+  List<({ArrowShapeHandle handle, Point2? from, Point2 centre})>
   _shapeHandles(Arrow arrow) {
-    final controls = ArrowPath(arrow).controls;
+    final main = ArrowPath(arrow);
+    final controls = main.controls;
     final last = controls.length - 1;
     return [
       (
@@ -1291,6 +1307,24 @@ final class Editor {
           handle: (part: ArrowShapePart.point, index: i),
           from: null,
           centre: controls[3 * i + 3],
+        ),
+      ],
+      for (final (:out, branch: _, :path) in arrowBranches(arrow, main)) ...[
+        (
+          handle: (part: ArrowShapePart.branchEnd, index: out ? 0 : 1),
+          from: out ? path.head : path.tail,
+          centre: path.controls[out ? 2 : 1],
+        ),
+        (
+          handle: (part: ArrowShapePart.junction, index: out ? 0 : 1),
+          from: null,
+          centre: () {
+            final reach = math.min(
+              ArrowLayout.junctionHandleReach * view.handleScale,
+              path.length / 3,
+            );
+            return path.at(out ? reach : path.length - reach);
+          }(),
         ),
       ],
     ];
@@ -1322,17 +1356,26 @@ final class Editor {
   ) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return;
-    final centre = _shapeHandles(
-      arrow,
-    ).firstWhere((h) => h.handle == handle).centre;
+    final track = ArrowPath(arrow);
+    // A junction's handle sits off the curve, but slides the junction
+    // itself along it.
+    final centre = switch ((handle.part, _branchOf(arrow, handle.index))) {
+      (ArrowShapePart.junction, final branch?) =>
+        branchFrame(track, branch).junction,
+      _ => _shapeHandles(arrow).firstWhere((h) => h.handle == handle).centre,
+    };
     _shaping = (
       arrowId: arrowId,
       handle: handle,
       grabbed: centre - pagePosition,
-      track: ArrowPath(arrow),
+      track: track,
       shaped: arrow,
     );
   }
+
+  /// [arrow]'s branch going out for [index] 0, or coming in for 1.
+  static ArrowBranch? _branchOf(Arrow arrow, int index) =>
+      index == 0 ? arrow.branchOut : arrow.branchIn;
 
   /// Changes the curve so the shaping handle follows the pointer at
   /// [pagePosition] ([_withArrowShaped]).
@@ -1410,10 +1453,10 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  /// Whether arrow [arrowId] can go round the other side: it's curved, or
-  /// anchored to parts of structures, which ChemKova curves, but not from
-  /// an electron pair, radical electron or charge, which it always leaves
-  /// along that mark.
+  /// Whether arrow [arrowId] can go round the other side: it's curved or
+  /// branched, or anchored to parts of structures, which ChemKova curves,
+  /// but not from an electron pair, radical electron or charge, which it
+  /// always leaves along that mark.
   bool canTurnArrowOver(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return false;
@@ -1423,7 +1466,7 @@ final class Editor {
         _ => true,
       };
     }
-    return !arrow.isStraight;
+    return !arrow.isStraight || arrow.isBranched;
   }
 
   /// Arrow [arrowId] curved round the other side of the line between its
@@ -1564,6 +1607,55 @@ final class Editor {
                 ? point.copyWith(angle: angleOf(v), forwardReach: reach)
                 : point.copyWith(angle: angleOf(v), backReach: reach),
         );
+      case ArrowShapePart.junction:
+        final branch = _branchOf(arrow, index);
+        if (branch == null) return arrow;
+        final line = track ?? ArrowPath(arrow);
+        if (line.length == 0) return arrow;
+        var (along, _) = _nearestAlong(line, target);
+        // Clear of the head, which would cover it.
+        final last = math.max(0.0, line.length - 2 * ArrowLayout.headLength);
+        along = along.clamp(0.0, last);
+        if (snaps && (along - line.length / 2).abs() < _junctionSnap) {
+          along = line.length / 2;
+        }
+        final moved = branch.copyWith(junction: along / line.length);
+        return index == 0
+            ? arrow.copyWith(branchOut: () => moved)
+            : arrow.copyWith(branchIn: () => moved);
+      case ArrowShapePart.branchEnd:
+        final branch = _branchOf(arrow, index);
+        if (branch == null) return arrow;
+        final out = index == 0;
+        final frame = branchFrame(ArrowPath(arrow), branch);
+        final branchChord = out
+            ? frame.end - frame.junction
+            : frame.junction - frame.end;
+        final branchLength = branchChord.length;
+        final v = _onAxis(out ? frame.end - target : target - frame.end);
+        if (branchLength == 0 || v.length == 0) return arrow;
+        // Clockwise as seen for more than 0, as y points down on the page.
+        double pageAngle(Point2 from, Point2 to) =>
+            math.atan2(from.cross(to), from.dot(to));
+        var angle = pageAngle(branchChord, v);
+        final atJunction = pageAngle(branchChord, frame.direction);
+        if (snaps && angle.abs() < _straightSnap) {
+          angle = 0;
+        } else if (snaps && (angle + atJunction).abs() < _arcSnap) {
+          angle = -atJunction;
+        }
+        angle = angle.clamp(-maxArrowAngle, maxArrowAngle);
+        final runs = _turnedOnPage(branchChord.unit, angle);
+        final reach = v.length / branchLength;
+        final arc = defaultArrowReach(angle);
+        final shaped = branch.copyWith(
+          angle: -pageAngle(frame.direction, runs),
+          reach: () =>
+              snaps && (reach / arc - 1).abs() < _reachSnap ? null : reach,
+        );
+        return out
+            ? arrow.copyWith(branchOut: () => shaped)
+            : arrow.copyWith(branchIn: () => shaped);
       case ArrowShapePart.tail || ArrowShapePart.head:
         final tail = handle.part == ArrowShapePart.tail;
         final v = _onAxis(tail ? to - arrow.tail : arrow.head - to);
@@ -1630,22 +1722,21 @@ final class Editor {
   /// How near level or upright a tangent has to come to snap to it.
   static const _axisSnap = math.pi / 36;
 
-  /// How near the curve a dragged point has to stay to slide along it.
-  static const _slideSnap = 0.3 * AcsStyle.bondLength;
+  /// How near the middle of the curve a branch's junction has to come,
+  /// along it, to snap there.
+  static const _junctionSnap = 0.2 * AcsStyle.bondLength;
 
-  /// [arrow] with point [index] slid along [track], the curve as it was
-  /// when the drag started, to where it comes nearest [target], or null
-  /// when that's further than [_slideSnap]: kept between the points either
-  /// side of it, its tangent along the curve there, reaching a third of
-  /// the way to each, as a piece split there would, so the curve keeps
-  /// close to its shape.
-  static Arrow? _slidAlong(
-    Arrow arrow,
-    int index,
-    Point2 target,
-    ArrowPath track,
-  ) {
-    final points = track.points(0, track.length);
+  /// [v] turned by [angle] radians, clockwise as seen for more than 0, as y
+  /// points down on the page.
+  static Point2 _turnedOnPage(Point2 v, double angle) {
+    final (c, s) = (math.cos(angle), math.sin(angle));
+    return Point2(v.x * c - v.y * s, v.x * s + v.y * c);
+  }
+
+  /// How far along [line] the point on it nearest [target] is, and how far
+  /// that is from [target].
+  static (double, double) _nearestAlong(ArrowPath line, Point2 target) {
+    final points = line.points(0, line.length);
     var nearest = double.infinity;
     var along = 0.0;
     var walked = 0.0;
@@ -1662,6 +1753,25 @@ final class Editor {
       }
       walked += span;
     }
+    return (along, nearest);
+  }
+
+  /// How near the curve a dragged point has to stay to slide along it.
+  static const _slideSnap = 0.3 * AcsStyle.bondLength;
+
+  /// [arrow] with point [index] slid along [track], the curve as it was
+  /// when the drag started, to where it comes nearest [target], or null
+  /// when that's further than [_slideSnap]: kept between the points either
+  /// side of it, its tangent along the curve there, reaching a third of
+  /// the way to each, as a piece split there would, so the curve keeps
+  /// close to its shape.
+  static Arrow? _slidAlong(
+    Arrow arrow,
+    int index,
+    Point2 target,
+    ArrowPath track,
+  ) {
+    var (along, nearest) = _nearestAlong(track, target);
     if (nearest > _slideSnap) return null;
     final nodes = track.nodeDistances;
     if (index + 2 >= nodes.length) return null;
@@ -1689,6 +1799,8 @@ final class Editor {
     );
   }
 
+  /// Arrow [arrowId] turned into one of [kind], in one undo step. Only
+  /// reaction arrows have branches, so another kind loses them.
   /// Choosing a fishhook again puts its barb on the other side
   /// ([Arrow.otherBarb]), as choosing a double bond again moves its second
   /// line; any other kind chosen again changes nothing.
@@ -1697,7 +1809,14 @@ final class Editor {
     if (arrow == null) return;
     final Arrow changed;
     if (arrow.kind != kind) {
-      changed = arrow.copyWith(kind: kind, otherBarb: false);
+      changed = kind == ArrowKind.reaction
+          ? arrow.copyWith(kind: kind, otherBarb: false)
+          : arrow.copyWith(
+              kind: kind,
+              otherBarb: false,
+              branchOut: () => null,
+              branchIn: () => null,
+            );
     } else if (kind == ArrowKind.fishhook) {
       changed = arrow.copyWith(otherBarb: !arrow.otherBarb);
     } else {
@@ -1705,6 +1824,41 @@ final class Editor {
     }
     final before = _document;
     _document = _document.replaceArrow(arrowId, changed);
+    _recordChangeFrom(before);
+  }
+
+  /// Whether arrow [arrowId] can have branches: only reaction arrows can.
+  bool canBranchArrow(int arrowId) =>
+      _document.arrows[arrowId]?.kind == ArrowKind.reaction;
+
+  /// Arrow [arrowId] with a branch going [out] and one coming [into] it, or
+  /// without, in one undo step. A branch it has already stays as it is,
+  /// and a new one comes at the middle of its curve ([newArrowBranch]).
+  void setArrowBranches(
+    int arrowId, {
+    required bool out,
+    required bool into,
+  }) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || !canBranchArrow(arrowId)) return;
+    var branched = arrow.copyWith(
+      branchOut: () => out ? arrow.branchOut : null,
+      branchIn: () => into ? arrow.branchIn : null,
+    );
+    if (out && branched.branchOut == null) {
+      final branch = newArrowBranch(branched, out: true);
+      branched = branched.copyWith(branchOut: () => branch);
+    }
+    if (into && branched.branchIn == null) {
+      final branch = newArrowBranch(branched, out: false);
+      branched = branched.copyWith(branchIn: () => branch);
+    }
+    if (branched.branchOut == arrow.branchOut &&
+        branched.branchIn == arrow.branchIn) {
+      return;
+    }
+    final before = _document;
+    _document = _document.replaceArrow(arrowId, branched);
     _recordChangeFrom(before);
   }
 
@@ -2286,7 +2440,9 @@ final class Editor {
           !near(arrow.head, other.head) ||
           (arrow.tailAngle - other.tailAngle).abs() > 1e-6 ||
           (arrow.headAngle - other.headAngle).abs() > 1e-6 ||
-          arrow.points.length != other.points.length) {
+          arrow.points.length != other.points.length ||
+          arrow.branchOut != other.branchOut ||
+          arrow.branchIn != other.branchIn) {
         return false;
       }
     }
@@ -5348,9 +5504,12 @@ final class Editor {
 
   /// How far above the selection its rotation handle sits, and how close to
   /// it a press grabs it, in points: anywhere on its white disc and a little
-  /// around it, before anything else there.
-  static const _handleDistance = RotationHandleOp.discRadius + 1.5;
-  static const rotationHandleGrabRadius = RotationHandleOp.discRadius + 0.5;
+  /// around it, before anything else there. Both shrink as the handle does
+  /// when zoomed in ([CanvasView.handleScale]).
+  double get _handleDistance =>
+      (RotationHandleOp.discRadius + 1.5) * view.handleScale;
+  double get rotationHandleGrabRadius =>
+      (RotationHandleOp.discRadius + 0.5) * view.handleScale;
 
   /// Where the selection's rotation handle is while nothing is pressed, in
   /// page coordinates, so the canvas can name it in a tooltip.
@@ -5375,7 +5534,7 @@ final class Editor {
       Point2(middle.x, bottomRight.y + _handleDistance),
     ];
     final area = visiblePage;
-    const radius = RotationHandleOp.radius;
+    final radius = RotationHandleOp.radius * view.handleScale;
     bool inView(Point2 place) =>
         area == null ||
         (place.x >= area.topLeft.x + radius &&
@@ -5875,6 +6034,16 @@ final class Editor {
     if (arrow == null || current == null) return document;
     final offset = current - gesture.pressedAt;
     final Arrow changed;
+    if (gesture.arrowEnd case ArrowEnd.branchOut || ArrowEnd.branchIn) {
+      return document.replaceArrow(
+        id,
+        _withBranchEndMoved(
+          arrow,
+          out: gesture.arrowEnd == ArrowEnd.branchOut,
+          by: modelToPage(offset) - modelToPage(const Point2(0, 0)),
+        ),
+      );
+    }
     if (gesture.arrowEnd case final end?) {
       final (fixed, moved) = end == ArrowEnd.head
           ? (arrow.tail, arrow.head + offset)
@@ -6001,6 +6170,58 @@ final class Editor {
       _ => joined,
     };
   }
+
+  /// [arrow] with the free end of its branch going [out], or coming in,
+  /// moved [by] on the page, pointing from its junction in a 15° step on
+  /// the page unless snapping is off, and never closer to it than
+  /// [_minBranchLength]. An arc stays an arc; any other branch keeps its
+  /// angle at the free end from the line between its ends.
+  Arrow _withBranchEndMoved(
+    Arrow arrow, {
+    required bool out,
+    required Point2 by,
+  }) {
+    final branch = out ? arrow.branchOut : arrow.branchIn;
+    if (branch == null) return arrow;
+    final frame = branchFrame(ArrowPath(arrow), branch);
+    final pointing = frame.end + by - frame.junction;
+    if (pointing.length == 0) return arrow;
+    final angle = snaps
+        ? (pointing.angle / _angleStep).round() * _angleStep
+        : pointing.angle;
+    final u = unitAt(angle);
+    final end =
+        frame.junction + u * math.max(_minBranchLength, pointing.dot(u));
+    final d = frame.direction;
+    final left = Point2(d.y, -d.x);
+    final scale = modelToPage(const Point2(1, 0)).x;
+    double pageAngle(Point2 from, Point2 to) =>
+        math.atan2(from.cross(to), from.dot(to));
+    // Angles from the line between its ends, in the way it runs.
+    final before = out
+        ? frame.end - frame.junction
+        : frame.junction - frame.end;
+    final after = out ? end - frame.junction : frame.junction - end;
+    final atEnd = pageAngle(before, frame.endDirection);
+    final arc =
+        branch.reach == null && (atEnd + pageAngle(before, d)).abs() < 1e-6;
+    final endAngle = (arc ? -pageAngle(after, d) : atEnd).clamp(
+      -maxArrowAngle,
+      maxArrowAngle,
+    );
+    final runs = _turnedOnPage(after.unit, endAngle);
+    final moved = branch.copyWith(
+      along: (end - frame.junction).dot(d) / scale,
+      across: (end - frame.junction).dot(left) / scale,
+      angle: -pageAngle(d, runs),
+    );
+    return out
+        ? arrow.copyWith(branchOut: () => moved)
+        : arrow.copyWith(branchIn: () => moved);
+  }
+
+  /// The shortest a branch's free end is dragged from its junction.
+  static const _minBranchLength = 0.5 * AcsStyle.bondLength;
 
   /// [arrow] joined to what's around [at], its middle, as a plus there
   /// would join it, and turned to suit, keeping its length and curve:
@@ -7467,18 +7688,21 @@ final class Editor {
 
 /// What a shaping handle of an arrow shapes: the tangent at its tail or
 /// head, or a point added on it, by the point itself or its tangent's end
-/// back towards the tail or on towards the head.
-enum ArrowShapePart { tail, head, point, back, forward }
+/// back towards the tail or on towards the head, or a branch, by its
+/// junction, which slides along the curve, or its tangent at its free end.
+enum ArrowShapePart { tail, head, point, back, forward, junction, branchEnd }
 
-/// A shaping handle of an arrow: what it shapes, and for a point's handles
-/// which point.
+/// A shaping handle of an arrow: what it shapes, for a point's handles
+/// which point, and for a branch's 0 for the one going out and 1 for the
+/// one coming in.
 typedef ArrowShapeHandle = ({ArrowShapePart part, int index});
 
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }
 
-/// An end of an arrow, whose handle stretches it.
-enum ArrowEnd { tail, head }
+/// An end of an arrow, whose handle stretches it, or the free end of its
+/// branch going out or coming in, whose handle moves that end.
+enum ArrowEnd { tail, head, branchOut, branchIn }
 
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.

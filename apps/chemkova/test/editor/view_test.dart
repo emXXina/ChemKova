@@ -61,6 +61,13 @@ void main() {
     expect(top.zoom, CanvasView.maxZoom);
   });
 
+  test('handles stay as large on screen when zoomed in, and shrink with '
+      'the drawing when zoomed out', () {
+    expect(const CanvasView().handleScale, 1);
+    expect(const CanvasView(zoom: 4).handleScale, 0.5);
+    expect(const CanvasView(zoom: 1).handleScale, 1);
+  });
+
   test('panning moves the page with the pointer', () {
     const view = CanvasView();
     const pointer = Point2(100, 100);

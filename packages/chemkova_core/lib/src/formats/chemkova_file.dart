@@ -20,7 +20,8 @@ import '../molecule.dart';
 /// version 7's single bend. Arrows anchored to parts of structures, the
 /// reaches of arrows' tangents and points added on them came without a
 /// new version, as earlier readers only lose the anchoring or draw the
-/// curve with its default reaches and without the points.
+/// curve with its default reaches and without the points, and so did
+/// branches of reaction arrows, which they leave out.
 /// Groups, captions, texts on arrows, delocalised bonds, italic and small
 /// capitals in texts, and structures written on arrows as reagents came
 /// without a new version, as earlier readers ignore them and only lose the
@@ -163,6 +164,10 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (arrow.otherBarb) 'otherBarb': true,
           if (arrow.reagents.isNotEmpty)
             'reagents': arrow.reagents.toList()..sort(),
+          if (arrow.branchOut case final branch?)
+            'branchOut': _arrowBranchToJson(branch),
+          if (arrow.branchIn case final branch?)
+            'branchIn': _arrowBranchToJson(branch),
         },
     ],
   if (document.groups.isNotEmpty)
@@ -309,6 +314,43 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     otherSide: _field<bool?>(arrow, 'otherSide', where) ?? false,
     otherBarb: _field<bool?>(arrow, 'otherBarb', where) ?? false,
     reagents: _ids(arrow, 'reagents', where),
+    branchOut: _readArrowBranch(arrow, 'branchOut', where),
+    branchIn: _readArrowBranch(arrow, 'branchIn', where),
+  );
+}
+
+Map<String, Object?> _arrowBranchToJson(ArrowBranch branch) => {
+  'junction': branch.junction,
+  'along': branch.along,
+  'across': branch.across,
+  'angle': branch.angle * 180 / math.pi,
+  'reach': ?branch.reach,
+};
+
+/// A branch of an arrow written as [key], or null when it has none.
+ArrowBranch? _readArrowBranch(
+  Map<String, Object?> arrow,
+  String key,
+  String where,
+) {
+  final branch = _field<Map<String, Object?>?>(arrow, key, where);
+  if (branch == null) return null;
+  final at = '$where $key';
+  double number(String name) => _field<num>(branch, name, at).toDouble();
+  final junction = number('junction');
+  if (!(junction >= 0 && junction <= 1)) {
+    throw FormatException('junction $junction of $at is not from 0 to 1');
+  }
+  final angle = number('angle');
+  if (!(angle.abs() <= 180)) {
+    throw FormatException('angle $angle of $at is over half a turn');
+  }
+  return ArrowBranch(
+    junction: junction,
+    along: number('along'),
+    across: number('across'),
+    angle: angle * math.pi / 180,
+    reach: _readReach(branch, 'reach', at),
   );
 }
 

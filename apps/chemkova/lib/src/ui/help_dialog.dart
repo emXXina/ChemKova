@@ -644,6 +644,29 @@ const List<HelpSection> helpSections = [
             'side.',
       ),
       (
+        'Branch pictures in a reaction arrow\'s popup (no branch, a branch '
+            'out, a branch in, and both)',
+        'Gives it a branch for a product leaving, with a head of its own, '
+            'or for a substrate coming in, as in catalytic cycles, sweeping '
+            'off the middle of its curve on the outside of its bulge, or '
+            'above a straight one, which Other Side mirrors. Other kinds of '
+            'arrow have none, and turning a branched arrow into one drops '
+            'them.',
+      ),
+      (
+        'Drag the round handle on a branch\'s free end',
+        'Moves that end in 15° steps from where the branch leaves the '
+            'arrow, an arc staying an arc; Shift turns snapping off.',
+      ),
+      (
+        'Drag the diamond on a branch, with the arrow\'s popup open',
+        'Slides where the branch leaves or joins the arrow along its '
+            'curve, snapping to the middle, so a product can leave above '
+            'where a substrate comes in; Shift turns snapping off. The '
+            'filled handle at the branch\'s free end curves it as an '
+            'arrow\'s ends do.',
+      ),
+      (
         'Click or right-click a point on an arrow, or hold and let go, with '
             'the arrow\'s popup open',
         'Opens its popup, whose trash can takes the point off; Delete '
@@ -660,8 +683,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Click or right-click an arrow, or hold and let go',
-        'Opens its popup, to change its kind, curve it, add points to it '
-            'or delete it.',
+        'Opens its popup, to change its kind, branch or curve it, add '
+            'points to it or delete it.',
       ),
       (
         'Put an arrow between two structures or texts',

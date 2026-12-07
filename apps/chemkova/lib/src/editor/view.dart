@@ -52,6 +52,13 @@ final class CanvasView {
 
   double get pixelsPerPoint => zoom * pixelsPerPointAtPrintSize;
 
+  /// How large handles, such as an arrow's or the rotation handle, are
+  /// drawn and grabbed, as a fraction of their size in points. Zoomed in,
+  /// they stay as large on screen as at 100%, as popups do, so they don't
+  /// cover a curve looked at closely; zoomed out, they shrink with the
+  /// drawing, so they don't swamp it.
+  double get handleScale => math.min(1, defaultZoom / zoom);
+
   /// The zoom as the scale in the corner shows it, relative to the
   /// default, so 100% is the size people draw at and print size is 50%.
   int get percent => (zoom / defaultZoom * 100).round();

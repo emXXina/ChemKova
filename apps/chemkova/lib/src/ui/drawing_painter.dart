@@ -17,10 +17,15 @@ class DrawingPainter extends CustomPainter {
     this.ops,
     this.pixelsPerPoint, {
     this.origin = const Point2(0, 0),
+    this.handleScale = 1,
   });
 
   final List<DrawOp> ops;
   final double pixelsPerPoint;
+
+  /// How large handles are drawn, as a fraction of their size in points
+  /// ([CanvasView.handleScale]).
+  final double handleScale;
 
   /// The page point drawn at the top left corner, where the view is moved.
   final Point2 origin;
@@ -55,7 +60,12 @@ class DrawingPainter extends CustomPainter {
     canvas.save();
     canvas.scale(pixelsPerPoint);
     canvas.translate(-origin.x, -origin.y);
-    _paintOps(canvas, ops, pixelsPerPoint: pixelsPerPoint);
+    _paintOps(
+      canvas,
+      ops,
+      pixelsPerPoint: pixelsPerPoint,
+      handleScale: handleScale,
+    );
     canvas.restore();
   }
 
@@ -82,7 +92,19 @@ class DrawingPainter extends CustomPainter {
     Canvas canvas,
     List<DrawOp> ops, {
     double pixelsPerPoint = 1,
+    double handleScale = 1,
   }) {
+    // Each handle drawn around its centre, at its size in points times
+    // handleScale.
+    void handle(Point2 centre, void Function() paint) {
+      canvas
+        ..save()
+        ..translate(centre.x, centre.y)
+        ..scale(handleScale);
+      paint();
+      canvas.restore();
+    }
+
     final stroke = Paint()
       ..color = Colors.black
       ..style = PaintingStyle.stroke
@@ -198,33 +220,66 @@ class DrawingPainter extends CustomPainter {
             ..drawRect(rect, _selectionBoxFill)
             ..drawRect(rect, _selectionEdge);
         case RotationHandleOp(:final centre, :final angle):
-          _paintRotationHandle(
-            canvas,
-            _offset(centre),
-            angle,
-            pixelsPerPoint,
+          handle(
+            centre,
+            () => _paintRotationHandle(
+              canvas,
+              Offset.zero,
+              angle,
+              pixelsPerPoint * handleScale,
+            ),
           );
         case ArrowHandleOp(:final centre):
-          canvas
-            ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleFill)
-            ..drawCircle(_offset(centre), ArrowHandleOp.radius, _handleArrow);
+          handle(
+            centre,
+            () => canvas
+              ..drawCircle(Offset.zero, ArrowHandleOp.radius, _handleFill)
+              ..drawCircle(Offset.zero, ArrowHandleOp.radius, _handleArrow),
+          );
         case ArrowPointHandleOp(:final centre):
           final square = Rect.fromCenter(
-            center: _offset(centre),
+            center: Offset.zero,
             width: 2 * ArrowHandleOp.radius,
             height: 2 * ArrowHandleOp.radius,
           );
-          canvas
-            ..drawRect(square, _handleFill)
-            ..drawRect(square, _handleArrow);
+          handle(
+            centre,
+            () => canvas
+              ..drawRect(square, _handleFill)
+              ..drawRect(square, _handleArrow),
+          );
+        case ArrowJunctionHandleOp(:final centre):
+          // A diamond, set apart from a point's square, as it slides along
+          // the curve rather than shaping it.
+          const r = ArrowHandleOp.radius * 1.3;
+          final diamond = Path()
+            ..moveTo(0, -r)
+            ..lineTo(r, 0)
+            ..lineTo(0, r)
+            ..lineTo(-r, 0)
+            ..close();
+          handle(
+            centre,
+            () => canvas
+              ..drawPath(diamond, _handleFill)
+              ..drawPath(diamond, _handleArrow),
+          );
         case ArrowShapeHandleOp(:final end, :final centre):
-          canvas
-            ..drawLine(_offset(end), _offset(centre), _shapeHandleLine)
-            ..drawCircle(
-              _offset(centre),
+          canvas.drawLine(
+            _offset(end),
+            _offset(centre),
+            Paint()
+              ..color = _shapeHandleLine.color
+              ..strokeWidth = _shapeHandleLine.strokeWidth * handleScale,
+          );
+          handle(
+            centre,
+            () => canvas.drawCircle(
+              Offset.zero,
               ArrowHandleOp.radius,
               _handleArrowHead,
-            );
+            ),
+          );
       }
     }
   }
@@ -414,6 +469,7 @@ class DrawingPainter extends CustomPainter {
   bool shouldRepaint(DrawingPainter oldDelegate) =>
       oldDelegate.ops != ops ||
       oldDelegate.pixelsPerPoint != pixelsPerPoint ||
+      oldDelegate.handleScale != handleScale ||
       oldDelegate.origin.x != origin.x ||
       oldDelegate.origin.y != origin.y;
 }

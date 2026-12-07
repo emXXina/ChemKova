@@ -973,6 +973,16 @@ final class ArrowPointHandleOp extends SelectionOp {
   final Point2 centre;
 }
 
+/// The junction of an arrow's branch, at [centre] on the branch just off
+/// the arrow's curve, so two junctions in one place stay apart, shown
+/// while the arrow's popup is open: dragged, it slides the junction along
+/// the curve.
+final class ArrowJunctionHandleOp extends SelectionOp {
+  const ArrowJunctionHandleOp(this.centre);
+
+  final Point2 centre;
+}
+
 /// Previews the label of an atom normally drawn without one, such as a
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.

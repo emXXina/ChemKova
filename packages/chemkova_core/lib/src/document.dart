@@ -332,6 +332,72 @@ final class ArrowPoint {
   ArrowPoint get reflected => copyWith(across: -across, angle: -angle);
 }
 
+/// A branch of a reaction arrow, as a substrate comes into a catalytic
+/// cycle or a product leaves it: one cubic Bézier piece between a junction
+/// on the arrow's curve, where it runs along the curve, and a free end.
+/// Its free end and the way the branch runs there are kept relative to
+/// the curve at the junction, so the branch keeps its shape when the arrow
+/// is moved, turned or stretched, or the junction slides round an arc,
+/// and a reflection only flips [across] and [angle].
+final class ArrowBranch {
+  const ArrowBranch({
+    this.junction = 0.5,
+    required this.along,
+    required this.across,
+    required this.angle,
+    this.reach,
+  });
+
+  /// How far along the arrow's curve the junction is, from 0 at the tail
+  /// to 1 at the head, measured along the curve.
+  final double junction;
+
+  /// Where the free end is from the junction, in molfile coordinates:
+  /// [along] the way the curve runs there, and [across] it to the left,
+  /// anticlockwise, or to the right for less than 0.
+  final double along;
+  final double across;
+
+  /// The way the branch runs at its free end, out of it for a branch
+  /// coming in and into it for one going out, in radians anticlockwise
+  /// from the way the curve runs at the junction.
+  final double angle;
+
+  /// How far its tangent at the free end reaches, as a fraction of the
+  /// line from the junction to the free end, or null for as far as makes
+  /// it an arc ([defaultArrowReach]).
+  final double? reach;
+
+  ArrowBranch copyWith({
+    double? junction,
+    double? along,
+    double? across,
+    double? angle,
+    double? Function()? reach,
+  }) => ArrowBranch(
+    junction: junction ?? this.junction,
+    along: along ?? this.along,
+    across: across ?? this.across,
+    angle: angle ?? this.angle,
+    reach: reach == null ? this.reach : reach(),
+  );
+
+  /// Mirrored across the arrow's curve.
+  ArrowBranch get reflected => copyWith(across: -across, angle: -angle);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ArrowBranch &&
+      other.junction == junction &&
+      other.along == along &&
+      other.across == across &&
+      other.angle == angle &&
+      other.reach == reach;
+
+  @override
+  int get hashCode => Object.hash(junction, along, across, angle, reach);
+}
+
 /// An arrow from [tail] to [head], in molfile coordinates like atoms, so it
 /// moves and turns with them: straight, or a curve of cubic Bézier pieces,
 /// such as an electron-pushing arrow in a mechanism, tangent at each end to
@@ -358,6 +424,8 @@ final class Arrow {
     this.otherSide = false,
     this.otherBarb = false,
     this.reagents = const {},
+    this.branchOut,
+    this.branchIn,
   });
 
   /// As close as one Bézier piece comes to an arc of a circle whose
@@ -383,7 +451,9 @@ final class Arrow {
        headStretch = 1,
        otherSide = false,
        otherBarb = false,
-       reagents = const {};
+       reagents = const {},
+       branchOut = null,
+       branchIn = null;
 
   final Point2 tail;
   final Point2 head;
@@ -463,6 +533,15 @@ final class Arrow {
   /// the arrow with its texts, and a + or − text before one is its sign.
   final Set<int> reagents;
 
+  /// Its branch leaving the curve for a product, with a head at its free
+  /// end, or null. Only reaction arrows have branches.
+  final ArrowBranch? branchOut;
+
+  /// Its branch joining the curve from a substrate, or null.
+  final ArrowBranch? branchIn;
+
+  bool get isBranched => branchOut != null || branchIn != null;
+
   int? get fromAtom => from?.atomId;
   int? get toAtom => to?.atomId;
 
@@ -484,6 +563,8 @@ final class Arrow {
     double? headStretch,
     bool? otherSide,
     bool? otherBarb,
+    ArrowBranch? Function()? branchOut,
+    ArrowBranch? Function()? branchIn,
   }) => Arrow(
     tail ?? this.tail,
     head ?? this.head,
@@ -504,6 +585,8 @@ final class Arrow {
     otherSide: otherSide ?? this.otherSide,
     otherBarb: otherBarb ?? this.otherBarb,
     reagents: reagents,
+    branchOut: branchOut == null ? this.branchOut : branchOut(),
+    branchIn: branchIn == null ? this.branchIn : branchIn(),
   );
 
   /// Mirrored across the line from tail to head, as a reflection of the
@@ -516,6 +599,8 @@ final class Arrow {
     points: [for (final point in points) point.reflected],
     tailTurn: -tailTurn,
     headTurn: -headTurn,
+    branchOut: () => branchOut?.reflected,
+    branchIn: () => branchIn?.reflected,
   );
 
   /// Joining [from] and [to], or nothing at an end for null, its parts and
@@ -540,6 +625,8 @@ final class Arrow {
     otherSide: otherSide,
     otherBarb: otherBarb,
     reagents: reagents,
+    branchOut: branchOut,
+    branchIn: branchIn,
   );
 
   /// Anchored to [tailPart] and [headPart], or to nothing at an end for
@@ -568,6 +655,8 @@ final class Arrow {
       otherSide: anchored && otherSide,
       otherBarb: otherBarb,
       reagents: reagents,
+      branchOut: branchOut,
+      branchIn: branchIn,
     );
   }
 
@@ -593,6 +682,8 @@ final class Arrow {
     otherSide: otherSide,
     otherBarb: otherBarb,
     reagents: reagents,
+    branchOut: branchOut,
+    branchIn: branchIn,
   );
 }
 

@@ -336,6 +336,30 @@ abstract final class PopupButtons {
 
   static const addPoint = (picture: AddPointPicture(), tooltip: 'Add Point');
 
+  /// A reaction arrow without branches, with a branch going [out] for a
+  /// product, one coming [into] it for a substrate, or both.
+  static PopupButton branches({required bool out, required bool into}) => (
+    picture: ArrowPicture.branches(
+      width: BondPicture.size.width,
+      out: out,
+      into: into,
+    ),
+    tooltip: switch ((out, into)) {
+      (false, false) => 'No branch',
+      (true, false) => 'Branch out, for a product leaving',
+      (false, true) => 'Branch in, for a substrate coming in',
+      (true, true) => 'Branches in and out',
+    },
+  );
+
+  /// The four branch pictures in the arrow's popup, in their order.
+  static const branchChoices = [
+    (out: false, into: false),
+    (out: true, into: false),
+    (out: false, into: true),
+    (out: true, into: true),
+  ];
+
   // Reaction cycles
 
   static const makeRound = (
@@ -426,6 +450,8 @@ List<PopupButtonSection> popupButtonSections() => [
     title: 'Arrow',
     buttons: [
       for (final kind in ArrowKind.values) PopupButtons.arrow(kind),
+      for (final (:out, :into) in PopupButtons.branchChoices)
+        PopupButtons.branches(out: out, into: into),
       PopupButtons.otherSide,
       PopupButtons.addPoint,
     ],
