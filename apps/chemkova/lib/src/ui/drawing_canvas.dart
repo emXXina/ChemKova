@@ -274,7 +274,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Offset? _panLast;
 
   /// The pointer dragging a shaping handle of the arrow whose popup is open,
-  /// and whether the pointer is over one, for the cursor.
+  /// and whether the pointer is over one or an end's handle, for the cursor.
   int? _shapingPointer;
   bool _overShapeHandle = false;
 
@@ -419,7 +419,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final position = _toPage(event.localPosition);
     final over =
         (arrowId != null &&
-            _editor.arrowShapeHandleAt(arrowId, position) != null) ||
+            (_editor.arrowShapeHandleAt(arrowId, position) != null ||
+                _editor.isOnArrowEnd(arrowId, position))) ||
         (cycle != null &&
             _editor.isOnCycleRadiusHandle(cycle.cycle, cycle.at, position));
     if (over != _overShapeHandle) setState(() => _overShapeHandle = over);
@@ -506,6 +507,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         return;
       }
     }
+    // An end's handle stretches the arrow as without the popup, which
+    // closes, and wins over the atom or mark an anchored end sits beside.
+    final arrowEndsFirst = switch (_editedArrowId) {
+      final arrowId?
+          when _activePointer == null &&
+              _editor.isOnArrowEnd(arrowId, _toPage(event.localPosition)) =>
+        arrowId,
+      _ => null,
+    };
+    if (arrowEndsFirst != null) _stopEditing();
     final opened = _openingClick;
     if ((_editedRing != null || _editsMark) &&
         opened != null &&
@@ -534,7 +545,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _activePointer = event.pointer;
     _activeDevice = event.device;
     _readModifiers();
-    _editor.press(_toPage(event.localPosition));
+    _editor.press(
+      _toPage(event.localPosition),
+      arrowEndsFirst: arrowEndsFirst,
+    );
     final atomId = _editor.pressedAtomId;
     final bondId = _editor.pressedBondId;
     final textId = _editor.pressActsOnSelection ? null : _editor.pressedTextId;

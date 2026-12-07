@@ -617,7 +617,9 @@ const List<HelpSection> helpSections = [
         'Drag an arrow\'s end',
         'Stretches and turns it in 15° steps, joining what it ends up '
             'pointing at, while the other end keeps what it joins; Shift '
-            'turns snapping off, so it turns freely and joins nothing.',
+            'turns snapping off, so it turns freely and joins nothing. '
+            'With its popup open, an end beside an atom or electron pair '
+            'is grabbed before them.',
       ),
       (
         'Drag an arrow\'s end onto an atom, bond, electron pair, radical '

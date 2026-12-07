@@ -77,6 +77,27 @@ void main() {
     expect(arrow.isStraight, isFalse);
   });
 
+  test('an end beside an atom is pressed as the atom, unless its arrow\'s '
+      'ends come first, as while its popup is open', () {
+    final parts = formaldehyde();
+    final editor = editorWith(parts.molecule, freeArrow());
+    drag(editor, const Point2(50, 30), const Point2(60, 0));
+    final head = headOf(editor);
+
+    editor.press(head);
+    expect(editor.pressedAtomId, parts.methane);
+    editor.cancel();
+
+    editor
+      ..press(head, arrowEndsFirst: 0)
+      ..move(const Point2(50, 50))
+      ..release(const Point2(50, 50));
+
+    expect(editor.document.arrows[0]!.headPart, isNull);
+    expect(headOf(editor).distanceTo(const Point2(60, 0)), greaterThan(20));
+    expect(editor.molecule.bonds, hasLength(1));
+  });
+
   test('a tail dropped on a bond anchors beside its middle', () {
     final parts = formaldehyde();
     final editor = editorWith(parts.molecule, freeArrow());

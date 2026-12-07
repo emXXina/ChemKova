@@ -1150,18 +1150,9 @@ final class Editor {
   /// an arrow whose band is under it. The arrow drawn last wins where
   /// arrows overlap.
   ({int id, ArrowEnd? end})? _arrowAt(Point2 pagePosition) {
-    ({int id, ArrowEnd? end})? nearest;
-    var nearestDistance = _arrowEndGrabRadius;
-    for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
-      for (final (end, point) in _arrowEnds(arrow)) {
-        final distance = point.distanceTo(pagePosition);
-        if (distance <= nearestDistance) {
-          nearest = (id: id, end: end);
-          nearestDistance = distance;
-        }
-      }
+    if (_arrowEndNear(_document.arrows.keys, pagePosition) case final end?) {
+      return end;
     }
-    if (nearest != null) return nearest;
     for (final MapEntry(key: id, value: arrow)
         in _document.arrows.entries.toList().reversed) {
       final distance = arrowPieces(arrow)
@@ -1171,6 +1162,33 @@ final class Editor {
     }
     return null;
   }
+
+  /// The handle of an end of one of arrows [arrowIds] within reach of
+  /// [pagePosition], the nearest, or null.
+  ({int id, ArrowEnd end})? _arrowEndNear(
+    Iterable<int> arrowIds,
+    Point2 pagePosition,
+  ) {
+    ({int id, ArrowEnd end})? nearest;
+    var nearestDistance = _arrowEndGrabRadius;
+    for (final id in arrowIds) {
+      final arrow = _document.arrows[id];
+      if (arrow == null) continue;
+      for (final (end, point) in _arrowEnds(arrow)) {
+        final distance = point.distanceTo(pagePosition);
+        if (distance <= nearestDistance) {
+          nearest = (id: id, end: end);
+          nearestDistance = distance;
+        }
+      }
+    }
+    return nearest;
+  }
+
+  /// Whether the handle of an end of arrow [arrowId] is within reach of
+  /// [pagePosition], whatever else lies there.
+  bool isOnArrowEnd(int arrowId, Point2 pagePosition) =>
+      _arrowEndNear([arrowId], pagePosition) != null;
 
   /// [arrow]'s ends on the page, with its branches' free ends, which have
   /// handles of their own.
@@ -4204,12 +4222,19 @@ final class Editor {
   /// selection, which a template just placed, is cleared by a press on it
   /// too, and a click on its atoms, bonds or ring does what it would
   /// without it, while a drag from it still moves it, except from an
-  /// arrow's end, which stretches it.
-  void press(Point2 pagePosition) {
+  /// arrow's end, which stretches it. With [arrowEndsFirst], the ends of
+  /// that arrow win over whatever else is there, such as the atom or mark
+  /// an anchored end sits beside, as they do while its popup is open.
+  void press(Point2 pagePosition, {int? arrowEndsFirst}) {
     stopRubbing();
     _clearHover();
     final position = pageToModel(pagePosition);
-    final item = _itemAt(pagePosition);
+    final end = arrowEndsFirst == null
+        ? null
+        : _arrowEndNear([arrowEndsFirst], pagePosition);
+    final item = end != null
+        ? _Item(arrowId: end.id, arrowEnd: end.end)
+        : _itemAt(pagePosition);
     final _Item(
       :atomId,
       :bondId,
