@@ -240,6 +240,9 @@ class _EditorScreenState extends State<EditorScreen> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _editor
+      ..showWarnings = _settings.showWarnings
+      ..showExportWarnings = _settings.exportWarningsOnCanvas;
     if (widget.session case final session?) _restore(session);
     _savedSessionKey = _sessionKey;
     _lifecycle = AppLifecycleListener(
@@ -293,7 +296,6 @@ class _EditorScreenState extends State<EditorScreen> {
     _warningDisplay = session.warningDisplay;
     _editor.view = session.view;
     _editor
-      ..showWarnings = _warningDisplay != WarningDisplay.off
       ..circledCharges = _settings.circledCharges
       ..dashedDelocalisation = _settings.dashedDelocalisation
       ..electronPairLines = _settings.electronPairLines;
@@ -506,6 +508,8 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() {
       _settings = settings;
       _editor
+        ..showWarnings = settings.showWarnings
+        ..showExportWarnings = settings.exportWarningsOnCanvas
         ..circledCharges = settings.circledCharges
         ..dashedDelocalisation = settings.dashedDelocalisation
         ..electronPairLines = settings.electronPairLines;
@@ -1039,6 +1043,12 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _setWhiteExportBackground(bool white) =>
       _changeSettings(_settings.copyWith(whiteExportBackground: white));
+
+  Future<void> _setShowWarnings(bool on) =>
+      _changeSettings(_settings.copyWith(showWarnings: on));
+
+  Future<void> _setExportWarningsOnCanvas(bool on) =>
+      _changeSettings(_settings.copyWith(exportWarningsOnCanvas: on));
 
   Future<void> _setCircledCharges(bool circled) =>
       _changeSettings(_settings.copyWith(circledCharges: circled));
@@ -1616,10 +1626,14 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _setWarningDisplay(WarningDisplay display) {
-    setState(() {
-      _warningDisplay = display;
-      _editor.showWarnings = display != WarningDisplay.off;
-    });
+    setState(() => _warningDisplay = display);
+  }
+
+  /// From the panel's Turn off and Turn on, which start it again from its
+  /// first warning.
+  Future<void> _setShownFromPanel(Settings settings) {
+    setState(() => _warningDisplay = WarningDisplay.compact);
+    return _changeSettings(settings);
   }
 
   /// Every edit creates a new immutable document, so any change since the last
@@ -1758,16 +1772,14 @@ class _EditorScreenState extends State<EditorScreen> {
     final export = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) => _ExportDialog(
-        warnings: [
-          ?widget.labelFontWarning?.message,
-          for (final warning in _editor.exportWarnings) warning.message,
-        ],
         footer: _ExportBackgroundToggle(
           white: _settings.whiteExportBackground,
           onChanged: _setWhiteExportBackground,
         ),
         children: [
           const _ExportSection('For documents and slides'),
+          if (widget.labelFontWarning case final warning?)
+            _ExportWarnings([warning.message]),
           _ExportOption(
             icon: Icons.content_copy_outlined,
             title: 'Copy image',
@@ -1815,6 +1827,9 @@ class _EditorScreenState extends State<EditorScreen> {
             onPressed: () => Navigator.pop(context, _exportJpg),
           ),
           const _ExportSection('For chemistry programs and code'),
+          if (_editor.exportWarnings case final warnings
+              when warnings.isNotEmpty)
+            _ExportWarnings(warnings),
           _ExportOption(
             icon: Icons.content_copy_outlined,
             title: 'Copy SMILES',
@@ -2042,10 +2057,10 @@ class _EditorScreenState extends State<EditorScreen> {
                 noticeBell: _noticeBell(),
                 onUndo: _editor.canUndo ? _undo : null,
                 onRedo: _editor.canRedo ? _redo : null,
-                warningsOn: _warningDisplay != WarningDisplay.off,
-                onWarningsChanged: (on) => _setWarningDisplay(
-                  on ? WarningDisplay.compact : WarningDisplay.off,
-                ),
+                warningsOn: _settings.showWarnings,
+                onWarningsChanged: _setShowWarnings,
+                exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
+                onExportWarningsOnCanvasChanged: _setExportWarningsOnCanvas,
                 templatesSide: _settings.templatesSide,
                 onTemplatesSideChanged: _setTemplatesSide,
                 circledCharges: _settings.circledCharges,
@@ -2072,6 +2087,15 @@ class _EditorScreenState extends State<EditorScreen> {
                   _FontWarningBar(warning.message, onClosed: _closeFontWarning),
                 _WarningPanel(
                   warnings: _editor.warnings,
+                  showWarnings: _settings.showWarnings,
+                  exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
+                  onShownChanged: ({drawing, exports}) => _setShownFromPanel(
+                    _settings.copyWith(
+                      showWarnings: drawing,
+                      exportWarningsOnCanvas: exports,
+                    ),
+                  ),
+                  onMenuOpenChanged: (open) => _menuOpen = open,
                   display: _warningDisplay,
                   onDisplayChanged: _setWarningDisplay,
                   onLinkOpened: _openLink,
@@ -2467,16 +2491,7 @@ enum _UnsavedChoice { save, discard, cancel }
 /// don't fit, the bottom edge fades out with a ⌄ button on it until the end
 /// is reached, so it's clear that there's more; the button scrolls down.
 class _ExportDialog extends StatefulWidget {
-  const _ExportDialog({
-    required this.warnings,
-    required this.footer,
-    required this.children,
-  });
-
-  /// How exports will differ from the drawing, such as SMILES leaving out a
-  /// wedge or PDFs spacing labels for another font, above the options, so
-  /// it's read before choosing one.
-  final List<String> warnings;
+  const _ExportDialog({required this.footer, required this.children});
 
   /// Below the options, outside their scroll area, so it's always in view.
   final Widget footer;
@@ -2590,11 +2605,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (widget.warnings.isNotEmpty)
-                                    _ExportWarnings(widget.warnings),
-                                  ...widget.children,
-                                ],
+                                children: widget.children,
                               ),
                             ),
                           ),
@@ -2656,8 +2667,11 @@ double _exportRowWidth(BuildContext context) {
   return available < width ? available : width;
 }
 
-/// In the warnings' orange, as they're the warnings below the canvas that
-/// concern exports.
+/// How a section's exports will differ from the drawing, such as SMILES
+/// leaving out a wedge or PDFs spacing labels for another font, below its
+/// heading and above its options, so it's read before choosing one, and
+/// not for the other section's formats. In the warnings' orange, as some
+/// are the warnings below the canvas that concern exports.
 class _ExportWarnings extends StatelessWidget {
   const _ExportWarnings(this.messages);
 
@@ -2897,6 +2911,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onRedo,
     required this.warningsOn,
     required this.onWarningsChanged,
+    required this.exportWarningsOnCanvas,
+    required this.onExportWarningsOnCanvasChanged,
     required this.circledCharges,
     required this.onCircledChargesChanged,
     required this.dashedDelocalisation,
@@ -2940,6 +2956,8 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback? onRedo;
   final bool warningsOn;
   final ValueChanged<bool> onWarningsChanged;
+  final bool exportWarningsOnCanvas;
+  final ValueChanged<bool> onExportWarningsOnCanvasChanged;
   final bool circledCharges;
   final ValueChanged<bool> onCircledChargesChanged;
   final bool dashedDelocalisation;
@@ -3022,7 +3040,13 @@ class _AppMenuBar extends StatelessWidget {
                   CheckboxMenuButton(
                     value: warningsOn,
                     onChanged: (on) => onWarningsChanged(on ?? false),
-                    child: const Text('Show Warnings'),
+                    child: const Text('Show Drawing Warnings'),
+                  ),
+                  CheckboxMenuButton(
+                    value: exportWarningsOnCanvas,
+                    onChanged: (on) =>
+                        onExportWarningsOnCanvasChanged(on ?? false),
+                    child: const Text('Show Export Warnings on the Canvas'),
                   ),
                   SubmenuButton(
                     // Lines its name up with the checkboxes' labels.
@@ -3198,13 +3222,29 @@ class _MenuHeading extends StatelessWidget {
 class _WarningPanel extends StatelessWidget {
   const _WarningPanel({
     required this.warnings,
+    required this.showWarnings,
+    required this.exportWarningsOnCanvas,
+    required this.onShownChanged,
+    required this.onMenuOpenChanged,
     required this.onLinkOpened,
     required this.display,
     required this.onDisplayChanged,
     required this.onAction,
   });
 
+  /// Those shown, of the kinds the settings show.
   final List<AtomWarning> warnings;
+
+  /// Whether drawing warnings, about likely mistakes, and export warnings
+  /// are shown, which Turn off and Turn on change through [onShownChanged],
+  /// a setting left null staying as it is.
+  final bool showWarnings;
+  final bool exportWarningsOnCanvas;
+  final void Function({bool? drawing, bool? exports}) onShownChanged;
+
+  /// While Turn off's or Turn on's choice is open, so keys don't reach the
+  /// drawing.
+  final ValueChanged<bool> onMenuOpenChanged;
   final ValueChanged<WarningAction> onAction;
   final WarningDisplay display;
   final ValueChanged<WarningDisplay> onDisplayChanged;
@@ -3218,20 +3258,46 @@ class _WarningPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final off = display == WarningDisplay.off;
-    if (!off && warnings.isEmpty) return const SizedBox.shrink();
-    final full = display == WarningDisplay.full;
-
-    return Material(
-      color: off ? _offBackground : warningBackground,
-      child: DefaultTextStyle(
-        style: const TextStyle(fontSize: 13, color: _textColor),
-        child: CopyableArea(child: _content(off, full)),
+    if (showWarnings && warnings.isEmpty) return const SizedBox.shrink();
+    return DefaultTextStyle(
+      style: const TextStyle(fontSize: 13, color: _textColor),
+      child: CopyableArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (warnings.isNotEmpty)
+              Material(
+                color: warningBackground,
+                child: _content(display == WarningDisplay.full),
+              ),
+            // Below any export warnings too, as they'd otherwise hide that
+            // drawing warnings are off. Export warnings turned off need no
+            // reminder, as Export As still shows them.
+            if (!showWarnings)
+              Material(color: _offBackground, child: _bar(_offRow())),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _content(bool off, bool full) => Column(
+  Widget _bar(List<Widget> children) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 1),
+      SizedBox(
+        height: 30,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Row(children: children),
+        ),
+      ),
+    ],
+  );
+
+  Widget _content(bool full) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -3247,13 +3313,7 @@ class _WarningPanel extends StatelessWidget {
             ),
           ),
         ),
-      SizedBox(
-        height: 30,
-        child: Padding(
-          padding: const EdgeInsets.only(left: 12, right: 4),
-          child: Row(children: off ? _offRow() : _warningRow(full)),
-        ),
-      ),
+      _bar(_warningRow(full)),
     ],
   );
 
@@ -3261,11 +3321,21 @@ class _WarningPanel extends StatelessWidget {
   List<Widget> _offRow() => [
     const Spacer(),
     const Text(
-      'Warnings are deactivated.',
+      'Drawing warnings are hidden.',
       style: TextStyle(color: warningText, fontWeight: FontWeight.w600),
     ),
     const SizedBox(width: 4),
-    _action('Turn on', WarningDisplay.compact),
+    // With export warnings off too, either or both can be turned on.
+    _choice('Turn on', [
+      ('Turn On Drawing Warnings', () => onShownChanged(drawing: true)),
+      if (!exportWarningsOnCanvas) ...[
+        (
+          'Show Export Warnings on the Canvas',
+          () => onShownChanged(exports: true),
+        ),
+        ('Turn On Both', () => onShownChanged(drawing: true, exports: true)),
+      ],
+    ]),
   ];
 
   List<Widget> _warningRow(bool full) => [
@@ -3288,7 +3358,7 @@ class _WarningPanel extends StatelessWidget {
       _action('Show less', WarningDisplay.compact)
     else if (warnings.length > 1)
       _action('Show all ${warnings.length}', WarningDisplay.full),
-    _action('Turn off', WarningDisplay.off),
+    _turnOff(),
   ];
 
   Widget _line(String message, {bool wrap = false}) => Padding(
@@ -3395,8 +3465,52 @@ class _WarningPanel extends StatelessWidget {
   Widget _action(String label, WarningDisplay target) =>
       SelectionContainer.disabled(child: _actionButton(label, target));
 
-  Widget _actionButton(String label, WarningDisplay target) => TextButton(
-    onPressed: () => onDisplayChanged(target),
+  /// Turns off the kind of warnings listed, each having its own setting:
+  /// at once when the list holds one kind, or as chosen, either or both,
+  /// when it holds both. Warnings shown only in Export As don't count.
+  Widget _turnOff() {
+    final mistakes = warnings.any((warning) => !warning.aboutExports);
+    final exports = warnings.any((warning) => warning.aboutExports);
+    return _choice('Turn off', [
+      if (mistakes)
+        ('Turn Off Drawing Warnings', () => onShownChanged(drawing: false)),
+      if (exports)
+        (
+          'Show Export Warnings Only in Export As',
+          () => onShownChanged(exports: false),
+        ),
+      if (mistakes && exports)
+        ('Turn Off Both', () => onShownChanged(drawing: false, exports: false)),
+    ]);
+  }
+
+  /// A button doing the one of [options] there is, or opening a menu of
+  /// them to choose from, named so each says what it does.
+  Widget _choice(String label, List<(String, VoidCallback)> options) {
+    if (options case [(_, final onPressed)]) {
+      return SelectionContainer.disabled(child: _textButton(label, onPressed));
+    }
+    return SelectionContainer.disabled(
+      child: MenuAnchor(
+        onOpen: () => onMenuOpenChanged(true),
+        onClose: () => onMenuOpenChanged(false),
+        menuChildren: [
+          for (final (title, onPressed) in options)
+            MenuItemButton(onPressed: onPressed, child: Text(title)),
+        ],
+        builder: (context, controller, child) => _textButton(
+          label,
+          () => controller.isOpen ? controller.close() : controller.open(),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionButton(String label, WarningDisplay target) =>
+      _textButton(label, () => onDisplayChanged(target));
+
+  Widget _textButton(String label, VoidCallback onPressed) => TextButton(
+    onPressed: onPressed,
     style: TextButton.styleFrom(
       foregroundColor: _textColor,
       visualDensity: VisualDensity.compact,

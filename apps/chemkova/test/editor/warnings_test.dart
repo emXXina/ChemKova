@@ -523,4 +523,62 @@ void main() {
       expect(titles(warning), ['Choose…']);
     });
   });
+
+  group('Export As only', () {
+    test('says molfiles write bonds drawn for depth as plain bonds', () {
+      final ring = Molecule(
+        atoms: {for (var i = 0; i < 3; i++) i: carbon},
+        bonds: {
+          0: const Bond(0, 1, stereo: BondStereo.bold),
+          1: const Bond(1, 2, stereo: BondStereo.unwedgedHash),
+          2: const Bond(2, 0),
+        },
+      );
+      final warning = depthBondsMadePlain(ring)!;
+
+      expect(warning.bondIds, [0, 1]);
+      expect(
+        warning.message,
+        'Molfiles write the bold and hashed bonds as plain bonds, as they '
+        'can\'t show depth.',
+      );
+      expect(
+        depthBondsMadePlain(
+          withEnd(carbon).replaceBond(
+            0,
+            const Bond(0, 1, stereo: BondStereo.perspective),
+          ),
+        )!.message,
+        'Molfiles write the perspective bond as a plain bond, as they '
+        'can\'t show depth.',
+      );
+    });
+
+    test('leaves out unwedged hashes that molfiles keep as hashes', () {
+      final molecule = withEnd(
+        carbon,
+      ).replaceBond(0, const Bond(0, 1, stereo: BondStereo.unwedgedHash));
+
+      expect(depthBondsMadePlain(molecule), isNull);
+      expect(depthBondsMadePlain(withEnd(carbon)), isNull);
+    });
+
+    test('names the items SMILES and molfiles leave out', () {
+      TextItem text(String content) =>
+          TextItem([TextRun(content)], position: const Point2(0, 0));
+      final document = Document(
+        molecule: withEnd(carbon),
+        texts: {0: text('rt'), 1: text('+'), 2: text('R¹ = Me')},
+        arrows: {0: const Arrow(Point2(0, 0), Point2(3, 0))},
+        brackets: {0: Bracket(atoms: {0})},
+      );
+
+      expect(
+        itemsLeftOut(document, definitions: {2}),
+        'SMILES and molfiles hold only the structure, so they leave out the '
+        'text, plus, arrow and brackets.',
+      );
+      expect(itemsLeftOut(Document(molecule: withEnd(carbon))), isNull);
+    });
+  });
 }

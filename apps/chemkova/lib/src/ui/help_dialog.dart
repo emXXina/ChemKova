@@ -745,7 +745,28 @@ const List<HelpSection> helpSections = [
       ('Ctrl+O', 'Opens a drawing or molfile.'),
       ('Ctrl+S', 'Saves.'),
       ('Ctrl+Shift+S', 'Saves under another name.'),
-      ('Ctrl+E', 'Export As: images, PDF, SMILES and molfiles.'),
+      (
+        'Ctrl+E',
+        'Export As: images, PDF, SMILES and molfiles. Above each kind, an '
+            'orange card says how they\'ll differ from the drawing.',
+      ),
+      (
+        'Settings → Show Drawing Warnings',
+        'Shows likely mistakes, such as an atom with too many bonds, in '
+            'orange on the canvas and in the bar below it.',
+      ),
+      (
+        'Settings → Show Export Warnings on the Canvas',
+        'Shows there too where SMILES and molfiles will differ from the '
+            'drawing, such as a wedge SMILES leaves out. Off, only Export As '
+            'lists them.',
+      ),
+      (
+        'Turn off in the bar below the canvas',
+        'Turns off the kind of warnings listed, or asks: either kind, or '
+            'both. Turn on brings them back, asking the same when both are '
+            'off.',
+      ),
       ('Ctrl+Z', 'Undo.'),
       ('Ctrl+Y or Ctrl+Shift+Z', 'Redo.'),
       (

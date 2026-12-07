@@ -155,7 +155,8 @@ void main() {
     await tester.pumpAndSettle();
     final items = [
       'View',
-      'Show Warnings',
+      'Show Drawing Warnings',
+      'Show Export Warnings on the Canvas',
       'Templates Panel',
       'Style',
       'Circled Charges',
@@ -271,20 +272,11 @@ void main() {
     ) async {
       await tester.pumpWidget(
         ChemKovaApp(
-          session: Session(
-            history: [Document()],
-            historyIndex: 0,
-            savedIndex: null,
-            path: null,
-            importedFrom: null,
-            baseName: 'Untitled',
-            warningDisplay: WarningDisplay.off,
-          ),
-          settingsStore: MemorySettingsStore(),
+          settings: const Settings(showWarnings: false),
           labelFontWarning: warning,
         ),
       );
-      expect(find.text('Warnings are deactivated.'), findsOneWidget);
+      expect(find.text('Drawing warnings are hidden.'), findsOneWidget);
       expect(find.text(warning.message), findsOneWidget);
     });
 
@@ -337,6 +329,12 @@ void main() {
       await tester.tap(find.text('Export As…'));
       await tester.pumpAndSettle();
       expect(find.text(warning.message), findsOneWidget);
+      // Above the images, whose labels it concerns.
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
+      expect(
+        top(find.text(warning.message)),
+        lessThan(top(find.text('Copy image'))),
+      );
     });
   });
 
@@ -568,6 +566,13 @@ void main() {
         matching: find.textContaining('"COR" isn\'t an element'),
       );
       expect(warning, findsOneWidget);
+      // With the formats it concerns, not above the images.
+      double top(Finder finder) => tester.getTopLeft(finder).dy;
+      expect(
+        top(warning),
+        greaterThan(top(find.text('For chemistry programs and code'))),
+      );
+      expect(top(warning), lessThan(top(find.text(smilesOption))));
       // Like all of Export As, so it can be copied.
       expect(
         find.ancestor(of: warning, matching: find.byType(CopyableArea)),
@@ -802,14 +807,108 @@ void main() {
       await tester.pumpAndSettle();
       expect(message, findsNWidgets(2));
 
+      // Both are likely mistakes, so it turns them off without asking.
       await tester.tap(find.text('Turn off'));
       await tester.pumpAndSettle();
+      expect(find.text('Turn Off Drawing Warnings'), findsNothing);
       expect(message, findsNothing);
-      expect(find.text('Warnings are deactivated.'), findsOneWidget);
+      expect(find.text('Drawing warnings are hidden.'), findsOneWidget);
 
       await tester.tap(find.text('Turn on'));
       await tester.pumpAndSettle();
       expect(message, findsOneWidget);
+    });
+
+    testWidgets('Turn off asks which kind when both are listed', (
+      tester,
+    ) async {
+      final first = await placeAtom(tester);
+      final second = first + const Offset(0, 120);
+      await click(tester, first);
+      await click(tester, second);
+      await click(tester, second);
+      await tester.pump();
+      await setLabel(tester, first + toEnd, 'CH2');
+      await setLabel(tester, second + toEnd, 'Pol');
+      final mistake = find.textContaining('but normally forms 4');
+      final export = find.textContaining('"Pol" isn\'t an element');
+      await tester.tap(find.text('Show all 2'));
+      await tester.pumpAndSettle();
+      expect(mistake, findsOneWidget);
+      expect(export, findsOneWidget);
+
+      await tester.tap(find.text('Turn off'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show Export Warnings Only in Export As'));
+      await tester.pumpAndSettle();
+      expect(mistake, findsOneWidget);
+      expect(export, findsNothing);
+
+      // Only a likely mistake is listed now, so it doesn't ask.
+      await tester.tap(find.text('Turn off'));
+      await tester.pumpAndSettle();
+      expect(mistake, findsNothing);
+      expect(find.text('Drawing warnings are hidden.'), findsOneWidget);
+    });
+
+    testWidgets('says drawing warnings are hidden beside export warnings', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      await setLabel(tester, atom + toEnd, 'Pol');
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show Drawing Warnings'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('"Pol" isn\'t an element'), findsOneWidget);
+      expect(find.text('Drawing warnings are hidden.'), findsOneWidget);
+    });
+
+    testWidgets('Turn on lets either or both be chosen when both are off', (
+      tester,
+    ) async {
+      const off = Settings(showWarnings: false, exportWarningsOnCanvas: false);
+      final store = MemorySettingsStore(off);
+      await tester.pumpWidget(ChemKovaApp(settings: off, settingsStore: store));
+      const reminder = 'Drawing warnings are hidden.';
+      expect(find.text(reminder), findsOneWidget);
+
+      await tester.tap(find.text('Turn on'));
+      await tester.pumpAndSettle();
+      expect(find.text('Turn On Drawing Warnings'), findsOneWidget);
+      expect(find.text('Show Export Warnings on the Canvas'), findsOneWidget);
+      await tester.tap(find.text('Turn On Both'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(reminder), findsNothing);
+      expect(store.settings.showWarnings, isTrue);
+      expect(store.settings.exportWarningsOnCanvas, isTrue);
+    });
+
+    testWidgets('Turn off can turn off both kinds listed', (tester) async {
+      final store = MemorySettingsStore();
+      await tester.pumpWidget(ChemKovaApp(settingsStore: store));
+      final atom = tester.getCenter(find.byType(DrawingCanvas));
+      final other = atom + const Offset(0, 120);
+      for (final position in [atom, atom, other, other]) {
+        await click(tester, position);
+      }
+      await tester.pump();
+      await setLabel(tester, atom + toEnd, 'CH2');
+      await setLabel(tester, other + toEnd, 'Pol');
+
+      await tester.tap(find.text('Turn off'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Turn Off Both'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('but normally forms 4'), findsNothing);
+      expect(find.textContaining('"Pol" isn\'t an element'), findsNothing);
+      expect(store.settings.showWarnings, isFalse);
+      expect(store.settings.exportWarningsOnCanvas, isFalse);
     });
 
     testWidgets('warnings can be selected for copying', (tester) async {
@@ -1438,22 +1537,23 @@ void main() {
     expect(editor.circledCharges, isFalse);
   });
 
-  testWidgets('Settings → Show Warnings turns warnings off and on', (
+  testWidgets('Settings → Show Drawing Warnings turns them off and on', (
     tester,
   ) async {
     await tester.pumpWidget(const ChemKovaApp());
     Future<void> toggle() async {
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Show Warnings'));
+      await tester.tap(find.text('Show Drawing Warnings'));
       await tester.pumpAndSettle();
     }
 
+    const reminder = 'Drawing warnings are hidden.';
     await toggle();
-    expect(find.text('Warnings are deactivated.'), findsOneWidget);
+    expect(find.text(reminder), findsOneWidget);
 
     await toggle();
-    expect(find.text('Warnings are deactivated.'), findsNothing);
+    expect(find.text(reminder), findsNothing);
   });
 
   testWidgets('clicking the canvas to close a menu draws nothing', (
@@ -1582,7 +1682,7 @@ void main() {
       path: r'C:\drawings\methane.chemkova',
       importedFrom: null,
       baseName: 'methane',
-      warningDisplay: WarningDisplay.off,
+      warningDisplay: WarningDisplay.compact,
     );
 
     testWidgets('is saved shortly after each change', (tester) async {
@@ -1713,9 +1813,10 @@ void main() {
 
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
-        // The menu is taller than the test window, so it scrolls.
+        // Below the bottom of the test's window, as the menu scrolls.
         final item = find.text('Ask About Unsaved Changes When Closing');
         await tester.ensureVisible(item);
+        await tester.pumpAndSettle();
         await tester.tap(item);
         await tester.pumpAndSettle();
 
@@ -1821,7 +1922,6 @@ void main() {
       );
 
       expect(windowTitle, '*methane.chemkova - ChemKova');
-      expect(find.text('Warnings are deactivated.'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.redo));
       await tester.pump();

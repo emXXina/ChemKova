@@ -414,6 +414,11 @@ void main() {
         'The molar mass is left out, as R stands for a part of the '
         'structure left open.',
       );
+      // Highlighted as the other likely mistakes are.
+      editor.clearSelection();
+      expect(editor.drawing.whereType<TextWarningOp>(), hasLength(1));
+      editor.showWarnings = false;
+      expect(editor.drawing.whereType<TextWarningOp>(), isEmpty);
     });
 
     test('runs lower counts and raise the charge, in Hill order', () {

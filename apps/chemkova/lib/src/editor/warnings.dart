@@ -4,6 +4,7 @@
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'atom_label.dart';
+import 'reaction_plus.dart';
 import 'ring_template.dart';
 
 /// A problem with one atom, or with a text, such as an R-group definition
@@ -87,14 +88,12 @@ const iupacStereoDrawingLink = WarningLink(
   'https://doi.org/10.1351/pac200678101897',
 );
 
-/// How much the panel below the canvas shows of the warnings.
+/// How much the panel below the canvas shows of the warnings. Whether it
+/// shows them at all is a setting (`Settings.showWarnings`).
 enum WarningDisplay {
   /// The first warning only, so problems stay visible without taking space.
   compact,
   full,
-
-  /// No explanations or highlights, only a reminder that they're off.
-  off,
 }
 
 /// [defined] holds the labels a legend defines (see `readLegend`), which
@@ -165,6 +164,65 @@ AtomWarning? _drawingGroupWarning(Molecule molecule, int atomId) {
     aboutExports: true,
     actions: [WarningAction('Choose…', theirs.label)],
   );
+}
+
+/// That molfiles write the bonds drawn only for depth as plain bonds: bold
+/// and perspective bonds, and unwedged hashes in rings, or null without
+/// any. For Export As only, as they're drawn on purpose.
+AtomWarning? depthBondsMadePlain(Molecule molecule) {
+  final resolved = resolveDrawnBonds(molecule);
+  final bondIds = [
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      if (bond.stereo == BondStereo.bold ||
+          bond.stereo == BondStereo.perspective ||
+          bond.stereo == BondStereo.unwedgedHash &&
+              resolved.bonds[id]?.stereo == BondStereo.none)
+        id,
+  ];
+  if (bondIds.isEmpty) return null;
+  final kinds = {
+    for (final id in bondIds)
+      switch (molecule.bonds[id]!.stereo) {
+        BondStereo.bold => 'bold',
+        BondStereo.perspective => 'perspective',
+        _ => 'hashed',
+      },
+  }.toList()..sort((a, b) => _depthOrder.indexOf(a) - _depthOrder.indexOf(b));
+  final one = bondIds.length == 1;
+  return AtomWarning(
+    molecule.bonds[bondIds.first]!.begin,
+    'Molfiles write the ${_andList(kinds)} ${one ? 'bond' : 'bonds'} as '
+        '${one ? 'a plain bond' : 'plain bonds'}, as they can\'t show depth.',
+    bondIds: bondIds,
+    aboutExports: true,
+  );
+}
+
+const _depthOrder = ['bold', 'perspective', 'hashed'];
+
+/// That SMILES and molfiles hold only the structure, leaving out
+/// [document]'s texts, reaction pluses, arrows and brackets, or null without
+/// any. For Export As only, as they're drawn on purpose. The texts of
+/// [definitions] are left out of the count, as R groups are left open in
+/// SMILES on purpose, and RGfiles hold what they define.
+String? itemsLeftOut(Document document, {Set<int> definitions = const {}}) {
+  final texts = [
+    for (final MapEntry(:key, :value) in document.texts.entries)
+      if (!definitions.contains(key)) value,
+  ];
+  final pluses = texts.where(isReactionPlus).length;
+  final parts = [
+    if (texts.length - pluses case final count when count > 0)
+      count == 1 ? 'text' : 'texts',
+    if (pluses > 0) pluses == 1 ? 'plus' : 'pluses',
+    if (document.arrows.isNotEmpty)
+      document.arrows.length == 1 ? 'arrow' : 'arrows',
+    if (document.brackets.isNotEmpty)
+      document.brackets.length == 1 ? 'brackets' : 'pairs of brackets',
+  ];
+  if (parts.isEmpty) return null;
+  return 'SMILES and molfiles hold only the structure, so they leave out '
+      'the ${_andList(parts)}.';
 }
 
 /// That SMILES and molfiles leave the dashed bonds out, which hold only
@@ -488,18 +546,19 @@ String _bonds(int count) => count == 1 ? '1 bond' : '$count bonds';
 
 /// What an atom's valence electrons are in use for, such as "1 bond, 3
 /// electron pairs and a radical electron".
-String _uses(int bonds, {int pairs = 0, Radical radical = Radical.none}) {
-  final parts = [
-    _bonds(bonds),
-    if (pairs > 0) pairs == 1 ? '1 electron pair' : '$pairs electron pairs',
-    if (radical != Radical.none)
-      radical.electrons == 1
-          ? 'a radical electron'
-          : '${radical.electrons} radical electrons',
-  ];
-  if (parts.length == 1) return parts.single;
-  return '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
-}
+String _uses(int bonds, {int pairs = 0, Radical radical = Radical.none}) =>
+    _andList([
+      _bonds(bonds),
+      if (pairs > 0) pairs == 1 ? '1 electron pair' : '$pairs electron pairs',
+      if (radical != Radical.none)
+        radical.electrons == 1
+            ? 'a radical electron'
+            : '${radical.electrons} radical electrons',
+    ]);
+
+String _andList(List<String> words) => words.length == 1
+    ? words.single
+    : '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}';
 
 String _listOf(List<int> numbers) => numbers.length == 1
     ? '${numbers.single}'

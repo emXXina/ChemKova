@@ -38,7 +38,7 @@ void main() {
     path: path,
     importedFrom: null,
     baseName: 'ethane',
-    warningDisplay: WarningDisplay.off,
+    warningDisplay: WarningDisplay.full,
   );
 
   test('round-trips the history, the file and the warnings setting', () {
@@ -53,7 +53,7 @@ void main() {
     expect(read.path, r'C:\ethane.chemkova');
     expect(read.importedFrom, isNull);
     expect(read.baseName, 'ethane');
-    expect(read.warningDisplay, WarningDisplay.off);
+    expect(read.warningDisplay, WarningDisplay.full);
   });
 
   test('carries the definitions of the custom groups it uses', () {

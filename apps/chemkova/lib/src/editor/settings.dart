@@ -20,6 +20,8 @@ enum BondEnds { nothing, hydrogens, methyl }
 /// session, which each window has for itself.
 final class Settings {
   const Settings({
+    this.showWarnings = true,
+    this.exportWarningsOnCanvas = true,
     this.askAboutUnsavedChangesWhenClosing = false,
     this.whiteExportBackground = false,
     this.circledCharges = false,
@@ -40,6 +42,15 @@ final class Settings {
     this.readNotices = const {},
     this.announcedNotices = const {},
   });
+
+  /// Whether the canvas shows drawing warnings, about likely mistakes, such
+  /// as an atom with more bonds than it can form.
+  final bool showWarnings;
+
+  /// Whether the canvas also shows warnings about SMILES and molfile exports
+  /// differing from the drawing, such as a wedge SMILES leaves out. Export
+  /// As shows them either way.
+  final bool exportWarningsOnCanvas;
 
   /// ChemKova normally closes without asking, because it reopens with the
   /// unsaved changes. Some people would rather decide themselves, and some
@@ -119,6 +130,8 @@ final class Settings {
   final Set<String> announcedNotices;
 
   Settings copyWith({
+    bool? showWarnings,
+    bool? exportWarningsOnCanvas,
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
     bool? circledCharges,
@@ -136,6 +149,9 @@ final class Settings {
     Set<String>? readNotices,
     Set<String>? announcedNotices,
   }) => Settings(
+    showWarnings: showWarnings ?? this.showWarnings,
+    exportWarningsOnCanvas:
+        exportWarningsOnCanvas ?? this.exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing:
         askAboutUnsavedChangesWhenClosing ??
         this.askAboutUnsavedChangesWhenClosing,
@@ -163,6 +179,8 @@ final class Settings {
   /// With the Templates panel sized [width] and [height], null fitting what
   /// it shows, which [copyWith] can't set.
   Settings withTemplatesSize(double? width, double? height) => Settings(
+    showWarnings: showWarnings,
+    exportWarningsOnCanvas: exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground,
     circledCharges: circledCharges,
@@ -187,6 +205,8 @@ final class Settings {
   /// With [folder] as the library folder, or the default one for null,
   /// which [copyWith] can't set.
   Settings withLibraryFolder(String? folder) => Settings(
+    showWarnings: showWarnings,
+    exportWarningsOnCanvas: exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground,
     circledCharges: circledCharges,
@@ -211,6 +231,8 @@ final class Settings {
   @override
   bool operator ==(Object other) =>
       other is Settings &&
+      other.showWarnings == showWarnings &&
+      other.exportWarningsOnCanvas == exportWarningsOnCanvas &&
       other.askAboutUnsavedChangesWhenClosing ==
           askAboutUnsavedChangesWhenClosing &&
       other.whiteExportBackground == whiteExportBackground &&
@@ -240,7 +262,9 @@ final class Settings {
       a.entries.every((entry) => b[entry.key] == entry.value);
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
+    showWarnings,
+    exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing,
     whiteExportBackground,
     circledCharges,
@@ -264,11 +288,13 @@ final class Settings {
     checkForNewVersions,
     Object.hashAllUnordered(readNotices),
     Object.hashAllUnordered(announcedNotices),
-  );
+  ]);
 
   String encode() => jsonEncode({
     'format': 'chemkova-settings',
     'version': settingsFormatVersion,
+    'showWarnings': showWarnings,
+    'exportWarningsOnCanvas': exportWarningsOnCanvas,
     'askAboutUnsavedChangesWhenClosing': askAboutUnsavedChangesWhenClosing,
     'whiteExportBackground': whiteExportBackground,
     'circledCharges': circledCharges,
@@ -321,6 +347,14 @@ final class Settings {
     // Settings added later are simply missing from older files, so they
     // need no new version.
     return Settings(
+      showWarnings: switch (document['showWarnings']) {
+        final bool value => value,
+        _ => defaults.showWarnings,
+      },
+      exportWarningsOnCanvas: switch (document['exportWarningsOnCanvas']) {
+        final bool value => value,
+        _ => defaults.exportWarningsOnCanvas,
+      },
       askAboutUnsavedChangesWhenClosing:
           switch (document['askAboutUnsavedChangesWhenClosing']) {
             final bool value => value,

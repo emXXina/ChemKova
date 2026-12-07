@@ -317,8 +317,17 @@ final class Editor {
     _redoStack.clear();
   }
 
-  /// When false, [drawing] leaves out the orange warning highlights.
+  /// Whether [drawing], [warnings] and [hoveredWarnings] show the warnings
+  /// about likely mistakes, such as too many bonds (`Settings.showWarnings`).
   bool showWarnings = true;
+
+  /// Whether they show those about SMILES and molfile exports differing
+  /// from the drawing too (`Settings.exportWarningsOnCanvas`), which
+  /// [exportWarnings] holds either way.
+  bool showExportWarnings = true;
+
+  bool _shows(AtomWarning warning) =>
+      warning.aboutExports ? showExportWarnings : showWarnings;
 
   /// Draws charges in circles, on screen and in [exportDrawing]. Circles
   /// are larger than plain signs, so changing it lays the drawing out again
@@ -530,20 +539,18 @@ final class Editor {
     int? editedAtomId,
     int? editedTextId,
     _Parts? selected,
-  }) => [
-    for (final op in renderDocument(
-      document,
-      editedAtomId: editedAtomId,
-      editedTextId: editedTextId,
-      quietAtomIds: selected?.atoms ?? const {},
-      quietTextIds: selected?.texts ?? const {},
-      circledCharges: circledCharges,
-      dashedDelocalisation: dashedDelocalisation,
-      electronPairLines: electronPairLines,
-      widthOf: spanWidth,
-    ))
-      if (showWarnings || op is! WarningOp) op,
-  ];
+  }) => renderDocument(
+    document,
+    editedAtomId: editedAtomId,
+    editedTextId: editedTextId,
+    quietAtomIds: selected?.atoms ?? const {},
+    quietTextIds: selected?.texts ?? const {},
+    showsWarning: _shows,
+    circledCharges: circledCharges,
+    dashedDelocalisation: dashedDelocalisation,
+    electronPairLines: electronPairLines,
+    widthOf: spanWidth,
+  );
 
   /// [drawing] while [atomId]'s label is typed in a field on top, with
   /// [text] typed so far. It's drawn exactly like hovering over the atom,
@@ -1780,11 +1787,13 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  /// Includes problems caused by the bond being drawn, matching [drawing].
+  /// The warnings shown, including problems caused by the bond being
+  /// drawn, matching [drawing].
   List<AtomWarning> get warnings => _warningsOf(_pendingDocument());
 
   /// The molecule's warnings and those of the legend's definitions and
-  /// formula captions.
+  /// formula captions, as far as [showWarnings] and [showExportWarnings]
+  /// show them.
   List<AtomWarning> _warningsOf(Document document) => [
     ...findWarnings(
       document.molecule,
@@ -1792,18 +1801,25 @@ final class Editor {
     ),
     ...legendWarnings(document, spanWidth),
     ...formulaWarnings(document),
-  ];
+  ].where(_shows).toList();
 
-  /// The warnings about SMILES or molfile exports differing from the
-  /// drawing, for Export As, even while warnings are off.
-  List<AtomWarning> get exportWarnings {
+  /// How SMILES and molfile exports differ from the drawing, for Export As,
+  /// even while the canvas doesn't show it.
+  List<String> get exportWarnings {
     final molecule = withoutLegend(_document, spanWidth);
     return [
       for (final warning in findWarnings(molecule, defined: legend.labels))
-        if (warning.aboutExports) warning,
+        if (warning.aboutExports) warning.message,
       for (final warning in legendWarnings(_document, spanWidth))
-        if (warning.aboutExports) warning,
-      ?partialBondsLeftOut(molecule),
+        if (warning.aboutExports) warning.message,
+      ?partialBondsLeftOut(molecule)?.message,
+      ?depthBondsMadePlain(molecule)?.message,
+      ?itemsLeftOut(
+        _document,
+        definitions: {
+          for (final definition in legend.definitions) definition.textId,
+        },
+      ),
     ];
   }
 
@@ -1817,7 +1833,7 @@ final class Editor {
     final atomId = _hoveredAtomId;
     final bondId = _hoveredBondId;
     final textId = _hoveredTextId;
-    if (!showWarnings || _gesture != null) return null;
+    if (_gesture != null) return null;
     if (textId != null) {
       final warnings = [
         for (final warning in _warningsOf(_document))

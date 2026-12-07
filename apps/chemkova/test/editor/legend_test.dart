@@ -574,7 +574,7 @@ void main() {
         'RGfiles mark at most 2 attachment points, so Save molfile with R '
         'groups… leaves out what R¹ stands for, as it has 3 bonds.',
       );
-      expect(editor.exportWarnings.single.message, warning.message);
+      expect(editor.exportWarnings.single, warning.message);
       expect(
         writeRGroupMolfile(editor.document, estimateSpanWidth),
         isNot(contains(r'$RGP')),

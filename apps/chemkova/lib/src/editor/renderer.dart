@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'arrow_layout.dart';
+import 'attached_texts.dart' show formulaWarnings;
 import 'atom_label.dart';
 import 'brackets.dart';
 import 'charge_layout.dart';
@@ -29,6 +30,8 @@ BondEnds bondEndLabels = BondEnds.nothing;
 /// short of atom labels.
 const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 
+bool _everyWarning(AtomWarning warning) => true;
+
 /// [editedAtomId] leaves out that atom's label and charge, because a preview
 /// of the label being typed is drawn instead, and its warnings, whose
 /// highlights would fit the old label rather than the preview.
@@ -39,10 +42,12 @@ const _labelClearance = AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth;
 /// [dashedDelocalisation] draws delocalised bonds' curves dashed.
 /// [electronPairLines] draws electron pairs as lines rather than dots.
 /// [defined] holds the labels a legend defines, as [findWarnings] takes it.
+/// [showsWarning] picks the warnings that are highlighted.
 List<DrawOp> renderMolecule(
   Molecule molecule, {
   int? editedAtomId,
   Set<String> defined = const {},
+  bool Function(AtomWarning) showsWarning = _everyWarning,
   Set<int> quietAtomIds = const {},
   bool circledCharges = false,
   bool dashedDelocalisation = false,
@@ -65,7 +70,8 @@ List<DrawOp> renderMolecule(
   );
   return [
     for (final warning in findWarnings(molecule, defined: defined))
-      if (warning.atomId != editedAtomId &&
+      if (showsWarning(warning) &&
+          warning.atomId != editedAtomId &&
           !quietAtomIds.contains(warning.atomId))
         if (warning.bondIds.isEmpty)
           ValenceWarningOp(atomFrame(molecule, warning.atomId!))
@@ -135,11 +141,13 @@ Iterable<DrawOp> _marksOf(
 /// [document]'s molecule, as [renderMolecule] draws it, with its arrows and
 /// texts on top. [editedTextId] leaves out that text, because a preview of it is
 /// drawn instead while it's typed. [quietAtomIds] and [quietTextIds] leave
-/// out those items' warnings, as [renderMolecule]'s.
+/// out those items' warnings, as [renderMolecule]'s, and [showsWarning]
+/// picks the warnings that are highlighted.
 List<DrawOp> renderDocument(
   Document document, {
   int? editedAtomId,
   int? editedTextId,
+  bool Function(AtomWarning) showsWarning = _everyWarning,
   Set<int> quietAtomIds = const {},
   Set<int> quietTextIds = const {},
   bool circledCharges = false,
@@ -147,7 +155,10 @@ List<DrawOp> renderDocument(
   bool electronPairLines = false,
   SpanWidth widthOf = estimateSpanWidth,
 }) => [
-  for (final warning in legendWarnings(document, widthOf))
+  for (final warning in [
+    ...legendWarnings(document, widthOf),
+    ...formulaWarnings(document),
+  ].where(showsWarning))
     if (warning.textId case final textId?
         when textId != editedTextId && !quietTextIds.contains(textId))
       TextWarningOp(renderText(textId, document.texts[textId]!))
@@ -159,6 +170,7 @@ List<DrawOp> renderDocument(
     document.molecule,
     editedAtomId: editedAtomId,
     defined: readLegend(document, widthOf).labels,
+    showsWarning: showsWarning,
     quietAtomIds: quietAtomIds,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,

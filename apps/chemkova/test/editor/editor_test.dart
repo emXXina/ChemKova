@@ -241,8 +241,7 @@ void main() {
 
     editor.setBondOrder(0, BondOrder.partial);
 
-    expect(editor.exportWarnings.single.message, contains('dashed bond'));
-    expect(editor.exportWarnings.single.bondIds, [0]);
+    expect(editor.exportWarnings.single, contains('dashed bond'));
     expect(editor.warnings, isEmpty);
   });
 
@@ -519,7 +518,25 @@ void main() {
       editor.showWarnings = false;
 
       expect(editor.drawing.whereType<ValenceWarningOp>(), isEmpty);
+      expect(editor.warnings, isEmpty);
+    });
+
+    test('shows warnings about exports by their own setting', () {
+      final editor = chainEnd()..setAtomLabel(1, 'Pol');
+      expect(editor.warnings.single.aboutExports, isTrue);
+
+      editor.showWarnings = false;
       expect(editor.warnings, hasLength(1));
+      expect(editor.drawing.whereType<ValenceWarningOp>(), hasLength(1));
+
+      editor
+        ..showWarnings = true
+        ..showExportWarnings = false;
+      expect(editor.warnings, isEmpty);
+      expect(editor.drawing.whereType<ValenceWarningOp>(), isEmpty);
+      editor.hover(editor.pagePositionOf(1));
+      expect(editor.hoveredWarnings, isNull);
+      expect(editor.exportWarnings.single, startsWith('"Pol" isn\'t'));
     });
 
     test('explains the warning of the atom under the pointer', () {
