@@ -3,7 +3,6 @@
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:chemkova_core/chemkova_core.dart'
     show
@@ -52,16 +51,12 @@ import '../editor/ring_template.dart';
 import '../editor/text_format.dart';
 import '../editor/view.dart';
 import '../editor/warnings.dart';
-import 'arrow_picture.dart';
-import 'arrow_shape_picture.dart';
 import 'bond_picture.dart';
-import 'bracket_picture.dart';
-import 'cycle_picture.dart';
 import 'drawing_painter.dart';
-import 'electron_mark_picture.dart';
+import 'popup_buttons.dart';
+import 'popup_pictures.dart';
 import 'template_panel.dart';
 import 'text_editing.dart';
-import 'text_style_picture.dart';
 import 'theme.dart';
 
 /// Stays white in dark mode too, because structures are drawn for print.
@@ -1388,11 +1383,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// First in each popup, set apart by a thin line. A dashed rectangle
   /// with a pointer, the sign for selecting from image editors, is an
   /// exception to text labels like the trash can.
-  Widget _selectAction(VoidCallback onPressed) => _pictureAction(
-    const CustomPaint(size: Size.square(20), painter: _SelectIconPainter()),
-    'Select, for the selection\'s popup: Copy, Mirror, Align and more',
-    onPressed,
-  );
+  Widget _selectAction(VoidCallback onPressed) =>
+      _button(PopupButtons.select, onPressed);
 
   void _deleteAtom(int atomId) {
     _editor.deleteAtom(atomId);
@@ -1918,75 +1910,47 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _popupGap(HighlightLayout.bandWidth / 2),
       [
         // The clipboard's icons, which every program shows.
-        _pictureAction(
-          const Icon(Icons.content_copy, size: 18, color: Colors.black),
-          copyTooltip,
-          widget.onCopy,
-        ),
-        _pictureAction(
-          const Icon(Icons.content_cut, size: 18, color: Colors.black),
-          cutTooltip,
-          widget.onCut,
-        ),
+        _button(PopupButtons.copy, widget.onCopy),
+        _button(PopupButtons.cut, widget.onCut),
         _actionDivider,
-        _pictureAction(
-          const _SavePicture(group: false),
-          saveAsTemplateTooltip,
-          widget.onSaveAsTemplate,
-        ),
+        _button(PopupButtons.saveAsTemplate, widget.onSaveAsTemplate),
         _saveAsGroupAction(),
         _actionDivider,
         // Pictures of what they add, as in the bond and bracket popups.
-        _pictureAction(
-          const _CaptionPicture.number(),
-          addNumberTooltip,
+        _button(
+          PopupButtons.addNumber,
           _editor.canAddNumber ? _addNumber : null,
         ),
-        _pictureAction(
-          const _CaptionPicture.formula(),
-          addFormulaTooltip,
+        _button(
+          PopupButtons.addFormula,
           _editor.canAddFormula ? _addFormula : null,
         ),
-        _pictureAction(
-          const DelocalisedPicture(),
-          delocaliseTooltip,
+        _button(
+          PopupButtons.delocalise,
           delocalised || _editor.canDelocaliseSelection
               ? () => _setSelectionDelocalised(!delocalised)
               : null,
           selected: delocalised,
         ),
-        _pictureAction(
-          const BracketPicture(BracketKind.square),
-          addBracketsTooltip,
+        _button(
+          PopupButtons.addBrackets,
           _editor.canAddBrackets ? _addBrackets : null,
         ),
         _actionDivider,
         // ⟵|⟶, a mirror with an arrow out to either side, says it better
         // than a word, so it's an exception like the trash can.
-        _pictureAction(
-          const CustomPaint(
-            size: Size.square(20),
-            painter: _MirrorIconPainter(),
-          ),
-          'Mirror',
+        _button(
+          PopupButtons.mirror,
           _editor.canReflectSelection ? _reflectSelection : null,
         ),
         _actionDivider,
         // Next to aligning, which takes a group as one item.
-        _pictureAction(
-          const CustomPaint(
-            size: Size.square(20),
-            painter: _GroupIconPainter(grouped: true),
-          ),
-          groupTooltip,
+        _button(
+          PopupButtons.group,
           _editor.canGroupSelection ? _groupSelection : null,
         ),
-        _pictureAction(
-          const CustomPaint(
-            size: Size.square(20),
-            painter: _GroupIconPainter(grouped: false),
-          ),
-          ungroupTooltip,
+        _button(
+          PopupButtons.ungroup,
           _editor.canUngroupSelection ? _ungroupSelection : null,
         ),
         _actionDivider,
@@ -1998,39 +1962,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
-  static const saveAsGroupTooltip =
-      'Save as group…: a label of your own for it, such as Fmoc, read as the '
-      'groups ChemKova knows are';
-
-  static const addTextNumberTooltip =
-      'Add number: compound number under the text, the same for the same '
-      'name';
-
-  static const copyTooltip = 'Copy (Ctrl+C)';
-
-  static const saveAsTemplateTooltip =
-      'Save as template…: adds it to the Templates panel, under Custom';
-
-  static const cutTooltip = 'Cut (Ctrl+X)';
-
-  static const addNumberTooltip =
-      'Add number: compound number, the same for the same compound';
-
-  static const addFormulaTooltip =
-      'Add formula: formula and molar mass for the entire molecule';
-
-  static const groupTooltip = 'Group: moves as one';
-
-  static const ungroupTooltip = 'Ungroup';
-
-  static const delocaliseTooltip =
-      'Delocalise: the selected conjugated bonds with a curve, or a whole '
-      'aromatic ring with a circle (click again to show the double bonds)';
-
-  static const addBracketsTooltip =
-      'Add brackets: square brackets, which follow what they enclose '
-      '(click again for round, then curly)';
-
   /// The selection popup's buttons that line items up and space them
   /// evenly: pictures, like the bond and ring popups', of what each does,
   /// with tooltips naming them, in groups set apart by thin lines. They're
@@ -2041,60 +1972,30 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   List<Widget> _arrangeActions() {
     final canAlign = _editor.canAlignSelection;
     final canDistribute = _editor.canDistributeSelection;
-    Widget picture(
-      _ArrangePicture shown,
-      String tooltip,
-      VoidCallback? apply,
-    ) => _pictureAction(
-      CustomPaint(
-        size: const Size.square(20),
-        painter: _ArrangeIconPainter(shown),
-      ),
-      tooltip,
-      apply,
+    Widget align(ArrangePicture shown, ItemAlignment to) => _button(
+      PopupButtons.arrange(shown),
+      canAlign ? () => _alignSelection(to) : null,
     );
-    Widget align(_ArrangePicture shown, String tooltip, ItemAlignment to) =>
-        picture(shown, tooltip, canAlign ? () => _alignSelection(to) : null);
-    Widget distribute(
-      _ArrangePicture shown,
-      String tooltip, {
-      required bool horizontally,
-    }) => picture(
-      shown,
-      tooltip,
-      canDistribute
-          ? () => _distributeSelection(horizontally: horizontally)
-          : null,
-    );
+    Widget distribute(ArrangePicture shown, {required bool horizontally}) =>
+        _button(
+          PopupButtons.arrange(shown),
+          canDistribute
+              ? () => _distributeSelection(horizontally: horizontally)
+              : null,
+        );
     return [
-      align(_ArrangePicture.left, 'Align left edges', ItemAlignment.left),
-      align(_ArrangePicture.centre, 'Align centres', ItemAlignment.centre),
-      align(_ArrangePicture.right, 'Align right edges', ItemAlignment.right),
+      align(ArrangePicture.left, ItemAlignment.left),
+      align(ArrangePicture.centre, ItemAlignment.centre),
+      align(ArrangePicture.right, ItemAlignment.right),
       _actionDivider,
-      align(_ArrangePicture.top, 'Align top edges', ItemAlignment.top),
-      align(_ArrangePicture.middle, 'Align middles', ItemAlignment.middle),
-      align(
-        _ArrangePicture.bottom,
-        'Align bottom edges',
-        ItemAlignment.bottom,
-      ),
+      align(ArrangePicture.top, ItemAlignment.top),
+      align(ArrangePicture.middle, ItemAlignment.middle),
+      align(ArrangePicture.bottom, ItemAlignment.bottom),
       _actionDivider,
-      distribute(
-        _ArrangePicture.across,
-        'Distribute horizontally: equal gaps, the outermost stay',
-        horizontally: true,
-      ),
-      distribute(
-        _ArrangePicture.down,
-        'Distribute vertically: equal gaps, the outermost stay',
-        horizontally: false,
-      ),
+      distribute(ArrangePicture.across, horizontally: true),
+      distribute(ArrangePicture.down, horizontally: false),
     ];
   }
-
-  static const pasteTooltip = 'Paste (Ctrl+V)';
-
-  static const textTooltip = 'Text (T)';
 
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
@@ -2106,32 +2007,28 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// tooltips.
   Widget _pasteActions(Point2 position) =>
       _actionBar(_toScreen(position), _popupGap(0), [
-        _pictureAction(
-          const Icon(Icons.content_paste, size: 18, color: Colors.black),
-          pasteTooltip,
+        _button(
+          PopupButtons.paste,
           _canPaste ? () => _pasteHere(position) : null,
         ),
-        _pictureAction(
-          const Icon(Icons.text_fields, size: 20, color: Colors.black),
-          textTooltip,
+        _button(
+          PopupButtons.text,
           () {
             _stopEditing();
             _startEditingText(null, position);
           },
         ),
         _actionDivider,
-        _pictureAction(
-          const TextStylePicture('+'),
-          'Plus, as in A + B → C (+)',
+        _button(
+          PopupButtons.plus,
           () {
             _stopEditing();
             _editor.placePlus(position);
             widget.onChanged();
           },
         ),
-        _pictureAction(
-          const TextStylePicture('−'),
-          'Minus, before a reagent an arrow removes, as in − H₂O (−)',
+        _button(
+          PopupButtons.minus,
           () {
             _stopEditing();
             _editor.placeMinus(position);
@@ -2140,11 +2037,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ),
         _actionDivider,
         for (final kind in ArrowKind.values)
-          _pictureAction(
-            ArrowPicture(kind, width: BondPicture.size.width),
-            kind == ArrowKind.reaction
-                ? '${arrowName(kind)} (A)'
-                : arrowName(kind),
+          _button(
+            PopupButtons.arrow(kind, withKey: true),
             () {
               _stopEditing();
               _editor.addArrow(kind, at: position);
@@ -2165,15 +2059,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       DrawingPainter.spanWidth,
     );
     Widget styleAction(
-      Widget picture,
-      String tooltip,
+      PopupButton button,
       bool selected,
       VoidCallback apply,
     ) => TapRegion(
       groupId: _labelTapGroup,
-      child: _pictureAction(
-        picture,
-        tooltip,
+      child: _button(
+        button,
         () {
           apply();
           _textFocus.requestFocus();
@@ -2190,44 +2082,34 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         TapRegion(groupId: _labelTapGroup, child: _selectAction(_selectText)),
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         styleAction(
-          const TextStylePicture('B', bold: true),
-          'Bold (Ctrl+B)',
+          PopupButtons.bold,
           controller.isBold,
           controller.toggleBold,
         ),
         styleAction(
-          const TextStylePicture('I', italic: true, serif: true),
-          'Italic (Ctrl+I)',
+          PopupButtons.italic,
           controller.isItalic,
           controller.toggleItalic,
         ),
         styleAction(
-          const TextStylePicture('Kk', smallCaps: true),
-          'Small caps (Ctrl+Shift+Q)',
+          PopupButtons.smallCaps,
           controller.isSmallCaps,
           controller.toggleSmallCaps,
         ),
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         styleAction(
-          const TextStylePicture('X', script: '2'),
-          'Subscript (Ctrl+#)',
+          PopupButtons.subscript,
           controller.hasScript(TextScript.subscript),
           () => controller.toggleScript(TextScript.subscript),
         ),
         styleAction(
-          const TextStylePicture('X', script: '2', superscript: true),
-          'Superscript (Ctrl++)',
+          PopupButtons.superscript,
           controller.hasScript(TextScript.superscript),
           () => controller.toggleScript(TextScript.superscript),
         ),
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
-        // co2 left as typed, marked while auto-formatting is off, as Bold
-        // is while bold.
         styleAction(
-          const TextStylePicture('co2'),
-          controller.autoFormat
-              ? 'Turn off auto-formatting: co2 stays co2'
-              : 'Turn on auto-formatting: co2 → CO₂',
+          PopupButtons.autoFormat(on: controller.autoFormat),
           !controller.autoFormat,
           controller.toggleAutoFormat,
         ),
@@ -2235,9 +2117,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         TapRegion(groupId: _labelTapGroup, child: _actionDivider),
         TapRegion(
           groupId: _labelTapGroup,
-          child: _pictureAction(
-            const _CaptionPicture.number(),
-            addTextNumberTooltip,
+          child: _button(
+            PopupButtons.addTextNumber,
             editedTextId != null && _editor.canAddNumberTo(editedTextId)
                 ? _addTextNumber
                 : null,
@@ -2248,10 +2129,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: topLeft.y,
     );
   }
-
-  static const unlinkTooltip =
-      'Unlink and edit: worked out from its structure and updated as it '
-      'changes, it becomes text of its own to edit';
 
   /// Below a formula caption, whose popup without style buttons tells it
   /// from a typed text that looks the same. Unlink and Edit, a broken link,
@@ -2269,11 +2146,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _selectAction(() => _selectItems(texts: {textId})),
         _actionDivider,
-        _pictureAction(
-          const Icon(Icons.link_off, size: 20, color: Colors.black),
-          unlinkTooltip,
-          () => _editFormulaAsText(textId),
-        ),
+        _button(PopupButtons.unlink, () => _editFormulaAsText(textId)),
         _actionDivider,
         _deleteAction(_deleteText),
       ],
@@ -2537,34 +2410,25 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         inField(_actionDivider),
         // An attachment point is no atom, so it has no charge.
         if (!isAttachmentPoint(atom)) ...[
-          for (final (change, sign) in [(1, '+'), (-1, '−')])
+          for (final change in const [1, -1])
             inField(
-              _pictureAction(
-                // The atom's element, as in C⁺ for CH3+, as typed labels
-                // can be long or have counts a picture wouldn't lower.
-                TextStylePicture(
-                  atom.element.symbol,
-                  script: sign,
-                  superscript: true,
-                ),
-                'Charge $sign (key $sign)',
+              _button(
+                PopupButtons.charge(atom.element.symbol, positive: change > 0),
                 () => _changeCharge(atomId, change),
               ),
             ),
           inField(
-            _pictureAction(
-              ElectronMarkPicture(
+            _button(
+              PopupButtons.electronPair(
                 atom.element.symbol,
                 lines: _editor.electronPairLines,
               ),
-              'Electron pair (key :)',
               () => _addElectronPair(atomId),
             ),
           ),
           inField(
-            _pictureAction(
-              ElectronMarkPicture(atom.element.symbol, single: true),
-              'Radical (key .)',
+            _button(
+              PopupButtons.radical(atom.element.symbol),
               () => _addRadical(atomId),
             ),
           ),
@@ -2763,15 +2627,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final plain =
         !delocalised &&
         (bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed);
-    Widget orderAction(BondOrder option, String tooltip) {
+    Widget orderAction(BondOrder option) {
       final selected = plain && option == bond.order;
       final switchesSide =
           selected &&
           option == BondOrder.double &&
           _editor.canSwitchDoubleBondSide(bondId);
-      return _pictureAction(
-        BondPicture(order: option),
-        tooltip,
+      return _button(
+        PopupButtons.bondOrder(option),
         switchesSide
             ? () => _switchDoubleBondSide(bondId)
             : () => _setBondOrder(bondId, option),
@@ -2779,11 +2642,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       );
     }
 
-    Widget stereoAction(BondStereo option, String tooltip) {
+    Widget stereoAction(BondStereo option) {
       final selected = bond.order == BondOrder.single && option == bond.stereo;
-      return _pictureAction(
-        BondPicture(stereo: option),
-        tooltip,
+      return _button(
+        PopupButtons.bondStereo(option),
         () => _setBondStereo(bondId, option),
         selected: selected,
       );
@@ -2795,74 +2657,32 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _selectAction(() => _selectItems(atoms: {bond.begin, bond.end})),
         _actionDivider,
-        orderAction(BondOrder.single, 'Single bond'),
-        orderAction(
-          BondOrder.double,
-          'Double bond (click again to put the second line on the other '
-          'side)',
-        ),
-        orderAction(BondOrder.triple, 'Triple bond'),
-        orderAction(
-          BondOrder.partial,
-          'Dashed bond, without stereochemistry: partial bond, as in a '
-          'transition state, or hydrogen bond',
-        ),
-        _pictureAction(
-          const DelocalisedPicture(),
-          'Delocalised: this bond with a curve along it, as in an '
-          'allyl cation or a carboxylate; for several bonds, select them '
-          'and choose Delocalise (click again for its order)',
+        for (final order in BondOrder.values) orderAction(order),
+        _button(
+          PopupButtons.delocalisedBond,
           delocalised || _editor.canDelocalise(bondId)
               ? () => _setDelocalised(bondId, !delocalised)
               : null,
           selected: delocalised,
         ),
         _actionDivider,
-        stereoAction(
-          BondStereo.wedge,
-          'Wedge, for stereochemistry: bond pointing towards you, from the '
-          'stereocentre at its narrow end (click again to turn it around)',
-        ),
-        stereoAction(
-          BondStereo.hash,
-          'Hash, for stereochemistry: bond pointing away from you, from the '
-          'stereocentre at its narrow end (click again to turn it around)',
-        ),
-        stereoAction(
-          BondStereo.wavy,
-          'Wavy bond, for stereochemistry: configuration unknown or mixed',
-        ),
+        stereoAction(BondStereo.wedge),
+        stereoAction(BondStereo.hash),
+        stereoAction(BondStereo.wavy),
         _actionDivider,
-        stereoAction(
-          BondStereo.unwedgedHash,
-          'Plain hashed bond: in a ring, a back edge for depth; elsewhere, '
-          'for stereochemistry',
-        ),
+        stereoAction(BondStereo.unwedgedHash),
         _actionDivider,
-        stereoAction(
-          BondStereo.bold,
-          'Bold bond, for depth without stereochemistry: front edge of a '
-          'ring drawn in perspective',
-        ),
-        stereoAction(
-          BondStereo.perspective,
-          'Perspective bond, for depth without stereochemistry: widens '
-          'towards a bold front edge (click again to turn it around)',
-        ),
+        stereoAction(BondStereo.bold),
+        stereoAction(BondStereo.perspective),
         if (_editor.canBringBondToFront(bondId)) ...[
           _actionDivider,
-          _pictureAction(
-            const CrossingPicture(inFront: true),
-            'Bring to front',
+          _button(
+            PopupButtons.bringToFront,
             () => _bringBondToFront(bondId),
           ),
         ] else if (_editor.canMoveBondToBack(bondId)) ...[
           _actionDivider,
-          _pictureAction(
-            const CrossingPicture(inFront: false),
-            'Move to back',
-            () => _moveBondToBack(bondId),
-          ),
+          _button(PopupButtons.moveToBack, () => _moveBondToBack(bondId)),
         ],
         _deleteAction(() => _deleteBond(bondId)),
       ],
@@ -2891,24 +2711,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _selectAction(() => _selectItems(arrows: {arrowId})),
         _actionDivider,
         for (final option in ArrowKind.values)
-          _pictureAction(
-            ArrowPicture(
-              option,
-              width: BondPicture.size.width,
-            ),
-            arrowName(option),
+          _button(
+            PopupButtons.arrow(option),
             () => _setArrowKind(arrowId, option),
             selected: option == kind,
           ),
         _actionDivider,
-        // Mirror's ⟵|⟶, as the curve is mirrored to the other side.
         // Greyed out where there's no other side.
-        _pictureAction(
-          const CustomPaint(
-            size: Size.square(20),
-            painter: _MirrorIconPainter(),
-          ),
-          'Other Side',
+        _button(
+          PopupButtons.otherSide,
           _editor.canTurnArrowOver(arrowId)
               ? () {
                   _editor.turnArrowOver(arrowId);
@@ -2917,11 +2728,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               : null,
         ),
         _actionDivider,
-        _pictureAction(
-          const AddPointPicture(),
-          'Add Point',
-          () => _addArrowPoint(arrowId),
-        ),
+        _button(PopupButtons.addPoint, () => _addArrowPoint(arrowId)),
         _actionDivider,
         _deleteAction(() => _deleteArrow(arrowId)),
       ],
@@ -2993,9 +2800,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         }),
         _actionDivider,
         for (final option in BracketKind.values)
-          _pictureAction(
-            BracketPicture(option),
-            bracketName(option),
+          _button(
+            PopupButtons.bracket(option),
             () => _setBracketKind(bracketId, option),
             selected: option == kind,
           ),
@@ -3006,12 +2812,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: bounds.topLeft.y,
     );
   }
-
-  static String bracketName(BracketKind kind) => switch (kind) {
-    BracketKind.round => 'Round brackets',
-    BracketKind.square => 'Square brackets',
-    BracketKind.curly => 'Curly brackets',
-  };
 
   /// Below the ring, so it doesn't hide it, laid out like the bond's, with
   /// the same pictures whatever the ring is, so they don't jump: the ring
@@ -3037,25 +2837,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final fullyUnsaturated = !saturated && !canUnsaturate && !circled;
     // Templates go up to eight atoms, which stands for larger rings too.
     final size = math.min(ring.length, 8);
-    Widget picture({bool unsaturated = false}) => RingPicture(
-      RingTemplate(size, unsaturated: unsaturated),
-      size: _ringPictureSize,
-    );
     return _actionBar(
       _toScreen(Point2(centre.x, bottom.y)),
       _popupGap(HighlightLayout.bandWidth / 2),
       [
         _selectAction(() => _selectItems(atoms: {...ring})),
         _actionDivider,
-        _pictureAction(
-          picture(),
-          'Saturate',
+        _button(
+          PopupButtons.saturate(size),
           () => _setRingSaturated(ring, true),
           selected: saturated,
         ),
-        _pictureAction(
-          picture(unsaturated: true),
-          'Unsaturate (click again to rotate the double bonds)',
+        _button(
+          PopupButtons.unsaturate(size),
           saturated && !canUnsaturate
               ? null
               : fullyUnsaturated && _editor.canRotateDoubleBonds(ring)
@@ -3063,14 +2857,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               : () => _setRingSaturated(ring, false),
           selected: fullyUnsaturated,
         ),
-        _pictureAction(
-          RingPicture(
-            RingTemplate(size),
-            size: _ringPictureSize,
-            circled: true,
-          ),
-          'Aromatise: alternating double bonds if needed, drawn as a '
-          'circle (Hückel: 4n + 2 π electrons)',
+        _button(
+          PopupButtons.aromatise(size),
           !circled && _editor.canAromatiseRing(ring)
               ? () => _aromatiseRing(ring)
               : null,
@@ -3111,20 +2899,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           ),
         ),
         _actionDivider,
-        _pictureAction(
-          const CyclePicture(),
-          'Make Round: its structures evenly on a circle, in the order of '
-          'its arrows, joined by arcs',
+        _button(
+          PopupButtons.makeRound,
           _editor.canMakeRound(cycle) ? () => _makeRound(cycle) : null,
         ),
       ],
       takesFocus: true,
     );
   }
-
-  /// In logical pixels, as tall as the bond pictures are wide, so a ring
-  /// reads clearly beside them.
-  static const _ringPictureSize = 22.0;
 
   /// The explanation of the warnings whose highlight is under the pointer,
   /// below it like a popup. The panel below the canvas still lists them, as
@@ -3276,9 +3058,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// joined to the rest of its structure by exactly one bond.
   Widget _saveAsGroupAction() {
     final problem = _editor.selectionAsGroup.problem;
+    const button = PopupButtons.saveAsGroup;
     return _pictureAction(
-      const _SavePicture(group: true),
-      problem == null ? saveAsGroupTooltip : 'Save as group…\n$problem',
+      button.picture,
+      problem == null ? button.tooltip : 'Save as group…\n$problem',
       problem == null ? widget.onSaveAsGroup : null,
     );
   }
@@ -3304,6 +3087,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         ? button
         : Tooltip(message: tooltip, child: button);
   }
+
+  Widget _button(
+    PopupButton button,
+    VoidCallback? onPressed, {
+    bool selected = false,
+  }) => _pictureAction(
+    button.picture,
+    button.tooltip,
+    onPressed,
+    selected: selected,
+  );
 
   /// A picture instead of text, for bonds, whose names students often
   /// don't know, and likewise for rings, arrows and text styles.
@@ -3339,7 +3133,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// everyone recognises it.
   Widget _deleteAction(VoidCallback onPressed) => IconButton(
     onPressed: onPressed,
-    tooltip: 'Delete',
+    tooltip: PopupButtons.deleteTooltip,
     color: Colors.red,
     iconSize: 18,
     visualDensity: VisualDensity.compact,
@@ -3836,422 +3630,6 @@ class _BalancedText extends StatelessWidget {
       );
     },
   );
-}
-
-/// ⟵|⟶: a bar where the mirror is, with an arrow out to either side.
-class _MirrorIconPainter extends CustomPainter {
-  const _MirrorIconPainter();
-
-  static final _line = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.5;
-  static final _head = Paint()..color = Colors.black;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centre = size.center(Offset.zero);
-    final half = size.width / 2;
-    canvas.drawLine(
-      centre - Offset(0, half * 0.8),
-      centre + Offset(0, half * 0.8),
-      _line,
-    );
-    for (final direction in const [-1.0, 1.0]) {
-      final tip = centre + Offset(direction * half, 0);
-      final back = Offset(direction * half * 0.4, 0);
-      canvas
-        ..drawLine(
-          centre + Offset(direction * half * 0.25, 0),
-          tip - back * 0.5,
-          _line,
-        )
-        ..drawPath(
-          Path()..addPolygon([
-            tip,
-            tip - back + Offset(0, -half * 0.3),
-            tip - back + Offset(0, half * 0.3),
-          ], true),
-          _head,
-        );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_MirrorIconPainter oldDelegate) => false;
-}
-
-/// A dashed rectangle with a pointer arrow at its lower right corner.
-class _SelectIconPainter extends CustomPainter {
-  const _SelectIconPainter();
-
-  static final _line = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.5;
-  static final _fill = Paint()..color = Colors.white;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    final box = Rect.fromLTWH(s * 0.08, s * 0.08, s * 0.64, s * 0.64);
-    final dash = s * 0.12;
-    for (final (from, to) in [
-      (box.topLeft, box.topRight),
-      (box.topRight, box.bottomRight),
-      (box.bottomRight, box.bottomLeft),
-      (box.bottomLeft, box.topLeft),
-    ]) {
-      final length = (to - from).distance;
-      final step = (to - from) / length;
-      for (var at = 0.0; at < length; at += 2 * dash) {
-        canvas.drawLine(
-          from + step * at,
-          from + step * math.min(at + dash, length),
-          _line,
-        );
-      }
-    }
-    final tip = Offset(s * 0.5, s * 0.5);
-    final pointer = Path()..addPolygon([
-      tip,
-      tip + Offset(0, s * 0.46),
-      tip + Offset(s * 0.13, s * 0.34),
-      tip + Offset(s * 0.34, s * 0.34),
-    ], true);
-    canvas
-      ..drawPath(pointer, _fill)
-      ..drawPath(pointer, _line);
-  }
-
-  @override
-  bool shouldRepaint(_SelectIconPainter oldDelegate) => false;
-}
-
-/// A short zigzag chain with what Add Number or Add Formula puts under
-/// it: a bold 1, or propane's formula, C₃H₈.
-class _CaptionPicture extends StatelessWidget {
-  const _CaptionPicture.number() : formula = false;
-
-  const _CaptionPicture.formula() : formula = true;
-
-  final bool formula;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size(26, 22),
-    painter: _CaptionPainter(formula: formula),
-  );
-}
-
-class _CaptionPainter extends CustomPainter {
-  const _CaptionPainter({required this.formula});
-
-  final bool formula;
-
-  static final _line = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.3
-    ..strokeJoin = StrokeJoin.round;
-
-  /// In logical pixels, the caption under a chain this small.
-  static const _fontSize = 10.0;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const halfWidth = 7.0;
-    const rise = 4.5;
-    final middle = size.width / 2;
-    canvas.drawPath(
-      Path()
-        ..moveTo(middle - 2 * halfWidth, 1 + rise)
-        ..lineTo(middle - halfWidth, 1)
-        ..lineTo(middle, 1 + rise)
-        ..lineTo(middle + halfWidth, 1)
-        ..lineTo(middle + 2 * halfWidth, 1 + rise),
-      _line,
-    );
-    final parts = formula
-        ? const [('C', false), ('3', true), ('H', false), ('8', true)]
-        : const [('1', false)];
-    final painters = [
-      for (final (text, script) in parts)
-        (
-          TextPainter(
-            text: TextSpan(
-              text: text,
-              style: TextStyle(
-                color: Colors.black,
-                fontFamily: AcsStyle.fontFamily,
-                fontFamilyFallback: AcsStyle.fontFamilyFallback,
-                fontSize: script
-                    ? _fontSize * LabelLayout.subscriptScale
-                    : _fontSize,
-                fontWeight: formula ? FontWeight.normal : FontWeight.bold,
-                height: 1,
-              ),
-            ),
-            textDirection: TextDirection.ltr,
-          )..layout(),
-          script,
-        ),
-    ];
-    final width = painters.fold(0.0, (sum, part) => sum + part.$1.width);
-    // Each part's baseline on the caption's, subscripts dropped below it.
-    const baseline = 19.0;
-    var x = middle - width / 2;
-    for (final (painter, script) in painters) {
-      final ascent = painter.computeDistanceToActualBaseline(
-        TextBaseline.alphabetic,
-      );
-      final drop = script ? _fontSize * LabelLayout.subscriptDrop : 0.0;
-      painter.paint(canvas, Offset(x, baseline + drop - ascent));
-      x += painter.width;
-      painter.dispose();
-    }
-  }
-
-  @override
-  bool shouldRepaint(_CaptionPainter oldDelegate) =>
-      formula != oldDelegate.formula;
-}
-
-/// What Save as Template… or Save as Group… keeps: a ring, as the
-/// Templates panel shows its templates, or a group's label, Boc, with a
-/// round + at its lower right for adding it there.
-class _SavePicture extends StatelessWidget {
-  const _SavePicture({required this.group});
-
-  final bool group;
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: const Size(26, 20),
-    painter: _SavePainter(group: group),
-  );
-}
-
-class _SavePainter extends CustomPainter {
-  const _SavePainter({required this.group});
-
-  final bool group;
-
-  static final _line = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.3
-    ..strokeJoin = StrokeJoin.round;
-  static final _badge = Paint()..color = Colors.black;
-  static final _cross = Paint()
-    ..color = Colors.white
-    ..strokeWidth = 1.4;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const centre = Offset(10, 10);
-    if (group) {
-      final painter = TextPainter(
-        text: const TextSpan(
-          text: 'Boc',
-          style: TextStyle(
-            color: Colors.black,
-            fontFamily: AcsStyle.fontFamily,
-            fontFamilyFallback: AcsStyle.fontFamilyFallback,
-            fontSize: 11,
-            height: 1,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      painter.paint(
-        canvas,
-        centre - Offset(painter.width / 2, painter.height / 2),
-      );
-      painter.dispose();
-    } else {
-      const radius = 8.0;
-      canvas.drawPath(
-        Path()..addPolygon([
-          for (var i = 0; i < 6; i++)
-            centre +
-                Offset.fromDirection(math.pi / 6 + i * math.pi / 3, radius),
-        ], true),
-        _line,
-      );
-    }
-    const badge = Offset(21, 15);
-    const arm = 2.6;
-    canvas
-      ..drawCircle(badge, 4.6, _badge)
-      ..drawLine(
-        badge - const Offset(arm, 0),
-        badge + const Offset(arm, 0),
-        _cross,
-      )
-      ..drawLine(
-        badge - const Offset(0, arm),
-        badge + const Offset(0, arm),
-        _cross,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_SavePainter oldDelegate) => group != oldDelegate.group;
-}
-
-/// Two grey blocks, the items, in one frame with handles at its corners,
-/// as drawing programs show a group, or each in a frame of its own.
-class _GroupIconPainter extends CustomPainter {
-  const _GroupIconPainter({required this.grouped});
-
-  final bool grouped;
-
-  static final _frame = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1;
-  static final _handle = Paint()..color = Colors.black;
-  static final _block = Paint()..color = const Color(0xFF8A8A8A);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final unit = size.width / 20;
-    canvas
-      ..save()
-      ..scale(unit);
-    const blocks = [
-      Rect.fromLTRB(3.5, 3.5, 9, 9),
-      Rect.fromLTRB(11, 11, 16.5, 16.5),
-    ];
-    for (final block in blocks) {
-      canvas.drawRect(block, _block);
-    }
-    final frames = grouped
-        ? const [Rect.fromLTRB(1.5, 1.5, 18.5, 18.5)]
-        : [for (final block in blocks) block.inflate(2)];
-    for (final frame in frames) {
-      canvas.drawRect(frame, _frame);
-      for (final corner in [
-        frame.topLeft,
-        frame.topRight,
-        frame.bottomLeft,
-        frame.bottomRight,
-      ]) {
-        canvas.drawRect(
-          Rect.fromCenter(center: corner, width: 2.6, height: 2.6),
-          _handle,
-        );
-      }
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_GroupIconPainter oldDelegate) =>
-      grouped != oldDelegate.grouped;
-}
-
-/// What a picture in the selection popup's second row shows.
-enum _ArrangePicture { left, centre, right, top, middle, bottom, across, down }
-
-/// Grey bars of different lengths lined up against a black line, on the
-/// left, through the middle or on the right, for aligning, or for
-/// distributing, a grey block between two black lines, the outermost items
-/// that stay, with small double arrows showing the gaps made equal. The
-/// top, middle, bottom and down pictures are the others mirrored across
-/// the diagonal, so their bars stand up.
-class _ArrangeIconPainter extends CustomPainter {
-  const _ArrangeIconPainter(this.picture);
-
-  final _ArrangePicture picture;
-
-  static final _line = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 1.5;
-  static final _bar = Paint()..color = const Color(0xFF8A8A8A);
-  static final _arrowLine = Paint()
-    ..color = Colors.black
-    ..style = PaintingStyle.stroke
-    ..strokeWidth = 0.9;
-  static final _head = Paint()..color = Colors.black;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final unit = size.width / 20;
-    final standing = switch (picture) {
-      _ArrangePicture.top ||
-      _ArrangePicture.middle ||
-      _ArrangePicture.bottom ||
-      _ArrangePicture.down => true,
-      _ => false,
-    };
-    canvas.save();
-    if (standing) {
-      canvas.transform(
-        Float64List.fromList([0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
-      );
-    }
-    canvas.scale(unit);
-    Rect bar(double from, double to, double middle, double thickness) =>
-        Rect.fromLTRB(from, middle - thickness / 2, to, middle + thickness / 2);
-    switch (picture) {
-      case _ArrangePicture.across || _ArrangePicture.down:
-        canvas
-          ..drawLine(const Offset(1.75, 1), const Offset(1.75, 19), _line)
-          ..drawLine(const Offset(18.25, 1), const Offset(18.25, 19), _line)
-          ..drawRect(const Rect.fromLTRB(8, 3, 12, 17), _bar);
-        for (final (from, to) in const [(2.7, 7.3), (12.7, 17.3)]) {
-          _gapArrow(canvas, from, to);
-        }
-      default:
-        final lineAt = switch (picture) {
-          _ArrangePicture.left || _ArrangePicture.top => 1.75,
-          _ArrangePicture.right || _ArrangePicture.bottom => 18.25,
-          _ => 10.0,
-        };
-        for (final (middle, length) in const [
-          (4.5, 13.0),
-          (10.0, 7.0),
-          (15.5, 10.0),
-        ]) {
-          final (from, to) = switch (lineAt) {
-            < 5 => (lineAt + 1, lineAt + 1 + length),
-            > 15 => (lineAt - 1 - length, lineAt - 1),
-            _ => (10 - length / 2, 10 + length / 2),
-          };
-          canvas.drawRect(bar(from, to, middle, 3.5), _bar);
-        }
-        canvas.drawLine(Offset(lineAt, 1), Offset(lineAt, 19), _line);
-    }
-    canvas.restore();
-  }
-
-  /// A small double arrow across a gap at the picture's middle height,
-  /// from [from] to [to].
-  static void _gapArrow(Canvas canvas, double from, double to) {
-    const head = 0.9;
-    const y = 10.0;
-    canvas.drawLine(Offset(from + head, y), Offset(to - head, y), _arrowLine);
-    for (final (tip, back) in [
-      (from, from + 1.6 * head),
-      (to, to - 1.6 * head),
-    ]) {
-      canvas.drawPath(
-        Path()..addPolygon([
-          Offset(tip, y),
-          Offset(back, y - 1.4 * head),
-          Offset(back, y + 1.4 * head),
-        ], true),
-        _head,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ArrangeIconPainter oldDelegate) =>
-      picture != oldDelegate.picture;
 }
 
 class _ActionBarLayout extends SingleChildLayoutDelegate {

@@ -21,6 +21,8 @@ import 'package:chemkova/src/ui/copyable_area.dart';
 import 'package:chemkova/src/ui/drawing_canvas.dart';
 import 'package:chemkova/src/ui/drawing_painter.dart';
 import 'package:chemkova/src/ui/label_font.dart';
+import 'package:chemkova/src/ui/popup_buttons.dart';
+import 'package:chemkova/src/ui/popup_buttons_dialog.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
 import 'package:chemkova/src/ui/text_style_picture.dart';
@@ -169,6 +171,34 @@ void main() {
       for (final item in items) tester.getTopLeft(find.text(item)).dy,
     ];
     expect(tops, orderedEquals([...tops]..sort()));
+  });
+
+  testWidgets('Help → Popup Buttons lists the popups\' pictures by name', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+
+    await tester.tap(find.text('Help'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(PopupButtonsDialog.title));
+    await tester.pumpAndSettle();
+
+    Finder inDialog(String text) => find.descendant(
+      of: find.byType(PopupButtonsDialog),
+      matching: find.text(text),
+    );
+    for (final section in popupButtonSections()) {
+      expect(inDialog(section.title), findsOneWidget);
+    }
+    expect(
+      inDialog(PopupButtons.bondStereo(BondStereo.wedge).tooltip),
+      findsOneWidget,
+    );
+    expect(inDialog(PopupButtons.copy.tooltip), findsOneWidget);
+
+    await tester.tap(inDialog('Close'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PopupButtonsDialog), findsNothing);
   });
 
   testWidgets('the undo and redo arrows line up with the menus', (
@@ -2870,8 +2900,8 @@ void main() {
 
       // One structure: nothing to group, no group to split, nothing to
       // line up with.
-      expect(pictureEnabled(DrawingCanvasState.groupTooltip), isFalse);
-      expect(pictureEnabled(DrawingCanvasState.ungroupTooltip), isFalse);
+      expect(pictureEnabled(PopupButtons.group.tooltip), isFalse);
+      expect(pictureEnabled(PopupButtons.ungroup.tooltip), isFalse);
       expect(pictureEnabled('Align left edges'), isFalse);
       expect(
         pictureEnabled(
@@ -2879,7 +2909,7 @@ void main() {
         ),
         isFalse,
       );
-      const addFormula = DrawingCanvasState.addFormulaTooltip;
+      final addFormula = PopupButtons.addFormula.tooltip;
       expect(pictureEnabled(addFormula), isTrue);
 
       await tester.tap(find.byTooltip(addFormula));
@@ -2951,7 +2981,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      await tester.tap(find.byTooltip(DrawingCanvasState.copyTooltip));
+      await tester.tap(find.byTooltip(PopupButtons.copy.tooltip));
       await waitFor(tester, () => clipboard != null);
       expect(clipboard!['emf'], isNotNull);
       expect(clipboard!['png'], isNotNull);
@@ -2965,7 +2995,7 @@ void main() {
       );
       await tester.pump();
       final button = find.ancestor(
-        of: find.byTooltip(DrawingCanvasState.pasteTooltip),
+        of: find.byTooltip(PopupButtons.paste.tooltip),
         matching: find.byType(IconButton),
       );
       await waitFor(
@@ -3017,7 +3047,7 @@ void main() {
       );
       await waitFor(tester, () => false, tries: 10);
       final button = find.ancestor(
-        of: find.byTooltip(DrawingCanvasState.pasteTooltip),
+        of: find.byTooltip(PopupButtons.paste.tooltip),
         matching: find.byType(IconButton),
       );
       expect(tester.widget<IconButton>(button).onPressed, isNull);
@@ -3144,7 +3174,7 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(find.byTooltip(DrawingCanvasState.textTooltip));
+      await tester.tap(find.byTooltip(PopupButtons.text.tooltip));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '1');
       // With nothing selected, it's for what's typed next, until the caret
@@ -3331,7 +3361,7 @@ void main() {
       await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byTooltip(DrawingCanvasState.addTextNumberTooltip),
+        find.byTooltip(PopupButtons.addTextNumber.tooltip),
       );
       await tester.pumpAndSettle();
 
@@ -3360,7 +3390,7 @@ void main() {
       await tester.pump();
 
       await tester.tap(
-        find.byTooltip(DrawingCanvasState.addBracketsTooltip),
+        find.byTooltip(PopupButtons.addBrackets.tooltip),
       );
       await tester.pumpAndSettle();
       final editor = editorOf(tester);

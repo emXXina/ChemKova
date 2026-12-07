@@ -19,7 +19,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
 - **Keyboard shortcuts:** these speed up the workflow but stay optional, so everything must also work without them.
 - **No tool modes,** such as an eraser: users shouldn't have to keep track of which mode they're in.
 - **Quiet interface:** no messages or popups confirming that something worked. Show them only for errors or when the user has to decide something, such as discarding unsaved changes.
-- **Popups use pictures:** buttons in the popups on the canvas are pictures by default, as a picture is quicker to find at a glance than a word, and the popups stay short instead of growing too wide for a laptop screen as text buttons did. Each picture shows what it does or makes, where possible drawn by the renderer as the drawing would show it (bonds, rings, arrows, brackets, captions, text styles), or else the icon every program uses (copy, cut, paste, text, broken link, trash can). Its tooltip names it, with a short explanation and its shortcut, such as "Copy (Ctrl+C)", and tests find it by that tooltip. Pictures that don't apply are usually greyed out rather than left out, so a popup keeps its shape. Text stays only where a picture can't say it:
+- **Popups use pictures:** buttons in the popups on the canvas are pictures by default, as a picture is quicker to find at a glance than a word, and the popups stay short instead of growing too wide for a laptop screen as text buttons did. Each picture and tooltip is defined in `PopupButtons` (`lib/src/ui/popup_buttons.dart`), and Help → Popup Buttons lists them from `popupButtonSections` there, for touch screens that can't hover; a new popup button goes into both. Each picture shows what it does or makes, where possible drawn by the renderer as the drawing would show it (bonds, rings, arrows, brackets, captions, text styles), or else the icon every program uses (copy, cut, paste, text, broken link, trash can). Its tooltip names it, with a short explanation and its shortcut, such as "Copy (Ctrl+C)", and tests find it by that tooltip. Pictures that don't apply are usually greyed out rather than left out, so a popup keeps its shape. Text stays only where a picture can't say it:
   - names that are the point, such as the atom popup's readings of Ac as the acetyl group or actinium,
   - commands whose result differs every time, such as the atom popup's Expand and Add Definition.
 - **Text labels elsewhere:** outside the popups, commands show their names as text, for example in menus. Icons alone aren't enough there, and hover tooltips don't count as an explanation. The only exceptions are things everyone knows and looks for:
@@ -63,7 +63,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
 
 ### Help menu
 
-Help → How to Do What? lists every way to work with the app (`helpSections` in `lib/src/ui/help_dialog.dart`). A feature that adds or changes a click, drag, key or shortcut also adds or changes its entry there, in the same commit, as for its section in `docs/editor-reference.md`.
+Help → How to Do What? lists every way to work with the app (`helpSections` in `lib/src/ui/help_dialog.dart`). A feature that adds or changes a click, drag, key or shortcut also adds or changes its entry there, in the same commit, as for its section in `docs/editor-reference.md`. Help → Popup Buttons lists the popups' pictures with their tooltips (`popupButtonSections` in `lib/src/ui/popup_buttons.dart`), so a new popup button is added there too.
 
 ### Internet access
 

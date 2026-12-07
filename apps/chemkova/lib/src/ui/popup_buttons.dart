@@ -1,0 +1,458 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import 'package:chemkova_core/chemkova_core.dart'
+    show ArrowKind, BondOrder, BondStereo, BracketKind;
+import 'package:material_ui/material_ui.dart';
+
+import '../editor/ring_template.dart';
+import 'arrow_picture.dart';
+import 'arrow_shape_picture.dart';
+import 'bond_picture.dart';
+import 'bracket_picture.dart';
+import 'cycle_picture.dart';
+import 'electron_mark_picture.dart';
+import 'popup_pictures.dart';
+import 'template_panel.dart';
+import 'text_style_picture.dart';
+
+/// A button in a popup on the canvas, as it's drawn and named.
+typedef PopupButton = ({Widget picture, String tooltip});
+
+/// A popup's buttons, listed by Help → Popup Buttons, which gives touch
+/// screens, where tooltips are hard to find, the names the tooltips give.
+typedef PopupButtonSection = ({String title, List<PopupButton> buttons});
+
+/// Every button in the popups on the canvas. The popups take their
+/// pictures and tooltips from here, so Help → Popup Buttons shows them as
+/// the popups do.
+abstract final class PopupButtons {
+  static const select = (
+    picture: CustomPaint(size: Size.square(20), painter: SelectIconPainter()),
+    tooltip: 'Select, for the selection\'s popup: Copy, Mirror, Align and more',
+  );
+
+  static const deleteTooltip = 'Delete';
+
+  /// Drawn red by the popups' trash-can button itself.
+  static const delete = (
+    picture: Icon(Icons.delete_outline, size: 18, color: Colors.red),
+    tooltip: deleteTooltip,
+  );
+
+  // Selection
+
+  static const copy = (
+    picture: Icon(Icons.content_copy, size: 18, color: Colors.black),
+    tooltip: 'Copy (Ctrl+C)',
+  );
+
+  static const cut = (
+    picture: Icon(Icons.content_cut, size: 18, color: Colors.black),
+    tooltip: 'Cut (Ctrl+X)',
+  );
+
+  static const saveAsTemplate = (
+    picture: SavePicture(group: false),
+    tooltip: 'Save as template…: adds it to the Templates panel, under Custom',
+  );
+
+  static const saveAsGroup = (
+    picture: SavePicture(group: true),
+    tooltip:
+        'Save as group…: a label of your own for it, such as Fmoc, read as '
+        'the groups ChemKova knows are',
+  );
+
+  static const addNumber = (
+    picture: CaptionPicture.number(),
+    tooltip: 'Add number: compound number, the same for the same compound',
+  );
+
+  static const addFormula = (
+    picture: CaptionPicture.formula(),
+    tooltip: 'Add formula: formula and molar mass for the entire molecule',
+  );
+
+  static const delocalise = (
+    picture: DelocalisedPicture(),
+    tooltip:
+        'Delocalise: the selected conjugated bonds with a curve, or a whole '
+        'aromatic ring with a circle (click again to show the double bonds)',
+  );
+
+  static const addBrackets = (
+    picture: BracketPicture(BracketKind.square),
+    tooltip:
+        'Add brackets: square brackets, which follow what they enclose '
+        '(click again for round, then curly)',
+  );
+
+  static const mirror = (
+    picture: CustomPaint(size: Size.square(20), painter: MirrorIconPainter()),
+    tooltip: 'Mirror',
+  );
+
+  static const group = (
+    picture: CustomPaint(
+      size: Size.square(20),
+      painter: GroupIconPainter(grouped: true),
+    ),
+    tooltip: 'Group: moves as one',
+  );
+
+  static const ungroup = (
+    picture: CustomPaint(
+      size: Size.square(20),
+      painter: GroupIconPainter(grouped: false),
+    ),
+    tooltip: 'Ungroup',
+  );
+
+  static PopupButton arrange(ArrangePicture shown) => (
+    picture: CustomPaint(
+      size: const Size.square(20),
+      painter: ArrangeIconPainter(shown),
+    ),
+    tooltip: switch (shown) {
+      ArrangePicture.left => 'Align left edges',
+      ArrangePicture.centre => 'Align centres',
+      ArrangePicture.right => 'Align right edges',
+      ArrangePicture.top => 'Align top edges',
+      ArrangePicture.middle => 'Align middles',
+      ArrangePicture.bottom => 'Align bottom edges',
+      ArrangePicture.across =>
+        'Distribute horizontally: equal gaps, the outermost stay',
+      ArrangePicture.down =>
+        'Distribute vertically: equal gaps, the outermost stay',
+    },
+  );
+
+  // Empty canvas
+
+  static const paste = (
+    picture: Icon(Icons.content_paste, size: 18, color: Colors.black),
+    tooltip: 'Paste (Ctrl+V)',
+  );
+
+  static const text = (
+    picture: Icon(Icons.text_fields, size: 20, color: Colors.black),
+    tooltip: 'Text (T)',
+  );
+
+  static const plus = (
+    picture: TextStylePicture('+'),
+    tooltip: 'Plus, as in A + B → C (+)',
+  );
+
+  static const minus = (
+    picture: TextStylePicture('−'),
+    tooltip: 'Minus, before a reagent an arrow removes, as in − H₂O (−)',
+  );
+
+  /// With the key that places a reaction arrow, as the empty canvas's
+  /// popup places them; the arrow's own popup changes its kind, which no
+  /// key does, so [withKey] is false there.
+  static PopupButton arrow(ArrowKind kind, {bool withKey = false}) => (
+    picture: ArrowPicture(kind, width: BondPicture.size.width),
+    tooltip: withKey && kind == ArrowKind.reaction
+        ? '${arrowName(kind)} (A)'
+        : arrowName(kind),
+  );
+
+  // Texts
+
+  static const bold = (
+    picture: TextStylePicture('B', bold: true),
+    tooltip: 'Bold (Ctrl+B)',
+  );
+
+  static const italic = (
+    picture: TextStylePicture('I', italic: true, serif: true),
+    tooltip: 'Italic (Ctrl+I)',
+  );
+
+  static const smallCaps = (
+    picture: TextStylePicture('Kk', smallCaps: true),
+    tooltip: 'Small caps (Ctrl+Shift+Q)',
+  );
+
+  static const subscript = (
+    picture: TextStylePicture('X', script: '2'),
+    tooltip: 'Subscript (Ctrl+#)',
+  );
+
+  static const superscript = (
+    picture: TextStylePicture('X', script: '2', superscript: true),
+    tooltip: 'Superscript (Ctrl++)',
+  );
+
+  /// co2 left as typed, marked while auto-formatting is off, as Bold is
+  /// while bold.
+  static PopupButton autoFormat({required bool on}) => (
+    picture: const TextStylePicture('co2'),
+    tooltip: on
+        ? 'Turn off auto-formatting: co2 stays co2'
+        : 'Turn on auto-formatting: co2 → CO₂',
+  );
+
+  static const addTextNumber = (
+    picture: CaptionPicture.number(),
+    tooltip:
+        'Add number: compound number under the text, the same for the same '
+        'name',
+  );
+
+  static const unlink = (
+    picture: Icon(Icons.link_off, size: 20, color: Colors.black),
+    tooltip:
+        'Unlink and edit: worked out from its structure and updated as it '
+        'changes, it becomes text of its own to edit',
+  );
+
+  // Atoms
+
+  /// The atom's element, as in C⁺ for CH3+, as typed labels can be long or
+  /// have counts a picture wouldn't lower.
+  static PopupButton charge(String symbol, {required bool positive}) {
+    final sign = positive ? '+' : '−';
+    return (
+      picture: TextStylePicture(symbol, script: sign, superscript: true),
+      tooltip: 'Charge $sign (key $sign)',
+    );
+  }
+
+  static PopupButton electronPair(String symbol, {required bool lines}) => (
+    picture: ElectronMarkPicture(symbol, lines: lines),
+    tooltip: 'Electron pair (key :)',
+  );
+
+  static PopupButton radical(String symbol) => (
+    picture: ElectronMarkPicture(symbol, single: true),
+    tooltip: 'Radical (key .)',
+  );
+
+  // Bonds
+
+  static PopupButton bondOrder(BondOrder order) => (
+    picture: BondPicture(order: order),
+    tooltip: switch (order) {
+      BondOrder.single => 'Single bond',
+      BondOrder.double =>
+        'Double bond (click again to put the second line on the other side)',
+      BondOrder.triple => 'Triple bond',
+      BondOrder.partial =>
+        'Dashed bond, without stereochemistry: partial bond, as in a '
+            'transition state, or hydrogen bond',
+    },
+  );
+
+  static const delocalisedBond = (
+    picture: DelocalisedPicture(),
+    tooltip:
+        'Delocalised: this bond with a curve along it, as in an allyl '
+        'cation or a carboxylate; for several bonds, select them and choose '
+        'Delocalise (click again for its order)',
+  );
+
+  static PopupButton bondStereo(BondStereo stereo) => (
+    picture: BondPicture(stereo: stereo),
+    tooltip: switch (stereo) {
+      BondStereo.wedge =>
+        'Wedge, for stereochemistry: bond pointing towards you, from the '
+            'stereocentre at its narrow end (click again to turn it around)',
+      BondStereo.hash =>
+        'Hash, for stereochemistry: bond pointing away from you, from the '
+            'stereocentre at its narrow end (click again to turn it around)',
+      BondStereo.wavy =>
+        'Wavy bond, for stereochemistry: configuration unknown or mixed',
+      BondStereo.unwedgedHash =>
+        'Plain hashed bond: in a ring, a back edge for depth; elsewhere, '
+            'for stereochemistry',
+      BondStereo.bold =>
+        'Bold bond, for depth without stereochemistry: front edge of a ring '
+            'drawn in perspective',
+      BondStereo.perspective =>
+        'Perspective bond, for depth without stereochemistry: widens '
+            'towards a bold front edge (click again to turn it around)',
+      BondStereo.none || BondStereo.crossed => throw ArgumentError.value(
+        stereo,
+        'stereo',
+        'not in the popup',
+      ),
+    },
+  );
+
+  static const bringToFront = (
+    picture: CrossingPicture(inFront: true),
+    tooltip: 'Bring to front',
+  );
+
+  static const moveToBack = (
+    picture: CrossingPicture(inFront: false),
+    tooltip: 'Move to back',
+  );
+
+  // Rings
+
+  /// In logical pixels, as tall as the bond pictures are wide, so a ring
+  /// reads clearly beside them.
+  static const ringPictureSize = 22.0;
+
+  static PopupButton saturate(int size) => (
+    picture: RingPicture(RingTemplate(size), size: ringPictureSize),
+    tooltip: 'Saturate',
+  );
+
+  static PopupButton unsaturate(int size) => (
+    picture: RingPicture(
+      RingTemplate(size, unsaturated: true),
+      size: ringPictureSize,
+    ),
+    tooltip: 'Unsaturate (click again to rotate the double bonds)',
+  );
+
+  static PopupButton aromatise(int size) => (
+    picture: RingPicture(
+      RingTemplate(size),
+      size: ringPictureSize,
+      circled: true,
+    ),
+    tooltip:
+        'Aromatise: alternating double bonds if needed, drawn as a circle '
+        '(Hückel: 4n + 2 π electrons)',
+  );
+
+  // Arrows
+
+  /// Mirror's ⟵|⟶, as the curve is mirrored to the other side.
+  static const otherSide = (
+    picture: CustomPaint(size: Size.square(20), painter: MirrorIconPainter()),
+    tooltip: 'Other Side',
+  );
+
+  static const addPoint = (picture: AddPointPicture(), tooltip: 'Add Point');
+
+  // Reaction cycles
+
+  static const makeRound = (
+    picture: CyclePicture(),
+    tooltip:
+        'Make Round: its structures evenly on a circle, in the order of '
+        'its arrows, joined by arcs',
+  );
+
+  // Brackets
+
+  static PopupButton bracket(BracketKind kind) => (
+    picture: BracketPicture(kind),
+    tooltip: switch (kind) {
+      BracketKind.round => 'Round brackets',
+      BracketKind.square => 'Square brackets',
+      BracketKind.curly => 'Curly brackets',
+    },
+  );
+}
+
+/// What Help → Popup Buttons lists: Select and the trash can once, as most
+/// popups have them, then each popup's own buttons in the popup's order.
+/// Pictures that change with what they act on show a carbon atom and a
+/// six-membered ring.
+List<PopupButtonSection> popupButtonSections() => [
+  (
+    title: 'In most popups',
+    buttons: [PopupButtons.select, PopupButtons.delete],
+  ),
+  (
+    title: 'Atom',
+    buttons: [
+      PopupButtons.charge('C', positive: true),
+      PopupButtons.charge('C', positive: false),
+      PopupButtons.electronPair('C', lines: false),
+      PopupButtons.radical('C'),
+    ],
+  ),
+  (
+    title: 'Bond',
+    buttons: [
+      for (final order in BondOrder.values) PopupButtons.bondOrder(order),
+      PopupButtons.delocalisedBond,
+      for (final stereo in const [
+        BondStereo.wedge,
+        BondStereo.hash,
+        BondStereo.wavy,
+        BondStereo.unwedgedHash,
+        BondStereo.bold,
+        BondStereo.perspective,
+      ])
+        PopupButtons.bondStereo(stereo),
+      PopupButtons.bringToFront,
+      PopupButtons.moveToBack,
+    ],
+  ),
+  (
+    title: 'Ring',
+    buttons: [
+      PopupButtons.saturate(6),
+      PopupButtons.unsaturate(6),
+      PopupButtons.aromatise(6),
+    ],
+  ),
+  (
+    title: 'Text',
+    buttons: [
+      PopupButtons.bold,
+      PopupButtons.italic,
+      PopupButtons.smallCaps,
+      PopupButtons.subscript,
+      PopupButtons.superscript,
+      PopupButtons.autoFormat(on: true),
+      PopupButtons.autoFormat(on: false),
+      PopupButtons.addTextNumber,
+    ],
+  ),
+  (title: 'Formula caption', buttons: [PopupButtons.unlink]),
+  (
+    title: 'Arrow',
+    buttons: [
+      for (final kind in ArrowKind.values) PopupButtons.arrow(kind),
+      PopupButtons.otherSide,
+      PopupButtons.addPoint,
+    ],
+  ),
+  (title: 'Reaction cycle', buttons: [PopupButtons.makeRound]),
+  (
+    title: 'Brackets',
+    buttons: [
+      for (final kind in BracketKind.values) PopupButtons.bracket(kind),
+    ],
+  ),
+  (
+    title: 'Selection',
+    buttons: [
+      PopupButtons.copy,
+      PopupButtons.cut,
+      PopupButtons.saveAsTemplate,
+      PopupButtons.saveAsGroup,
+      PopupButtons.addNumber,
+      PopupButtons.addFormula,
+      PopupButtons.delocalise,
+      PopupButtons.addBrackets,
+      PopupButtons.mirror,
+      PopupButtons.group,
+      PopupButtons.ungroup,
+      for (final shown in ArrangePicture.values) PopupButtons.arrange(shown),
+    ],
+  ),
+  (
+    title: 'Empty canvas',
+    buttons: [
+      PopupButtons.paste,
+      PopupButtons.text,
+      PopupButtons.plus,
+      PopupButtons.minus,
+      for (final kind in ArrowKind.values)
+        PopupButtons.arrow(kind, withKey: true),
+    ],
+  ),
+];

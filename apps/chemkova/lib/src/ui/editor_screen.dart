@@ -58,6 +58,7 @@ import 'notice_bell.dart';
 import 'notice_check.dart';
 import 'number_keys_dialog.dart';
 import 'png_export.dart';
+import 'popup_buttons_dialog.dart';
 import 'save_group_dialog.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
@@ -3212,6 +3213,13 @@ class _AppMenuBar extends StatelessWidget {
                   MenuItemButton(
                     onPressed: onHelp,
                     child: const Text(HelpDialog.title),
+                  ),
+                  MenuItemButton(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const PopupButtonsDialog(),
+                    ),
+                    child: const Text(PopupButtonsDialog.title),
                   ),
                   MenuItemButton(
                     onPressed: onReportProblem,

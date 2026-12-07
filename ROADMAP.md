@@ -90,7 +90,8 @@ Everything is designed so it can work without a mouse or keyboard; these are the
 - [ ] Touch support in general, including moving and zooming the view with two fingers.
 - [ ] Adding to and removing from the selection, as Shift+click and Shift+drag do with a keyboard.
 - [ ] Turning snapping off, as holding Shift does: bonds at any angle, templates and selections placed freely, handles turned freely, texts and arrows kept free of structures.
-- [ ] Explanations that tooltips give with a mouse, such as the names of the pictures in the bond, arrow, ring, text and charge popups, and what handles do. Tooltips that only name keyboard shortcuts don't need one. Flutter shows tooltips on a long press, which may be enough where a long press doesn't already do something else.
+- [x] The names and explanations of the pictures in the popups, which tooltips give with a mouse: Help → Popup Buttons lists each picture with its tooltip.
+- [ ] Explanations that other tooltips give with a mouse, such as what handles do. Tooltips that only name keyboard shortcuts don't need one. Flutter shows tooltips on a long press, which may be enough where a long press doesn't already do something else.
 - [ ] Two-finger rotation, to turn a template while placing it, and a selection.
 
 ### Languages

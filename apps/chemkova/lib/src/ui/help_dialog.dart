@@ -327,10 +327,9 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Its popup',
-        'Pictures, named by their tooltips: Copy, Cut, Save as Template…, '
-            'Save as Group…, number, formula, delocalised bonds, brackets, '
-            'Mirror, Group, Ungroup, aligning, distributing and the trash '
-            'can.',
+        'Copying, saving, captions, delocalised bonds, brackets, '
+            'mirroring, grouping, aligning and the trash can; Help → Popup '
+            'Buttons names each picture.',
       ),
       (
         'Align pictures in its popup',
