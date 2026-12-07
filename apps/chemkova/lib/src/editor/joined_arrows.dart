@@ -281,6 +281,10 @@ double Function(ItemRef) reactionGap(
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!isReactionPlus(text)) continue;
     join(text.plusAfter, text.plusBefore);
+    // An arrow may leave the plus itself, which belongs to its reaction.
+    if (!isReagentSign(document, text)) {
+      join(ItemRef.text(id), text.plusAfter ?? text.plusBefore);
+    }
     if (skippedPluses.contains(id)) continue;
     if (plusGap(document, id, text, metrics) case final gap?) {
       pluses.add((key(text.plusAfter)!, gap));
@@ -374,8 +378,9 @@ double Function(ItemRef) reactionGap(
 /// by its box with labels but without captions or charges, so it sits at
 /// their middle height when they stand side by side, with its ends its
 /// reaction's gap ([reactionGap]) clear of them, so they're as far from
-/// what they join as the reaction's pluses, a curved one keeping its curve
-/// along that line. An arrow joining an item at one end only keeps its
+/// what they join as the reaction's pluses, a curved one keeping its curve,
+/// each end through its item's middle along the way the curve leaves or
+/// arrives there ([_curvedBetween]), and an arc staying on its circle. An arrow joining an item at one end only keeps its
 /// direction, length and curve, the way it leaves or arrives at that end
 /// running through the item's middle as when it joins two, so it's already
 /// where it stays once the other end joins too. Ends clear the captions
@@ -428,7 +433,16 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
       // seen, centred between them.
       final room = (end - start).dot(d);
       if (room >= ArrowLayout.minLength) {
-        (placedTail, placedHead) = (start, end);
+        (placedTail, placedHead) = _curvedBetween(
+          document,
+          arrow,
+          from,
+          to,
+          start,
+          end,
+          metrics,
+          gap,
+        );
       } else {
         final centre = (start + end) * 0.5;
         final half = d * (ArrowLayout.minLength / 2);
@@ -472,6 +486,64 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
     );
   }
   return result;
+}
+
+/// Where the ends of curved [arrow], joining [from] and [to], go, from
+/// [start] and [end] on the line between their middles: each the gap clear
+/// of its item along the way the curve leaves or arrives there, through
+/// the item's middle, as for an arrow joining one item, so an S-shaped
+/// arrow from a plus leaves straight down from it and arrives straight
+/// down at what's below, rather than its chord running between the
+/// middles and its ends standing off to the side. That way depends on
+/// where the ends are, as the curve is kept relative to the line between
+/// them, so it's found again a few times over. A straight arrow, or one
+/// whose ends would come closer than [ArrowLayout.minLength], keeps
+/// [start] and [end].
+(Point2, Point2) _curvedBetween(
+  Document document,
+  Arrow arrow,
+  _End from,
+  _End to,
+  Point2 start,
+  Point2 end,
+  LabelMetrics metrics,
+  double gap,
+) {
+  if (arrow.tailAngle == 0 && arrow.headAngle == 0 && arrow.points.isEmpty) {
+    return (start, end);
+  }
+  var (tail, head) = (start, end);
+  for (var i = 0; i < 50; i++) {
+    final path = ArrowPath(
+      arrow.copyWith(tail: pageToModel(tail), head: pageToModel(head)),
+    );
+    if (path.length == 0) return (start, end);
+    final out = path.directionAt(0);
+    final into = path.directionAt(path.length);
+    final (fromMiddle, fromEnd) = _middleAndEnd(
+      document,
+      from,
+      out,
+      metrics,
+      gap,
+    );
+    final (toMiddle, toEnd) = _middleAndEnd(
+      document,
+      to,
+      into * -1,
+      metrics,
+      gap,
+    );
+    final nextTail = fromMiddle + out * fromEnd;
+    final nextHead = toMiddle - into * toEnd;
+    final settled =
+        nextTail.distanceTo(tail) < 1e-9 && nextHead.distanceTo(head) < 1e-9;
+    (tail, head) = (nextTail, nextHead);
+    if (settled) break;
+  }
+  return tail.distanceTo(head) >= ArrowLayout.minLength
+      ? (tail, head)
+      : (start, end);
 }
 
 /// Whether [arrow] is one arc of a circle, as Make Round and [Arrow.arc]
@@ -627,8 +699,9 @@ Document withJoinedArrowsFacing(
 /// boxes and middles, so a large or bent structure joins where it's near.
 /// One drawn across the arrow between the end and its [middle] counts as
 /// at the end, so one dropped onto an arrow near its end joins it, and
-/// layout puts the end past it. The item [not], such as the one at the
-/// other end, joins none.
+/// layout puts the end past it, but not a plus, which on the arrow is
+/// only in the way, as over a reagent. The item [not], such as the one at
+/// the other end, joins none.
 ItemRef? _joinedAt(
   Document document,
   List<JoinedItem> items,
@@ -641,7 +714,8 @@ ItemRef? _joinedAt(
   Nearby? nearest;
   for (final item in items) {
     if (sameItem(document.molecule, item.ref, not)) continue;
-    if (liesAcross(document, item, end, middle, metrics)) {
+    if (!_isPlus(document, item.ref) &&
+        liesAcross(document, item, end, middle, metrics)) {
       final near = nearbyPart(document, item, end, metrics);
       if (nearest == null || near.distance < nearest.distance) {
         nearest = near;
@@ -664,6 +738,12 @@ ItemRef? _joinedAt(
   return nearest?.anchor;
 }
 
+bool _isPlus(Document document, ItemRef ref) =>
+    switch (document.texts[ref.textId]) {
+      final text? => isReactionPlus(text),
+      null => false,
+    };
+
 /// [document] with arrows [arrowIds] joining the structures and texts
 /// where they are, as [_joinedAt] finds them at either end, ahead of the
 /// way the arrow points on there, straight or curved, or joining none
@@ -684,7 +764,12 @@ Document withArrowsJoinedWhereDropped(
     ItemRef? from;
     ItemRef? to;
     if (_endsOf(arrow) case final ends? when joins) {
-      items ??= joinableItems(document, metrics, skippedAtoms: excluded);
+      items ??= joinableItems(
+        document,
+        metrics,
+        skippedAtoms: excluded,
+        withPluses: true,
+      );
       // An end anchored to a part joins no whole item, and the other end
       // doesn't join that part's structure.
       from = arrow.tailPart != null
@@ -868,6 +953,7 @@ Document withArrowsJoiningMoved(
   bool? moves(ItemRef ref) =>
       movesWith(molecule, ref, movedAtoms, movedTexts);
   List<JoinedItem>? items;
+  List<JoinedItem>? forBranches;
   var result = document;
   for (final MapEntry(key: id, value: arrow) in laidOut.arrows.entries) {
     final joined = [?arrow.from, ?arrow.to].map(moves).toSet();
@@ -876,7 +962,12 @@ Document withArrowsJoiningMoved(
     var (from, to) = (arrow.from, arrow.to);
     for (final (:end, :d, :middle, :isHead, :other)
         in _freeEnds(molecule, arrow)) {
-      items ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
+      items ??= joinableItems(
+        laidOut,
+        metrics,
+        skippedAtoms: excluded,
+        withPluses: true,
+      );
       final found = _joinedAt(
         laidOut,
         items,
@@ -903,11 +994,11 @@ Document withArrowsJoiningMoved(
     // A branch's free end joins what comes up to it the same way.
     for (final (:out, :end, :away, :junction, :taken)
         in _freeBranchEnds(arrow)) {
-      items ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
+      forBranches ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
       final found = _joinedAt(
         laidOut,
         [
-          for (final item in items)
+          for (final item in forBranches)
             if (!taken.any((ref) => sameItem(molecule, ref, item.ref))) item,
         ],
         end,
@@ -962,6 +1053,7 @@ List<LineSnap> freeArrowEndShift(
     movingTexts,
     metrics,
     skippedAtoms: excluded,
+    withPluses: true,
   )) {
     final box = item.box;
     final half = (box.bottomRight - box.topLeft) * 0.5;
@@ -969,8 +1061,12 @@ List<LineSnap> freeArrowEndShift(
     for (final (:end, :d, middle: arrowMiddle, isHead: _, :other) in ends) {
       if (sameItem(molecule, item.ref, other)) continue;
       final along = (middle - end).dot(d);
-      // Onto the arrow near its end counts too, as it joins there.
-      if (along <= -end.distanceTo(arrowMiddle)) continue;
+      // Onto the arrow near its end counts too, as it joins there, but
+      // not for a plus, which joins only ahead of the end.
+      final behind = _isPlus(document, item.ref)
+          ? 0.0
+          : -end.distanceTo(arrowMiddle);
+      if (along <= behind) continue;
       final extent = d.x.abs() * half.x + d.y.abs() * half.y;
       final beyond = along - extent;
       if (beyond > JoinedArrowLayout.reach) continue;
@@ -996,9 +1092,12 @@ List<LineSnap> freeArrowEndShift(
 /// nearest the way the branch points on there ([branchItemSide]), so a
 /// text beside a slanting end stands level with it, its drawn parts the
 /// reaction's gap ([reactionGap]) beyond the end, measured
-/// as for an arrow's ends ([_middleAndEnd]). An item an arrow's tail or
-/// head joins stays, as that arrow comes to it instead. The document
-/// itself when everything is in place already.
+/// as for an arrow's ends ([_middleAndEnd]). What pluses join to it moves
+/// along, so L + RO–B(R)₂ leaving a cycle stays as it was, as moving one
+/// item of it alone changes the gap at its plus, which spaces the whole
+/// cycle, and so the next layout again. An item an arrow's tail or head
+/// joins stays, or one joined to it by pluses, as that arrow comes to it
+/// instead. The document itself when everything is in place already.
 Document laidOutBranchItems(Document document, LabelMetrics metrics) {
   if (!document.arrows.values.any(
     (arrow) => arrow.branchOut?.joins != null || arrow.branchIn?.joins != null,
@@ -1016,7 +1115,12 @@ Document laidOutBranchItems(Document document, LabelMetrics metrics) {
       final ref = (out ? arrow.branchOut : arrow.branchIn)?.joins;
       final free = branchEnd(arrow, out: out);
       if (ref == null || free == null) continue;
-      if (ended.any((other) => sameItem(molecule, other, ref))) continue;
+      final group = _joinedByPluses(result, ref);
+      if (group.any(
+        (member) => ended.any((other) => sameItem(molecule, other, member)),
+      )) {
+        continue;
+      }
       final item = _end(result, ref, metrics);
       if (item == null) continue;
       final side = branchItemSide(free.away);
@@ -1029,7 +1133,9 @@ Document laidOutBranchItems(Document document, LabelMetrics metrics) {
       );
       final shift = free.end + side * distance - middle;
       if (shift.length < 1e-6) continue;
-      result = _movedItem(result, ref, shift);
+      for (final member in group) {
+        result = _movedItem(result, member, shift);
+      }
     }
   }
   return result;
@@ -1141,6 +1247,33 @@ Document withBranchEndAt(
         ? arrow.copyWith(branchOut: () => moved)
         : arrow.copyWith(branchIn: () => moved),
   );
+}
+
+/// [ref] and everything joined to it through reaction pluses, the pluses
+/// included, but not through arrows, each structure once.
+List<ItemRef> _joinedByPluses(Document document, ItemRef ref) {
+  final molecule = document.molecule;
+  final group = [ref];
+  bool has(ItemRef? item) =>
+      group.any((member) => sameItem(molecule, member, item));
+  for (var grew = true; grew;) {
+    grew = false;
+    for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      if (!isReactionPlus(text) || isReagentSign(document, text)) continue;
+      final sides = [?text.plusAfter, ?text.plusBefore];
+      if (has(ItemRef.text(id)) || !sides.any(has)) continue;
+      group.add(ItemRef.text(id));
+      for (final side in sides) {
+        final exists = switch (side.atomId) {
+          final atomId? => molecule.atoms.containsKey(atomId),
+          null => document.texts.containsKey(side.textId),
+        };
+        if (exists && !has(side)) group.add(side);
+      }
+      grew = true;
+    }
+  }
+  return group;
 }
 
 /// [document] with item [ref] moved whole by [shift] on the page.

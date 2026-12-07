@@ -280,7 +280,9 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
   // and free texts, which the rest leave where they are. Brackets go
   // around all of it, so their texts come after, and texts' numbers stand
   // under their texts wherever the rest put them.
-  final captioned = _laidOutCaptions(document, metrics);
+  var captioned = _laidOutCaptions(document, metrics);
+  // An arrow joining a plus starts from where the plus stands.
+  if (_joinsPlus(captioned)) captioned = laidOutPluses(captioned, metrics);
   final joined = withArrowTextsCarried(
     captioned,
     laidOutAnchoredArrows(laidOutJoinedArrows(captioned, metrics), metrics),
@@ -299,6 +301,16 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
     metrics,
   );
 }
+
+/// Whether an arrow in [document] joins a reaction plus.
+bool _joinsPlus(Document document) => document.arrows.values.any(
+  (arrow) => [arrow.from, arrow.to].any(
+    (ref) => switch (document.texts[ref?.textId]) {
+      final text? => isReactionPlus(text),
+      null => false,
+    },
+  ),
+);
 
 /// [document] with every caption centred under its structure, stacked in
 /// the order they're in from top to bottom. The first captions of

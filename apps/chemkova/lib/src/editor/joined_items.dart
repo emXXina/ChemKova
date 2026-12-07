@@ -60,6 +60,14 @@ bool canJoin(int id, TextItem text) =>
     text.onBracket == null &&
     text.numberOf == null;
 
+/// Whether text [id] can be joined by an arrow's end: what [canJoin]
+/// takes, and a reaction plus too, as an arrow leaving the + between two
+/// starting materials says they react together. A reagent's sign belongs
+/// to its reagent.
+bool canJoinByArrow(Document document, int id, TextItem text) =>
+    canJoin(id, text) ||
+    (isReactionPlus(text) && !isReagentSign(document, text));
+
 /// An item a plus may stand beside or an arrow join, with its box on the
 /// page and its middle. The box is everything drawn: labels, charges,
 /// stacked hydrogens, and the brackets around a structure with their
@@ -116,7 +124,8 @@ JoinedItem textItem(int id, TextItem text, LabelMetrics metrics) {
 
 /// The item [ref] stands for in [document], or null when it's gone, is a
 /// structure written on an arrow as a reagent, which belongs to the arrow,
-/// or is a text that can't be joined.
+/// or is a text that can't be joined. A reaction plus is one, as only
+/// arrows join pluses ([canJoinByArrow]).
 JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
@@ -127,19 +136,30 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   }
   final id = ref.textId!;
   return switch (document.texts[id]) {
-    final text? when canJoin(id, text) => textItem(id, text, metrics),
+    final text? when canJoinByArrow(document, id, text) => textItem(
+      id,
+      text,
+      metrics,
+    ),
     _ => null,
   };
 }
 
+/// Whether text [id] is an item: one [canJoin] takes, or with [withPluses],
+/// for an arrow's ends, one [canJoinByArrow] takes.
+bool _isItem(Document document, int id, TextItem text, bool withPluses) =>
+    withPluses ? canJoinByArrow(document, id, text) : canJoin(id, text);
+
 /// Every structure and every text that can be joined in [document], but
 /// for structures of [skippedAtoms], structures written on arrows as
-/// reagents and texts [skippedTexts].
+/// reagents and texts [skippedTexts]. Reaction pluses only [withPluses],
+/// for an arrow's ends.
 List<JoinedItem> joinableItems(
   Document document,
   LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
   Set<int> skippedTexts = const {},
+  bool withPluses = false,
 }) {
   final molecule = document.molecule;
   final items = <JoinedItem>[];
@@ -150,7 +170,8 @@ List<JoinedItem> joinableItems(
     items.add(structureItem(document, atomId, metrics));
   }
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
-    if (!skippedTexts.contains(id) && canJoin(id, text)) {
+    if (!skippedTexts.contains(id) &&
+        _isItem(document, id, text, withPluses)) {
       items.add(textItem(id, text, metrics));
     }
   }
@@ -159,13 +180,15 @@ List<JoinedItem> joinableItems(
 
 /// The items among [movingAtoms], structures moved whole, and texts that
 /// can be joined among [movingTexts]. Structures of [skippedAtoms] and
-/// structures written on arrows are left out.
+/// structures written on arrows are left out, and reaction pluses but
+/// [withPluses], for an arrow's ends.
 List<JoinedItem> movingItems(
   Document document,
   Set<int> movingAtoms,
   Set<int> movingTexts,
   LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
+  bool withPluses = false,
 }) {
   final molecule = document.molecule;
   final items = <JoinedItem>[];
@@ -179,7 +202,8 @@ List<JoinedItem> movingItems(
     }
   }
   for (final id in movingTexts) {
-    if (document.texts[id] case final text? when canJoin(id, text)) {
+    if (document.texts[id] case final text?
+        when _isItem(document, id, text, withPluses)) {
       items.add(textItem(id, text, metrics));
     }
   }
@@ -213,12 +237,13 @@ bool sameItem(Molecule molecule, ItemRef? a, ItemRef? b) {
 /// [ref] in [document] after a change from [before]: a structure whose
 /// atom is gone by another atom of it in [before], and null once none of
 /// it is left, the structure is written on an arrow as a reagent, or a
-/// text is gone or can no longer be joined.
+/// text is gone or can no longer be joined, by anything for a reaction
+/// plus, which only arrows join.
 ItemRef? liveItem(Document before, Document document, ItemRef? ref) {
   if (ref == null) return null;
   if (ref.textId case final textId?) {
     return switch (document.texts[textId]) {
-      final text? when canJoin(textId, text) => ref,
+      final text? when canJoinByArrow(document, textId, text) => ref,
       _ => null,
     };
   }
@@ -340,19 +365,21 @@ Nearby nearbyPart(
 /// The structures and free texts whose drawn parts come no further than
 /// [betweenReach] from [at], but not onto it, as a plus or an arrow there
 /// would join them. Structures of [skippedAtoms] and texts [skippedTexts]
-/// are left out.
+/// are left out, and reaction pluses but [withPluses], for an arrow.
 List<Nearby> itemsNear(
   Document document,
   Point2 at,
   LabelMetrics metrics, {
   Set<int> skippedAtoms = const {},
   Set<int> skippedTexts = const {},
+  bool withPluses = false,
 }) => [
   for (final item in joinableItems(
     document,
     metrics,
     skippedAtoms: skippedAtoms,
     skippedTexts: skippedTexts,
+    withPluses: withPluses,
   ))
     if (nearbyPart(document, item, at, metrics) case final near
         when near.distance > 1e-9 && near.distance <= betweenReach)

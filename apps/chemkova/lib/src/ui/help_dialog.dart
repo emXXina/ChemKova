@@ -590,6 +590,13 @@ const List<HelpSection> helpSections = [
         'Places a reaction arrow at the pointer the same way.',
       ),
       (
+        'A over a plus',
+        'Starts a reaction arrow leaving the plus, as from the + between '
+            'two starting materials that react together: down from their '
+            'row, or right from a column, its head free to drag where it '
+            'goes.',
+      ),
+      (
         'A over a bond, electron pair, radical electron or charge',
         'Starts a mechanism arrow there, anchored to it, with its head free '
             'beside it to drag where the electrons go: a fishhook from a '
@@ -626,6 +633,12 @@ const List<HelpSection> helpSections = [
             'turns snapping off, so it turns freely and joins nothing. '
             'With its popup open, an end beside an atom or electron pair '
             'is grabbed before them.',
+      ),
+      (
+        'Drag an arrow\'s end up to a plus, or place an arrow beside one',
+        'Joins the plus, as an arrow leaving the + between two starting '
+            'materials says they react together: it stands the reaction\'s '
+            'gap from the plus and follows it as they move.',
       ),
       (
         'Drag an arrow\'s end onto an atom, bond, electron pair, radical '

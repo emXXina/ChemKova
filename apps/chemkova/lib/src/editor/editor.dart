@@ -1049,9 +1049,58 @@ final class Editor {
   bool placeMinusAtPointer() => _placeAtPointer(placeMinus);
 
   /// Places a reaction arrow at the pointer, as the popup of empty canvas
-  /// does, for the A key. Returns whether there was empty canvas under it.
-  bool placeArrowAtPointer() =>
-      _placeAtPointer((at) => addArrow(ArrowKind.reaction, at: at));
+  /// does, for the A key, or one leaving a reaction plus under it
+  /// ([addArrowFromPlus]). Returns whether there was empty canvas or a plus
+  /// under it.
+  bool placeArrowAtPointer() {
+    if (_hoveredTextId case final textId? when _gesture == null) {
+      return addArrowFromPlus(textId) != null;
+    }
+    return _placeAtPointer((at) => addArrow(ArrowKind.reaction, at: at));
+  }
+
+  /// Adds a reaction arrow leaving reaction plus [plusId], as from the +
+  /// between two starting materials that react together, joined to it at
+  /// its tail: square to the line between what the plus joins, pointing
+  /// down, or right when they stand above each other, and straight down
+  /// from a plus beside one item or none. Its head is free to be dragged
+  /// where it goes, or joins what's below. Returns its id, or null when
+  /// [plusId] isn't a reaction plus.
+  int? addArrowFromPlus(int plusId) {
+    final text = _document.texts[plusId];
+    if (text == null ||
+        !isReactionPlus(text) ||
+        isReagentSign(_document, text)) {
+      return null;
+    }
+    final plus = ItemRef.text(plusId);
+    final middle = joinedItem(_document, plus, metrics)!.middle;
+    var out = const Point2(0, 1);
+    final first = joinedItem(_document, text.plusAfter, metrics);
+    final second = joinedItem(_document, text.plusBefore, metrics);
+    if (first != null && second != null) {
+      final row = second.middle - first.middle;
+      if (row.length > 1e-9) {
+        out = row.unit.perpendicular;
+        if (out.y < -1e-9 || (out.y.abs() <= 1e-9 && out.x < 0)) {
+          out = out * -1;
+        }
+      }
+    }
+    _dropLightSelection();
+    clearSelection();
+    final before = _document;
+    final at =
+        middle +
+        out * (ArrowLayout.defaultLength / 2 + JoinedArrowLayout.gap);
+    final arrow = _newArrow(ArrowKind.reaction, at, out).joining(plus, null);
+    final (document, id) = _document.addArrow(arrow);
+    _document = document;
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
+    return id;
+  }
 
   /// For A over a bond, electron pair, radical electron or charge: adds a
   /// mechanism arrow anchored there ([mechanismArrowFrom]), its head free
@@ -6886,6 +6935,7 @@ final class Editor {
       at,
       metrics,
       skippedAtoms: readLegend(document, spanWidth).fragmentAtomIds,
+      withPluses: true,
     );
     Arrow along(Point2 centre, Point2 u) {
       final half = u * (length / 2);

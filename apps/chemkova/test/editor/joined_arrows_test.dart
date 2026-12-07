@@ -437,7 +437,8 @@ void main() {
     expect(headOf(editor, id).y, closeTo(7.2, 1e-6));
   });
 
-  test('curving a joined arrow keeps it joined, curved between them', () {
+  test('curving a joined arrow keeps it joined, each end leaving or '
+      'arriving through its structure\'s middle along the curve', () {
     final editor = editorWith(twoEthanes);
     final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
     editor.clearSelection();
@@ -457,8 +458,16 @@ void main() {
     expect(arrow.isStraight, isFalse);
     expect(arrow.fromAtom, isNotNull);
     expect(arrow.toAtom, isNotNull);
-    expect(tailOf(editor, id).y, closeTo(0, 1e-6));
-    expect(headOf(editor, id).y, closeTo(0, 1e-6));
+    final path = ArrowPath(arrow);
+    final out = path.directionAt(0);
+    final into = path.directionAt(path.length);
+    final tail = tailOf(editor, id) - const Point2(7.2, 0);
+    final head = const Point2(107.2, 0) - headOf(editor, id);
+    expect(tail.cross(out), closeTo(0, 1e-6));
+    expect(tail.dot(out), greaterThan(0));
+    expect(head.cross(into), closeTo(0, 1e-6));
+    expect(head.dot(into), greaterThan(0));
+    expect(tailOf(editor, id).y, lessThan(-1));
   });
 
   test('a curved arrow joins what its end points at, not its line', () {
@@ -872,6 +881,147 @@ void main() {
     });
   });
 
+  group('from a plus', () {
+    (Point2, Point2) boundsOf(Editor editor, int id) => textBounds(
+      renderText(id, editor.document.texts[id]!),
+      editor.spanWidth,
+    );
+
+    /// A + B as texts, with the id of A, B and the plus.
+    (Editor, int, int, int) aPlusB() {
+      final editor = Editor();
+      final a = editor.setText(null, const Point2(0, 0), const [
+        TextRun('A'),
+      ])!;
+      final b = editor.setText(null, const Point2(40, 0), const [
+        TextRun('B'),
+      ])!;
+      editor.placePlus(const Point2(22, 1));
+      final plus = editor.document.texts.keys.firstWhere(
+        (id) => id != a && id != b,
+      );
+      expect(editor.document.texts[plus]!.plusAfter, ItemRef.text(a));
+      return (editor, a, b, plus);
+    }
+
+    /// Expects arrow [id] to leave [plus] straight down, the reaction's gap
+    /// below it.
+    void expectBelow(Editor editor, int id, int a, int plus) {
+      final (_, aRight) = boundsOf(editor, a);
+      final (plusLeft, plusRight) = boundsOf(editor, plus);
+      final gap = plusLeft.x - aRight.x;
+      expect(
+        gap,
+        inInclusiveRange(ReactionPlusLayout.minGap, ReactionPlusLayout.reach),
+      );
+      final middle = (plusLeft.x + plusRight.x) / 2;
+      expectPage(tailOf(editor, id), Point2(middle, plusRight.y + gap));
+      expect(headOf(editor, id).x, closeTo(middle, 1e-9));
+    }
+
+    test('an arrow placed below a plus leaves it, the reaction\'s gap '
+        'below it', () {
+      final (editor, a, _, plus) = aPlusB();
+
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(22, 40));
+
+      expect(editor.document.arrows[id]!.from, ItemRef.text(plus));
+      expectBelow(editor, id, a, plus);
+    });
+
+    test('A over a plus starts an arrow leaving it, down from its row', () {
+      final (editor, a, _, plus) = aPlusB();
+      final (left, right) = boundsOf(editor, plus);
+      editor
+        ..clearSelection()
+        ..hover((left + right) * 0.5);
+
+      expect(editor.placeArrowAtPointer(), isTrue);
+
+      final id = editor.document.arrows.keys.single;
+      expect(editor.document.arrows[id]!.from, ItemRef.text(plus));
+      expectBelow(editor, id, a, plus);
+      expect(headOf(editor, id).y, greaterThan(tailOf(editor, id).y));
+    });
+
+    test('A over a plus between items above each other points right', () {
+      final editor = Editor();
+      editor
+        ..setText(null, const Point2(0, 0), const [TextRun('A')])
+        ..setText(null, const Point2(0, 40), const [TextRun('A')])
+        ..placePlus(const Point2(4, 20));
+      final plus = editor.document.texts.keys.reduce(math.max);
+      expect(editor.document.texts[plus]!.plusBefore, isNotNull);
+
+      final id = editor.addArrowFromPlus(plus)!;
+
+      expect(editor.document.arrows[id]!.from, ItemRef.text(plus));
+      final along = headOf(editor, id) - tailOf(editor, id);
+      expect(along.x, greaterThan(0));
+      expect(along.y.abs(), lessThan(1e-6));
+    });
+
+    test('the arrow follows the plus as what it joins moves', () {
+      final (editor, a, b, plus) = aPlusB();
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(22, 40));
+
+      final (left, right) = boundsOf(editor, b);
+      final at = (left + right) * 0.5;
+      drag(editor, at, at + const Point2(20, 0));
+
+      expect(boundsOf(editor, b).$1.x, greaterThan(left.x + 10));
+      expect(editor.document.arrows[id]!.from, ItemRef.text(plus));
+      expectBelow(editor, id, a, plus);
+    });
+
+    test('the arrow and what it joins belong to the plus\'s reaction', () {
+      final (editor, a, _, plus) = aPlusB();
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(22, 40));
+      final c = editor.setText(null, const Point2(22, 100), const [
+        TextRun('C'),
+      ])!;
+      expect(editor.document.arrows[id]!.to, ItemRef.text(c));
+
+      final parts = reactionParts(editor.document, textIds: {a});
+
+      expect(parts.arrows, {id});
+      expect(parts.texts, containsAll([plus, c]));
+    });
+
+    test('an arrow head stretched up to a plus joins it', () {
+      final (editor, _, _, plus) = aPlusB();
+      final (left, right) = boundsOf(editor, plus);
+      final x = (left.x + right.x) / 2;
+      final (document, id) = editor.document.addArrow(
+        Arrow(pageToModel(Point2(x, 80)), pageToModel(Point2(x, 30))),
+      );
+      editor.load(document);
+
+      drag(editor, Point2(x, 30), Point2(x, 25));
+
+      expect(editor.document.arrows[id]!.to, ItemRef.text(plus));
+    });
+
+    test('deleting the plus frees the arrow', () {
+      final (editor, _, _, plus) = aPlusB();
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(22, 40));
+
+      editor.setText(plus, const Point2(22, 0), const []);
+
+      expect(editor.document.arrows[id]!.from, isNull);
+    });
+
+    test('a plus doesn\'t join another plus', () {
+      final (editor, _, b, _) = aPlusB();
+
+      editor.placePlus(const Point2(58, 1));
+      final second = editor.document.texts.keys.reduce(math.max);
+
+      expect(editor.document.texts[second]!.plusAfter, ItemRef.text(b));
+      expect(editor.document.texts[second]!.plusBefore, isNull);
+    });
+  });
+
   test('an arrow placed between a slanting pair points from one to the '
       'other', () {
     final editor = editorWith(
@@ -1178,6 +1328,42 @@ void main() {
       );
       expect(editor.document.texts[textId]!.onArrow, isNull);
       expectAtEnd(editor, id, textId);
+    });
+
+    test('what a plus joins to what it joins moves along, so the layout '
+        'settles', () {
+      final (editor, id) = branchedArrow();
+      final (:end, :away) = freeEnd(editor, id);
+      final co = editor.setText(null, end + away * 8, const [
+        TextRun('CO'),
+      ])!;
+      final at = editor.pageAnchorOf(co);
+      final h2 = editor.setText(null, at + const Point2(60, 0), const [
+        TextRun('H2'),
+      ])!;
+      editor.placePlus(at + const Point2(35, 0));
+      final plus = editor.document.texts.keys.reduce(math.max);
+      expect(editor.document.texts[plus]!.plusAfter, ItemRef.text(co));
+      expect(editor.document.texts[plus]!.plusBefore, ItemRef.text(h2));
+      final placed = [
+        for (final text in [co, h2, plus]) editor.pageAnchorOf(text),
+      ];
+
+      editor.setText(null, const Point2(400, 400), const [TextRun('e')]);
+
+      for (final (i, text) in [co, h2, plus].indexed) {
+        expect(editor.pageAnchorOf(text).distanceTo(placed[i]), lessThan(1e-6));
+      }
+      expect(editor.document.arrows[id]!.branchOut!.joins, ItemRef.text(co));
+      final free = freeEnd(editor, id);
+      final side = branchItemSide(free.away);
+      final middle = joinedItem(
+        editor.document,
+        ItemRef.text(co),
+        editor.metrics,
+      )!.middle;
+      // On its branch's line, the gap beyond the end the plus's.
+      expect((middle - free.end).cross(side), closeTo(0, 1e-6));
     });
 
     test('what it joins follows it as its junction slides', () {
