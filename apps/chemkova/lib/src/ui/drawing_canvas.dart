@@ -2618,6 +2618,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 }
               : null,
         ),
+        _actionDivider,
         _pictureAction(
           const AddPointPicture(),
           'Add Point',
