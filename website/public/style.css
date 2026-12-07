@@ -156,7 +156,7 @@ nav.top a[aria-current="true"] {
 
 @media (min-width: 52rem) {
   .feature {
-    grid-template-columns: 5fr 6fr;
+    grid-template-columns: 1fr 1fr;
     gap: 3rem;
   }
 
@@ -181,28 +181,72 @@ nav.top a[aria-current="true"] {
   color: var(--muted);
 }
 
-/* Stand-ins until the screenshots and clips are recorded in ChemKova. */
-.placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 15rem;
-  padding: 1.5rem;
-  border: 2px dashed var(--border);
-  border-radius: 0.75rem;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 0.9375rem;
-  text-align: center;
+.start {
+  padding: 3rem 0;
+  border-top: 1px solid var(--border);
 }
 
-.hero .placeholder {
-  min-height: 22rem;
+.start h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+}
+
+.start .wrap > p {
+  margin: 0 0 1.5rem;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: 1rem;
+}
+
+.card {
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.card h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.card .needs {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.card ol {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.card .note {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+code {
+  font-family: ui-monospace, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.hero figure {
   margin-top: 3rem;
 }
 
 figure {
   margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+  box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.08);
 }
 
 figure img,
@@ -210,8 +254,24 @@ figure video {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 0.75rem;
-  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+/* Rounding the width can leave a sliver beside the picture, which Chromium paints black. */
+figure video {
+  object-fit: cover;
+  background: #ffffff;
+}
+
+@media (prefers-color-scheme: dark) {
+  figure {
+    box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.4);
+  }
+
+  figure img,
+  figure video {
+    filter: brightness(0.92);
+  }
 }
 
 .status {

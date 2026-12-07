@@ -39,15 +39,14 @@
     <section class="hero">
       <div class="wrap">
         <h1>Chemische Strukturen zeichnen, sofort.</h1>
-        <p class="lead">ChemKova ist ein freies Open-Source-Programm, das Strukturen und Reaktionsschemata im Stil der American Chemical Society zeichnet. Einfach loslegen: Klicken setzt Atome, Ziehen zeichnet Bindungen, und schon geht es weiter.</p>
+        <p class="lead">ChemKova ist ein freies Open-Source-Programm, das Strukturen, Reaktionsschemata, Mechanismen und Katalysezyklen im Stil der American Chemical Society zeichnet. Einfach loslegen: Klicken setzt Atome, Ziehen zeichnet Bindungen, und schon geht es weiter.</p>
         <p class="tagline">Kovalenz: Elektronen teilen. ChemKova: Code teilen.</p>
         <div class="actions">
           <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Herunterladen</a>
           <a class="button secondary" href="https://github.com/emXXina/ChemKova">Auf GitHub ansehen</a>
         </div>
-        <p class="platforms">Für Windows und Linux, kostenlos.</p>
-        <!-- <figure><img src="../assets/hero.png" width="1600" height="900" alt="ChemKova mit einem Reaktionsschema auf der Zeichenfläche"></figure> -->
-        <div class="placeholder">Bildschirmfoto: das ChemKova-Fenster mit einem kleinen Reaktionsschema, rechts die Vorlagenleiste</div>
+        <p class="platforms">Für Windows und Linux, kostenlos. Ohne Installation.</p>
+        <figure><img src="../assets/hero.png" width="1920" height="1020" alt="Das ChemKova-Fenster mit dem Katalysezyklus der Suzuki-Kupplung auf der Zeichenfläche"></figure>
       </div>
     </section>
 
@@ -55,71 +54,112 @@
       <div class="wrap">
         <article class="feature">
           <div class="text">
-            <h2>ACS-Stil, mit Einrasten, das Ordnung hält</h2>
-            <p>Bindungen rasten in 15°-Schritten und auf der Standardlänge ein, sodass Strukturen aussehen wie in einer Fachzeitschrift.</p>
+            <h2>ACS-Stil, bereit für die Fachzeitschrift</h2>
+            <p>Bindungen rasten in 15°-Schritten und auf der Standardlänge ein, mit den ACS-1996-Einstellungen.</p>
             <ul>
-              <li>Ringe mit drei bis acht Atomen rasten an Bindungen und Atomen ein. Die Tasten 3 bis 8 setzen einen am Mauszeiger.</li>
-              <li>Sessel, Wanne und Briefumschlag, schlicht oder mit fetter Vorderkante.</li>
-              <li>Keile, Schraffuren, Wellenlinien, fette, perspektivische und gestrichelte Bindungen.</li>
+              <li>Ringe rasten an Bindungen und Atomen ein, oder die Tasten 3 bis 8.</li>
+              <li>Keile, Schraffuren, Wellenlinien, fette, gestrichelte und delokalisierte Bindungen.</li>
+              <li>Sessel, Wannen und eigene Vorlagen.</li>
             </ul>
           </div>
-          <!-- <figure><video src="../assets/rings.mp4" autoplay muted loop playsinline width="1280" height="720"></video></figure> -->
-          <div class="placeholder">Clip: ein Ring aus der Vorlagenleiste rastet an einer Bindung ein und bildet Naphthalin</div>
+          <figure><video src="../assets/rings.mp4" autoplay muted loop playsinline width="877" height="470" aria-label="Eine Struktur wird in ChemKova gezeichnet, Bindungen und Ringe rasten im ACS-Stil ein"></video></figure>
+        </article>
+
+        <article class="feature">
+          <div class="text">
+            <h2>Reaktionsschemata, die sich selbst ausrichten</h2>
+            <p>Reagenzien bleiben bei ihrem Pfeil, Pfeile bei ihren Strukturen, Nummern bei ihren Verbindungen. Eins verschieben, und der Rest folgt.</p>
+            <ul>
+              <li>Fette Verbindungsnummern, gleich für dieselbe Verbindung.</li>
+              <li>Summenformel und molare Masse unter der Struktur, immer aktuell.</li>
+            </ul>
+          </div>
+          <figure><video src="../assets/scheme.mp4" autoplay muted loop playsinline width="877" height="470" aria-label="Ein Reaktionsschema in ChemKova richtet sich aus, während eine Struktur verschoben wird"></video></figure>
+        </article>
+
+        <article class="feature">
+          <div class="text">
+            <h2>Katalysezyklen mit einem Klick</h2>
+            <p>Make Round verteilt die Zwischenstufen gleichmäßig auf einem Kreis und macht die Pfeile zu Bögen.</p>
+            <ul>
+              <li>Substrate hinein und Produkte hinaus über verzweigte Pfeile.</li>
+              <li>Römische Ziffern, getrennt von den Verbindungsnummern gezählt.</li>
+            </ul>
+          </div>
+          <figure><video src="../assets/cycle.mp4" autoplay muted loop playsinline width="678" height="542" aria-label="Ein Katalysezyklus wird in ChemKova mit Make Round rund gemacht"></video></figure>
+        </article>
+
+        <article class="feature">
+          <div class="text">
+            <h2>Elektronenschiebepfeile, die an der Struktur hängen</h2>
+            <p>Auf eine Bindung, ein Elektronenpaar oder eine Ladung zeigen, A drücken und die Spitze dorthin ziehen, wohin die Elektronen gehen. Der Pfeil wandert mit der Struktur.</p>
+            <ul>
+              <li>Elektronenpaare, Radikale, Halbpfeile und Übergangszustände.</li>
+            </ul>
+          </div>
+          <figure><video src="../assets/mechanism.mp4" autoplay muted loop playsinline width="1482" height="450" aria-label="Elektronenschiebepfeile werden in ChemKova an einem Mechanismusschritt gezeichnet"></video></figure>
         </article>
 
         <article class="feature">
           <div class="text">
             <h2>Beschriftungen, die ihre Chemie kennen</h2>
-            <p>OMe, Boc, CO₂Me oder CH₂OH eintippen, und ChemKova weiß, wofür es steht.</p>
+            <p>OMe, Boc oder CO₂Me eintippen, und ChemKova weiß, wofür es steht.</p>
             <ul>
-              <li>Gruppen drehen sich zu ihrer Bindung, sodass OMe links zu MeO wird.</li>
-              <li>Expand zeichnet eine Gruppe in einem Schritt als ihre Atome.</li>
-              <li>SMILES- und Molfile-Exporte schreiben die echten Atome hinter jeder Gruppe.</li>
+              <li>OMe wird links zu MeO, und Expand zeichnet seine Atome.</li>
+              <li>R-Gruppen und eigene Abkürzungen, geteilt über einen gemeinsamen Ordner.</li>
             </ul>
           </div>
-          <!-- <figure><video src="../assets/labels.mp4" autoplay muted loop playsinline width="1280" height="720"></video></figure> -->
-          <div class="placeholder">Clip: OMe wird an einem Atom eingetippt, dreht sich auf der anderen Seite zu MeO, dann Expand</div>
+          <figure><video src="../assets/labels.mp4" autoplay muted loop playsinline width="839" height="336" aria-label="OMe wird in ChemKova an einem Atom einer Struktur eingetippt"></video></figure>
         </article>
 
         <article class="feature">
           <div class="text">
-            <h2>Zeichnen, was man will. Warnungen fangen Flüchtigkeitsfehler ab.</h2>
-            <p>ChemKova hält einen nie vom Zeichnen ab. Flüchtigkeitsfehler, etwa ein Atom mit einer Bindung zu viel, werden hellorange markiert, mit einem kurzen Hinweis. Was man daraus macht, entscheidet man selbst.</p>
-            <ul>
-              <li>Hinweise in verständlicher Sprache, etwa dass ein zweifach negativ geladener Kohlenstoff drei Bindungen hat, aber höchstens zwei eingehen kann.</li>
-              <li>Absichtlich etwas Ungewöhnliches gezeichnet? Die Warnungen lassen sich ausschalten.</li>
-            </ul>
+            <h2>Warnungen fangen Flüchtigkeitsfehler ab</h2>
+            <p>Ein Atom mit einer Bindung zu viel oder widersprüchliche Keile werden mit einem kurzen Hinweis markiert. Zeichnen kann man trotzdem, was man will.</p>
           </div>
-          <!-- <figure><img src="../assets/warnings.png" width="1280" height="720" alt="Ein fünfbindiger Kohlenstoff, orange hinterlegt, mit seiner Warnung darunter"></figure> -->
-          <div class="placeholder">Bildschirmfoto: ein Kohlenstoff mit fünf Bindungen, hervorgehoben, mit seiner Warnung darunter</div>
+          <figure><video src="../assets/warnings.mp4" autoplay muted loop playsinline width="918" height="474" aria-label="Ein Atom mit zu vielen Bindungen wird in ChemKova hellorange markiert, mit seiner Warnung"></video></figure>
         </article>
 
         <article class="feature">
           <div class="text">
-            <h2>In Word, LaTeX oder Python</h2>
-            <p>Copy image fügt scharfe Vektorgrafiken in Word und PowerPoint ein. Alles andere ist ein Klick in Export As.</p>
+            <h2>Kopieren, einfügen, fertig</h2>
+            <p>Auswählen, Strg+C drücken und in Word, PowerPoint oder einen Chat einfügen. Word und PowerPoint bekommen scharfe Vektorgrafiken.</p>
             <ul>
-              <li>PDF, SVG und PNG mit 300 dpi in ACS-Größen, mit transparentem oder weißem Hintergrund, und JPG auf Weiß.</li>
-              <li>SMILES mit Stereochemie, für RDKit und Python.</li>
-              <li>Molfiles für ChemDraw, ChemSketch und andere Programme.</li>
+              <li>PDFs auf die Zeichnung zugeschnitten, bereit für <code>\includegraphics</code> in LaTeX.</li>
+              <li>SVG, PNG und JPG in ACS-Größen.</li>
+              <li>SMILES mit Stereochemie für RDKit, und Molfiles in beide Richtungen.</li>
             </ul>
           </div>
-          <!-- <figure><img src="../assets/exports.png" width="1280" height="720" alt="Das Fenster Export As mit seinen Optionen"></figure> -->
-          <div class="placeholder">Bildschirmfoto: das Fenster Export As, oder eine in Word eingefügte Struktur</div>
+          <figure><img src="../assets/exports.png" width="755" height="753" alt="Das Fenster Export As von ChemKova, mit Bildformaten für Dokumente und Folien sowie SMILES und Molfiles für Chemieprogramme"></figure>
         </article>
+      </div>
+    </section>
 
-        <article class="feature">
-          <div class="text">
-            <h2>Macht weiter, wo man aufgehört hat</h2>
-            <p>ChemKova öffnet sich wieder mit der Zeichnung, ihren ungespeicherten Änderungen und dem ganzen Rückgängig-Verlauf.</p>
-            <ul>
-              <li>Mehrere Fenster behalten jeweils ihre eigene Zeichnung.</li>
-              <li>Texte und Pfeile für Reagenzien, Bedingungen und Reaktionsschemata.</li>
-            </ul>
+    <section class="start" aria-labelledby="start">
+      <div class="wrap">
+        <h2 id="start">Loslegen</h2>
+        <p>Herunterladen, entpacken und loszeichnen. ChemKova sagt selbst Bescheid, wenn eine neue Version erscheint.</p>
+        <div class="cards">
+          <div class="card">
+            <h3>Windows</h3>
+            <p class="needs">64 Bit, Windows 10 oder neuer</p>
+            <ol>
+              <li><code>chemkova-…-windows-x64.zip</code> aus dem <a href="https://github.com/emXXina/ChemKova/releases/latest">neuesten Release</a> herunterladen.</li>
+              <li>Irgendwohin entpacken, etwa in die Dokumente.</li>
+              <li><code>chemkova.exe</code> doppelklicken.</li>
+            </ol>
+            <p class="note">Windows meldet vielleicht, es habe „den PC geschützt“, da ChemKova noch nicht signiert ist. Auf Weitere Informationen klicken, dann auf Trotzdem ausführen. Das fragt Windows nur beim ersten Mal.</p>
           </div>
-          <!-- <figure><img src="../assets/scheme.svg" width="800" height="300" alt="Ein in ChemKova gezeichnetes Reaktionsschema"></figure> -->
-          <div class="placeholder">Bild: ein Reaktionsschema mit Reagenzien über dem Pfeil, aus ChemKova als SVG exportiert</div>
-        </article>
+          <div class="card">
+            <h3>Linux</h3>
+            <p class="needs">64 Bit, Ubuntu 22.04 oder neuer, oder eine ähnlich aktuelle Distribution</p>
+            <ol>
+              <li><code>chemkova-…-linux-x64.tar.gz</code> aus dem <a href="https://github.com/emXXina/ChemKova/releases/latest">neuesten Release</a> herunterladen.</li>
+              <li>Entpacken, etwa mit <code>tar xzf chemkova-*-linux-x64.tar.gz</code>.</li>
+              <li><code>chemkova</code> im entpackten Ordner starten.</li>
+            </ol>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -128,7 +168,7 @@
         <div class="box">
           <h2>In Entwicklung</h2>
           <p>ChemKova entsteht als Alternative zu ChemDraw für eine chemische Fakultät einer Universität. Windows und Linux kommen zuerst, weitere Plattformen sind geplant.</p>
-          <p>Fehlerberichte und Vorschläge sind als <a href="https://github.com/emXXina/ChemKova/issues">Issues auf GitHub</a> willkommen.</p>
+          <p>Was daraus wird, hängt von den Menschen ab, die es nutzen, und um zu helfen, muss man nicht programmieren können. Fehler und fehlende Funktionen gern als <a href="https://github.com/emXXina/ChemKova/issues">Issues auf GitHub</a> melden, Fragen, Ideen oder eigene Zeichnungen in den <a href="https://github.com/emXXina/ChemKova/discussions">Discussions</a> teilen.</p>
         </div>
       </div>
     </section>

@@ -166,7 +166,7 @@ A pure Dart package with no Flutter dependency.
 - English at `index.html`, German at `de/index.html`, sharing `style.css`. The Impressum and privacy notice are German only, as German law asks for them.
 - Links name `index.html` instead of ending at a folder, because a browser opening the pages from disk doesn't look for `index.html` itself.
 - It loads nothing from other servers, not even fonts, and sets no cookies, which keeps the privacy notice short.
-- Pictures come from ChemKova itself, in `assets/`. Until they're recorded, dashed placeholders stand in, each with the tag that replaces it in a comment beside it.
+- Pictures come from ChemKova itself, in `assets/`: screenshots as PNG, and short clips as MP4 (H.264, `yuv420p`, even width and height) that play muted in a loop, held a moment on their first and last frame. Keep the page calm: a clip only where movement is the point, and a still picture otherwise.
 - Feature texts must match what the app does. Keep both languages in step when one changes.
 - `notices.json` beside the pages tells every copy of ChemKova of new versions and other news (see "Notices and new versions" in `docs/editor-reference.md`). Copies already released read it, so its format can only grow.
 

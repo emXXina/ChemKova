@@ -38,15 +38,14 @@
     <section class="hero">
       <div class="wrap">
         <h1>Draw chemical structures, right away.</h1>
-        <p class="lead">ChemKova is a free, open-source program for drawing structures and reaction schemes in the style of the American Chemical Society. Just start: click to place atoms, drag for bonds, and keep drawing.</p>
+        <p class="lead">ChemKova is a free, open-source program for drawing structures, reaction schemes, mechanisms and catalytic cycles in the style of the American Chemical Society. Just start: click to place atoms, drag for bonds, and keep drawing.</p>
         <p class="tagline">Covalent bonds share electrons. ChemKova shares its code.</p>
         <div class="actions">
           <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Download</a>
           <a class="button secondary" href="https://github.com/emXXina/ChemKova">View on GitHub</a>
         </div>
-        <p class="platforms">For Windows and Linux, free of charge.</p>
-        <!-- <figure><img src="assets/hero.png" width="1600" height="900" alt="ChemKova with a reaction scheme on its canvas"></figure> -->
-        <div class="placeholder">Screenshot: ChemKova's window with a small reaction scheme, the Templates panel on the right</div>
+        <p class="platforms">For Windows and Linux, free of charge. Nothing to install.</p>
+        <figure><img src="assets/hero.png" width="1920" height="1020" alt="ChemKova's window with the catalytic cycle of the Suzuki cross-coupling drawn on its canvas"></figure>
       </div>
     </section>
 
@@ -54,71 +53,112 @@
       <div class="wrap">
         <article class="feature">
           <div class="text">
-            <h2>ACS style, with snapping that keeps it tidy</h2>
-            <p>Bonds snap to 15° steps and the standard length, so structures come out as they would in a journal.</p>
+            <h2>Journal-ready ACS style</h2>
+            <p>Bonds snap to 15° steps and the standard length, with the ACS 1996 settings.</p>
             <ul>
-              <li>Rings from three to eight atoms snap onto bonds and atoms. Press 3 to 8 to place one at the pointer.</li>
-              <li>Chairs, boats and envelopes, plain or with a bold front.</li>
-              <li>Wedges, hashes, wavy, bold, perspective and dashed bonds.</li>
+              <li>Rings snap onto bonds and atoms, or press 3 to 8.</li>
+              <li>Wedges, hashes, wavy, bold, dashed and delocalised bonds.</li>
+              <li>Chairs, boats, and your own templates.</li>
             </ul>
           </div>
-          <!-- <figure><video src="assets/rings.mp4" autoplay muted loop playsinline width="1280" height="720"></video></figure> -->
-          <div class="placeholder">Clip: a ring dragged from the Templates panel snaps onto a bond and forms naphthalene</div>
+          <figure><video src="assets/rings.mp4" autoplay muted loop playsinline width="877" height="470" aria-label="Drawing a structure in ChemKova, with bonds and rings snapping into ACS style"></video></figure>
+        </article>
+
+        <article class="feature">
+          <div class="text">
+            <h2>Reaction schemes that line themselves up</h2>
+            <p>Reagents stay with their arrow, arrows with their structures, numbers with their compounds. Move one, and the rest follows.</p>
+            <ul>
+              <li>Bold compound numbers, the same for the same compound.</li>
+              <li>Formula and molar mass under a structure, kept up to date.</li>
+            </ul>
+          </div>
+          <figure><video src="assets/scheme.mp4" autoplay muted loop playsinline width="877" height="470" aria-label="A reaction scheme in ChemKova lining itself up as a structure is moved"></video></figure>
+        </article>
+
+        <article class="feature">
+          <div class="text">
+            <h2>Catalytic cycles in one click</h2>
+            <p>Make Round puts the intermediates evenly on a circle and turns the arrows into arcs.</p>
+            <ul>
+              <li>Substrates in and products out on branched arrows.</li>
+              <li>Roman numerals, counted apart from compound numbers.</li>
+            </ul>
+          </div>
+          <figure><video src="assets/cycle.mp4" autoplay muted loop playsinline width="678" height="542" aria-label="A catalytic cycle in ChemKova made round with Make Round"></video></figure>
+        </article>
+
+        <article class="feature">
+          <div class="text">
+            <h2>Mechanism arrows that stay attached</h2>
+            <p>Point at a bond, lone pair or charge, press A and drag the head where the electrons go. The arrow moves with the structure.</p>
+            <ul>
+              <li>Lone pairs, radicals, fishhooks and transition states.</li>
+            </ul>
+          </div>
+          <figure><video src="assets/mechanism.mp4" autoplay muted loop playsinline width="1482" height="450" aria-label="Electron-pushing arrows drawn on a mechanism step in ChemKova"></video></figure>
         </article>
 
         <article class="feature">
           <div class="text">
             <h2>Labels that know their chemistry</h2>
-            <p>Type OMe, Boc, CO₂Me or CH₂OH, and ChemKova knows what it stands for.</p>
+            <p>Type OMe, Boc or CO₂Me, and ChemKova knows what it stands for.</p>
             <ul>
-              <li>Groups turn around to face their bond, so OMe becomes MeO on the left.</li>
-              <li>Expand draws a group as its atoms in one step.</li>
-              <li>SMILES and molfile exports write the real atoms behind each group.</li>
+              <li>OMe turns into MeO on the left, and Expand draws its atoms.</li>
+              <li>R groups, and your own abbreviations shared through a common folder.</li>
             </ul>
           </div>
-          <!-- <figure><video src="assets/labels.mp4" autoplay muted loop playsinline width="1280" height="720"></video></figure> -->
-          <div class="placeholder">Clip: typing OMe on an atom, which flips to MeO on the other side, then Expand</div>
+          <figure><video src="assets/labels.mp4" autoplay muted loop playsinline width="839" height="336" aria-label="OMe typed on an atom of a structure in ChemKova"></video></figure>
         </article>
 
         <article class="feature">
           <div class="text">
-            <h2>Draw what you like. Warnings catch the slip-ups.</h2>
-            <p>ChemKova never stops you from drawing. Slip-ups, such as an atom with one bond too many, are marked in light orange with a short note, and you decide what to do.</p>
-            <ul>
-              <li>Notes in plain language, such as “C with a charge of 2− has 3 bonds, but can form at most 2.”</li>
-              <li>Drawing something unusual on purpose? Turn the warnings off.</li>
-            </ul>
+            <h2>Warnings catch the slip-ups</h2>
+            <p>An atom with one bond too many or contradicting wedges is marked with a short note. You can still draw what you like.</p>
           </div>
-          <!-- <figure><img src="assets/warnings.png" width="1280" height="720" alt="A pentavalent carbon highlighted in orange with its warning below"></figure> -->
-          <div class="placeholder">Screenshot: a carbon with five bonds, highlighted, with its warning in the panel below</div>
+          <figure><video src="assets/warnings.mp4" autoplay muted loop playsinline width="918" height="474" aria-label="An atom with too many bonds marked in light orange in ChemKova, with its warning"></video></figure>
         </article>
 
         <article class="feature">
           <div class="text">
-            <h2>Into Word, LaTeX or Python</h2>
-            <p>Copy image pastes sharp vectors into Word and PowerPoint. Everything else is one click in Export As.</p>
+            <h2>Copy, paste, done</h2>
+            <p>Select, press Ctrl+C, and paste into Word, PowerPoint or a chat. Word and PowerPoint get sharp vectors.</p>
             <ul>
-              <li>PDF, SVG and 300 dpi PNG at ACS sizes, on a transparent or white background, and JPG on white.</li>
-              <li>SMILES with stereochemistry, for RDKit and Python.</li>
-              <li>Molfiles for ChemDraw, ChemSketch and other programs.</li>
+              <li>PDFs cropped to the drawing, ready for LaTeX's <code>\includegraphics</code>.</li>
+              <li>SVG, PNG and JPG at ACS sizes.</li>
+              <li>SMILES with stereochemistry for RDKit, and molfiles both ways.</li>
             </ul>
           </div>
-          <!-- <figure><img src="assets/exports.png" width="1280" height="720" alt="The Export As popup with its options"></figure> -->
-          <div class="placeholder">Screenshot: the Export As popup, or a structure pasted into Word</div>
+          <figure><img src="assets/exports.png" width="755" height="753" alt="ChemKova's Export As popup, with image formats for documents and slides, and SMILES and molfiles for chemistry programs"></figure>
         </article>
+      </div>
+    </section>
 
-        <article class="feature">
-          <div class="text">
-            <h2>Picks up where you left off</h2>
-            <p>Close ChemKova and it reopens with your drawing, its unsaved changes and its full undo history.</p>
-            <ul>
-              <li>Several windows each keep their own drawing.</li>
-              <li>Texts and arrows for reagents, conditions and reaction schemes.</li>
-            </ul>
+    <section class="start" aria-labelledby="start">
+      <div class="wrap">
+        <h2 id="start">Get started</h2>
+        <p>Download it, unpack it and start drawing. ChemKova tells you itself when a new version is out.</p>
+        <div class="cards">
+          <div class="card">
+            <h3>Windows</h3>
+            <p class="needs">64-bit, Windows 10 or newer</p>
+            <ol>
+              <li>Download <code>chemkova-…-windows-x64.zip</code> from the <a href="https://github.com/emXXina/ChemKova/releases/latest">latest release</a>.</li>
+              <li>Unzip it anywhere, for example into Documents.</li>
+              <li>Double-click <code>chemkova.exe</code>.</li>
+            </ol>
+            <p class="note">Windows may say it “protected your PC”, as ChemKova isn't signed yet. Click More info, then Run anyway. It only asks the first time.</p>
           </div>
-          <!-- <figure><img src="assets/scheme.svg" width="800" height="300" alt="A reaction scheme drawn in ChemKova"></figure> -->
-          <div class="placeholder">Picture: a reaction scheme with reagents above the arrow, exported from ChemKova as SVG</div>
-        </article>
+          <div class="card">
+            <h3>Linux</h3>
+            <p class="needs">64-bit, Ubuntu 22.04 or newer, or a similarly recent distribution</p>
+            <ol>
+              <li>Download <code>chemkova-…-linux-x64.tar.gz</code> from the <a href="https://github.com/emXXina/ChemKova/releases/latest">latest release</a>.</li>
+              <li>Unpack it, for example with <code>tar xzf chemkova-*-linux-x64.tar.gz</code>.</li>
+              <li>Run <code>chemkova</code> in the unpacked folder.</li>
+            </ol>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -127,7 +167,7 @@
         <div class="box">
           <h2>In early development</h2>
           <p>ChemKova is being built as an alternative to ChemDraw for a university chemistry faculty. Windows and Linux come first, with other platforms planned.</p>
-          <p>Bug reports and suggestions are welcome as <a href="https://github.com/emXXina/ChemKova/issues">issues on GitHub</a>.</p>
+          <p>What it becomes depends on the people who use it, and you don't need to know anything about programming to help. Report problems and missing features as <a href="https://github.com/emXXina/ChemKova/issues">issues on GitHub</a>, and share questions, ideas or what you drew in the <a href="https://github.com/emXXina/ChemKova/discussions">Discussions</a>.</p>
         </div>
       </div>
     </section>
