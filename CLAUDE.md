@@ -32,7 +32,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the ⌄ button that scrolls a list down,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
-- **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate.
+- **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate. The README has a German version below the English one, for everything except For developers, with the thanks and a line pointing to the License; keep both in step.
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
 - **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
 - **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.

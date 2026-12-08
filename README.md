@@ -1,3 +1,5 @@
+<p align="left">🇩🇪 <a href="#deutsch">Deutsche Version weiter unten</a></p>
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="design/icon/chemkova-dark.svg">
@@ -47,7 +49,7 @@ ChemKova tells you itself when a new version is out. Other platforms, touch scre
 
 ## Why ChemKova?
 
-ChemKova is being built for a university chemistry faculty, as a free alternative to programs such as ChemDraw. It puts the workflow first: no tool modes to switch between, no popups telling you that something worked. Open it and draw.
+ChemKova is made for everyone who draws chemistry, from first-semester students to research groups.
 
 - **Click and drag, that's it.** Click to place atoms and extend chains, drag for bonds, click a bond to change its order. Keyboard shortcuts make it faster but are never required, and Help → How to Do What? lists every click, drag and key.
 - **Journal-ready ACS style.** Bonds snap to 15° steps and the standard length, with the ACS 1996 settings for lengths, widths and labels.
@@ -71,8 +73,90 @@ ChemKova is in early development, and what it becomes depends on the people who 
 - **Questions, ideas, or just want to share what you drew?** Join the [Discussions](https://github.com/emXXina/ChemKova/discussions).
 - **Want to fix or build something yourself?** Pull requests are welcome; see [For developers](#for-developers) below.
 
-You need a free GitHub account to write. The [roadmap](ROADMAP.md) shows what's done and what's planned.
+You need a free GitHub account to write, and you can write in English or German. The [roadmap](ROADMAP.md) shows what's done and what's planned.
 
+---
+---
+
+<a id="deutsch"></a>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/icon/chemkova-dark.svg">
+    <img src="design/icon/chemkova.svg" alt="Das Icon von ChemKova: ein gebogener Halbpfeil, der von einem grünen Punkt ausgeht" width="112" height="112">
+  </picture>
+</p>
+
+<h1 align="center">ChemKova</h1>
+
+<p align="center">
+  <b>Chemische Strukturen zeichnen, sofort.</b><br>
+  Ein kostenloses Open-Source-Programm für Strukturen und Reaktionsschemata im Stil der American Chemical Society.
+</p>
+
+<p align="center">
+  <a href="https://github.com/emXXina/ChemKova/releases/latest"><b>Herunterladen</b></a> ·
+  <a href="https://chemkova.com/de/index.html">Website</a> ·
+  <a href="https://github.com/emXXina/ChemKova/issues">Problem melden</a> ·
+  <a href="https://github.com/emXXina/ChemKova/discussions">Discussions</a>
+</p>
+
+<p align="center"><i>Kovalente Bindungen teilen ihre Elektronen. ChemKova teilt ihren Code.</i></p>
+
+---
+
+## Loslegen
+
+ChemKova läuft unter **Windows** und **Linux** und kostet nichts. Installieren musst du nichts: herunterladen, entpacken und loszeichnen.
+
+**Windows** (64 Bit, Windows 10 oder neuer)
+
+1. Lade `chemkova-<version>-windows-x64.zip` aus dem [neuesten Release](https://github.com/emXXina/ChemKova/releases/latest) herunter.
+2. Entpacke es irgendwohin, etwa in deinen Dokumente-Ordner.
+3. Doppelklicke `chemkova.exe`.
+
+Windows meldet vielleicht, es habe „den PC geschützt“, da ChemKova noch nicht signiert ist. Klick auf **Weitere Informationen**, dann auf **Trotzdem ausführen**. Das fragt Windows nur beim ersten Mal.
+
+**Linux** (64 Bit, Ubuntu 22.04 oder neuer, oder eine ähnlich aktuelle Distribution)
+
+1. Lade `chemkova-<version>-linux-x64.tar.gz` aus dem [neuesten Release](https://github.com/emXXina/ChemKova/releases/latest) herunter.
+2. Entpacke es, etwa mit `tar xzf chemkova-*-linux-x64.tar.gz`.
+3. Starte `chemkova` im entpackten Ordner.
+
+Fehlt Arial oder Liberation Sans, sagt ChemKova Bescheid und nennt den Befehl, der die Schrift installiert, damit Beschriftungen in geteilten Dateien und Exporten richtig gesetzt sind.
+
+ChemKova sagt selbst Bescheid, wenn eine neue Version erscheint. Die Oberfläche ist bisher auf Englisch; eine deutsche ist geplant, ebenso weitere Plattformen und Touchscreens.
+
+## Warum ChemKova?
+
+ChemKova ist für alle gemacht, die Chemie zeichnen, vom ersten Semester bis zur Forschungsgruppe.
+
+- **Klicken und ziehen, mehr nicht.** Klicken setzt Atome und verlängert Ketten, Ziehen zeichnet Bindungen, ein Klick auf eine Bindung ändert ihre Ordnung. Tastenkürzel machen es schneller, sind aber nie nötig, und Help → How to Do What? listet jeden Klick, jedes Ziehen und jede Taste auf.
+- **ACS-Stil, bereit für die Fachzeitschrift.** Bindungen rasten in 15°-Schritten und auf der Standardlänge ein, mit den ACS-1996-Einstellungen für Längen, Breiten und Beschriftungen.
+- **Ringe und Vorlagen.** Ringe aus drei bis acht Atomen rasten an Bindungen und Atomen ein (oder drück 3 bis 8). Sessel, Wannen und Briefumschläge, und eigene Strukturen als Vorlagen.
+- **Jede Bindung, die du brauchst.** Keile, Schraffuren, Wellenlinien, fette, perspektivische, gestrichelte, partielle und delokalisierte Bindungen.
+- **Beschriftungen, die ihre Chemie kennen.** Tipp OMe, Boc, CO₂Me oder CH₂OH: Gruppen drehen sich zu ihrer Bindung, sodass OMe links zu MeO wird, und Expand zeichnet sie in einem Schritt als Atome. Speichere eigene Abkürzungen wie Fmoc, und sie funktionieren genauso.
+- **Sanfte Warnungen.** ChemKova hält dich nie vom Zeichnen ab. Ein Kohlenstoff mit fünf Bindungen wird hellorange markiert, mit einem Hinweis in einfachen Worten, und du entscheidest. Zeichnest du absichtlich etwas Ungewöhnliches? Schalte sie aus.
+- **Reaktionsschemata und Mechanismen.** Reaktions-, Gleichgewichts-, Mesomerie- und Retrosynthesepfeile, frei gebogene Pfeile und Halbpfeile, freie Elektronenpaare und Radikale, Pluszeichen zwischen Edukten und Produkten, Reagenzien auf Pfeilen, Klammern und Übergangszustände, Verbindungsnummern in arabischen oder römischen Ziffern, und Summenformeln mit molaren Massen unter den Strukturen.
+- **Katalysezyklen.** Verbinde Strukturen mit Pfeilen bis zurück zur ersten, und Make Round verteilt sie gleichmäßig auf einem Kreis. Verzweigte Pfeile bringen Substrate hinein und Produkte hinaus.
+- **Kopieren, einfügen, fertig.** Auswählen, Strg+C drücken und mit Strg+V in Word, PowerPoint oder einen Chat einfügen: kein Exportdialog, keine Dateien. Word und PowerPoint bekommen Vektorgrafiken, die bei jedem Zoom scharf bleiben.
+- **PDFs, die zur Zeichnung passen.** Ein PDF-Export ist eine Seite, auf die Struktur zugeschnitten, und kommt so ohne Zuschneiden mit `\includegraphics` in LaTeX oder auf eine Folie.
+- **In jedes andere Programm.** Export als SVG, PNG oder JPG in ACS-Größen, als SMILES mit Stereochemie für RDKit und Python oder als Molfile für andere Chemieprogramme.
+- **Macht weiter, wo du aufgehört hast.** Schließ ChemKova, und es öffnet sich wieder mit deiner Zeichnung, ihren ungespeicherten Änderungen und dem ganzen Rückgängig-Verlauf.
+
+## Mitreden
+
+ChemKova steckt noch in den Anfängen, und was daraus wird, hängt von den Leuten ab, die damit zeichnen. Um zu helfen, musst du nichts übers Programmieren wissen.
+
+- **Etwas funktioniert nicht oder sieht falsch aus?** [Öffne ein Issue](https://github.com/emXXina/ChemKova/issues/new). Schreib, was du getan hast, was du erwartet hast und was stattdessen passiert ist, und nenn deine ChemKova-Version und dein Betriebssystem. Ein Screenshot oder die `.chemkova`-Datei hilft sehr.
+- **Dir fehlt eine Funktion?** Öffne auch dafür ein Issue und schreib, wofür du sie brauchen würdest.
+- **Fragen, Ideen, oder willst du einfach zeigen, was du gezeichnet hast?** Komm in die [Discussions](https://github.com/emXXina/ChemKova/discussions).
+- **Willst du selbst etwas reparieren oder bauen?** Pull Requests sind willkommen; mehr dazu unter [For developers](#for-developers) (auf Englisch).
+
+Zum Schreiben brauchst du ein kostenloses GitHub-Konto, und du kannst auf Deutsch oder Englisch schreiben. Die [Roadmap](ROADMAP.md) (auf Englisch) zeigt, was schon fertig und was geplant ist.
+
+
+---
 ---
 
 ## For developers
@@ -125,6 +209,9 @@ dart run tool/export_conformance.dart | .venv/bin/python tool/rdkit/verify.py
 - **Ready for touch:** nothing needs hover or a right-click, so touch support can come without rewriting the tools.
 
 [`CLAUDE.md`](CLAUDE.md) has the full list of requirements and conventions.
+
+---
+---
 
 ## Acknowledgements
 
