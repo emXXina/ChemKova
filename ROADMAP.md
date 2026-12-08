@@ -56,6 +56,7 @@ ChemKova reads tetrahedral stereocentres and E/Z double bonds from wedges and wr
 
 - [ ] **A tidier selection popup.** It has grown long with Add Number, Add Formula, Add Brackets, Group, Ungroup, Mirror, Align and Distribute, and wraps onto more rows in small windows.
 - [ ] **The Templates panel along the top or bottom of the window** laid out so that opening or closing a section moves the others around less.
+- [ ] **Showing keys on screen,** an option for presenting ChemKova in lectures and for recording clips: keys and shortcuts as they're pressed, such as Ctrl+C or a typed label's letters, and keys held during a click or drag, such as Shift, appear briefly in a corner of the canvas, so viewers see how something was done. It's off by default, and exports and copied pictures never show it.
 
 ### Touch screens
 
