@@ -126,6 +126,10 @@ dart run tool/export_conformance.dart | .venv/bin/python tool/rdkit/verify.py
 
 [`CLAUDE.md`](CLAUDE.md) has the full list of requirements and conventions.
 
+## Acknowledgements
+
+Thanks to W. Finn P. Peters (B.Sc. in Chemistry, TU Berlin) for advice on the chemistry.
+
 ## License
 
 Copyright (C) 2026 M. Pauline Peters
