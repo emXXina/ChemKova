@@ -89,7 +89,6 @@ Everything is designed so it can work without a mouse or keyboard; these are the
 The landing page in `website/public/`, in English and German, hosted on the project's own server.
 
 - [ ] A reaction scheme drawn in ChemKova as the link preview instead of the icon (`assets/preview.png`), shown wide at 1200 × 630 px with `twitter:card` set to `summary_large_image`.
-- [ ] A license for the site's texts and pictures, such as CC BY 4.0, and whether the name and logo stay "all rights reserved", as the icon's files do so far.
 
 ## Known limitations
 
@@ -157,6 +156,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Tuesday, 8 December 2026
+
+- [x] The website's screenshots and videos are licensed under CC BY 4.0, explained under Use the pictures in English and German, so they can go into lectures and course materials; the name and logo stay all rights reserved. `REUSE.toml` records which file is under which license
 
 ### Monday, 7 December 2026
 

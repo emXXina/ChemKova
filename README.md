@@ -131,3 +131,5 @@ dart run tool/export_conformance.dart | .venv/bin/python tool/rdkit/verify.py
 Copyright (C) 2026 M. Pauline Peters
 
 ChemKova is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but without any warranty; see [`LICENSE`](LICENSE) for details.
+
+The screenshots and videos in `website/public/assets/` are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), so they can be used in lectures or course materials, with credit to M. Pauline Peters. The name ChemKova and its logo aren't covered by either license: all rights reserved. [`REUSE.toml`](REUSE.toml) says which file is under which license.

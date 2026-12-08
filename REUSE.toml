@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Licenses for files that can't carry an SPDX header, read by the REUSE tool
+# (https://reuse.software). Source files have their own headers.
+
+version = 1
+
+[[annotations]]
+path = [
+  "website/public/assets/*.png",
+  "website/public/assets/*.mp4",
+]
+SPDX-FileCopyrightText = "2026 M. Pauline Peters"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# The logo, and pictures of it, aren't under any license: all rights reserved.
+# Being later in the file, this overrides the screenshots' entry above.
+[[annotations]]
+path = [
+  "website/public/assets/icon.svg",
+  "website/public/assets/icon-32.png",
+  "website/public/assets/apple-touch-icon.png",
+  "website/public/assets/preview.png",
+  "design/icon/**",
+]
+SPDX-FileCopyrightText = "2026 M. Pauline Peters"

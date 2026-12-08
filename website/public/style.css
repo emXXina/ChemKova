@@ -299,6 +299,21 @@ figure video {
   margin-bottom: 0;
 }
 
+.reuse {
+  padding: 3rem 0 4rem;
+  border-top: 1px solid var(--border);
+}
+
+.reuse h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+}
+
+.reuse p {
+  margin: 0 0 0.75rem;
+  max-width: 44rem;
+}
+
 footer {
   border-top: 1px solid var(--border);
   color: var(--muted);

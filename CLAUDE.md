@@ -166,7 +166,7 @@ A pure Dart package with no Flutter dependency.
 - English at `index.html`, German at `de/index.html`, sharing `style.css`. The Impressum and privacy notice are German only, as German law asks for them.
 - Links name `index.html` instead of ending at a folder, because a browser opening the pages from disk doesn't look for `index.html` itself.
 - It loads nothing from other servers, not even fonts, and sets no cookies, which keeps the privacy notice short.
-- Pictures come from ChemKova itself, in `assets/`: screenshots as PNG, and short clips as MP4 (H.264, `yuv420p`, even width and height) that play muted in a loop, held a moment on their first and last frame. Keep the page calm: a clip only where movement is the point, and a still picture otherwise.
+- Pictures come from ChemKova itself, in `assets/`: screenshots as PNG, and short clips as MP4 (H.264, `yuv420p`, even width and height) that play muted in a loop, held a moment on their first and last frame. Screenshots and clips are licensed under CC BY 4.0, explained under Use the pictures on both pages, while the logo's pictures (`icon.svg`, `icon-32.png`, `apple-touch-icon.png`, `preview.png`) stay all rights reserved; `REUSE.toml` at the root records this, so a new logo picture goes into its list there. Keep the page calm: a clip only where movement is the point, and a still picture otherwise.
 - Feature texts must match what the app does. Keep both languages in step when one changes.
 - `notices.json` beside the pages tells every copy of ChemKova of new versions and other news (see "Notices and new versions" in `docs/editor-reference.md`). Copies already released read it, so its format can only grow.
 
@@ -194,7 +194,7 @@ A pure Dart package with no Flutter dependency.
 
 ## Status
 
-Early development. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
+Early development. Version 1.0.0, the first release, came out on 2026-12-08 for Windows and Linux, and the repository went public with it. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
 
 Alignment is done, as `ROADMAP.md` records: mechanism arrows anchored to bonds, electron pairs, radicals and charges, placed with A, and reaction cycles built on the curved arrows' arcs, recognised from joined arrows, with a popup, Make Round, members snapping back onto their circle, branched arrows leading in and out, and Roman numerals counted apart from compound numbers. Smart guides were tried and dropped, as the plan explains. The next goal is still to be chosen from the roadmap's Later section.
 
