@@ -505,12 +505,14 @@ Map<int, Point2> _endsOf(
       }
     }
     // Otherwise from where it leaves the label's box, or for other bonds
-    // its letters with the margin, where that's further than the usual
-    // clearance, which then starts from there.
+    // its letters with the margin, where that differs from the usual
+    // clearance, which the bond is then drawn from: the end stands that
+    // much before where the bond starts, behind the atom for a letter
+    // narrower than the clearance.
     final exit = far
         ? _boxExit(molecule, atomId, at, other, widthOf)
         : _labelExit(molecule, atomId, at, other, widthOf);
-    if (exit <= _labelClearance) continue;
+    if ((exit - _labelClearance).abs() < 1e-9) continue;
     final direction = (other - at).unit;
     ends[atomId] = at + direction * (exit - _labelClearance);
   }
@@ -574,10 +576,12 @@ double _boxExit(
 
 /// How far from [at] towards [other] a bond leaving [atomId] must start to
 /// keep the ACS margin from its label's letters: [_labelClearance] around a
-/// single letter on the atom, which is about round, and the margin around
-/// each other letter's box, such as the l of Cl, which a slanted bond
-/// would otherwise nearly touch. Small letters without ascenders are
-/// only as tall as an x.
+/// single letter on the atom, which is about round, or the margin from
+/// its box if that's nearer, so a bond comes in to a narrow I or l as
+/// close as to any other letter, and the margin around each other
+/// letter's box, such as the l of Cl, which a slanted bond would otherwise
+/// nearly touch. Small letters without ascenders are only as tall as an
+/// x.
 double _labelExit(
   Molecule molecule,
   int atomId,
@@ -592,7 +596,8 @@ double _labelExit(
   final length = at.distanceTo(other);
   if (length == 0) return 0;
   final direction = (other - at) * (1 / length);
-  var exit = _labelClearance;
+  var exit = 0.0;
+  var leadExit = _labelClearance;
   var x = spanLefts(
     LabelOp(at, label.spans, leadIndex: label.leadIndex),
     [for (final span in label.spans) widthOf(span)],
@@ -602,36 +607,39 @@ double _labelExit(
   for (final (index, span) in label.spans.indexed) {
     x = index > 0 && span.stacked ? spanStart : reach;
     spanStart = x;
-    if (index == label.leadIndex && span.text.length == 1) {
-      reach = math.max(reach, x + widthOf(span));
-      continue;
-    }
     final scale = span.small ? LabelLayout.subscriptScale : 1.0;
     final line = span.subscript
         ? baseline + LabelLayout.subscriptDrop * fontSize
         : span.small
         ? baseline - LabelLayout.superscriptRise * fontSize
         : baseline;
-    for (final character in span.text.split('')) {
-      final width = widthOf(span.withText(character));
+    double letterExit(String character, double width) {
       final height = _xHeightLetters.contains(character)
           ? _xHeight
           : LabelLayout.capHeight;
       final depth = _descenders.contains(character) ? _descent : 0.0;
-      exit = math.max(
-        exit,
-        _farExit(at, direction, length, (
-          x,
-          line - height * scale * fontSize,
-          x + width,
-          line + depth * scale * fontSize,
-        )),
-      );
+      return _farExit(at, direction, length, (
+        x,
+        line - height * scale * fontSize,
+        x + width,
+        line + depth * scale * fontSize,
+      ));
+    }
+
+    if (index == label.leadIndex && span.text.length == 1) {
+      final width = widthOf(span);
+      leadExit = math.min(leadExit, letterExit(span.text, width));
+      reach = math.max(reach, x + width);
+      continue;
+    }
+    for (final character in span.text.split('')) {
+      final width = widthOf(span.withText(character));
+      exit = math.max(exit, letterExit(character, width));
       x += width;
     }
     reach = math.max(reach, x);
   }
-  return math.min(exit, length);
+  return math.min(math.max(leadExit, exit), length);
 }
 
 /// Arial's x-height and descent, as fractions of the font size, and the

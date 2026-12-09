@@ -376,8 +376,15 @@ void main() {
       },
       bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
     );
+    // Arial's O is 7.8 pt wide, so the margin from its box is further off
+    // than the round letter's distance.
+    double arialO(LabelSpan span) =>
+        span.text == 'O' ? 7.8 : estimateSpanWidth(span);
 
-    final lines = renderMolecule(molecule).whereType<LineOp>();
+    final lines = renderMolecule(
+      molecule,
+      widthOf: arialO,
+    ).whereType<LineOp>();
 
     for (final line in lines) {
       expect(
@@ -385,6 +392,30 @@ void main() {
         closeTo(AcsStyle.fontSize * 0.36 + AcsStyle.marginWidth, 1e-9),
       );
     }
+  });
+
+  test('a level bond to a narrow single letter stops the margin from it', () {
+    // I–C, the I 2.8 pt wide, so the bond stops the margin from its box,
+    // nearer than the 5.2 pt a round letter takes.
+    final molecule = Molecule(
+      atoms: {
+        0: Atom(ChemicalElement.parse('I')),
+        1: Atom(carbon, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+    double narrowI(LabelSpan span) =>
+        span.text == 'I' ? 2.8 : estimateSpanWidth(span);
+
+    final line = renderMolecule(
+      molecule,
+      widthOf: narrowI,
+    ).whereType<LineOp>().single;
+
+    expect(
+      line.from.distanceTo(modelToPage(const Point2(0, 0))),
+      closeTo(1.4 + AcsStyle.marginWidth, 1e-9),
+    );
   });
 
   group('puts hydrogens on the side away from the bonds', () {
