@@ -142,10 +142,19 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
             'points': [
               for (final point in arrow.points) _arrowPointToJson(point),
             ],
+          // The first item on its own too, for readers before the lists.
           'fromAtom': ?arrow.fromAtom,
           'fromText': ?arrow.from?.textId,
+          if (arrow.fromItems.isNotEmpty)
+            'fromItems': [
+              for (final item in arrow.fromItems) _itemRefToJson(item),
+            ],
           'toAtom': ?arrow.toAtom,
           'toText': ?arrow.to?.textId,
+          if (arrow.toItems.isNotEmpty)
+            'toItems': [
+              for (final item in arrow.toItems) _itemRefToJson(item),
+            ],
           if (arrow.tailPart case final part?)
             'tailPart': _arrowPartToJson(part),
           if (arrow.headPart case final part?)
@@ -204,6 +213,7 @@ Document chemKovaDocumentFromJson(Object? json) {
     texts[id] = _readText(text, 'text $id');
   }
   final arrows = <int, Arrow>{};
+  final unlisted = <int, (bool, bool)>{};
   for (final entry
       in _field<List<Object?>?>(document, 'arrows', 'file') ?? const []) {
     final arrow = _object(entry, 'arrow');
@@ -212,7 +222,13 @@ Document chemKovaDocumentFromJson(Object? json) {
       throw FormatException('Duplicate arrow id $id');
     }
     arrows[id] = _readArrow(arrow, 'arrow $id');
+    unlisted[id] = (
+      !arrow.containsKey('fromItems'),
+      !arrow.containsKey('toItems'),
+    );
   }
+  final molecule = chemKovaMoleculeFromJson(document['molecule']);
+  _joinTiedStructures(molecule, arrows, unlisted);
   final brackets = <int, Bracket>{};
   for (final entry
       in _field<List<Object?>?>(document, 'brackets', 'file') ?? const []) {
@@ -224,7 +240,7 @@ Document chemKovaDocumentFromJson(Object? json) {
     brackets[id] = _readBracket(bracket, 'bracket $id');
   }
   return Document(
-    molecule: chemKovaMoleculeFromJson(document['molecule']),
+    molecule: molecule,
     texts: texts,
     arrows: arrows,
     groups: [
@@ -289,8 +305,8 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
         : _byName(ArrowKind.values, kind, where, 'kind'),
     tailAngle: bend == 0 ? angle('tailAngle') : -bend / 2 * math.pi / 180,
     headAngle: bend == 0 ? angle('headAngle') : bend / 2 * math.pi / 180,
-    from: _readArrowEnd(arrow, 'from', where),
-    to: _readArrowEnd(arrow, 'to', where),
+    fromItems: _readArrowEnd(arrow, 'from', where),
+    toItems: _readArrowEnd(arrow, 'to', where),
     tailPart: _readArrowPart(arrow, 'tailPart', where),
     headPart: _readArrowPart(arrow, 'headPart', where),
     tailReach: _readReach(arrow, 'tailReach', where),
@@ -439,15 +455,105 @@ ArrowPart? _readArrowPart(
   };
 }
 
-/// What an arrow joins at an end, written as `fromAtom` or `fromText` for
-/// [end] `from`, so files from before texts could be joined read the same.
-ItemRef? _readArrowEnd(Map<String, Object?> arrow, String end, String where) {
+/// Gives each end of an arrow written before ends could join several
+/// items, without `fromItems` or `toItems` by [unlisted], every structure
+/// an electron-pushing arrow anchored at both ends tied to the structure
+/// it joined. ChemKova 1.0.0 laid out such structures as one item, as two
+/// starting materials with an arrow from one to the other react together,
+/// so those drawings keep their layout now that the lists say it instead.
+void _joinTiedStructures(
+  Molecule molecule,
+  Map<int, Arrow> arrows,
+  Map<int, (bool, bool)> unlisted,
+) {
+  final ties = <List<int>>[];
+  for (final arrow in arrows.values) {
+    final (tail, head) = (arrow.tailPart, arrow.headPart);
+    if (tail == null || head == null) continue;
+    final atoms = [
+      for (final part in [tail, head])
+        ...switch (part) {
+          ArrowPart(kind: ArrowPartKind.bond, :final bondId) => [
+            ?molecule.bonds[bondId]?.begin,
+          ],
+          _ => [?part.atomId, ?part.otherAtomId],
+        },
+    ].where(molecule.atoms.containsKey).toList();
+    if (atoms.length > 1) ties.add(atoms);
+  }
+  if (ties.isEmpty) return;
+
+  List<ItemRef> tied(List<ItemRef> items) {
+    if (items.length != 1 || items.first.atomId == null) return items;
+    final atomId = items.first.atomId!;
+    if (!molecule.atoms.containsKey(atomId)) return items;
+    final found = _structureOf(molecule, atomId);
+    final result = [...items];
+    for (var grew = true; grew;) {
+      grew = false;
+      for (final tie in ties) {
+        if (!tie.any(found.contains)) continue;
+        for (final id in tie) {
+          if (found.contains(id)) continue;
+          final structure = _structureOf(molecule, id);
+          found.addAll(structure);
+          result.add(ItemRef.atom(structure.reduce(math.min)));
+          grew = true;
+        }
+      }
+    }
+    return result;
+  }
+
+  for (final MapEntry(key: id, value: (fromUnlisted, toUnlisted))
+      in unlisted.entries) {
+    final arrow = arrows[id]!;
+    if (arrow.isAnchored) continue;
+    final fromItems = fromUnlisted ? tied(arrow.fromItems) : arrow.fromItems;
+    final toItems = toUnlisted ? tied(arrow.toItems) : arrow.toItems;
+    if (fromItems.length > arrow.fromItems.length ||
+        toItems.length > arrow.toItems.length) {
+      arrows[id] = arrow.joiningItems(fromItems, toItems);
+    }
+  }
+}
+
+/// The atoms bonded to [atomId], through any bonds.
+Set<int> _structureOf(Molecule molecule, int atomId) {
+  final found = {atomId};
+  final pending = [atomId];
+  while (pending.isNotEmpty) {
+    final current = pending.removeLast();
+    for (final bondId in molecule.bondIdsOf(current)) {
+      final neighbour = molecule.bonds[bondId]!.otherAtom(current);
+      if (found.add(neighbour)) pending.add(neighbour);
+    }
+  }
+  return found;
+}
+
+/// What an arrow joins at an end: all of it as `fromItems` for [end]
+/// `from`, or else the first item alone as `fromAtom` or `fromText`, which
+/// is written beside the list, so readers from before the lists, and from
+/// before texts could be joined, join the first alone.
+List<ItemRef> _readArrowEnd(
+  Map<String, Object?> arrow,
+  String end,
+  String where,
+) {
+  final items = _field<List<Object?>?>(arrow, '${end}Items', where);
+  if (items != null) {
+    return [
+      for (final item in items)
+        _itemRef(_object(item, 'item of $where ${end}Items'), where),
+    ];
+  }
   if (_field<int?>(arrow, '${end}Atom', where) case final atomId?) {
-    return ItemRef.atom(atomId);
+    return [ItemRef.atom(atomId)];
   }
   return switch (_field<int?>(arrow, '${end}Text', where)) {
-    final textId? => ItemRef.text(textId),
-    null => null,
+    final textId? => [ItemRef.text(textId)],
+    null => const [],
   };
 }
 
@@ -490,9 +596,13 @@ ItemRef? _readItemRef(
 ) {
   final neighbour = _field<Map<String, Object?>?>(text, key, where);
   if (neighbour == null) return null;
-  final atomId = _field<int?>(neighbour, 'atom', '$where $key');
+  return _itemRef(neighbour, '$where $key');
+}
+
+ItemRef _itemRef(Map<String, Object?> item, String where) {
+  final atomId = _field<int?>(item, 'atom', where);
   if (atomId != null) return ItemRef.atom(atomId);
-  return ItemRef.text(_field<int>(neighbour, 'text', '$where $key'));
+  return ItemRef.text(_field<int>(item, 'text', where));
 }
 
 TextRun _readRun(Map<String, Object?> run, String where) {

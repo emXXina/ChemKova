@@ -86,11 +86,9 @@ void main() {
     expectPage(headOf(editor, id), joinedHead);
   });
 
-  test('structures an electron-pushing arrow ties are one item for a '
-      'reaction arrow, which runs from the middle of both', () {
-    // Two ethanes above each other, the arrow from the top one's right atom
-    // to the bottom one's left, and a third ethane to the right, level
-    // with their middle.
+  group('an arrow end joining several items as one', () {
+    // Two ethanes above each other, and a third to the right, level with
+    // their middle.
     final molecule = chain(
       const [Point2(100, 20), Point2(114.4, 20)],
       onto: chain(
@@ -98,31 +96,172 @@ void main() {
         onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
       ),
     );
+    final arrow = Arrow(
+      pageToModel(const Point2(30, 0)),
+      pageToModel(const Point2(80, 0)),
+      fromItems: const [ItemRef.atom(0), ItemRef.atom(2)],
+      toItems: const [ItemRef.atom(4)],
+    );
+
+    test('runs from the middle of the box around them all', () {
+      final editor = Editor()
+        ..load(Document(molecule: molecule, arrows: {0: arrow}));
+
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+
+      expectPage(tailOf(editor, 0), Point2(joinedTail.x, 20));
+      expectPage(headOf(editor, 0), Point2(joinedHead.x, 20));
+    });
+
+    test('keeps the others when one is deleted', () {
+      final editor = Editor()
+        ..load(Document(molecule: molecule, arrows: {0: arrow}));
+
+      editor
+        ..deleteAtom(2)
+        ..deleteAtom(3);
+
+      expect(editor.document.arrows[0]!.fromItems, const [ItemRef.atom(0)]);
+      // On the line from the first ethane's middle to the third's, which
+      // slants now, with the tail down at the first.
+      for (final end in [tailOf(editor, 0), headOf(editor, 0)]) {
+        expect((end.x - 7.2) * 20 - end.y * 100, closeTo(0, 1e-6));
+      }
+      expect(tailOf(editor, 0).y, lessThan(10));
+      expect(headOf(editor, 0).y, greaterThan(10));
+    });
+
+    test('an end dropped beside a selected structure joins everything '
+        'selected', () {
+      final editor = Editor()..load(Document(molecule: molecule));
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 3));
+      expect(editor.document.arrows[id]!.fromItems, hasLength(1));
+      final tail = tailOf(editor, id);
+
+      // Pressing the end keeps the selection, so it shows what the end
+      // joins.
+      editor
+        ..select(atoms: {0, 2})
+        ..press(tail)
+        ..move(const Point2(30, 20))
+        ..release(const Point2(30, 20));
+
+      final joined = editor.document.arrows[id]!;
+      bool joins(int atomId) => joined.fromItems.any(
+        (ref) => sameItem(editor.document, ref, ItemRef.atom(atomId)),
+      );
+      expect(joined.fromItems, hasLength(2));
+      expect(joins(0) && joins(2), isTrue);
+      expect(joined.toItems, const [ItemRef.atom(4)]);
+      expect(editor.selectedAtomIds, {0, 2});
+    });
+
+    test('an arrow placed beside a selected structure joins everything '
+        'selected', () {
+      final editor = Editor()
+        ..load(Document(molecule: molecule))
+        ..select(atoms: {0, 2});
+
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 23));
+
+      final joined = editor.document.arrows[id]!;
+      bool joins(int atomId) => joined.fromItems.any(
+        (ref) => sameItem(editor.document, ref, ItemRef.atom(atomId)),
+      );
+      expect(joined.fromItems, hasLength(2));
+      expect(joins(0) && joins(2), isTrue);
+      expect(joined.toItems, const [ItemRef.atom(4)]);
+      expectPage(tailOf(editor, id), Point2(joinedTail.x, 20));
+      expectPage(headOf(editor, id), Point2(joinedHead.x, 20));
+    });
+
+    test('structures an electron-pushing arrow joins are items of their '
+        'own', () {
+      final mechanism = Arrow(
+        pageToModel(const Point2(20, 0)),
+        pageToModel(const Point2(-5, 40)),
+      ).anchoring(ArrowPart.atom(1), ArrowPart.atom(2));
+      final editor = Editor()
+        ..load(Document(molecule: molecule, arrows: {0: mechanism}));
+
+      expect(
+        sameItem(
+          editor.document,
+          const ItemRef.atom(0),
+          const ItemRef.atom(3),
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('a reagent an electron-pushing arrow joins to a structure', () {
+    // Ethane at the left, a reagent ethane above the arrow's middle, and
+    // the mechanism arrow from the reagent's left atom to the ethane's
+    // right one.
+    final molecule = chain(
+      const [Point2(50, -30), Point2(64.4, -30)],
+      onto: chain(
+        const [Point2(100, 0), Point2(114.4, 0)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
     final mechanism = Arrow(
-      pageToModel(const Point2(20, 0)),
-      pageToModel(const Point2(-5, 40)),
-    ).anchoring(ArrowPart.atom(1), ArrowPart.atom(2));
-    final editor = Editor()
-      ..load(Document(molecule: molecule, arrows: {0: mechanism}));
-    expect(
-      sameItem(editor.document, const ItemRef.atom(0), const ItemRef.atom(3)),
-      isTrue,
-    );
+      pageToModel(const Point2(50, -25)),
+      pageToModel(const Point2(14.4, -5)),
+    ).anchoring(ArrowPart.atom(4), ArrowPart.atom(1));
 
-    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 23));
+    test('stays on the arrow, which keeps its gap from the structure', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: molecule,
+            arrows: {
+              0: Arrow(
+                pageToModel(joinedTail),
+                pageToModel(joinedHead),
+                fromItems: const [ItemRef.atom(0)],
+                toItems: const [ItemRef.atom(2)],
+                reagents: const {4},
+              ),
+              1: mechanism,
+            },
+          ),
+        );
 
-    final arrow = editor.document.arrows[id]!;
-    expect(arrow.fromAtom, isIn([0, 1, 2, 3]));
-    expect(arrow.toAtom, isIn([4, 5]));
-    expectPage(tailOf(editor, id), Point2(joinedTail.x, 20));
-    expectPage(headOf(editor, id), Point2(joinedHead.x, 20));
+      final once = laidOutAttachedTexts(editor.document, editor.metrics);
+      final twice = laidOutAttachedTexts(once, editor.metrics);
 
-    // Without the electron-pushing arrow, they're two items again.
-    editor.deleteArrow(0);
-    expect(
-      sameItem(editor.document, const ItemRef.atom(0), const ItemRef.atom(3)),
-      isFalse,
-    );
+      for (final laidOut in [once, twice]) {
+        final arrow = laidOut.arrows[0]!;
+        expectPage(modelToPage(arrow.tail), joinedTail);
+        expectPage(modelToPage(arrow.head), joinedHead);
+        expect(arrow.reagents, {4});
+      }
+    });
+
+    test('leaves the tail of an arrow with a free head where it is', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: molecule,
+            arrows: {
+              0: Arrow(
+                pageToModel(joinedTail),
+                pageToModel(const Point2(80, 0)),
+                fromItems: const [ItemRef.atom(0)],
+                reagents: const {4},
+              ),
+              1: mechanism,
+            },
+          ),
+        );
+
+      final laidOut = laidOutAttachedTexts(editor.document, editor.metrics);
+
+      expectPage(modelToPage(laidOut.arrows[0]!.tail), joinedTail);
+      expectPage(modelToPage(laidOut.arrows[0]!.head), const Point2(80, 0));
+    });
   });
 
   test('a text typed as an arrow becomes that arrow', () {
@@ -554,8 +693,8 @@ void main() {
               pageToModel(const Point2(30, 0)),
               pageToModel(const Point2(85, 0)),
               bend: -math.pi / 2,
-              from: const ItemRef.atom(1),
-              to: const ItemRef.atom(2),
+              fromItems: const [ItemRef.atom(1)],
+              toItems: const [ItemRef.atom(2)],
             ),
           },
         ),
@@ -748,8 +887,8 @@ void main() {
             0: Arrow(
               pageToModel(const Point2(7.2, 40)),
               pageToModel(const Point2(7.2, 110)),
-              from: const ItemRef.atom(0),
-              to: const ItemRef.atom(2),
+              fromItems: const [ItemRef.atom(0)],
+              toItems: const [ItemRef.atom(2)],
             ),
           },
         ),

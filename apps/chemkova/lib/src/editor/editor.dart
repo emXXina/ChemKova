@@ -842,7 +842,7 @@ final class Editor {
           if (document.arrows[id] case final arrow?)
             for (final ref in arrowItems(arrow)) ?ref.atomId,
       ])
-        if (molecule.atoms.containsKey(id)) ...itemAtoms(document, id),
+        if (molecule.atoms.containsKey(id)) ...structureOf(molecule, id),
     };
     return [
       for (final id in textIds)
@@ -1319,13 +1319,13 @@ final class Editor {
   /// Adds an arrow of [kind] centred on [at], as from the popup of empty
   /// canvas, in one undo step, selected as a light selection. Returns its
   /// id. It joins and turns to what's around [at] as a dragged one does
-  /// ([_arrowAround]), and points right where nothing is near, or with
-  /// Shift.
+  /// ([_arrowAround]), everything selected as one beside a selected item,
+  /// and points right where nothing is near, or with Shift.
   int addArrow(ArrowKind kind, {required Point2 at}) {
     _dropLightSelection();
-    clearSelection();
     final before = _document;
     final id = _placeArrow(kind, at);
+    clearSelection();
     _clearHoverIds();
     _recordChangeFrom(before);
     _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
@@ -1342,7 +1342,7 @@ final class Editor {
     if (back) {
       arrow = arrow
           .copyWith(tail: arrow.head, head: arrow.tail)
-          .joining(arrow.to, arrow.from);
+          .joiningItems(arrow.toItems, arrow.fromItems);
     }
     final (document, id) = _document.addArrow(arrow);
     _document = document;
@@ -2782,7 +2782,7 @@ final class Editor {
       for (final ref in cycle.members)
         if (ref.atomId case final atomId?
             when _molecule.atoms.containsKey(atomId))
-          ...itemAtoms(_document, atomId),
+          ...structureOf(_molecule, atomId),
     },
     texts: {for (final ref in cycle.members) ?ref.textId},
     arrows: {...cycle.arrows},
@@ -2836,7 +2836,7 @@ final class Editor {
       if (shift.length < 1e-12) continue;
       final parts = switch (ref.atomId) {
         final atomId? => (
-          atoms: itemAtoms(document, atomId),
+          atoms: structureOf(document.molecule, atomId),
           texts: <int>{},
           arrows: <int>{},
         ),
@@ -2885,7 +2885,9 @@ final class Editor {
         final ref = switch (branch.joins) {
           ItemRef(:final atomId?)
               when document.molecule.atoms.containsKey(atomId) =>
-            ItemRef.atom(itemAtoms(document, atomId).reduce(math.min)),
+            ItemRef.atom(
+              structureOf(document.molecule, atomId).reduce(math.min),
+            ),
           ItemRef(atomId: null) && final text => text,
           _ => null,
         };
@@ -2958,7 +2960,7 @@ final class Editor {
         if (shift.length < 1e-12) continue;
         final parts = switch (ref.atomId) {
           final atomId? => (
-            atoms: itemAtoms(result, atomId),
+            atoms: structureOf(result.molecule, atomId),
             texts: <int>{},
             arrows: <int>{},
           ),
@@ -4388,7 +4390,11 @@ final class Editor {
     final onLightHandle =
         light && item.arrowEnd != null && _selectedArrows.contains(arrowId);
     final extending = extendsSelection;
-    final cleared = !extending && clearSelection();
+    // A press on an arrow's end keeps the selection, as the end dropped
+    // beside a selected item joins everything selected, which then stays
+    // in view, while a light selection goes as for any press on it.
+    final keeps = item.arrowEnd != null && !light;
+    final cleared = !extending && !keeps && clearSelection();
     final onLight =
         onLightHandle ||
         (light &&
@@ -5826,7 +5832,10 @@ final class Editor {
         out: false,
       );
       return branched
-          .joining(copiedItem(arrow.from), copiedItem(arrow.to))
+          .joiningItems(
+            [for (final ref in arrow.fromItems) ?copiedItem(ref)],
+            [for (final ref in arrow.toItems) ?copiedItem(ref)],
+          )
           .withReagents({for (final id in arrow.reagents) ?copiedAtom(id)})
           .anchoring(
             _partMapped(arrow.tailPart, copiedAtoms, copiedBonds),
@@ -5999,7 +6008,10 @@ final class Editor {
       (document, newId) = document.addArrow(
         arrow
             .copyWith(tail: arrow.tail + delta, head: arrow.head + delta)
-            .joining(pastedAtom(arrow.from), pastedAtom(arrow.to))
+            .joiningItems(
+              [for (final ref in arrow.fromItems) ?pastedAtom(ref)],
+              [for (final ref in arrow.toItems) ?pastedAtom(ref)],
+            )
             .withReagents({for (final id in arrow.reagents) ?ids[id]})
             .anchoring(
               _partMapped(arrow.tailPart, ids, bondIds),
@@ -6070,13 +6082,13 @@ final class Editor {
       }
     }
     for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
-      if (arrow.from?.textId == null && arrow.to?.textId == null) continue;
+      if (arrowItems(arrow).every((ref) => ref.textId == null)) continue;
       final newId = arrowIds[id]!;
       document = document.replaceArrow(
         newId,
-        document.arrows[newId]!.joining(
-          pasted(arrow.from),
-          pasted(arrow.to),
+        document.arrows[newId]!.joiningItems(
+          [for (final ref in arrow.fromItems) ?pasted(ref)],
+          [for (final ref in arrow.toItems) ?pasted(ref)],
         ),
       );
     }
@@ -6624,6 +6636,7 @@ final class Editor {
       ));
     }
     for (final arrow in document.arrows.values) {
+      // An end joining several items as one is placed by its first.
       if (moves(arrow.from) != true || moves(arrow.to) != true) continue;
       final length = modelToPage(arrow.tail).distanceTo(
         modelToPage(arrow.head),
@@ -6636,7 +6649,7 @@ final class Editor {
     _Parts? partsOf(ItemRef ref) {
       final atoms = ref.atomId == null
           ? const <int>{}
-          : itemAtoms(document, ref.atomId!);
+          : structureOf(document.molecule, ref.atomId!);
       for (final item in items) {
         if (item.texts.contains(ref.textId) ||
             atoms.any(item.atoms.contains)) {
@@ -6733,15 +6746,20 @@ final class Editor {
 
   /// [document] with arrows [arrowIds] joining the structures at their
   /// ends, unless snapping is off, as with Shift, and the legend's
-  /// fragments joining none.
-  Document _withArrowsJoined(Document document, Iterable<int> arrowIds) =>
-      withArrowsJoinedWhereDropped(
-        document,
-        arrowIds,
-        metrics,
-        joins: snaps,
-        excluded: readLegend(document, spanWidth).fragmentAtomIds,
-      );
+  /// fragments joining none. An end dropped beside one of [selected] joins
+  /// them all as one.
+  Document _withArrowsJoined(
+    Document document,
+    Iterable<int> arrowIds, {
+    ({Set<int> atoms, Set<int> texts})? selected,
+  }) => withArrowsJoinedWhereDropped(
+    document,
+    arrowIds,
+    metrics,
+    joins: snaps,
+    excluded: readLegend(document, spanWidth).fragmentAtomIds,
+    selected: selected ?? const (atoms: {}, texts: {}),
+  );
 
   /// [document] with arrow [_Gesture.arrowId] moved by the drag, or with
   /// the end [_Gesture.arrowEnd] dragged, pointing from the other end in a
@@ -6795,11 +6813,11 @@ final class Editor {
                 ? arrow
                       .copyWith(head: moved)
                       .anchoring(arrow.tailPart, part)
-                      .joining(arrow.from, null)
+                      .joiningItems(arrow.fromItems, const [])
                 : arrow
                       .copyWith(tail: moved)
                       .anchoring(part, arrow.headPart)
-                      .joining(null, arrow.to),
+                      .joiningItems(const [], arrow.toItems),
           );
         }
       }
@@ -6869,9 +6887,9 @@ final class Editor {
             id,
             moved
                 .anchoring(tailPart, headPart)
-                .joining(
-                  tailPart == null ? moved.from : null,
-                  headPart == null ? moved.to : null,
+                .joiningItems(
+                  tailPart == null ? moved.fromItems : const [],
+                  headPart == null ? moved.toItems : const [],
                 ),
           );
         }
@@ -6887,15 +6905,28 @@ final class Editor {
       // nothing, so the layout doesn't pull it back, and keeping its curve.
       changed = moved.anchoring(null, null);
     }
-    final joined = _withArrowsJoined(document.replaceArrow(id, changed), [id]);
+    final parts = _selectedPartsIn(document);
+    final joined = _withArrowsJoined(
+      document.replaceArrow(id, changed),
+      [id],
+      selected: (atoms: parts.atoms, texts: parts.texts),
+    );
     // Stretching one end keeps what the other joins, as it stays.
     final kept = joined.arrows[id]!;
     if (!snaps) return joined;
     return switch (gesture.arrowEnd) {
-      ArrowEnd.head when kept.from == null && arrow.from != null =>
-        joined.replaceArrow(id, kept.joining(arrow.from, kept.to)),
-      ArrowEnd.tail when kept.to == null && arrow.to != null =>
-        joined.replaceArrow(id, kept.joining(kept.from, arrow.to)),
+      ArrowEnd.head
+          when kept.fromItems.isEmpty && arrow.fromItems.isNotEmpty =>
+        joined.replaceArrow(
+          id,
+          kept.joiningItems(arrow.fromItems, kept.toItems),
+        ),
+      ArrowEnd.tail
+          when kept.toItems.isEmpty && arrow.toItems.isNotEmpty =>
+        joined.replaceArrow(
+          id,
+          kept.joiningItems(kept.fromItems, arrow.toItems),
+        ),
       _ => joined,
     };
   }
@@ -6962,14 +6993,17 @@ final class Editor {
   /// nearest ([nearestAround]) within [joinReach] of its nearer end, by the
   /// atom nearest it, pointing away from it, across, down or at 45°
   /// ([sideDirection]), or at it when it comes after [at] in reading order.
-  /// Null when nothing is near. The legend's fragments join none.
+  /// Null when nothing is near. The legend's fragments join none. An end
+  /// beside a selected item joins everything selected as one, such as an
+  /// ion pair drawn apart, as an end dropped beside one does.
   Arrow? _arrowAround(Document document, Arrow arrow, Point2 at) {
     final length = modelToPage(arrow.tail).distanceTo(modelToPage(arrow.head));
+    final fragments = readLegend(document, spanWidth).fragmentAtomIds;
     final near = itemsNear(
       document,
       at,
       metrics,
-      skippedAtoms: readLegend(document, spanWidth).fragmentAtomIds,
+      skippedAtoms: fragments,
       withPluses: true,
     );
     Arrow along(Point2 centre, Point2 u) {
@@ -6980,11 +7014,29 @@ final class Editor {
       );
     }
 
+    final parts = _selectedPartsIn(document);
+    final selected = selectedJoinable(
+      document,
+      joinableItems(
+        document,
+        metrics,
+        skippedAtoms: fragments,
+        withPluses: true,
+      ),
+      (atoms: parts.atoms, texts: parts.texts),
+    );
+    List<ItemRef> joined(ItemRef? ref, List<ItemRef> not) => ref == null
+        ? const []
+        : holdsItem(document, selected, ref)
+        ? allSelected(document, selected, not)
+        : [ref];
+
     if (pairAround(document, near, at, metrics)
         case (final first, final second)?) {
       final u = (second.item.middle - first.item.middle).unit;
       final centre = first.item.middle + u * (at - first.item.middle).dot(u);
-      return along(centre, u).joining(first.item.ref, second.item.ref);
+      final from = joined(first.item.ref, const []);
+      return along(centre, u).joiningItems(from, joined(second.item.ref, from));
     }
     final beside = nearestAround(near, reach: joinReach + length / 2);
     if (beside == null) return null;
@@ -6993,9 +7045,10 @@ final class Editor {
       before ? at - beside.point : beside.point - at,
       placed: true,
     );
-    return along(at, u).joining(
-      before ? beside.anchor : null,
-      before ? null : beside.anchor,
+    final items = joined(beside.anchor, const []);
+    return along(at, u).joiningItems(
+      before ? items : const [],
+      before ? const [] : items,
     );
   }
 
@@ -7651,7 +7704,7 @@ final class Editor {
     final arrows = {
       for (final id in parts.arrows)
         if (document.arrows[id] case final arrow?
-            when arrow.from == null && arrow.to == null)
+            when arrow.fromItems.isEmpty && arrow.toItems.isEmpty)
           id,
     };
     for (final id in texts) {
@@ -7859,13 +7912,13 @@ final class Editor {
       }
     }
     for (final arrow in _document.arrows.values) {
-      if (arrow.from == null && arrow.to == null) continue;
+      if (arrow.fromItems.isEmpty && arrow.toItems.isEmpty) continue;
       final along = modelToPage(arrow.head) - modelToPage(arrow.tail);
       final (forward, sideways) = horizontally
           ? (along.x.abs(), along.y.abs())
           : (along.y.abs(), along.x.abs());
       if (forward < sideways) continue;
-      if (rowJoining([?arrow.from, ?arrow.to]) case final row?) {
+      if (rowJoining([...arrow.fromItems, ...arrow.toItems]) case final row?) {
         final (topLeft, bottomRight) = arrowBounds(arrow);
         followers.add((
           row: row,

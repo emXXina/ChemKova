@@ -11,7 +11,11 @@ For the project: tick items off when they're done and move them into that day's 
 
 ## Coming next
 
-The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest. The next goal is still to be chosen from [Later](#later).
+The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest. What's left of it is joining several items to one end of a reaction arrow while drawing, now that an end can hold several, such as an ion pair drawn apart or a substrate with its nucleophile:
+
+- [ ] A small plus beside an arrow's tail and head handles, while that end joins something, pulls out a handle that joins another item to that end; each item joined keeps a small handle at its middle while the arrow's handles show, which swaps it for another item when dragged there or takes it off the list when dragged into empty space
+
+The next goal after that is still to be chosen from [Later](#later).
 
 <details>
 <summary>Why there are no smart guides</summary>
@@ -127,6 +131,7 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 - While a text is typed, its caret comes from a text field over the drawn text, which can't lower subscripts or raise superscripts, so the caret sits on the line beside them.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Texts beside an upright arrow keep their lines centred, where ChemDraw lines them up against the arrow.
+- A reaction plus joins one item on each side, so a plus beside an ion pair drawn apart stands beside one of its members, while an arrow's end can join them all.
 - An arrow joining two structures too close for its texts reaches into them, as the layout doesn't push structures apart.
 - A lone C, D, L or M isn't read as a Roman numeral, as compounds are also labelled A, B, C, D and ligands L. So Add Roman Number skips 50, 100 and 500, and typing those on a Roman number changes nothing.
 - Brackets around several structures, as around resonance forms, count towards none of them alone, so a plus beside the pair can still reach into them.
@@ -159,8 +164,16 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Thursday, 10 December 2026
+
+- [x] Shift+click on an atom or bond of a structure with nothing selected yet adds the whole structure while the selection already holds a whole structure, so an ion pair drawn apart is selected in two clicks; a structure with any atom selected still gains or loses the atom or bond alone
+- [x] A bond into a narrow single letter such as I stops the usual margin from it, where it stopped 5.2 pt from the letter's centre as from a round C or O, leaving I–Me with a wide gap after the I and a bond shoved towards Me
+
 ### Wednesday, 9 December 2026
 
+- [x] An arrow's end dropped beside a selected structure or text, or an arrow placed beside one from the popup of empty canvas or with A, joins everything selected as one, so an ion pair drawn apart is selected and the arrow's end dragged to it; pressing an arrow's end keeps the selection, so it shows what the end joins
+- [x] An end of a reaction arrow can join several items as one, such as an ion pair drawn apart or a substrate with its nucleophile, running from the middle of the box around them all and keeping the others when one is deleted; files save the list beside the first item, which older versions join alone
+- [x] Structures joined by an electron-pushing arrow are items of their own again, and a reaction dragged no longer carries them along: tying them together made a reagent on an arrow with such an arrow to the substrate part of the substrate, so the reaction arrow and the reagent's number jumped with every edit, and a reaction arrow's end dropped beside the substrate with an electron-pushing arrow to a reagent on it moved out past the reagent. Drawings from 1.0.0 keep their layout, as their tied structures become the list when the file is read
 - [x] Presentation mode, Settings → Presentation Mode, for lectures and clips: the version on a card that can be dragged anywhere on the canvas, saying when it's a debug or development build between releases, with its commit; the keys as they're pressed, letters typed together as one, such as Br, chords counted, such as Ctrl + Z ×3, and keys held during a click or drag, such as Shift + drag; a green halo around the pointer and a ring at each click; and notice cards held back until it's off. The version's build note also shows in the bell, on the Licenses page and in problem reports, and only the release scripts, for the tagged commit, make an official build
 
 ### Tuesday, 8 December 2026

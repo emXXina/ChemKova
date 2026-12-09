@@ -311,8 +311,8 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
 
 /// Whether an arrow in [document] joins a reaction plus.
 bool _joinsPlus(Document document) => document.arrows.values.any(
-  (arrow) => [arrow.from, arrow.to].any(
-    (ref) => switch (document.texts[ref?.textId]) {
+  (arrow) => [...arrow.fromItems, ...arrow.toItems].any(
+    (ref) => switch (document.texts[ref.textId]) {
       final text? => isReactionPlus(text),
       null => false,
     },

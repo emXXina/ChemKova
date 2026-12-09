@@ -489,8 +489,8 @@ final class Arrow {
     this.tailReach,
     this.headReach,
     this.points = const [],
-    this.from,
-    this.to,
+    this.fromItems = const [],
+    this.toItems = const [],
     this.tailPart,
     this.headPart,
     this.tailTurn = 0,
@@ -512,8 +512,8 @@ final class Arrow {
     this.head, {
     this.kind = ArrowKind.reaction,
     required double bend,
-    this.from,
-    this.to,
+    this.fromItems = const [],
+    this.toItems = const [],
   }) : tailAngle = -bend / 2,
        headAngle = bend / 2,
        tailReach = null,
@@ -560,13 +560,22 @@ final class Arrow {
 
   bool get isStraight => tailAngle == 0 && headAngle == 0 && points.isEmpty;
 
-  /// The item before the arrow, at its tail, such as a starting material,
-  /// or null when it joins none there. A structure's atom may be any of
-  /// it, as for captions, so atoms drawn onto it later count too.
-  final ItemRef? from;
+  /// The items before the arrow, at its tail, such as a starting material,
+  /// or several that react together, such as an ion pair drawn apart,
+  /// which the arrow then leaves as one. Empty when it joins none there.
+  /// A structure's atom may be any of it, as for captions, so atoms drawn
+  /// onto it later count too.
+  final List<ItemRef> fromItems;
 
-  /// The item after the arrow, at its head, such as a product, or null.
-  final ItemRef? to;
+  /// The items after the arrow, at its head, such as a product, as
+  /// [fromItems].
+  final List<ItemRef> toItems;
+
+  /// The first item at its tail, or null when it joins none there.
+  ItemRef? get from => fromItems.isEmpty ? null : fromItems.first;
+
+  /// The first item at its head, or null.
+  ItemRef? get to => toItems.isEmpty ? null : toItems.first;
 
   /// The part of a structure its tail is anchored to, such as a lone pair
   /// pushing electrons, or null. An end joins a whole item ([from]) or is
@@ -650,8 +659,8 @@ final class Arrow {
     tailReach: tailReach == null ? this.tailReach : tailReach(),
     headReach: headReach == null ? this.headReach : headReach(),
     points: points ?? this.points,
-    from: from,
-    to: to,
+    fromItems: fromItems,
+    toItems: toItems,
     tailPart: tailPart,
     headPart: headPart,
     tailTurn: tailTurn ?? this.tailTurn,
@@ -679,9 +688,16 @@ final class Arrow {
     branchIn: () => branchIn?.reflected,
   );
 
-  /// Joining [from] and [to], or nothing at an end for null, its parts and
-  /// reagents kept.
-  Arrow joining(ItemRef? from, ItemRef? to) => Arrow(
+  /// Joining [from] and [to] alone, or nothing at an end for null, its
+  /// parts and reagents kept.
+  Arrow joining(ItemRef? from, ItemRef? to) => joiningItems(
+    from == null ? const [] : [from],
+    to == null ? const [] : [to],
+  );
+
+  /// Joining [fromItems] at its tail and [toItems] at its head, or nothing
+  /// at an end for an empty list, its parts and reagents kept.
+  Arrow joiningItems(List<ItemRef> fromItems, List<ItemRef> toItems) => Arrow(
     tail,
     head,
     kind: kind,
@@ -690,8 +706,8 @@ final class Arrow {
     tailReach: tailReach,
     headReach: headReach,
     points: points,
-    from: from,
-    to: to,
+    fromItems: fromItems,
+    toItems: toItems,
     tailPart: tailPart,
     headPart: headPart,
     tailTurn: tailTurn,
@@ -720,8 +736,8 @@ final class Arrow {
       tailReach: tailReach,
       headReach: headReach,
       points: points,
-      from: from,
-      to: to,
+      fromItems: fromItems,
+      toItems: toItems,
       tailPart: tailPart,
       headPart: headPart,
       tailTurn: anchored ? tailTurn : 0,
@@ -747,8 +763,8 @@ final class Arrow {
     tailReach: tailReach,
     headReach: headReach,
     points: points,
-    from: from,
-    to: to,
+    fromItems: fromItems,
+    toItems: toItems,
     tailPart: tailPart,
     headPart: headPart,
     tailTurn: tailTurn,

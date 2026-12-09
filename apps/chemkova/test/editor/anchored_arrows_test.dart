@@ -826,7 +826,7 @@ void main() {
         Arrow(
           pageToModel(const Point2(30, 30)),
           pageToModel(const Point2(50, 30)),
-          to: ItemRef.atom(parts.methane),
+          toItems: [ItemRef.atom(parts.methane)],
         ).anchoring(ArrowPart.electron(parts.o, 0), null),
       );
       relayOut(editor);

@@ -47,6 +47,29 @@ void main() {
     expect(() => Document().removeArrow(0), throwsArgumentError);
   });
 
+  test('an arrow joins one item at an end, or several as one', () {
+    const one = Arrow(
+      Point2(0, 0),
+      Point2(1, 0),
+      fromItems: [ItemRef.atom(3)],
+    );
+    expect(one.fromItems, const [ItemRef.atom(3)]);
+    expect(one.toItems, isEmpty);
+    expect(one.to, isNull);
+
+    final several = one.joiningItems(
+      const [ItemRef.atom(3), ItemRef.text(1)],
+      const [ItemRef.atom(7)],
+    );
+    expect(several.from, const ItemRef.atom(3));
+    expect(several.fromItems, const [ItemRef.atom(3), ItemRef.text(1)]);
+    expect(several.to, const ItemRef.atom(7));
+    expect(several.copyWith(kind: ArrowKind.fishhook).fromItems, hasLength(2));
+    expect(several.joining(const ItemRef.text(1), null).fromItems, const [
+      ItemRef.text(1),
+    ]);
+  });
+
   test('keeps bracket ids apart from the others, and never reuses them', () {
     final (withText, _) = Document().addText(text);
     final (withBracket, id) = withText.addBracket(Bracket(texts: {0}));

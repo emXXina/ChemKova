@@ -42,8 +42,8 @@ Arrow joining(
   pageToModel(const Point2(0, 0)),
   pageToModel(const Point2(30, 0)),
   kind: kind,
-  from: ItemRef.atom(from),
-  to: ItemRef.atom(to),
+  fromItems: [ItemRef.atom(from)],
+  toItems: [ItemRef.atom(to)],
 );
 
 /// Three ethanes in a lopsided triangle, joined round by arrows 0, 1 and 2

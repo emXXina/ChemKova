@@ -584,9 +584,9 @@ const List<HelpSection> helpSections = [
             'popup',
         'Places it there, joined to the structures or texts on either side, '
             'at any angle, so it snaps between them, or turned away from or '
-            'towards the one nearest it, as a plus would join them. '
-            'Structures with an electron-pushing arrow from one to the '
-            'other count as one, as they react together.',
+            'towards the one nearest it, as a plus would join them. Beside '
+            'a selected structure or text, it joins everything selected as '
+            'one, such as an ion pair drawn apart.',
       ),
       (
         'A over empty canvas',
@@ -634,8 +634,11 @@ const List<HelpSection> helpSections = [
         'Stretches and turns it in 15° steps, joining what it ends up '
             'pointing at, while the other end keeps what it joins; Shift '
             'turns snapping off, so it turns freely and joins nothing. '
-            'With its popup open, an end beside an atom or electron pair '
-            'is grabbed before them.',
+            'Dropped beside a selected structure or text, it joins '
+            'everything selected as one, such as an ion pair drawn apart, '
+            'and runs from the middle of them all; the selection stays, '
+            'showing what the end joins. With its popup open, an end '
+            'beside an atom or electron pair is grabbed before them.',
       ),
       (
         'Drag an arrow\'s end up to a plus, or place an arrow beside one',

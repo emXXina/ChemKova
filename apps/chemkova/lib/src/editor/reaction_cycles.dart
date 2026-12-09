@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'arrow_layout.dart';
+import 'attached_texts.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
@@ -84,7 +85,9 @@ ItemRef? _memberKey(Document document, ItemRef? ref) {
   if (ref == null) return null;
   if (ref.atomId case final atomId?) {
     if (!document.molecule.atoms.containsKey(atomId)) return null;
-    return ItemRef.atom(itemAtoms(document, atomId).reduce(math.min));
+    return ItemRef.atom(
+      structureOf(document.molecule, atomId).reduce(math.min),
+    );
   }
   return document.texts.containsKey(ref.textId) ? ref : null;
 }

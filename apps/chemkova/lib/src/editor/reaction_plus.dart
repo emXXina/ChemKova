@@ -159,7 +159,7 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
       final gap = gapOf(ref);
       final double clear;
       if (ref.atomId case final atomId?) {
-        final atoms = itemAtoms(document, atomId);
+        final atoms = structureOf(document.molecule, atomId);
         clear =
             clearDistance(
               document.molecule,

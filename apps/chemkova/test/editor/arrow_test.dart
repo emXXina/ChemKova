@@ -1199,8 +1199,8 @@ void main() {
         Arrow(
           curved.tail,
           curved.head,
-          from: const ItemRef.atom(1),
-          to: const ItemRef.text(2),
+          fromItems: const [ItemRef.atom(1)],
+          toItems: const [ItemRef.text(2)],
         ),
       );
       expect(joined.from, const ItemRef.text(2));

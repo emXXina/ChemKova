@@ -215,7 +215,8 @@ bool _joinsAcross(
   int atomId,
   LabelMetrics metrics,
 ) {
-  if (!arrow.isStraight || (arrow.from != null && arrow.to != null)) {
+  if (!arrow.isStraight ||
+      (arrow.fromItems.isNotEmpty && arrow.toItems.isNotEmpty)) {
     return false;
   }
   return liesAcross(

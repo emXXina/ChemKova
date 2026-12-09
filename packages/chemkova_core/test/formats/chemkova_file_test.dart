@@ -300,10 +300,10 @@ void main() {
         0: const Arrow(
           Point2(0, 0),
           Point2(3, 0),
-          from: ItemRef.atom(2),
-          to: ItemRef.atom(9),
+          fromItems: [ItemRef.atom(2)],
+          toItems: [ItemRef.atom(9)],
         ),
-        1: const Arrow(Point2(0, 2), Point2(3, 2), to: ItemRef.atom(4)),
+        1: const Arrow(Point2(0, 2), Point2(3, 2), toItems: [ItemRef.atom(4)]),
       },
     );
 
@@ -315,6 +315,106 @@ void main() {
     expect(read.arrows[1]!.fromAtom, isNull);
     expect(read.arrows[1]!.toAtom, 4);
     expect(written.split('fromAtom'), hasLength(2));
+  });
+
+  test('round-trips several items an arrow joins at one end', () {
+    final document = Document(
+      texts: {
+        0: TextItem(const [TextRun('Na+')], position: const Point2(0, 1)),
+      },
+      arrows: {
+        0: const Arrow(
+          Point2(1, 0),
+          Point2(4, 0),
+          fromItems: [ItemRef.atom(2), ItemRef.text(0), ItemRef.atom(5)],
+          toItems: [ItemRef.atom(9)],
+        ),
+      },
+    );
+
+    final written = writeChemKovaFile(document);
+    final read = readChemKovaFile(written);
+
+    expect(read.arrows[0]!.fromItems, const [
+      ItemRef.atom(2),
+      ItemRef.text(0),
+      ItemRef.atom(5),
+    ]);
+    expect(read.arrows[0]!.toItems, const [ItemRef.atom(9)]);
+    // The first item is still written on its own, so older readers join it.
+    expect(written, contains('"fromAtom": 2'));
+    expect(written, contains('"fromItems"'));
+    expect(written, contains('"toAtom": 9'));
+  });
+
+  group('arrows from before an end could join several items', () {
+    // Two structures, 0-1 and 2-3, with an electron-pushing arrow from a
+    // lone pair on atom 2 to atom 1, which 1.0.0 laid out as one item.
+    Map<String, Object?> document({
+      required Map<String, Object?> reactionArrow,
+    }) => {
+      'format': 'chemkova',
+      'version': 8,
+      'molecule': {
+        'atoms': [
+          {'id': 0, 'element': 'C', 'x': 0, 'y': 0},
+          {'id': 1, 'element': 'C', 'x': 1.5, 'y': 0},
+          {'id': 2, 'element': 'N', 'x': 4, 'y': 0},
+          {'id': 3, 'element': 'C', 'x': 5.5, 'y': 0},
+          {'id': 4, 'element': 'O', 'x': 10, 'y': 0},
+        ],
+        'bonds': [
+          {'id': 0, 'begin': 0, 'end': 1},
+          {'id': 1, 'begin': 2, 'end': 3},
+        ],
+      },
+      'arrows': [
+        {
+          'id': 0,
+          'tail': {'x': 4, 'y': -1},
+          'head': {'x': 1.5, 'y': -1},
+          'tailPart': {'kind': 'electron', 'atom': 2, 'index': 0},
+          'headPart': {'kind': 'atom', 'atom': 1},
+        },
+        {
+          'id': 1,
+          'tail': {'x': 6.5, 'y': 0},
+          'head': {'x': 9, 'y': 0},
+          'toAtom': 4,
+          ...reactionArrow,
+        },
+      ],
+    };
+
+    test('join every structure the electron-pushing arrow tied', () {
+      final read = readChemKovaFile(
+        jsonEncode(document(reactionArrow: {'fromAtom': 3})),
+      );
+
+      expect(read.arrows[1]!.fromItems, const [
+        ItemRef.atom(3),
+        ItemRef.atom(0),
+      ]);
+      expect(read.arrows[1]!.toItems, const [ItemRef.atom(4)]);
+      expect(read.arrows[0]!.fromItems, isEmpty);
+    });
+
+    test('keep the list an end was written with', () {
+      final read = readChemKovaFile(
+        jsonEncode(
+          document(
+            reactionArrow: {
+              'fromAtom': 3,
+              'fromItems': [
+                {'atom': 3},
+              ],
+            },
+          ),
+        ),
+      );
+
+      expect(read.arrows[1]!.fromItems, const [ItemRef.atom(3)]);
+    });
   });
 
   test('round-trips the structures written on an arrow as reagents', () {
@@ -344,8 +444,8 @@ void main() {
         0: const Arrow(
           Point2(1, 0),
           Point2(4, 0),
-          from: ItemRef.text(0),
-          to: ItemRef.text(1),
+          fromItems: [ItemRef.text(0)],
+          toItems: [ItemRef.text(1)],
         ),
       },
     );

@@ -34,11 +34,11 @@ abstract final class JoinedArrowLayout {
 
 }
 
-/// Everything [arrow] joins: what its tail and head join, then what its
-/// branches' free ends join.
+/// Everything [arrow] joins: the items its tail and head join, then what
+/// its branches' free ends join.
 List<ItemRef> arrowItems(Arrow arrow) => [
-  ?arrow.from,
-  ?arrow.to,
+  ...arrow.fromItems,
+  ...arrow.toItems,
   ?arrow.branchOut?.joins,
   ?arrow.branchIn?.joins,
 ];
@@ -73,22 +73,30 @@ typedef _End = ({
   List<Box> captions,
 });
 
-/// The item [ref] stands for in [document], with a structure's atoms and
-/// the boxes of its captions or a text's number, or null when it's gone.
-_End? _end(Document document, ItemRef? ref, LabelMetrics metrics) {
-  final item = joinedItem(document, ref, metrics);
+/// What an end joining [refs] stands at in [document]: the items as one
+/// ([joinedItems]), with their structures' atoms and the boxes of their
+/// captions and their texts' numbers, or null when they're all gone.
+_End? _end(Document document, List<ItemRef> refs, LabelMetrics metrics) {
+  final item = joinedItems(document, refs, metrics);
   if (item == null) return null;
-  final atoms = switch (ref!.atomId) {
-    final atomId? => itemAtoms(document, atomId),
-    null => const <int>{},
-  };
+  final molecule = document.molecule;
+  final atoms = <int>{};
+  final texts = <int>{};
+  for (final ref in refs) {
+    if (ref.atomId case final atomId?) {
+      if (molecule.atoms.containsKey(atomId) && !isReagent(document, atomId)) {
+        atoms.addAll(structureOf(molecule, atomId));
+      }
+    } else if (document.texts.containsKey(ref.textId)) {
+      texts.add(ref.textId!);
+    }
+  }
   return (
     item: item,
     atoms: atoms,
     captions: [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
-        if (atoms.contains(text.captionOf) ||
-            (ref.textId != null && text.numberOf == ref.textId))
+        if (atoms.contains(text.captionOf) || texts.contains(text.numberOf))
           _boxOf(metrics.textBox(id, text)),
     ],
   );
@@ -132,18 +140,18 @@ Box _boxOf((Point2, Point2) bounds) =>
   return (from, distance);
 }
 
-/// Where the end of an arrow that joins [ref] there sits: [gap] clear of
-/// it along [away], a unit vector out from the item's middle, as
+/// Where the end of an arrow that joins [refs] there sits: [gap] clear of
+/// them along [away], a unit vector out from their middle, as
 /// [laidOutJoinedArrows] places an arrow joining an item at one end only.
-/// Null when the item is gone.
+/// Null when they're gone.
 Point2? joinedEndAt(
   Document document,
-  ItemRef? ref,
+  List<ItemRef> refs,
   Point2 away,
   LabelMetrics metrics,
   double gap,
 ) {
-  final end = _end(document, ref, metrics);
+  final end = _end(document, refs, metrics);
   if (end == null) return null;
   final (middle, distance) = _middleAndEnd(document, end, away, metrics, gap);
   return middle + away * distance;
@@ -251,7 +259,7 @@ double Function(ItemRef) reactionGap(
     if (ref == null) return null;
     if (ref.atomId case final atomId?) {
       return molecule.atoms.containsKey(atomId)
-          ? ItemRef.atom(itemAtoms(document, atomId).reduce(math.min))
+          ? ItemRef.atom(structureOf(molecule, atomId).reduce(math.min))
           : null;
     }
     return document.texts.containsKey(ref.textId) ? ref : null;
@@ -331,7 +339,7 @@ double Function(ItemRef) reactionGap(
     final textId = ref?.textId;
     if (atomId != null && molecule.atoms.containsKey(atomId)) {
       final before = atoms.length;
-      atoms.addAll(itemAtoms(document, atomId));
+      atoms.addAll(structureOf(molecule, atomId));
       return atoms.length > before;
     }
     return textId != null &&
@@ -392,9 +400,9 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     // Arrows anchored to parts follow them instead.
     if (arrow.isAnchored) continue;
-    final from = _end(document, arrow.from, metrics);
-    var to = _end(document, arrow.to, metrics);
-    if (sameItem(document, arrow.from, arrow.to)) to = null;
+    final from = _end(document, arrow.fromItems, metrics);
+    var to = _end(document, arrow.toItems, metrics);
+    if (_shareItem(document, arrow)) to = null;
     if (from == null && to == null) continue;
     final gap = gapOf((from ?? to)!.item.ref);
     final tail = modelToPage(arrow.tail);
@@ -645,13 +653,9 @@ Arrow? arcJoining(
   LabelMetrics metrics,
 ) {
   if (arrow.isAnchored) return null;
-  final from = _end(document, arrow.from, metrics);
-  final to = _end(document, arrow.to, metrics);
-  if (from == null ||
-      to == null ||
-      sameItem(document, arrow.from, arrow.to)) {
-    return null;
-  }
+  final from = _end(document, arrow.fromItems, metrics);
+  final to = _end(document, arrow.toItems, metrics);
+  if (from == null || to == null || _shareItem(document, arrow)) return null;
   final gap = reactionGap(document, metrics)(from.item.ref);
   final arc = _onArc(document, from, to, sweep, metrics, gap);
   if (arc == null) return null;
@@ -679,16 +683,24 @@ Document withJoinedArrowsFacing(
   for (final id in arrowIds) {
     final arrow = document.arrows[id];
     if (arrow == null) continue;
-    final from = joinedItem(document, arrow.from, metrics);
-    final to = joinedItem(document, arrow.to, metrics);
+    final from = joinedItems(document, arrow.fromItems, metrics);
+    final to = joinedItems(document, arrow.toItems, metrics);
     if (from == null || to == null) continue;
-    if (sameItem(document, arrow.from, arrow.to)) continue;
+    if (_shareItem(document, arrow)) continue;
     final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
     if (pointing.dot(to.middle - from.middle) >= 0) continue;
-    result = result.replaceArrow(id, arrow.joining(arrow.to, arrow.from));
+    result = result.replaceArrow(
+      id,
+      arrow.joiningItems(arrow.toItems, arrow.fromItems),
+    );
   }
   return result;
 }
+
+/// Whether [arrow] joins an item at both ends, as when the two structures
+/// are bonded, which it then joins at the tail only.
+bool _shareItem(Document document, Arrow arrow) =>
+    arrow.toItems.any((ref) => holdsItem(document, arrow.fromItems, ref));
 
 /// The item that the end of an arrow at [end], pointing on in direction
 /// [d], joins among [items], by the atom of it nearest that end, or the
@@ -699,8 +711,8 @@ Document withJoinedArrowsFacing(
 /// One drawn across the arrow between the end and its [middle] counts as
 /// at the end, so one dropped onto an arrow near its end joins it, and
 /// layout puts the end past it, but not a plus, which on the arrow is
-/// only in the way, as over a reagent. The item [not], such as the one at
-/// the other end, joins none.
+/// only in the way, as over a reagent. The items [not], such as those at
+/// the other end, join none.
 ItemRef? _joinedAt(
   Document document,
   List<JoinedItem> items,
@@ -708,11 +720,11 @@ ItemRef? _joinedAt(
   Point2 d,
   Point2 middle,
   LabelMetrics metrics, {
-  ItemRef? not,
+  List<ItemRef> not = const [],
 }) {
   Nearby? nearest;
   for (final item in items) {
-    if (sameItem(document, item.ref, not)) continue;
+    if (holdsItem(document, not, item.ref)) continue;
     if (!_isPlus(document, item.ref) &&
         liesAcross(document, item, end, middle, metrics)) {
       final near = nearbyPart(document, item, end, metrics);
@@ -746,22 +758,27 @@ bool _isPlus(Document document, ItemRef ref) =>
 /// [document] with arrows [arrowIds] joining the structures and texts
 /// where they are, as [_joinedAt] finds them at either end, ahead of the
 /// way the arrow points on there, straight or curved, or joining none
-/// when [joins] is false, as with Shift. [excluded] atoms, such as the
-/// legend's fragments, join none.
+/// when [joins] is false, as with Shift. An end dropped beside one of the
+/// items [selected], structures by any of their atoms and texts, joins
+/// them all as one, such as an ion pair drawn apart, and one dropped
+/// beside one of several items it joins as one keeps them all. [excluded]
+/// atoms, such as the legend's fragments, join none.
 Document withArrowsJoinedWhereDropped(
   Document document,
   Iterable<int> arrowIds,
   LabelMetrics metrics, {
   bool joins = true,
   Set<int> excluded = const {},
+  ({Set<int> atoms, Set<int> texts}) selected = const (atoms: {}, texts: {}),
 }) {
   List<JoinedItem>? items;
+  List<ItemRef>? selectedItems;
   var result = document;
   for (final id in arrowIds) {
     final arrow = result.arrows[id];
     if (arrow == null) continue;
-    ItemRef? from;
-    ItemRef? to;
+    var from = const <ItemRef>[];
+    var to = const <ItemRef>[];
     if (_endsOf(arrow) case final ends? when joins) {
       items ??= joinableItems(
         document,
@@ -769,36 +786,105 @@ Document withArrowsJoinedWhereDropped(
         skippedAtoms: excluded,
         withPluses: true,
       );
+      final chosen = selectedItems ??= selectedJoinable(
+        document,
+        items,
+        selected,
+      );
+      List<ItemRef> joined(
+        List<ItemRef> before,
+        ItemRef? found,
+        List<ItemRef> not,
+      ) => found != null && holdsItem(document, chosen, found)
+          ? allSelected(document, chosen, not)
+          : _keeping(document, before, found);
       // An end anchored to a part joins no whole item, and the other end
       // doesn't join that part's structure.
-      from = arrow.tailPart != null
-          ? null
-          : _joinedAt(
-              document,
-              items,
-              ends.tail,
-              ends.tailOut,
-              ends.middle,
-              metrics,
-              not: _structureOfPart(document.molecule, arrow.headPart),
-            );
-      to = arrow.headPart != null
-          ? null
-          : _joinedAt(
-              document,
-              items,
-              ends.head,
-              ends.headOut,
-              ends.middle,
-              metrics,
-              not: from ?? _structureOfPart(document.molecule, arrow.tailPart),
-            );
+      final notFrom = [?_structureOfPart(document.molecule, arrow.headPart)];
+      from = joined(
+        arrow.fromItems,
+        arrow.tailPart != null
+            ? null
+            : _joinedAt(
+                document,
+                items,
+                ends.tail,
+                ends.tailOut,
+                ends.middle,
+                metrics,
+                not: notFrom,
+              ),
+        notFrom,
+      );
+      final notTo = [
+        ...from,
+        ?_structureOfPart(document.molecule, arrow.tailPart),
+      ];
+      to = joined(
+        arrow.toItems,
+        arrow.headPart != null
+            ? null
+            : _joinedAt(
+                document,
+                items,
+                ends.head,
+                ends.headOut,
+                ends.middle,
+                metrics,
+                not: notTo,
+              ),
+        notTo,
+      );
     }
-    if (from == arrow.from && to == arrow.to) continue;
-    result = result.replaceArrow(id, arrow.joining(from, to));
+    if (sameItems(document, from, arrow.fromItems) &&
+        sameItems(document, to, arrow.toItems)) {
+      continue;
+    }
+    result = result.replaceArrow(id, arrow.joiningItems(from, to));
   }
   return result;
 }
+
+/// The refs of [items] that [selected] has a share in: structures by any
+/// of their atoms, and texts.
+List<ItemRef> selectedJoinable(
+  Document document,
+  List<JoinedItem> items,
+  ({Set<int> atoms, Set<int> texts}) selected,
+) => [
+  for (final item in items)
+    if (item.ref.atomId != null
+        ? structureOf(
+            document.molecule,
+            item.ref.atomId!,
+          ).any(selected.atoms.contains)
+        : selected.texts.contains(item.ref.textId))
+      item.ref,
+];
+
+/// [selectedItems] as the items an end joins as one, but for [not], such
+/// as what the other end joins.
+List<ItemRef> allSelected(
+  Document document,
+  List<ItemRef> selectedItems,
+  List<ItemRef> not,
+) => [
+  for (final ref in selectedItems)
+    if (!holdsItem(document, not, ref)) ref,
+];
+
+/// The items an end joins once dropped at [found]: the [joined] it joined
+/// before when [found] is among them, so one of several keeps them all,
+/// [found] alone otherwise, or none for null.
+List<ItemRef> _keeping(
+  Document document,
+  List<ItemRef> joined,
+  ItemRef? found,
+) => found == null
+    ? const []
+    : holdsItem(document, joined, found)
+    ? joined
+    : [found];
 
 /// [arrow]'s ends on the page, each with the way it points on there, away
 /// from the arrow, along its curve, and the middle of its curve, or null
@@ -824,15 +910,18 @@ _endsOf(Arrow arrow) {
 Document withLiveJoinedArrows(Document before, Document document) {
   var result = document;
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-    final from = liveItem(before, document, arrow.from);
-    var to = liveItem(before, document, arrow.to);
-    if (sameItem(document, from, to)) to = null;
-    var live = from == arrow.from && to == arrow.to
+    final from = liveItems(before, document, arrow.fromItems);
+    final to = [
+      for (final ref in liveItems(before, document, arrow.toItems))
+        if (!holdsItem(document, from, ref)) ref,
+    ];
+    var live =
+        _equalRefs(from, arrow.fromItems) && _equalRefs(to, arrow.toItems)
         ? arrow
-        : arrow.joining(from, to);
+        : arrow.joiningItems(from, to);
     // A branch joins neither what the arrow's ends join nor what its other
     // branch does.
-    final taken = [?from, ?to];
+    final taken = [...from, ...to];
     for (final out in [true, false]) {
       final branch = out ? live.branchOut : live.branchIn;
       if (branch?.joins == null) continue;
@@ -845,6 +934,9 @@ Document withLiveJoinedArrows(Document before, Document document) {
   }
   return result;
 }
+
+bool _equalRefs(List<ItemRef> a, List<ItemRef> b) =>
+    a.length == b.length && a.indexed.every((e) => e.$2 == b[e.$1]);
 
 /// How far to shift [middle] so the line to it from [anchor] is in a 15°
 /// step, such as level, keeping its distance along that step, with that
@@ -876,16 +968,19 @@ List<LineSnap> joinedArrowShift(
   LabelMetrics metrics, {
   Set<int> skippedArrows = const {},
 }) {
-  bool? moves(ItemRef ref) =>
-      movesWith(document, ref, movingAtoms, movingTexts);
+  bool? moves(List<ItemRef> refs) =>
+      itemsMoveWith(document, refs, movingAtoms, movingTexts);
   final snaps = <LineSnap>[];
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     if (skippedArrows.contains(id)) continue;
-    final from = joinedItem(document, arrow.from, metrics);
-    final to = joinedItem(document, arrow.to, metrics);
+    final from = joinedItems(document, arrow.fromItems, metrics);
+    final to = joinedItems(document, arrow.toItems, metrics);
     if (from == null || to == null) continue;
-    for (final (moved, fixed) in [(from, to), (to, from)]) {
-      if (moves(moved.ref) != true || moves(fixed.ref) != false) continue;
+    for (final (moved, fixed, movedRefs, fixedRefs) in [
+      (from, to, arrow.fromItems, arrow.toItems),
+      (to, from, arrow.toItems, arrow.fromItems),
+    ]) {
+      if (moves(movedRefs) != true || moves(fixedRefs) != false) continue;
       final snap = angleStepShift(
         pageToModel(fixed.middle),
         placed(pageToModel(moved.middle)),
@@ -898,30 +993,36 @@ List<LineSnap> joinedArrowShift(
 
 /// The free ends of [arrow], joined to nothing and anchored to nothing:
 /// where each is on the page, the way it points on, away from the arrow,
-/// the middle of its curve, whether it's the head, and the item joined at
+/// the middle of its curve, whether it's the head, and the items joined at
 /// the other end, or the structure it's anchored to there, if any.
 List<
-  ({Point2 end, Point2 d, Point2 middle, bool isHead, ItemRef? other})
+  ({Point2 end, Point2 d, Point2 middle, bool isHead, List<ItemRef> other})
 >
 _freeEnds(Molecule molecule, Arrow arrow) {
   final ends = _endsOf(arrow);
   if (ends == null) return const [];
   return [
-    if (arrow.from == null && arrow.tailPart == null)
+    if (arrow.fromItems.isEmpty && arrow.tailPart == null)
       (
         end: ends.tail,
         d: ends.tailOut,
         middle: ends.middle,
         isHead: false,
-        other: arrow.to ?? _structureOfPart(molecule, arrow.headPart),
+        other: [
+          ...arrow.toItems,
+          ?_structureOfPart(molecule, arrow.headPart),
+        ],
       ),
-    if (arrow.to == null && arrow.headPart == null)
+    if (arrow.toItems.isEmpty && arrow.headPart == null)
       (
         end: ends.head,
         d: ends.headOut,
         middle: ends.middle,
         isHead: true,
-        other: arrow.from ?? _structureOfPart(molecule, arrow.tailPart),
+        other: [
+          ...arrow.fromItems,
+          ?_structureOfPart(molecule, arrow.tailPart),
+        ],
       ),
   ];
 }
@@ -953,10 +1054,10 @@ Document withArrowsJoiningMoved(
   List<JoinedItem>? forBranches;
   var result = document;
   for (final MapEntry(key: id, value: arrow) in laidOut.arrows.entries) {
-    final joined = [?arrow.from, ?arrow.to].map(moves).toSet();
+    final joined = arrowItems(arrow).map(moves).toSet();
     if (joined.contains(null)) continue;
     final arrowMoves = movedArrows.contains(id) || joined.contains(true);
-    var (from, to) = (arrow.from, arrow.to);
+    var (from, to) = (arrow.fromItems, arrow.toItems);
     for (final (:end, :d, :middle, :isHead, :other)
         in _freeEnds(molecule, arrow)) {
       items ??= joinableItems(
@@ -972,20 +1073,20 @@ Document withArrowsJoiningMoved(
         d,
         middle,
         metrics,
-        not: other ?? (isHead ? from : to),
+        not: [...other, ...(isHead ? from : to)],
       );
       if (found == null) continue;
       final foundMoves = moves(found);
       if (foundMoves == null || foundMoves == arrowMoves) continue;
       if (isHead) {
-        to = found;
+        to = [found];
       } else {
-        from = found;
+        from = [found];
       }
     }
-    if (from != arrow.from || to != arrow.to) {
+    if (!identical(from, arrow.fromItems) || !identical(to, arrow.toItems)) {
       if (result.arrows[id] case final kept?) {
-        result = result.replaceArrow(id, kept.joining(from, to));
+        result = result.replaceArrow(id, kept.joiningItems(from, to));
       }
     }
     // A branch's free end joins what comes up to it the same way.
@@ -1055,7 +1156,7 @@ List<LineSnap> freeArrowEndShift(
     final half = (box.bottomRight - box.topLeft) * 0.5;
     final middle = modelToPage(placed(pageToModel(item.middle)));
     for (final (:end, :d, middle: arrowMiddle, isHead: _, :other) in ends) {
-      if (sameItem(document, item.ref, other)) continue;
+      if (holdsItem(document, other, item.ref)) continue;
       final along = (middle - end).dot(d);
       // Onto the arrow near its end counts too, as it joins there, but
       // not for a plus, which joins only ahead of the end.
@@ -1072,7 +1173,7 @@ List<LineSnap> freeArrowEndShift(
       snaps.add((shift: shift, along: toModel(d).unit));
       // Its gap from the end the reaction's, so the arrow keeps its
       // length once joined.
-      final gap = other == null ? JoinedArrowLayout.gap : gapOf(other);
+      final gap = other.isEmpty ? JoinedArrowLayout.gap : gapOf(other.first);
       final spaced = toModel(d * (gap - beyond));
       if (spaced.length < distance) {
         snaps.add((shift: spaced, along: toModel(n).unit));
@@ -1101,7 +1202,10 @@ Document laidOutBranchItems(Document document, LabelMetrics metrics) {
     return document;
   }
   final ended = [
-    for (final arrow in document.arrows.values) ...[?arrow.from, ?arrow.to],
+    for (final arrow in document.arrows.values) ...[
+      ...arrow.fromItems,
+      ...arrow.toItems,
+    ],
   ];
   final gapOf = reactionGap(document, metrics);
   var result = document;
@@ -1116,7 +1220,7 @@ Document laidOutBranchItems(Document document, LabelMetrics metrics) {
       )) {
         continue;
       }
-      final item = _end(result, ref, metrics);
+      final item = _end(result, [ref], metrics);
       if (item == null) continue;
       final side = branchItemSide(free.away);
       final (middle, distance) = _middleAndEnd(
@@ -1168,15 +1272,15 @@ Document withBranchEndAt(
   final ref = before?.joins;
   if (arrow == null || before == null || ref == null) return document;
   if (arrow.kind != ArrowKind.reaction) return document;
-  final item = _end(document, ref, metrics);
+  final item = _end(document, [ref], metrics);
   if (item == null) return document;
   final gap = reactionGap(document, metrics)(ref);
   var way = along;
   Point2? onCircle;
   final ended = document.arrows.values.any(
     (other) =>
-        sameItem(document, other.from, ref) ||
-        sameItem(document, other.to, ref),
+        holdsItem(document, other.fromItems, ref) ||
+        holdsItem(document, other.toItems, ref),
   );
   if (circle case (:final centre, :final sign)? when ended) {
     final radial = item.item.middle - centre;
@@ -1280,7 +1384,7 @@ Document _movedItem(Document document, ItemRef ref, Point2 shift) {
   }
   return movedStructure(
     document,
-    itemAtoms(document, ref.atomId!),
+    structureOf(document.molecule, ref.atomId!),
     delta,
   );
 }
@@ -1305,8 +1409,8 @@ Document withBranchJoinedWhereDropped(
   ItemRef? found;
   if (joins) {
     final taken = [
-      ?arrow.from,
-      ?arrow.to,
+      ...arrow.fromItems,
+      ...arrow.toItems,
       ?(out ? arrow.branchIn : arrow.branchOut)?.joins,
     ];
     found = _joinedAt(
@@ -1394,7 +1498,7 @@ _freeBranchEnds(Arrow arrow) => [
         texts.add(textId);
       } else if (molecule.atoms.containsKey(ref.atomId) &&
           !atoms.contains(ref.atomId)) {
-        atoms.addAll(itemAtoms(document, ref.atomId!));
+        atoms.addAll(structureOf(molecule, ref.atomId!));
       }
     }
   }

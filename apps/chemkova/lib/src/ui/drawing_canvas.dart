@@ -1275,9 +1275,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// read, which takes a moment.
   void _startPasting(Point2 position) {
     if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
+    // The selection stays, as an arrow placed from this popup beside a
+    // selected item joins everything selected.
+    _editor.hover(null);
     setState(() {
       _pastePoint = position;
       _canPaste = false;

@@ -421,10 +421,10 @@ Arrow? anchoredShape(
   // the electrons go to, stands the reaction's gap clear of it, as a
   // reaction arrow's end does, so it follows that item.
   final joinedTail = tailPart == null
-      ? joinedItem(document, arrow.from, metrics)
+      ? joinedItems(document, arrow.fromItems, metrics)
       : null;
   final joinedHead = headPart == null
-      ? joinedItem(document, arrow.to, metrics)
+      ? joinedItems(document, arrow.toItems, metrics)
       : null;
   final gap = switch (joinedTail ?? joinedHead) {
     final item? => reactionGap(document, metrics)(item.ref),
@@ -432,10 +432,10 @@ Arrow? anchoredShape(
   };
   Point2? tailBeside(Point2 leaving) => joinedTail == null
       ? null
-      : joinedEndAt(document, arrow.from, leaving, metrics, gap);
+      : joinedEndAt(document, arrow.fromItems, leaving, metrics, gap);
   Point2? headBeside(Point2 arriving) => joinedHead == null
       ? null
-      : joinedEndAt(document, arrow.to, arriving * -1, metrics, gap);
+      : joinedEndAt(document, arrow.toItems, arriving * -1, metrics, gap);
   final fixedOut = switch (tailPart?.kind) {
     ArrowPartKind.electron => tailSpot?.out,
     _ => null,
