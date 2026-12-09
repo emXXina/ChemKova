@@ -26,6 +26,16 @@ flutter_version="$(flutter --version --machine 2>/dev/null \
 flutter_version="${flutter_version:-3.50.0}"
 image="chemkova-linux-build:$flutter_version"
 
+# Only the commit tagged with the version is the official release; any
+# other build says in the app that it's one between releases.
+commit="$(git -C "$repo_dir" rev-parse --short HEAD)"
+official=false
+if git -C "$repo_dir" tag --points-at HEAD | grep -qxF "v$version"; then
+    official=true
+else
+    echo "Note: HEAD isn't tagged v$version, so this build says it's not an official release." >&2
+fi
+
 if [ -n "$(git -C "$repo_dir" status --porcelain --untracked-files=no)" ]; then
     echo "Note: uncommitted changes are left out; building commit $(git -C "$repo_dir" rev-parse --short HEAD)." >&2
 fi
@@ -42,7 +52,9 @@ git -C "$repo_dir" archive --format=tar HEAD \
             mkdir /src && cd /src && tar -x
             cd apps/chemkova
             flutter pub get >&2
-            flutter build linux --release >&2
+            flutter build linux --release \
+                --dart-define=CHEMKOVA_OFFICIAL="$2" \
+                --dart-define=CHEMKOVA_COMMIT="$3" >&2
             bundle=build/linux/x64/release/bundle
             echo "Newest versioned symbols the bundle needs:" >&2
             objdump -T "$bundle/chemkova" "$bundle"/lib/*.so \
@@ -56,7 +68,7 @@ git -C "$repo_dir" archive --format=tar HEAD \
             cp assets/licenses/material-icons-license.txt "$bundle/"
             gzip -dc "$bundle/data/flutter_assets/NOTICES.Z" > "$bundle/THIRD-PARTY-NOTICES.txt"
             tar -C "$(dirname "$bundle")" -cz --transform "s,^bundle,$1," bundle
-        ' _ "$name" > "$out.part"
+        ' _ "$name" "$official" "$commit" > "$out.part"
 
 mv "$out.part" "$out"
 echo "Wrote $out" >&2

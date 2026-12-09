@@ -56,7 +56,7 @@ ChemKova reads tetrahedral stereocentres and E/Z double bonds from wedges and wr
 
 - [ ] **A tidier selection popup.** It has grown long with Add Number, Add Formula, Add Brackets, Group, Ungroup, Mirror, Align and Distribute, and wraps onto more rows in small windows.
 - [ ] **The Templates panel along the top or bottom of the window** laid out so that opening or closing a section moves the others around less.
-- [ ] **Showing keys on screen,** an option for presenting ChemKova in lectures and for recording clips: keys and shortcuts as they're pressed, such as Ctrl+C or a typed label's letters, and keys held during a click or drag, such as Shift, appear briefly in a corner of the canvas, so viewers see how something was done. It's off by default, and exports and copied pictures never show it.
+- [ ] **A ChemKova pointer** for presentation mode: larger, in ChemKova's green and shaped so it's recognisably ChemKova's, natively on Windows and Linux, as Flutter has no custom pointers on desktop and one drawn by the app lags behind. The green halo stands in for it.
 
 ### Touch screens
 
@@ -157,6 +157,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Wednesday, 9 December 2026
+
+- [x] Presentation mode, Settings → Presentation Mode, for lectures and clips: the version on a card that can be dragged anywhere on the canvas, saying when it's a debug or development build between releases, with its commit; the keys as they're pressed, letters typed together as one, such as Br, chords counted, such as Ctrl + Z ×3, and keys held during a click or drag, such as Shift + drag; a green halo around the pointer and a ring at each click; and notice cards held back until it's off. The version's build note also shows in the bell, on the Licenses page and in problem reports, and only the release scripts, for the tagged commit, make an official build
 
 ### Tuesday, 8 December 2026
 

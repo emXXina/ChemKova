@@ -880,6 +880,23 @@ const List<HelpSection> helpSections = [
         'Type a zoom, such as 150, and press Enter; Escape keeps the old one. '
         '100% is the usual size for drawing, and 50% is print size.',
       ),
+      (
+        'Settings → Presentation Mode',
+        'For lectures and clips: shows the version, and the keys as they\'re '
+            'pressed, such as Ctrl+Z, letters typed together, such as Br, and '
+            'keys held during a click or drag, such as Shift + drag. A green '
+            'halo follows the pointer and a ring marks each click. Notices '
+            'wait until it\'s off, and exports never show any of it.',
+      ),
+      (
+        'Drag the version in presentation mode',
+        'Moves it, with the keys shown beside it, out of the way.',
+      ),
+      (
+        'The × on the version in presentation mode',
+        'Closes it, leaving the keys showing where it was. Turning '
+            'Presentation Mode off and on shows it again.',
+      ),
     ],
   ),
   (

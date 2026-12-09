@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/build_info.dart';
 import '../editor/notices.dart';
 import 'copyable_area.dart';
 import 'theme.dart';
@@ -117,11 +119,18 @@ class _NoticeList extends StatelessWidget {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final current = Version.parse(appVersion);
+    final note = switch (buildNote(debug: kDebugMode)) {
+      final note? => ' ($note)',
+      null => '',
+    };
     final versionLine = switch (latestVersion) {
       final latest? when current < latest =>
-        'This is ChemKova $appVersion. ChemKova $latest is out.',
+        'This is ChemKova $appVersion$note. ChemKova $latest is out.',
+      _? when note.isNotEmpty =>
+        'This is ChemKova $appVersion$note. $appVersion is the latest '
+            'version.',
       _? => 'This is ChemKova $appVersion, the latest version.',
-      null => 'This is ChemKova $appVersion.',
+      null => 'This is ChemKova $appVersion$note.',
     };
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 360, maxHeight: 440),

@@ -44,6 +44,19 @@ function Invoke-Flutter([string[]]$arguments) {
     return $code
 }
 
+# Worktrees made by Claude Code in WSL point to their git folder through a
+# /mnt/c/... path in their .git file, which Windows git can't follow, so
+# it's translated here. Passed to git alone, as Flutter runs git too.
+function Get-GitArguments {
+    $repo = Split-Path -Parent (Split-Path -Parent $app)
+    $dotGit = Join-Path $repo '.git'
+    if (-not (Test-Path $dotGit -PathType Leaf)) { return @() }
+    $gitDir = ((Get-Content $dotGit -Raw) -replace '^gitdir:\s*', '').Trim()
+    if ($gitDir -notmatch '^/mnt/([a-zA-Z])/(.*)$') { return @() }
+    $windowsDir = $Matches[1].ToUpper() + ':\' + ($Matches[2] -replace '/', '\')
+    return @('--git-dir', $windowsDir, '--work-tree', $repo)
+}
+
 function Get-Result([int]$code) {
     if ($code -eq 0) { 'passed' } else { 'FAILED' }
 }
@@ -60,7 +73,18 @@ try {
             Write-Both 'Not starting the app, because analyze or test failed.'
         } else {
             Write-Both 'Starting the app. Press q in this window to quit it.'
-            Invoke-Flutter @('run', '-d', 'windows') | Out-Null
+            # Shown in the app, as the build between releases it is.
+            $git = Get-GitArguments
+            $commit = git @git rev-parse --short HEAD 2>$null
+            $defines = @()
+            if ($LASTEXITCODE -eq 0 -and $commit) {
+                $changes = git @git status --porcelain --untracked-files=no 2>$null
+                $changed = if ($changes) { 'true' } else { 'false' }
+                $defines = @("--dart-define=CHEMKOVA_COMMIT=$commit", "--dart-define=CHEMKOVA_CHANGED=$changed")
+            } else {
+                Write-Both "git couldn't read the commit here, so the app shows none."
+            }
+            Invoke-Flutter (@('run', '-d', 'windows') + $defines) | Out-Null
         }
     }
 } finally {

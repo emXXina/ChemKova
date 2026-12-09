@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../editor/notices.dart';
+import '../editor/build_info.dart';
 import 'copyable_area.dart';
 
 /// The Visual C++ runtime's terms, which `tool/build-windows-release.ps1`
@@ -41,10 +41,10 @@ void registerExtraLicenses() {
 
 void showLicenses(BuildContext context) => Navigator.of(context).push(
   MaterialPageRoute<void>(
-    builder: (_) => const CopyableArea(
+    builder: (_) => CopyableArea(
       child: LicensePage(
         applicationName: 'ChemKova',
-        applicationVersion: appVersion,
+        applicationVersion: versionWithNote(debug: kDebugMode),
         applicationLegalese:
             '© 2026 M. Pauline Peters\n'
             'Licensed under the GNU General Public License, '

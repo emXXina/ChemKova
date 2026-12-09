@@ -22,11 +22,13 @@ import 'package:chemkova_core/chemkova_core.dart'
         useDrawnGroups,
         writeSmiles;
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../editor/atom_label.dart' show keyedLabel;
+import '../editor/build_info.dart';
 import '../editor/custom_groups.dart' show definesSame, forgetGroupPictures;
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
@@ -59,6 +61,7 @@ import 'notice_check.dart';
 import 'number_keys_dialog.dart';
 import 'png_export.dart';
 import 'popup_buttons_dialog.dart';
+import 'presentation.dart';
 import 'save_group_dialog.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
@@ -200,6 +203,15 @@ class _EditorScreenState extends State<EditorScreen> {
   /// checks this to keep that click from drawing.
   var _menuOpen = false;
 
+  /// Set while Settings → Presentation Mode is on, for this window only.
+  PresentationController? _presentation;
+
+  /// Where the presenter dragged the version, kept while the window is open.
+  Offset? _presentationPanelOffset;
+
+  /// Until presentation mode is next turned on.
+  var _presentationVersionClosed = false;
+
   late final Map<ShortcutActivator, VoidCallback> _shortcuts = {
     _newShortcut: _new,
     _openShortcut: _open,
@@ -282,6 +294,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _numberKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     _libraryRead.dispose();
+    _presentation?.dispose();
     super.dispose();
   }
 
@@ -1105,8 +1118,10 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   /// Shows the newest unread notice on a card, once: a card shown in one
-  /// window or at one start isn't shown again.
+  /// window or at one start isn't shown again. Presentation mode holds it
+  /// back until it's turned off, so nothing pops up in front of an audience.
   Future<void> _announceNotices() async {
+    if (_presentation != null) return;
     final fresh = [
       for (final notice in unreadNotices(_notices, _settings.readNotices))
         if (!_settings.announcedNotices.contains(notice.id)) notice,
@@ -1173,6 +1188,23 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     await _changeSettings(_settings.copyWith(checkForNewVersions: check));
     if (check) await _checkNotices();
+  }
+
+  void _setPresenting(bool on) {
+    if (on == (_presentation != null)) return;
+    if (on) {
+      setState(() {
+        _presentation = PresentationController();
+        _presentationVersionClosed = false;
+        _announcedNotice = null;
+      });
+      return;
+    }
+    // Once the frame without it is built, so nothing listens any more.
+    final presentation = _presentation!;
+    setState(() => _presentation = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => presentation.dispose());
+    unawaited(_announceNotices());
   }
 
   /// Not in tests, nor where there's no app folder to keep what was read.
@@ -1756,7 +1788,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _reportProblem() async {
     final link = problemReportUrl(
-      version: appVersion,
+      version: versionWithNote(debug: kDebugMode),
       system: '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
     );
     var opened = false;
@@ -2098,83 +2130,94 @@ class _EditorScreenState extends State<EditorScreen> {
       title: '$unsaved$_fileName - ChemKova',
       child: Scaffold(
         body: LayoutBuilder(
-          builder: (context, constraints) => Column(
+          builder: (context, constraints) => Stack(
             children: [
-              _AppMenuBar(
-                onNew: _new,
-                onOpen: _open,
-                onSave: _save,
-                onSaveAs: _saveAs,
-                onSaveAsTemplate: _editor.document.isEmpty
-                    ? null
-                    : () => _saveAsTemplate(selection: false),
-                onExportAs: _exportAs,
-                askAboutUnsavedChangesWhenClosing:
-                    _settings.askAboutUnsavedChangesWhenClosing,
-                onAskAboutUnsavedChangesWhenClosingChanged:
-                    _setAskAboutUnsavedChangesWhenClosing,
-                addGroupsFromDrawings: _settings.addGroupsFromDrawings,
-                onAddGroupsFromDrawingsChanged: (add) => _changeSettings(
-                  _settings.copyWith(addGroupsFromDrawings: add),
+              Positioned.fill(child: _editorBody(constraints)),
+              if (_presentation case final presentation?)
+                Positioned.fill(
+                  child: PointerHighlights(controller: presentation),
                 ),
-                checkForNewVersions: _settings.checkForNewVersions,
-                onCheckForNewVersionsChanged: widget.noticeChecker == null
-                    ? null
-                    : _setCheckForNewVersions,
-                noticeBell: _noticeBell(),
-                onUndo: _editor.canUndo ? _undo : null,
-                onRedo: _editor.canRedo ? _redo : null,
-                warningsOn: _settings.showWarnings,
-                onWarningsChanged: _setShowWarnings,
-                exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
-                onExportWarningsOnCanvasChanged: _setExportWarningsOnCanvas,
-                templatesSide: _settings.templatesSide,
-                onTemplatesSideChanged: _setTemplatesSide,
-                circledCharges: _settings.circledCharges,
-                onCircledChargesChanged: _setCircledCharges,
-                dashedDelocalisation: _settings.dashedDelocalisation,
-                onDashedDelocalisationChanged: _setDashedDelocalisation,
-                electronPairLines: _settings.electronPairLines,
-                onElectronPairLinesChanged: _setElectronPairLines,
-                bondEnds: _settings.bondEnds,
-                onBondEndsChanged: _setBondEnds,
-                onSettingsMenuOpened: _reloadSettings,
-                onLibrary: _showLibraryDialog,
-                onNumberKeys: _showNumberKeysDialog,
-                onHelp: _showHelp,
-                onReportProblem: _reportProblem,
-                onOpenChanged: (open) => _menuOpen = open,
-              ),
-              const Divider(height: 1),
-              Expanded(child: _canvasWithTemplates()),
-              // A very short window has no room for it next to the menu.
-              if (_sessionError case final error?) _SessionErrorBar(error),
-              if (constraints.maxHeight >= _minimumHeightForWarnings) ...[
-                if (_shownFontWarning case final warning?)
-                  _FontWarningBar(warning.message, onClosed: _closeFontWarning),
-                _WarningPanel(
-                  warnings: _editor.warnings,
-                  showWarnings: _settings.showWarnings,
-                  exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
-                  onShownChanged: ({drawing, exports}) => _setShownFromPanel(
-                    _settings.copyWith(
-                      showWarnings: drawing,
-                      exportWarningsOnCanvas: exports,
-                    ),
-                  ),
-                  onMenuOpenChanged: (open) => _menuOpen = open,
-                  display: _warningDisplay,
-                  onDisplayChanged: _setWarningDisplay,
-                  onLinkOpened: _openLink,
-                  onAction: _fixGroup,
-                ),
-              ],
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _editorBody(BoxConstraints constraints) => Column(
+    children: [
+      _AppMenuBar(
+        onNew: _new,
+        onOpen: _open,
+        onSave: _save,
+        onSaveAs: _saveAs,
+        onSaveAsTemplate: _editor.document.isEmpty
+            ? null
+            : () => _saveAsTemplate(selection: false),
+        onExportAs: _exportAs,
+        askAboutUnsavedChangesWhenClosing:
+            _settings.askAboutUnsavedChangesWhenClosing,
+        onAskAboutUnsavedChangesWhenClosingChanged:
+            _setAskAboutUnsavedChangesWhenClosing,
+        presenting: _presentation != null,
+        onPresentingChanged: _setPresenting,
+        addGroupsFromDrawings: _settings.addGroupsFromDrawings,
+        onAddGroupsFromDrawingsChanged: (add) =>
+            _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
+        checkForNewVersions: _settings.checkForNewVersions,
+        onCheckForNewVersionsChanged: widget.noticeChecker == null
+            ? null
+            : _setCheckForNewVersions,
+        noticeBell: _noticeBell(),
+        onUndo: _editor.canUndo ? _undo : null,
+        onRedo: _editor.canRedo ? _redo : null,
+        warningsOn: _settings.showWarnings,
+        onWarningsChanged: _setShowWarnings,
+        exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
+        onExportWarningsOnCanvasChanged: _setExportWarningsOnCanvas,
+        templatesSide: _settings.templatesSide,
+        onTemplatesSideChanged: _setTemplatesSide,
+        circledCharges: _settings.circledCharges,
+        onCircledChargesChanged: _setCircledCharges,
+        dashedDelocalisation: _settings.dashedDelocalisation,
+        onDashedDelocalisationChanged: _setDashedDelocalisation,
+        electronPairLines: _settings.electronPairLines,
+        onElectronPairLinesChanged: _setElectronPairLines,
+        bondEnds: _settings.bondEnds,
+        onBondEndsChanged: _setBondEnds,
+        onSettingsMenuOpened: _reloadSettings,
+        onLibrary: _showLibraryDialog,
+        onNumberKeys: _showNumberKeysDialog,
+        onHelp: _showHelp,
+        onReportProblem: _reportProblem,
+        onOpenChanged: (open) => _menuOpen = open,
+      ),
+      const Divider(height: 1),
+      Expanded(child: _canvasWithTemplates()),
+      // A very short window has no room for it next to the menu.
+      if (_sessionError case final error?) _SessionErrorBar(error),
+      if (constraints.maxHeight >= _minimumHeightForWarnings) ...[
+        if (_shownFontWarning case final warning?)
+          _FontWarningBar(warning.message, onClosed: _closeFontWarning),
+        _WarningPanel(
+          warnings: _editor.warnings,
+          showWarnings: _settings.showWarnings,
+          exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
+          onShownChanged: ({drawing, exports}) => _setShownFromPanel(
+            _settings.copyWith(
+              showWarnings: drawing,
+              exportWarningsOnCanvas: exports,
+            ),
+          ),
+          onMenuOpenChanged: (open) => _menuOpen = open,
+          display: _warningDisplay,
+          onDisplayChanged: _setWarningDisplay,
+          onLinkOpened: _openLink,
+          onAction: _fixGroup,
+        ),
+      ],
+    ],
+  );
 
   static const _minimumHeightForWarnings = 200.0;
 
@@ -2276,6 +2319,33 @@ class _EditorScreenState extends State<EditorScreen> {
   /// between it and the canvas.
   static const _templatesEdgeReach = 5.0;
 
+  Widget _drawingCanvas() => DrawingCanvas(
+    key: _canvasKey,
+    editor: _editor,
+    onChanged: () => setState(() {
+      if (!identical(_editor.document, _announcedOver)) {
+        _announcedNotice = null;
+      }
+    }),
+    isInputBlocked: () => _menuOpen,
+    ringDragOverCanvas: _ringDragOverCanvas,
+    onCopy: _copy,
+    onCut: _cut,
+    onPaste: _paste,
+    onSaveAsTemplate: () => _saveAsTemplate(selection: true),
+    onSaveAsGroup: _saveAsGroup,
+    onTemplateDropped: _takeInGroupsOf,
+    canPaste: () async => await readCopiedPart() != null,
+    notice: switch (_announcedNotice) {
+      final notice? => NoticeCard(
+        notice: notice,
+        onClosed: _closeNoticeCard,
+        onLinkOpened: _openNoticeLink,
+      ),
+      null => null,
+    },
+  );
+
   Widget _canvasWithTemplates() {
     final side = _settings.templatesSide;
     final upright = _templatesUpright;
@@ -2316,31 +2386,22 @@ class _EditorScreenState extends State<EditorScreen> {
       }),
     );
     final canvas = Expanded(
-      child: DrawingCanvas(
-        key: _canvasKey,
-        editor: _editor,
-        onChanged: () => setState(() {
-          if (!identical(_editor.document, _announcedOver)) {
-            _announcedNotice = null;
-          }
-        }),
-        isInputBlocked: () => _menuOpen,
-        ringDragOverCanvas: _ringDragOverCanvas,
-        onCopy: _copy,
-        onCut: _cut,
-        onPaste: _paste,
-        onSaveAsTemplate: () => _saveAsTemplate(selection: true),
-        onSaveAsGroup: _saveAsGroup,
-        onTemplateDropped: _takeInGroupsOf,
-        canPaste: () async => await readCopiedPart() != null,
-        notice: switch (_announcedNotice) {
-          final notice? => NoticeCard(
-            notice: notice,
-            onClosed: _closeNoticeCard,
-            onLinkOpened: _openNoticeLink,
-          ),
-          null => null,
-        },
+      child: Stack(
+        children: [
+          Positioned.fill(child: _drawingCanvas()),
+          if (_presentation case final presentation?)
+            Positioned.fill(
+              child: PresentationPanel(
+                controller: presentation,
+                offset: _presentationPanelOffset,
+                onMoved: (offset) =>
+                    setState(() => _presentationPanelOffset = offset),
+                versionShown: !_presentationVersionClosed,
+                onVersionClosed: () =>
+                    setState(() => _presentationVersionClosed = true),
+              ),
+            ),
+        ],
       ),
     );
     final edge = _templatesResizer(
@@ -2968,6 +3029,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onSaveAsTemplate,
     required this.onExportAs,
     required this.askAboutUnsavedChangesWhenClosing,
+    required this.presenting,
+    required this.onPresentingChanged,
     required this.addGroupsFromDrawings,
     required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
@@ -3007,6 +3070,8 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback? onSaveAsTemplate;
   final VoidCallback onExportAs;
   final bool askAboutUnsavedChangesWhenClosing;
+  final bool presenting;
+  final ValueChanged<bool> onPresentingChanged;
   final bool addGroupsFromDrawings;
   final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
@@ -3135,6 +3200,11 @@ class _AppMenuBar extends StatelessWidget {
                         ),
                     ],
                     child: const Text('Templates Panel'),
+                  ),
+                  CheckboxMenuButton(
+                    value: presenting,
+                    onChanged: (on) => onPresentingChanged(on ?? false),
+                    child: const Text('Presentation Mode'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Style'),

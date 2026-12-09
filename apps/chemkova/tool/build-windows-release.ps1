@@ -40,7 +40,16 @@ $zip = Join-Path $dist "$name.zip"
 $logPath = Join-Path $app 'build\windows-release.log'
 New-Item -ItemType Directory -Force -Path (Split-Path $logPath), $dist | Out-Null
 
-& flutter build windows --release 2>&1 | Tee-Object -FilePath $logPath
+# Only the commit tagged with the version is the official release; any
+# other build says in the app that it's one between releases.
+$commit = git -C $repo rev-parse --short HEAD
+$tags = @(git -C $repo tag --points-at HEAD)
+$official = if ($tags -contains "v$version") { 'true' } else { 'false' }
+if ($official -eq 'false') {
+    Write-Host "HEAD isn't tagged v$version, so this build says it's not an official release."
+}
+
+& flutter build windows --release "--dart-define=CHEMKOVA_OFFICIAL=$official" "--dart-define=CHEMKOVA_COMMIT=$commit" 2>&1 | Tee-Object -FilePath $logPath
 if ($LASTEXITCODE -ne 0) {
     Write-Host "flutter build failed; see $logPath"
     exit 1
