@@ -33,6 +33,7 @@ import '../editor/custom_groups.dart' show definesSame, forgetGroupPictures;
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
 import '../editor/geometry.dart';
+import '../editor/legal_pages.dart';
 import '../editor/legend.dart';
 import '../editor/notices.dart';
 import '../editor/number_keys.dart';
@@ -59,6 +60,7 @@ import 'licenses.dart';
 import 'notice_bell.dart';
 import 'notice_check.dart';
 import 'number_keys_dialog.dart';
+import 'outgoing_link.dart';
 import 'png_export.dart';
 import 'popup_buttons_dialog.dart';
 import 'presentation.dart';
@@ -1173,6 +1175,10 @@ class _EditorScreenState extends State<EditorScreen> {
   /// nothing else may be opened from a notice.
   Future<void> _openNoticeLink(Uri link) async {
     if (!isSafeLink(link)) return;
+    await _openWebPage(link);
+  }
+
+  Future<void> _openWebPage(Uri link) async {
     var opened = false;
     try {
       opened = await launchUrl(link);
@@ -2205,6 +2211,7 @@ class _EditorScreenState extends State<EditorScreen> {
         onNumberKeys: _showNumberKeysDialog,
         onHelp: _showHelp,
         onReportProblem: _reportProblem,
+        onOpenWebPage: _openWebPage,
         onOpenChanged: (open) => _menuOpen = open,
       ),
       const Divider(height: 1),
@@ -3071,6 +3078,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onNumberKeys,
     required this.onHelp,
     required this.onReportProblem,
+    required this.onOpenWebPage,
     required this.onOpenChanged,
   });
 
@@ -3121,6 +3129,7 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback onNumberKeys;
   final VoidCallback onHelp;
   final VoidCallback onReportProblem;
+  final ValueChanged<Uri> onOpenWebPage;
   final ValueChanged<bool> onOpenChanged;
 
   @override
@@ -3321,15 +3330,33 @@ class _AppMenuBar extends StatelessWidget {
                   ),
                   MenuItemButton(
                     onPressed: onReportProblem,
+                    trailingIcon: const OutgoingLinkIcon(),
                     child: const Text('Report a Problem'),
                   ),
                 ],
                 child: const Text('Help'),
               ),
-              MenuItemButton(
+              SubmenuButton(
                 style: _topLevelMenuStyle,
-                onPressed: () => showLicenses(context),
-                child: const Text('Licenses'),
+                onOpen: () => onOpenChanged(true),
+                onClose: () => onOpenChanged(false),
+                menuChildren: [
+                  MenuItemButton(
+                    onPressed: () => showLicenses(context),
+                    child: const Text('Licenses'),
+                  ),
+                  MenuItemButton(
+                    onPressed: () => onOpenWebPage(privacyNoticeUrl),
+                    trailingIcon: const OutgoingLinkIcon(),
+                    child: const Text('Privacy Notice'),
+                  ),
+                  MenuItemButton(
+                    onPressed: () => onOpenWebPage(impressumUrl),
+                    trailingIcon: const OutgoingLinkIcon(),
+                    child: const Text('Impressum'),
+                  ),
+                ],
+                child: const Text('Legal'),
               ),
             ],
           ),
@@ -3586,13 +3613,16 @@ class _WarningPanel extends StatelessWidget {
         onTap: () => onLinkOpened(link),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            link.label,
-            style: const TextStyle(
-              color: _linkColor,
-              decoration: TextDecoration.underline,
-              decorationColor: _linkColor,
+          child: OutgoingLinkLabel(
+            Text(
+              link.label,
+              style: const TextStyle(
+                color: _linkColor,
+                decoration: TextDecoration.underline,
+                decorationColor: _linkColor,
+              ),
             ),
+            color: _linkColor,
           ),
         ),
       ),

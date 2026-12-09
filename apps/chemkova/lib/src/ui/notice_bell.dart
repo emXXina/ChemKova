@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../editor/build_info.dart';
 import '../editor/notices.dart';
 import 'copyable_area.dart';
+import 'outgoing_link.dart';
 import 'theme.dart';
 
 /// The UI is English until the German translation comes.
@@ -213,7 +214,7 @@ class _NoticeText extends StatelessWidget {
                 visualDensity: VisualDensity.compact,
               ),
               onPressed: () => onLinkOpened(link),
-              child: Text(_shown(link)),
+              child: OutgoingLinkLabel(Text(_shown(link))),
             ),
           ),
       ],
