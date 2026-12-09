@@ -23,5 +23,8 @@ path = [
   "website/public/assets/apple-touch-icon.png",
   "website/public/assets/preview.png",
   "design/icon/**",
+  "apps/chemkova/linux/icons/hicolor/**",
+  "apps/chemkova/macos/Runner/Assets.xcassets/AppIcon.appiconset/*.png",
+  "apps/chemkova/windows/runner/resources/*.ico",
 ]
 SPDX-FileCopyrightText = "2026 M. Pauline Peters"

@@ -55,6 +55,7 @@ import 'bond_picture.dart';
 import 'drawing_painter.dart';
 import 'popup_buttons.dart';
 import 'popup_pictures.dart';
+import 'shortcut_keys.dart';
 import 'template_panel.dart';
 import 'text_editing.dart';
 import 'theme.dart';
@@ -894,8 +895,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  /// With Ctrl, the wheel zooms around the pointer. Otherwise it scrolls
-  /// the view, sideways with Shift.
+  /// With Ctrl, or Command on a Mac, the wheel zooms around the pointer.
+  /// Otherwise it scrolls the view, sideways with Shift.
   void _onSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
@@ -903,7 +904,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       final delta = scroll.scrollDelta;
       final at = Point2(scroll.localPosition.dx, scroll.localPosition.dy);
       final keyboard = HardwareKeyboard.instance;
-      if (keyboard.isControlPressed) {
+      if (isPrimaryModifierPressed) {
         if (delta.dy == 0) return;
         // A wheel notch is about 100 pixels; touchpads send smaller steps,
         // which zoom less.
@@ -1778,7 +1779,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               ),
               _zoomButton(
                 Icons.remove,
-                'Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)',
+                keyNames('Zoom Out (Ctrl+Minus or Ctrl+Wheel Down)'),
                 view.zoom > CanvasView.minZoom ? zoomOut : null,
               ),
               SizedBox(
@@ -1787,7 +1788,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               ),
               _zoomButton(
                 Icons.add,
-                'Zoom In (Ctrl+Plus or Ctrl+Wheel Up)',
+                keyNames('Zoom In (Ctrl+Plus or Ctrl+Wheel Up)'),
                 view.zoom < CanvasView.maxZoom ? zoomIn : null,
               ),
             ],
@@ -2285,6 +2286,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               !keyboard.isShiftPressed &&
               !keyboard.isControlPressed &&
               !keyboard.isAltPressed &&
+              !keyboard.isMetaPressed &&
               _textController.stepCaret(
                 forward: key == LogicalKeyboardKey.arrowRight,
               )) {
@@ -3150,7 +3152,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
     return tooltip == null
         ? button
-        : Tooltip(message: tooltip, child: button);
+        : Tooltip(message: keyNames(tooltip), child: button);
   }
 
   Widget _button(
@@ -3175,7 +3177,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     bool selected = false,
   }) => IconButton(
     onPressed: onPressed,
-    tooltip: tooltip,
+    tooltip: keyNames(tooltip),
     iconSize: BondPicture.size.width,
     style: IconButton.styleFrom(
       backgroundColor: selected ? _selectedActionBackground : null,
@@ -3314,6 +3316,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         !keyboard.isShiftPressed &&
         !keyboard.isControlPressed &&
         !keyboard.isAltPressed &&
+        !keyboard.isMetaPressed &&
         _labelController.stepCaret(
           forward: key == LogicalKeyboardKey.arrowRight,
         )) {

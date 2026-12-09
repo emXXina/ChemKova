@@ -27,7 +27,7 @@
 
 ## Get started
 
-ChemKova runs on **Windows** and **Linux** and costs nothing. There's nothing to install: download it, unpack it, and start drawing.
+ChemKova runs on **Windows**, **macOS** and **Linux** and costs nothing. There's nothing to install: download it, unpack it, and start drawing.
 
 **Windows** (64-bit, Windows 10 or newer)
 
@@ -36,6 +36,14 @@ ChemKova runs on **Windows** and **Linux** and costs nothing. There's nothing to
 3. Double-click `chemkova.exe`.
 
 Windows may say it "protected your PC", as ChemKova isn't signed yet. Click **More info**, then **Run anyway**. It only asks the first time.
+
+**macOS** (macOS 12 Monterey or newer, Apple silicon or Intel)
+
+1. Download `chemkova-<version>-macos-universal.zip` from the [latest release](https://github.com/emXXina/ChemKova/releases/latest).
+2. Double-click it to unpack, and move `ChemKova.app` into Applications, or anywhere else.
+3. Double-click `ChemKova.app`.
+
+macOS says it can't verify ChemKova, as it isn't signed yet. Click **Done**, open **System Settings → Privacy & Security** and click **Open Anyway** beside the note about ChemKova. It only asks the first time.
 
 **Linux** (64-bit, Ubuntu 22.04 or newer, or a similarly recent distribution)
 
@@ -107,7 +115,7 @@ You need a free GitHub account to write, and you can write in English or German.
 
 ## Loslegen
 
-ChemKova läuft unter **Windows** und **Linux** und kostet nichts. Installieren musst du nichts: herunterladen, entpacken und loszeichnen.
+ChemKova läuft unter **Windows**, **macOS** und **Linux** und kostet nichts. Installieren musst du nichts: herunterladen, entpacken und loszeichnen.
 
 **Windows** (64 Bit, Windows 10 oder neuer)
 
@@ -116,6 +124,14 @@ ChemKova läuft unter **Windows** und **Linux** und kostet nichts. Installieren 
 3. Doppelklicke `chemkova.exe`.
 
 Windows meldet vielleicht, es habe „den PC geschützt“, da ChemKova noch nicht signiert ist. Klick auf **Weitere Informationen**, dann auf **Trotzdem ausführen**. Das fragt Windows nur beim ersten Mal.
+
+**macOS** (macOS 12 Monterey oder neuer, Apple Silicon oder Intel)
+
+1. Lade `chemkova-<version>-macos-universal.zip` aus dem [neuesten Release](https://github.com/emXXina/ChemKova/releases/latest) herunter.
+2. Doppelklicke es zum Entpacken und schieb `ChemKova.app` in den Programme-Ordner oder irgendwohin sonst.
+3. Doppelklicke `ChemKova.app`.
+
+macOS meldet, es könne ChemKova nicht überprüfen, da ChemKova noch nicht signiert ist. Klick auf **Fertig**, öffne **Systemeinstellungen → Datenschutz & Sicherheit** und klick dort neben dem Hinweis zu ChemKova auf **Dennoch öffnen**. Das fragt macOS nur beim ersten Mal.
 
 **Linux** (64 Bit, Ubuntu 22.04 oder neuer, oder eine ähnlich aktuelle Distribution)
 
@@ -175,12 +191,12 @@ ChemKova is written in [Dart](https://dart.dev) with [Flutter](https://flutter.d
 
 ### Building from source
 
-You need Flutter on the `stable` channel. On Windows, building also needs Developer Mode, as Flutter links plugins with symbolic links. On Linux, `flutter doctor` lists the GTK development packages it needs.
+You need Flutter on the `stable` channel. On Windows, building also needs Developer Mode, as Flutter links plugins with symbolic links. On Linux, `flutter doctor` lists the GTK development packages it needs. On macOS it needs Xcode; the releases' macOS app is built by GitHub Actions (`.github/workflows/macos.yml`), as there's no Mac at hand here.
 
 ```bash
 cd apps/chemkova
 flutter pub get
-flutter run -d windows   # or: flutter run -d linux
+flutter run -d windows   # or: flutter run -d linux, flutter run -d macos
 flutter analyze
 flutter test
 ```

@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'copyable_area.dart';
+import 'shortcut_keys.dart';
 
 /// What can be done to one kind of thing, each entry being how it's done
 /// and what it does. Kept in step with `docs/editor-reference.md`.
@@ -903,6 +904,10 @@ const List<HelpSection> helpSections = [
     title: 'Files and history',
     entries: [
       ('Ctrl+N', 'New drawing.'),
+      (
+        'Ctrl+Shift+N, or File → New Window',
+        'Opens another ChemKova window, as starting ChemKova again does.',
+      ),
       ('Ctrl+O', 'Opens a drawing or molfile.'),
       ('Ctrl+S', 'Saves.'),
       ('Ctrl+Shift+S', 'Saves under another name.'),
@@ -960,7 +965,7 @@ List<HelpSection> matchingHelp(String query) {
         section
       else if ([
         for (final entry in section.entries)
-          if (matches('${entry.$1} ${entry.$2}')) entry,
+          if (matches(keyNames('${entry.$1} ${entry.$2}'))) entry,
       ] case final entries when entries.isNotEmpty)
         (title: section.title, entries: entries),
   ];
@@ -1176,7 +1181,7 @@ class _HelpEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodyMedium;
     final howText = Text(
-      how,
+      keyNames(how),
       style: style?.copyWith(fontWeight: FontWeight.w600),
     );
     final whatText = Text(what, style: style);

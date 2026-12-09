@@ -4,9 +4,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Handled by the Windows runner (`windows/runner/flutter_window.cpp`) and the
-/// Linux runner (`linux/runner/window_channel.cc`),
-/// because Flutter can't change the title of a desktop window.
+/// Handled by the Windows runner (`windows/runner/flutter_window.cpp`), the
+/// Linux runner (`linux/runner/window_channel.cc`) and the macOS runner
+/// (`macos/Runner/MainFlutterWindow.swift`), because Flutter can't change the
+/// title of a desktop window.
 const windowChannel = MethodChannel('chemkova/window');
 
 /// Shows [title] in the window's title bar while this widget is built.

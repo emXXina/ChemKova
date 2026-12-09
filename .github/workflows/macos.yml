@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Builds ChemKova for macOS on GitHub's Mac runners, as Flutter builds for
+# macOS only on a Mac, and writes chemkova-<version>-macos-universal.zip for
+# Apple silicon and Intel Macs alike, with LICENSE, the third-party notices
+# Flutter collects and Material Icons' license beside ChemKova.app.
+#
+# Actions → macOS build → Run workflow builds any branch or tag, and the zip
+# is the run's artifact, to download and pass on. Pushing a version tag
+# (v1.1.0) builds it too and attaches the zip to that version's release,
+# drafting the release if there is none yet (docs/releasing.md).
+#
+# The app is signed ad hoc only, as Developer ID signing and notarization
+# need an Apple Developer account, so macOS asks before the first start, as
+# the README explains.
+
+name: macOS build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  # The clones' Flutter; upgrade it with them, as in tool/linux-release/Dockerfile.
+  FLUTTER_VERSION: 3.50.0
+
+jobs:
+  build:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/chemkova
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" config --no-analytics
+          "$HOME/flutter/bin/flutter" precache --macos
+
+      - name: Build
+        run: |
+          flutter pub get
+          flutter build macos --release
+
+      - name: Package
+        id: package
+        run: |
+          version="$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)"
+          name="chemkova-$version-macos-universal"
+          app=build/macos/Build/Products/Release/ChemKova.app
+          staging="$GITHUB_WORKSPACE/dist/$name"
+          echo "Architectures: $(lipo -archs "$app/Contents/MacOS/ChemKova")"
+          mkdir -p "$staging"
+          cp -R "$app" "$staging/"
+          cp "$GITHUB_WORKSPACE/LICENSE" assets/licenses/material-icons-license.txt "$staging/"
+          # Flutter keeps the notices gzipped in NOTICES.Z, where only the app reads them.
+          gzip -dc "$(find "$app" -name NOTICES.Z | head -n 1)" > "$staging/THIRD-PARTY-NOTICES.txt"
+          # ditto keeps the bundle as Finder's Archive Utility expects it; zip may not.
+          ditto -c -k --keepParent "$staging" "$staging.zip"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/${{ steps.package.outputs.name }}.zip
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --draft --title "ChemKova ${tag#v}" --notes ""
+          fi
+          gh release upload "$tag" "$GITHUB_WORKSPACE/dist/${{ steps.package.outputs.name }}.zip" --clobber

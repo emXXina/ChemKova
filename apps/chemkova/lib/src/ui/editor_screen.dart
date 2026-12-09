@@ -69,6 +69,8 @@ import 'template_library.dart';
 import 'template_panel.dart';
 import 'template_place_dialog.dart';
 import 'copyable_area.dart';
+import 'new_window.dart';
+import 'shortcut_keys.dart';
 import 'theme.dart';
 import 'window_title.dart';
 
@@ -214,6 +216,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   late final Map<ShortcutActivator, VoidCallback> _shortcuts = {
     _newShortcut: _new,
+    _newWindowShortcut: _newWindow,
     _openShortcut: _open,
     _saveShortcut: _save,
     _saveAsShortcut: _saveAs,
@@ -1306,7 +1309,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
     final keyboard = HardwareKeyboard.instance;
     if (event is! KeyUpEvent &&
-        keyboard.isControlPressed &&
+        isPrimaryModifierPressed &&
         !keyboard.isAltPressed &&
         !_isTyping &&
         !_menuOpen) {
@@ -1718,6 +1721,14 @@ class _EditorScreenState extends State<EditorScreen> {
     setState(() => _editor.view = const CanvasView());
   }
 
+  Future<void> _newWindow() async {
+    try {
+      await startAnotherWindow();
+    } on ProcessException catch (error) {
+      _showMessage('Couldn\'t open another window: ${error.message}');
+    }
+  }
+
   Future<void> _open() async {
     if (!await _saveOrDiscardFirst()) return;
     final file = await openFile(acceptedTypeGroups: _openTypes);
@@ -1836,7 +1847,10 @@ class _EditorScreenState extends State<EditorScreen> {
           _ExportOption(
             icon: Icons.content_copy_outlined,
             title: 'Copy image',
-            details: Platform.isLinux
+            details: Platform.isMacOS
+                ? 'Copies a vector image (PDF) and a 300 dpi PNG, for Pages, '
+                      'Keynote, Word and similar programs.'
+                : Platform.isLinux
                 ? 'Copies a vector image (SVG) and a 300 dpi PNG, for '
                       'LibreOffice, Inkscape and similar programs.'
                 : 'Copies a vector image (EMF), a 300 dpi PNG and a bitmap '
@@ -2148,6 +2162,7 @@ class _EditorScreenState extends State<EditorScreen> {
     children: [
       _AppMenuBar(
         onNew: _new,
+        onNewWindow: _newWindow,
         onOpen: _open,
         onSave: _save,
         onSaveAs: _saveAs,
@@ -2555,24 +2570,22 @@ class _DockPreview extends StatelessWidget {
 }
 
 // The menu and tooltips only display these; EditorScreen._onKey handles them.
-const _newShortcut = SingleActivator(LogicalKeyboardKey.keyN, control: true);
-const _openShortcut = SingleActivator(LogicalKeyboardKey.keyO, control: true);
-const _saveShortcut = SingleActivator(LogicalKeyboardKey.keyS, control: true);
-const _exportShortcut = SingleActivator(LogicalKeyboardKey.keyE, control: true);
-const _saveAsShortcut = SingleActivator(
-  LogicalKeyboardKey.keyS,
-  control: true,
+// Ctrl, or Command on a Mac, with the key (see shortcut_keys.dart).
+final _newShortcut = primaryShortcut(LogicalKeyboardKey.keyN);
+final _newWindowShortcut = primaryShortcut(
+  LogicalKeyboardKey.keyN,
   shift: true,
 );
-const _undoShortcut = SingleActivator(LogicalKeyboardKey.keyZ, control: true);
-const _redoShortcut = SingleActivator(LogicalKeyboardKey.keyY, control: true);
-const _selectAllShortcut = SingleActivator(
-  LogicalKeyboardKey.keyA,
-  control: true,
-);
-const _copyShortcut = SingleActivator(LogicalKeyboardKey.keyC, control: true);
-const _cutShortcut = SingleActivator(LogicalKeyboardKey.keyX, control: true);
-const _pasteShortcut = SingleActivator(LogicalKeyboardKey.keyV, control: true);
+final _openShortcut = primaryShortcut(LogicalKeyboardKey.keyO);
+final _saveShortcut = primaryShortcut(LogicalKeyboardKey.keyS);
+final _exportShortcut = primaryShortcut(LogicalKeyboardKey.keyE);
+final _saveAsShortcut = primaryShortcut(LogicalKeyboardKey.keyS, shift: true);
+final _undoShortcut = primaryShortcut(LogicalKeyboardKey.keyZ);
+final _redoShortcut = primaryShortcut(LogicalKeyboardKey.keyY);
+final _selectAllShortcut = primaryShortcut(LogicalKeyboardKey.keyA);
+final _copyShortcut = primaryShortcut(LogicalKeyboardKey.keyC);
+final _cutShortcut = primaryShortcut(LogicalKeyboardKey.keyX);
+final _pasteShortcut = primaryShortcut(LogicalKeyboardKey.keyV);
 const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
 
 /// Ctrl and one of these zooms in; = shares its key with + on US keyboards.
@@ -2586,9 +2599,8 @@ final _zoomOutKeys = {
   LogicalKeyboardKey.numpadSubtract,
 };
 const _backspaceShortcut = SingleActivator(LogicalKeyboardKey.backspace);
-const _redoAlternativeShortcut = SingleActivator(
+final _redoAlternativeShortcut = primaryShortcut(
   LogicalKeyboardKey.keyZ,
-  control: true,
   shift: true,
 );
 
@@ -3023,6 +3035,7 @@ final _topLevelMenuStyle = SubmenuButton.styleFrom(
 class _AppMenuBar extends StatelessWidget {
   const _AppMenuBar({
     required this.onNew,
+    required this.onNewWindow,
     required this.onOpen,
     required this.onSave,
     required this.onSaveAs,
@@ -3062,6 +3075,7 @@ class _AppMenuBar extends StatelessWidget {
   });
 
   final VoidCallback onNew;
+  final VoidCallback onNewWindow;
   final VoidCallback onOpen;
   final VoidCallback onSave;
   final VoidCallback onSaveAs;
@@ -3129,6 +3143,11 @@ class _AppMenuBar extends StatelessWidget {
                     shortcut: _newShortcut,
                     onPressed: onNew,
                     child: const Text('New'),
+                  ),
+                  MenuItemButton(
+                    shortcut: _newWindowShortcut,
+                    onPressed: onNewWindow,
+                    child: const Text('New Window'),
                   ),
                   MenuItemButton(
                     shortcut: _openShortcut,
@@ -3318,13 +3337,13 @@ class _AppMenuBar extends StatelessWidget {
         // commands in text: everyone knows them and looks for them.
         IconButton(
           onPressed: onUndo,
-          tooltip: 'Undo (Ctrl+Z)',
+          tooltip: keyNames('Undo (Ctrl+Z)'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.undo),
         ),
         IconButton(
           onPressed: onRedo,
-          tooltip: 'Redo (Ctrl+Y)',
+          tooltip: keyNames('Redo (Ctrl+Y)'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.redo),
         ),

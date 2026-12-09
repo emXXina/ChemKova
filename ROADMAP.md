@@ -75,7 +75,7 @@ Everything is designed so it can work without a mouse or keyboard; these are the
 
 ### Installing and releases
 
-- [ ] **More platforms:** macOS, mobile and the web. Windows and Linux run already.
+- [ ] **More platforms:** mobile and the web. Windows, Linux and macOS run already; the macOS app is built on GitHub's Mac runners (`.github/workflows/macos.yml`) and signed ad hoc only, so macOS asks before the first start until it's signed with a Developer ID and notarized, which needs Apple's developer programme.
 - [ ] **Linux packages,** without bundling a font, released on GitHub first. The `.tar.gz` for any distribution is done:
   - [ ] a `.deb` that recommends Liberation Sans (`fonts-liberation`), so apt installs it by default while ChemKova still runs without it, and adds ChemKova to the app menu with a `.desktop` file and its icon;
   - [ ] later Flathub, which needs AppStream metadata with a description and screenshots, and Flathub's review. Flatpak, AppImage and Snap all use the system's fonts.
@@ -149,7 +149,8 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 ### Platforms
 
-- Copying a selection as a structure and a picture works on Windows and Linux. Elsewhere it goes on the clipboard as plain text, which only ChemKova can paste, and Export As → Copy image says that copying images isn't available there yet. Each platform's runner needs a few lines of native code to put images on the clipboard in the formats its programs paste (PDF and PNG on macOS, PNG on mobile and the web), as `windows/runner/clipboard_image.cpp` does.
+- Copying a selection as a structure and a picture works on Windows, Linux and macOS. Elsewhere it goes on the clipboard as plain text, which only ChemKova can paste, and Export As → Copy image says that copying images isn't available there yet. Each platform's runner needs a few lines of native code to put images on the clipboard in the formats its programs paste (PNG on mobile and the web), as `windows/runner/clipboard_image.cpp` does.
+- Opening ChemKova again on macOS brings the running one to the front rather than starting a second, as macOS does for every app; File → New Window starts another.
 - The session is saved 0.3 s after each change, so a crash in that moment loses the last change. On platforms other than Windows, macOS and Linux it isn't saved at all, because finding the folder for it needs a plugin there.
 - After closing several ChemKova windows, each later start reopens one of their drawings, newest first, rather than all of them at once.
 - If the window is moved to a screen with a different scaling while hidden at startup, Windows scales its restored size.

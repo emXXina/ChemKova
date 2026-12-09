@@ -35,7 +35,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
 - **Selectable text:** text that's there to be read, such as warnings, messages, dialogs and Export As, can be selected and copied. Wrap it in `CopyableArea` (`lib/src/ui/copyable_area.dart`), which also keeps Ctrl+C on the text and gives the drawing its keys back after a click elsewhere. Menus, buttons on the canvas and the hover card are left out.
 - **Languages:** English and German. The UI is English-only for now, with German planned in `ROADMAP.md`, so keep UI text easy to find and translate. The README has a German version below the English one, for everything except For developers, with the thanks and a line pointing to the License; keep both in step.
 - **Export formats:** PDF, vector graphics, PNG, JPG, and SMILES (for use from Python).
-- **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows comes first.
+- **Platforms:** all devices eventually, using a single Flutter (Dart) codebase. Windows came first, then Linux and macOS; the macOS app is built on GitHub's Mac runners, as there's no Mac here (see "App on macOS" below).
 - **Touch support:** comes later, but design for it now. Don't make hover or right-click the only way to do something, and keep tool logic independent of the input device.
 - **Drawing style:** American Chemical Society (ACS) style, with the ACS Document 1996 settings, checked against Wikipedia's chemistry structure drawing guide, Revvity (ChemDraw) support and ChemAxon's documentation:
 
@@ -60,7 +60,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   // SPDX-FileCopyrightText: 2026 M. Pauline Peters
   // SPDX-License-Identifier: GPL-3.0-or-later
   ```
-  Files from Flutter's Windows template (`main.cpp`, `flutter_window.*`, `win32_window.*`, `utils.*`, `resource.h`) and Linux template (`main.cc`, `my_application.*`), and generated files (`windows/flutter/`, `linux/flutter/`), don't get one, as they aren't the user's own work.
+  Files from Flutter's Windows template (`main.cpp`, `flutter_window.*`, `win32_window.*`, `utils.*`, `resource.h`), Linux template (`main.cc`, `my_application.*`) and macOS template (`AppDelegate.swift`, `MainFlutterWindow.swift`, `RunnerTests.swift`, `Info.plist`, `MainMenu.xib`, the entitlements, the xcconfigs and the Xcode project), and generated files (`windows/flutter/`, `linux/flutter/`, `macos/Flutter/`), don't get one, as they aren't the user's own work.
 
 ### Help menu
 
@@ -131,6 +131,16 @@ Flutter is installed in WSL at `/opt/flutter`, on the `stable` channel, so `flut
 - Run: `GDK_BACKEND=x11 flutter run -d linux` (the user's `~/.bashrc` sets `GDK_BACKEND=x11`). WSLg draws in software on this PC (`llvmpipe`), and through Wayland even release builds are too slow to test with; X11 is much faster. Don't force Mesa's D3D12 driver (`GALLIUM_DRIVER=d3d12`): it hangs here.
 - Images copied in WSL don't paste into Windows programs, as WSLg doesn't pass PNG or SVG on to Windows. That's WSLg, not ChemKova: copying between ChemKova windows works.
 
+### App on macOS (GitHub Actions)
+
+There's no Mac here, and Flutter builds for macOS only on one, so `.github/workflows/macos.yml` builds the macOS app on GitHub's Mac runners. It's run from the Windows clone through GitHub, with nothing to install: Actions → macOS build → Run workflow (or `gh workflow run macos.yml --ref <branch or tag>`) builds any branch or tag and keeps `chemkova-<version>-macos-universal.zip` as the run's artifact, to download and pass on to people with a Mac. Pushing a version tag builds it too and attaches the zip to the tag's release, drafting one if there's none yet (`docs/releasing.md`). The workflow pins Flutter's version; raise it with the clones', as for the Linux Dockerfile.
+
+- `apps/chemkova/macos/` is Flutter 3.50's macOS template written out by hand, with Swift Package Manager on as that version makes it, the product named `ChemKova`, so the bundle is `ChemKova.app`, the identifier `com.chemkova.ChemKova` as on Linux, and the app sandbox turned off in both entitlements files, because ChemKova writes to `~/Library/Application Support/ChemKova`, reads the system's fonts for exports and opens its folders in Finder, which a sandboxed app can't do as it is.
+- `MainFlutterWindow.swift` handles the `chemkova/window` channel for the title and lets macOS remember the window's frame; `ClipboardChannel.swift` handles `chemkova/clipboard`, with a PDF as the vector image. A new Swift file also goes into `Runner.xcodeproj/project.pbxproj`, in the four places `ClipboardChannel.swift` is. Shortcuts take Command there instead of Ctrl (`lib/src/ui/shortcut_keys.dart`).
+- The app is signed ad hoc only, so macOS asks before the first start, as the README says. Developer ID signing and notarization need an Apple Developer account.
+- The icon set is drawn by `tool/macos_icons.dart` from `design/icon/chemkova.svg`, inset to Apple's icon grid; run `dart tool/macos_icons.dart` in `apps/chemkova` again when the logo changes.
+- Nothing of this can be checked here or in the Windows clone, as `flutter analyze` and the tests don't touch `macos/`: the workflow run is the test, and a Mac is needed to try the app.
+
 ### Core (`packages/chemkova_core`, WSL)
 
 Run these from `packages/chemkova_core`. `PUB_CACHE` and the Python environment stay inside this folder, so first run `export PUB_CACHE="$PWD/.pub-cache"`.
@@ -195,7 +205,7 @@ A pure Dart package with no Flutter dependency.
 
 ## Status
 
-Early development. Version 1.0.0, the first release, came out on 2026-12-08 for Windows and Linux, and the repository went public with it. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
+Early development. Version 1.0.0, the first release, came out on 2026-12-08 for Windows and Linux, and the repository went public with it. The macOS build was set up on 2026-12-09, through GitHub Actions, and hasn't been tried on a Mac yet. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
 
 Alignment is done, as `ROADMAP.md` records: mechanism arrows anchored to bonds, electron pairs, radicals and charges, placed with A, and reaction cycles built on the curved arrows' arcs, recognised from joined arrows, with a popup, Make Round, members snapping back onto their circle, branched arrows leading in and out, and Roman numerals counted apart from compound numbers. Smart guides were tried and dropped, as the plan explains. The next goal is still to be chosen from the roadmap's Later section.
 

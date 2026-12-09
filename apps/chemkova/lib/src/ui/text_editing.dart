@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../editor/acs_style.dart';
 import '../editor/drawing.dart';
 import '../editor/text_format.dart';
+import 'shortcut_keys.dart';
 
 /// Holds a text object's styles beside the text being typed, so typing,
 /// deleting and pasting keep them, and new characters are formatted as
@@ -497,7 +498,8 @@ class StyledTextController extends TextEditingController {
 
   /// Ctrl+B for bold, Ctrl+I for italic, Ctrl+Shift+Q for small capitals,
   /// and Ctrl+# and Ctrl++ for subscript and superscript, as in the German
-  /// Word on Windows. Returns whether [event] was one of them.
+  /// Word on Windows, with Command for Ctrl on a Mac. Returns whether
+  /// [event] was one of them.
   ///
   /// With Ctrl held, Windows reports some keys by their place on an
   /// English keyboard rather than what they type, such as + as =, so # and
@@ -505,7 +507,7 @@ class StyledTextController extends TextEditingController {
   bool handleShortcut(KeyEvent event) {
     if (event is KeyUpEvent) return false;
     final keyboard = HardwareKeyboard.instance;
-    if (!keyboard.isControlPressed || keyboard.isAltPressed) return false;
+    if (!isPrimaryModifierPressed || keyboard.isAltPressed) return false;
     final key = event.logicalKey;
     final place = event.physicalKey;
     if (key == LogicalKeyboardKey.keyB) {

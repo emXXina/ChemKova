@@ -1,31 +1,37 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:io';
+
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter/services.dart';
 
 import '../editor/dib_export.dart';
 import '../editor/drawing.dart';
 import '../editor/emf_export.dart';
+import '../editor/pdf_export.dart';
 import '../editor/renderer.dart';
 import '../editor/svg_export.dart';
 import 'drawing_painter.dart';
 import 'export_font_files.dart';
 import 'png_export.dart';
 
-/// Handled by the Windows runner (`windows/runner/clipboard_image.cpp`) and
-/// the Linux runner (`linux/runner/clipboard_channel.cc`), because Flutter's
-/// clipboard only takes text.
+/// Handled by the Windows runner (`windows/runner/clipboard_image.cpp`), the
+/// Linux runner (`linux/runner/clipboard_channel.cc`) and the macOS runner
+/// (`macos/Runner/ClipboardChannel.swift`), because Flutter's clipboard only
+/// takes text.
 const clipboardChannel = MethodChannel('chemkova/clipboard');
 
 /// Puts [drawing] on the clipboard as a PNG for programs that only take
 /// pictures, and as a vector image: an EMF, which Word and PowerPoint paste,
-/// on Windows, and an SVG on Linux. Windows also gets a bitmap (CF_DIB) for
-/// programs such as Discord that take nothing else. The runners take the
-/// formats their systems use, so every one is sent. The EMF, SVG and PNG are
-/// transparent unless [whiteBackground]; the bitmap is always on white, as
-/// [writeDib] explains. Throws a [PlatformException] if the clipboard refuses
-/// it, and a [MissingPluginException] on platforms without the channel yet.
+/// on Windows, an SVG on Linux, and a PDF on macOS, which Pages, Keynote and
+/// Word paste there. Windows also gets a bitmap (CF_DIB) for programs such
+/// as Discord that take nothing else. The runners take the formats their
+/// systems use, so every one is sent, but the PDF, which only macOS takes,
+/// is only made there. The EMF, SVG, PDF and PNG are transparent unless
+/// [whiteBackground]; the bitmap is always on white, as [writeDib] explains.
+/// Throws a [PlatformException] if the clipboard refuses it, and a
+/// [MissingPluginException] on platforms without the channel yet.
 Future<void> copyDrawingAsImage(
   List<DrawOp> drawing, {
   bool whiteBackground = false,
@@ -49,6 +55,13 @@ Future<void> copyDrawingAsImage(
       whiteBackground: whiteBackground,
       fonts: fonts,
     ),
+    if (Platform.isMacOS)
+      'pdf': writePdf(
+        drawing,
+        DrawingPainter.spanWidth,
+        whiteBackground: whiteBackground,
+        fonts: fonts,
+      ),
     'png': bitmaps.png,
     'dib': bitmaps.dib,
     'drawing': ?chemKovaFile,

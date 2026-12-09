@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'copyable_area.dart';
 import 'popup_buttons.dart';
+import 'shortcut_keys.dart';
 
 /// Help → Popup Buttons: each popup's pictures with what their tooltips
 /// say, for touch screens, which can't hover to see a tooltip, and anyone
@@ -81,7 +82,7 @@ class PopupButtonsDialog extends StatelessWidget {
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Text(
-                                    button.tooltip,
+                                    keyNames(button.tooltip),
                                     style: theme.textTheme.bodyMedium,
                                   ),
                                 ),

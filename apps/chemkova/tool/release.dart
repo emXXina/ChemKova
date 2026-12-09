@@ -198,8 +198,9 @@ Tagged v$name. Next, as docs/releasing.md says:
   1. Windows clone, apps/chemkova:  .\\tool\\check.ps1 -NoRun
                                      .\\tool\\build-windows-release.ps1
   2. Push the commit and its tag:   git push --follow-tags
+     GitHub then builds macOS and attaches it to a draft release.
   3. WSL clone, apps/chemkova:      git pull && tool/build-linux-release.sh
-  4. GitHub: publish release v$name with both files from dist/.
+  4. GitHub: add both files from dist/ to the draft release v$name and publish it.
   5. Last, on the server:           git -C ~/ChemKova pull
      Only now do older copies hear of $name, as the download exists.''');
 }

@@ -8,6 +8,7 @@ How a version gets from the repository to people's computers. The order matters:
 - `ROADMAP.md` is up to date.
 - Both clones are on `main` with nothing uncommitted, and pulled.
 - `apps/chemkova/windows/visual-cpp-runtime-license.txt` holds the Visual C++ runtime's terms; the Windows build refuses to start without it.
+- `.github/workflows/macos.yml` pins the same Flutter version as the clones.
 
 ## Steps
 
@@ -30,12 +31,13 @@ How a version gets from the repository to people's computers. The order matters:
    ```powershell
    git push --follow-tags
    ```
+   The tag starts the macOS build on GitHub (`.github/workflows/macos.yml`, about ten minutes), which attaches `chemkova-0.2.0-macos-universal.zip` to a draft release for the tag, or to the release itself if it exists already. Actions shows its progress, and its log names the architectures in the app, which should be `x86_64 arm64`.
 4. **Build for Linux** (WSL clone, `apps/chemkova`):
    ```bash
    git pull && tool/build-linux-release.sh
    ```
    It builds the committed HEAD in an Ubuntu 22.04 container, the oldest distribution supported, and never in the WSL clone directly: a runner compiled against GLib 2.80 or newer calls `g_once_init_enter_pointer`, so on Ubuntu 22.04 (GLib 2.72) it stops at startup with "undefined symbol: g_once_init_enter_pointer". It writes `dist/chemkova-0.2.0-linux-x64.tar.gz`, with `LICENSE`, `THIRD-PARTY-NOTICES.txt` and `material-icons-license.txt` beside `chemkova`. The log lists the libraries in the bundle: only `libflutter_linux_gtk.so`, `libapp.so` and the plugins' own libraries belong there, as GTK and the other system libraries come from the user's distribution. As on Windows, only HEAD tagged `v0.2.0` makes an official build, so pull the tag along with the commit.
-5. **Publish on GitHub:** Releases → Draft a new release → choose the tag `v0.2.0`, title "ChemKova 0.2.0", and attach both files. The release notes say what's new, how to start it (unzip and run `chemkova.exe`; unpack and run `chemkova`), and that Windows SmartScreen warns about an unknown publisher until ChemKova is signed: More info → Run anyway. They also say that the Windows download includes Microsoft's Visual C++ runtime under Microsoft's own terms, in `visual-cpp-runtime-license.txt`, as Visual Studio's license asks that people who receive the DLLs agree to terms that protect them.
+5. **Publish on GitHub:** Releases → the draft the macOS build made for `v0.2.0`, or Draft a new release choosing that tag if it hasn't finished, as the zip is added when it does; title "ChemKova 0.2.0", and attach the Windows and Linux files. The release notes say what's new, how to start it (unzip and run `chemkova.exe`; unzip and open `ChemKova.app`; unpack and run `chemkova`), that Windows SmartScreen warns about an unknown publisher until ChemKova is signed: More info → Run anyway, and that macOS says it can't verify ChemKova until it's signed and notarized: Done, then System Settings → Privacy & Security → Open Anyway. They also say that the Windows download includes Microsoft's Visual C++ runtime under Microsoft's own terms, in `visual-cpp-runtime-license.txt`, as Visual Studio's license asks that people who receive the DLLs agree to terms that protect them.
 6. **Last, the server**, which tells older copies:
    ```bash
    git -C ~/ChemKova pull
@@ -46,4 +48,4 @@ How a version gets from the repository to people's computers. The order matters:
 ## After
 
 - Raise the version only through `tool\release.ps1`, never by hand, so `pubspec.yaml`, `appVersion` and `notices.json` stay in step.
-- If something went wrong before pushing, the tag can still be removed with `git tag -d v0.2.0` and the commit undone with `git reset --hard HEAD~1`. Once pushed, release a fixed version instead.
+- If something went wrong before pushing, the tag can still be removed with `git tag -d v0.2.0` and the commit undone with `git reset --hard HEAD~1`. Once pushed, release a fixed version instead. If only the macOS build failed, through something outside the repository such as a download, Re-run jobs in Actions builds the same tag again.
