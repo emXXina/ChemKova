@@ -3323,12 +3323,13 @@ class _AppMenuBar extends StatelessWidget {
                     onPressed: onReportProblem,
                     child: const Text('Report a Problem'),
                   ),
-                  MenuItemButton(
-                    onPressed: () => showLicenses(context),
-                    child: const Text('Licenses'),
-                  ),
                 ],
                 child: const Text('Help'),
+              ),
+              MenuItemButton(
+                style: _topLevelMenuStyle,
+                onPressed: () => showLicenses(context),
+                child: const Text('Licenses'),
               ),
             ],
           ),
