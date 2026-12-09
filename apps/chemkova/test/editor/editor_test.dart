@@ -2329,6 +2329,38 @@ void main() {
       expect(editor.selectedAtomIds, isEmpty);
     });
 
+    test('with Shift, a click on a structure with nothing selected adds all '
+        'of it while a whole structure is selected', () {
+      final c = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(c),
+                1: Atom(c, position: const Point2(1.5, 0)),
+                2: Atom(c, position: const Point2(0, 4)),
+                3: Atom(c, position: const Point2(1.5, 4)),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+            ),
+          ),
+        )
+        ..select(atoms: {0, 1})
+        ..extendsSelection = true;
+
+      click(editor, const Point2(0, 4));
+      expect(editor.selectedAtomIds, {0, 1, 2, 3});
+      // Once any of it is selected, a click takes out just the atom.
+      click(editor, const Point2(0, 4));
+      expect(editor.selectedAtomIds, {0, 1, 3});
+
+      // Without a whole structure selected, a click adds just the atom.
+      editor.select(atoms: {0});
+      click(editor, const Point2(0, 4));
+      expect(editor.selectedAtomIds, {0, 2});
+    });
+
     test('with Shift, a click adds an atom or bond, or takes it out', () {
       final editor = ethaneAndMethane();
       selectEthane(editor);

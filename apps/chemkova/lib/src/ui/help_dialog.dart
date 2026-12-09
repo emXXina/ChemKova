@@ -301,7 +301,10 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Shift+click',
-        'Adds an atom, bond, text or arrow to the selection, or takes it out.',
+        'Adds an atom, bond, text or arrow to the selection, or takes it '
+            'out. While a whole structure is selected, an atom or bond of '
+            'another with nothing selected yet adds all of it, so an ion '
+            'pair drawn apart is selected in two clicks.',
       ),
       ('Shift+drag', 'Adds what\'s inside the rectangle to the selection.'),
       ('Ctrl+A', 'Selects everything.'),

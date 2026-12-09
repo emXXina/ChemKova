@@ -6362,7 +6362,10 @@ final class Editor {
   }
 
   /// Adds what [item] is, both atoms of a bond, to the selection, or takes
-  /// it out when it's all selected.
+  /// it out when it's all selected. While the selection holds a whole
+  /// structure, an atom or bond of a structure with nothing selected yet
+  /// adds all of that structure, so an ion pair drawn apart is selected in
+  /// two clicks.
   void _toggleSelected(_Item item) {
     final parts = _selectedParts;
     _lightSelection = false;
@@ -6385,6 +6388,14 @@ final class Editor {
       if (atomId == null && bond != null) ...[bond.begin, bond.end],
     };
     if (ids.isEmpty) return;
+    final structure = _structureOf(_molecule, ids.first);
+    final holdsWhole = parts.atoms.any(
+      (id) => _structureOf(_molecule, id).every(parts.atoms.contains),
+    );
+    if (holdsWhole && !structure.any(parts.atoms.contains)) {
+      _selection = {...parts.atoms, ...structure};
+      return;
+    }
     _selection = toggled(parts.atoms, ids);
   }
 
