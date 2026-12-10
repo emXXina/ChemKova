@@ -39,6 +39,15 @@ void main() {
     expect(formula.molarMass!.toStringAsFixed(2), '116.12');
   });
 
+  test('counts a molecule of its own as its atoms', () {
+    final formula = formulaOfAll(
+      Molecule(atoms: {0: Atom(carbon, alias: 'O2')}),
+    );
+
+    expect(formula.toString(), 'O2');
+    expect(formula.molarMass!.toStringAsFixed(2), '32.00');
+  });
+
   test('writes C and H first, then the others alphabetically', () {
     final molecule = Molecule(
       atoms: {

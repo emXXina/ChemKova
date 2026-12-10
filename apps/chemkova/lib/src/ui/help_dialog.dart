@@ -107,7 +107,9 @@ const List<HelpSection> helpSections = [
         'Type a label',
         'Reads it as chemists write it, also in lower case: co2me becomes '
             'CO₂Me and nh4+ NH₄⁺. Known groups such as OMe or Boc can be '
-            'expanded into their atoms.',
+            'expanded into their atoms. On an atom without bonds, a whole '
+            'molecule such as H₂, O₂, CO₂, H₂SO₄ or Et₂O is read as one, '
+            'for reaction equations, and can be expanded too.',
       ),
       (
         '^ or _ in a label, such as R_2 or NR^1R^2',

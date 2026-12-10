@@ -132,8 +132,8 @@ Each section describes one feature, with the code that implements it in brackets
 - Labels typed in lower case, perhaps with a capital first letter, are read as they're meant (`readLabel`, `labelCase` in `atom_label.dart`), so ch4 is CH₄, ome OMe, nh4+ NH₄⁺ and co2- CO₂⁻:
   - element symbols win, so cl is chlorine and co cobalt, except nihonium, copernicium, nobelium and holmium typed all in lower case, so nh is NH and cn CN;
   - then groups in the table, whatever their case (`tableSpellingIgnoringCase` in the core), so boc is Boc rather than the formula BOC;
-  - then the reading as an element with its hydrogens or a condensed formula with the fewest small letters, not counting those of common elements such as Si or Cl, then the fewest capitals, then small letters as late as can be, so co2me is CO₂Me and sime3 SiMe₃;
-  - then the reading a formula in a text would get (`autoFormulaCase`, see "Formatting" under "Texts"), so et3n is Et₃N, h2 H₂ and thf THF, though they stay free text with a warning;
+  - then the reading as an element with its hydrogens, a condensed formula or a molecule of its own (see "Molecules of their own" under "Groups and condensed formulas") with the fewest small letters, not counting those of common elements such as Si or Cl, then the fewest capitals, then small letters as late as can be, so co2me is CO₂Me, sime3 SiMe₃, cl2 Cl₂ and et3n Et₃N;
+  - then the reading a formula in a text would get (`autoFormulaCase`, see "Formatting" under "Texts"), so na2co3 is Na₂CO₃ and thf THF, though they stay free text with a warning;
   - then the reading of the longest start of two letters or more that has one, with the rest as typed, so a label doesn't drop back to lower case on the way to a reading: co2m, typed on the way to co2me, is CO₂m rather than co2m, and sim Sim;
   - text without any, such as rt or om, stays as typed.
 - Labels with capitals after the first letter, as when typing on after the CH of the CH₄ a field opened with, keep those capitals. One that reads as typed, such as CH₂Ph or SiMe₃, stays so. Otherwise its small letters are read as above, so CH2oh is CH₂OH and chO CHO, except one that makes an element symbol with the capital before it, so CoCl keeps its cobalt rather than becoming the formula COCl. Only a group in the table can raise those too, so OTbs is OTBS. Such labels skip the longest start's reading, so pKa stays as typed.
@@ -202,6 +202,14 @@ Besides the table, `findAbbreviation` reads uncharged condensed formulas made of
 - A link's last atom takes the bond on the side its label ends (`onwardBond`).
 - A label with two bonds or more and one off to its left always reads left to right (`labelWrittenBackwards`, which the drawing and exports share), so moving what comes after can't turn it round.
 - Links get a warning for a missing bond, which exports fill with hydrogens, or for a double one.
+
+### Molecules of their own
+
+- A formula that leaves no atom with room for a bond is a molecule of its own, for reaction equations: H₂, O₂, N₂, Cl₂, H₂O₂, H₂SO₄, H₃PO₄, HClO₄, HC≡CH, MeOH, Et₂O, Et₃N, Me₂CO, PhH or CH₃COOH (`Abbreviation.bonds` 0, `_composeWhole` in the core's `abbreviations.dart`). It's read when the text is no group, or first on an atom without bonds (`findAbbreviation`'s `bonds`, which the exports, Expand and the warnings pass), so a lone CO₂ is carbon dioxide, O=C=O, while CO₂ in a chain stays the link of an ester; SO₂, CS₂, HCN, HC≡CH, Me₂CO and Me₂SO go the same way. H₂ is its own case, as formulas only read hydrogen beside its atom.
+- Hydrogens written first, as in H₂O₂ or H₂SO₄, go onto the atoms left with room once all are read: the first ones, as in HC≡CH or HOCH₂CH₂OH, or, where that leaves the molecule open, the last, as the acidic hydrogens of H₃PO₄, whose P would otherwise take one. Oxygens take their double bonds as they're read, as in groups; where that leaves no oxygen for the hydrogens, as in H₂SO₄ or H₂CO₃, the formula is read again with the double bonds made at the end, and there S, P or Cl expands its octet for an oxygen still open, as in HClO₄, but never for another S, so S₈ isn't a chain of hypervalent sulfurs.
+- A group can lead, as the Me of MeOH or the Ph of PhH, and with a count its other copies go onto the next atom, as in Et₂O, Me₂CO, Et₃N or Me₂SO, which carries on from that atom whatever its usual valence.
+- Lone CO or NO, which need charges, salts such as NaCl or NaOH, and Hill formulas such as C₂H₆ aren't molecules: CO stays the link, with its warning, and the others free text (see `ROADMAP.md`).
+- Without bonds there's no warning, and SMILES, molfiles and formula captions get the molecule's atoms, as [H][H] or O=O; Expand draws it out, and Save as Group… refuses its label, as ChemKova reads it already. With a bond drawn to it, it warns as a drawing mistake: "O2 has 1 bond, but is a molecule of its own, which forms none." Exports expand it from its first atom all the same.
 
 ### Bonds that leave from the far end of a label
 

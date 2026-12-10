@@ -187,16 +187,17 @@ String typedInDrawnCase(String text) {
 /// with a lower-case first letter, except those chemists rarely mean typed
 /// all in lower case, so "nh" is NH while "Nh" stays nihonium. Then come
 /// groups in ChemKova's table, so "boc" is Boc rather than the formula BOC.
-/// Other labels take the reading as an element with its hydrogens or a
-/// condensed formula with the fewest small letters, counting none for those
-/// of common elements such as Si or Cl, then with the fewest capitals, and
-/// then with its small letters as late as can be. So "co2me" is CO2Me rather
-/// than Co2Me, and "sime3" SiMe3 rather than SIMe3. Placeholders come
+/// Other labels take the reading as an element with its hydrogens, a
+/// condensed formula or a molecule of its own with the fewest small
+/// letters, counting none for those of common elements such as Si or Cl,
+/// then with the fewest capitals, and then with its small letters as late
+/// as can be. So "co2me" is CO2Me rather than Co2Me, "sime3" SiMe3 rather
+/// than SIMe3, and "cl2" Cl2. Placeholders come
 /// first, so "r1" is R1 and "ar" Ar, read as aryl as "ac" is acetyl.
 /// Several of one, as "x_2" or "r^2_2", take the placeholder's case.
 ///
 /// Text with no such reading is read as a formula in a text would be, so
-/// "et3n" is Et3N and "h2" H2, though they stay free text. Otherwise its
+/// "na2co3" is Na2CO3 and "thf" THF, though they stay free text. Otherwise its
 /// longest start of two letters or more that has a reading keeps that
 /// reading's case, with the rest as typed, so a label doesn't fall back to
 /// lower case while it's typed, as "co2m" on the way to "co2me" shows

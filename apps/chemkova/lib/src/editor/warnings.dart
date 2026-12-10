@@ -445,9 +445,18 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
   }
   if (atom.alias case final alias?) {
     final typed = withCharge(alias, atom.charge);
+    final count = molecule.bondIdsOf(atomId).length;
     // Anything else would be a placeholder or a drawing's own group.
-    final group = findAbbreviation(alias, charge: atom.charge);
+    final group = findAbbreviation(alias, charge: atom.charge, bonds: count);
     if (group == null) return null;
+    if (group.bonds == 0) {
+      if (count == 0) return null;
+      return (
+        '$typed has ${_bonds(count)}, but is a molecule of its own, which '
+            'forms none.',
+        aboutExports: false,
+      );
+    }
     final bonds = molecule.bondOrderSum(atomId);
     if (bonds > group.bonds) {
       return (
@@ -458,7 +467,6 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
     }
     // A link in a chain, such as CO2, passes one bond on to its last atom,
     // which a double bond can't share.
-    final count = molecule.bondIdsOf(atomId).length;
     if (bonds > count) {
       return ('$typed can only form single bonds.', aboutExports: false);
     }

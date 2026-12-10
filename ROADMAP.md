@@ -104,6 +104,7 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 ### Labels and groups
 
 - Groups with fused rings, such as Fmoc or adamantyl, aren't built in yet, because the group layout draws only separate rings. Custom groups can hold them.
+- A lone label reads as a molecule of its own only where its atoms fill each other's valences without charges or metals, so CO stays a link with a warning, and NO₂, NaCl, NaOH, NaBH₄ or C₂H₆, a Hill formula, stay free text with the warning that ChemKova doesn't know them.
 - Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
 - Formulas with brackets are written the other way round bracket by bracket, as in Me(HO)HC for CH(OH)Me, which chemists would rather write as MeCH(OH).
 - Expanding a link in a chain that's part of a ring, by Expand or in molfile exports, stretches its onward bond, as the ring can't move apart.
@@ -162,6 +163,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Thursday, 10 December 2026
 
+- [x] A label on an atom without bonds reads as a molecule of its own, such as H₂, O₂, CO₂, H₂SO₄, MeOH or Et₂O, for reaction equations: no warning, its atoms in exports and formula captions, and Expand draws it out
 - [x] Distribute makes the arrows between a row's items equal, every gap the reaction's, instead of keeping each arrow's length; an arrow whose texts or reagents need more keeps the length they need and the others share the rest. Mechanism arrows no longer count as items for Align and Distribute, as they follow the parts they're anchored to, where before one stood as a block in the row and threw the spacing off
 - [x] A small + beside an arrow's end handles, with its popup open, joins one more structure or text to that end once the arrow exists, and each of several items an end joins has a small handle at its middle that swaps it for what it's dropped on or takes it off the end when dropped on empty canvas
 - [x] Shift+click on an atom or bond of a structure with nothing selected yet adds the whole structure while the selection already holds a whole structure, so an ion pair drawn apart is selected in two clicks; a structure with any atom selected still gains or loses the atom or bond alone

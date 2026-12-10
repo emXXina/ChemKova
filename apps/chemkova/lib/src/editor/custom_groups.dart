@@ -22,6 +22,9 @@ String? groupLabelProblem(String label, {Iterable<String> taken = const []}) {
     return '$label is an element already.';
   }
   final capitalised = label[0].toUpperCase() + label.substring(1);
+  if (findBuiltInAbbreviation(label)?.bonds == 0) {
+    return 'ChemKova reads $label as a molecule already.';
+  }
   if (ambiguousLabels.containsKey(capitalised) ||
       findBuiltInAbbreviation(label) != null ||
       builtInSpellingIgnoringCase(label) != null) {

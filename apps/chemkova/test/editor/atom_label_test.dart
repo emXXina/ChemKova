@@ -199,9 +199,16 @@ void main() {
   });
 
   test('reads free text as a formula in a text would be', () {
-    expect(typedInDrawnCase('et3n'), 'Et3N');
-    expect(typedInDrawnCase('h2'), 'H2');
+    expect(typedInDrawnCase('na2co3'), 'Na2CO3');
     expect(typedInDrawnCase('thf'), 'THF');
+  });
+
+  test('reads molecules of their own', () {
+    expect(typedInDrawnCase('h2'), 'H2');
+    expect(typedInDrawnCase('o2'), 'O2');
+    expect(typedInDrawnCase('cl2'), 'Cl2');
+    expect(typedInDrawnCase('h2so4'), 'H2SO4');
+    expect(typedInDrawnCase('et3n'), 'Et3N');
   });
 
   test('keeps the case of the longest start with a reading', () {

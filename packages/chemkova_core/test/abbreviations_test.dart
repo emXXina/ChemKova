@@ -365,4 +365,81 @@ void main() {
     expect(tableSpellingIgnoringCase('co2'), isNull);
     expect(tableSpellingIgnoringCase('ch4'), isNull);
   });
+
+  group('molecules of their own', () {
+    Molecule lone(String label) =>
+        Molecule(atoms: {0: Atom(carbon, alias: label)});
+    String smilesOf(String label) =>
+        writeSmiles(expandAbbreviations(lone(label)));
+
+    test('form no bonds, read where no atom is left with room', () {
+      for (final (label, smiles) in [
+        ('H2', '[H][H]'),
+        ('O2', 'O=O'),
+        ('N2', 'N#N'),
+        ('Cl2', 'ClCl'),
+        ('H2O2', 'OO'),
+        ('H2SO4', 'S(O)(O)(=O)=O'),
+        ('H3PO4', 'P(=O)(O)(O)O'),
+        ('HClO4', 'Cl(=O)(=O)(=O)O'),
+        ('H2CO3', 'C(=O)(O)O'),
+        ('CH3COOH', 'CC(=O)O'),
+        ('HOCH2CH2OH', 'OCCO'),
+        ('MeOH', 'CO'),
+        ('Et2O', 'C(C)OCC'),
+        ('Et3N', 'C(C)N(CC)CC'),
+        ('PhH', 'C1=CC=CC=C1'),
+        ('SF6', 'S(F)(F)(F)(F)(F)F'),
+      ]) {
+        expect(findAbbreviation(label)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('come before links on an atom without bonds', () {
+      for (final (label, smiles) in [
+        ('CO2', 'C(=O)=O'),
+        ('SO2', 'S(=O)=O'),
+        ('CS2', 'C(=S)=S'),
+        ('HCN', 'C#N'),
+        ('HCCH', 'C#C'),
+        ('Me2CO', 'CC(C)=O'),
+        ('Me2SO', 'CS(C)=O'),
+      ]) {
+        expect(findAbbreviation(label)!.bonds, 2, reason: label);
+        expect(findAbbreviation(label, bonds: 1)!.bonds, 2, reason: label);
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      expect(writeSmiles(expandAbbreviations(between('CO2'))), 'CC(=O)OC');
+    });
+
+    test('leave groups, and text with atoms still open, as they are', () {
+      for (final label in ['OMe', 'CH2OH', 'Me', 'Ph', 'CO', 'CS']) {
+        expect(
+          findAbbreviation(label, bonds: 0)!.bonds,
+          isNot(0),
+          reason: label,
+        );
+      }
+      for (final label in [
+        'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'NaCl', 'NaOH', 'C2H6', //
+      ]) {
+        expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
+      }
+    });
+
+    test('expand from the labelled atom at the usual bond length', () {
+      final expanded = expandAbbreviations(lone('O2'));
+      expect(expanded.atoms, hasLength(2));
+      expect(expanded.bonds.values.single.order, BondOrder.double);
+      final a = expanded.atoms[0]!.position;
+      final b = expanded.atoms.values.last.position;
+      expect(a.x, 0);
+      expect(
+        math.sqrt(math.pow(b.x - a.x, 2) + math.pow(b.y - a.y, 2)),
+        closeTo(1.5, 1e-9),
+      );
+    });
+  });
 }

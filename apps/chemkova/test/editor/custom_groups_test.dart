@@ -22,6 +22,8 @@ void main() {
       'Trt',
       'otbs',
       'CH2OH',
+      'H2',
+      'O2',
       'Ac',
       'ar',
       'R1',

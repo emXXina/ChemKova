@@ -196,6 +196,20 @@ void main() {
     );
   });
 
+  test('finds nothing wrong with a molecule of its own without bonds', () {
+    for (final label in ['H2', 'O2', 'CO2', 'H2SO4', 'MeOH', 'Et2O']) {
+      final lone = Molecule(atoms: {0: Atom(carbon.element, alias: label)});
+      expect(findWarnings(lone), isEmpty, reason: label);
+    }
+  });
+
+  test('explains a molecule of its own with a bond', () {
+    expect(
+      findWarnings(withEnd(Atom(carbon.element, alias: 'O2'))).single.message,
+      'O2 has 1 bond, but is a molecule of its own, which forms none.',
+    );
+  });
+
   test('explains a link in a chain with a double bond', () {
     final molecule = Molecule(
       atoms: {
