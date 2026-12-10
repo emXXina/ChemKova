@@ -783,6 +783,56 @@ List<_ArrowBlock> _arrowBlocks(
 Box _box((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
+/// Whether [arrow] is nearer upright than level, so its blocks are stacked
+/// down beside it.
+bool _isSteep(Arrow arrow) {
+  final frame = arrowFrame(arrow)!;
+  return frame.d.y.abs() > frame.d.x.abs();
+}
+
+/// How tall [onSide] stand stacked down beside a steep arrow.
+double _blockHeight(List<_ArrowBlock> onSide) =>
+    onSide.fold(0.0, (sum, block) => sum + 2 * block.half.y) +
+    ArrowTextLayout.spacing * math.max(0, onSide.length - 1);
+
+/// How long [arrow] must be for [blocks] to fit beside it: its widest
+/// block, or beside a steep one the taller side's stack, with
+/// [ArrowTextLayout.overhang] at either end.
+double _neededLength(Arrow arrow, List<_ArrowBlock> blocks) {
+  final frame = arrowFrame(arrow)!;
+  final longest = _isSteep(arrow)
+      ? [
+              for (final sign in const [1.0, -1.0])
+                _blockHeight([
+                  for (final block in blocks)
+                    if ((block.anchor - frame.middle).dot(frame.n) >= 0 ==
+                        sign > 0)
+                      block,
+                ]),
+            ].reduce(math.max) /
+            frame.d.y.abs()
+      : blocks
+            .map((block) => 2 * _extent(block.half, frame.d))
+            .reduce(math.max);
+  return longest + 2 * ArrowTextLayout.overhang;
+}
+
+/// How long arrow [arrowId] in [document] must be for its texts and
+/// reagents, as [_laidOutArrowTexts] grows it, and at least
+/// [ArrowLayout.minLength], so Distribute leaves it room for them.
+double arrowNeededLength(
+  Document document,
+  int arrowId,
+  LabelMetrics metrics,
+) {
+  final arrow = document.arrows[arrowId]!;
+  final blocks = _arrowBlocks(document, arrowId, metrics);
+  if (blocks.isEmpty || arrowFrame(arrow) == null) {
+    return ArrowLayout.minLength;
+  }
+  return math.max(ArrowLayout.minLength, _neededLength(arrow, blocks));
+}
+
 /// [document] with every arrow at least as long as its widest block, a
 /// text with its number or a reagent with its captions, and its sign
 /// ([_arrowBlocks]), with [ArrowTextLayout.overhang] at either end,
@@ -821,16 +871,8 @@ Document _laidOutArrowTexts(Document document, LabelMetrics metrics) {
     // An arrow nearer upright than level, such as one down to a second row,
     // has its blocks stacked down beside it, as they read, rather than
     // outwards, which would put them side by side.
-    final steep = frame.d.y.abs() > frame.d.x.abs();
-    double blockHeight(List<_ArrowBlock> onSide) =>
-        onSide.fold(0.0, (sum, block) => sum + 2 * block.half.y) +
-        ArrowTextLayout.spacing * math.max(0, onSide.length - 1);
-    final longest = steep
-        ? sides.values.map(blockHeight).reduce(math.max) / frame.d.y.abs()
-        : blocks
-              .map((block) => 2 * _extent(block.half, frame.d))
-              .reduce(math.max);
-    final needed = longest + 2 * ArrowTextLayout.overhang;
+    final steep = _isSteep(arrow);
+    final needed = _neededLength(arrow, blocks);
     if (frame.length < needed - 1e-9) {
       result = result.replaceArrow(
         arrowId,
@@ -883,7 +925,7 @@ Document _laidOutArrowTexts(Document document, LabelMetrics metrics) {
           return byX != 0 ? byX : byId(a, b);
         });
         final outwards = Point2(side.x.sign, 0);
-        var top = frame.middle.y - blockHeight(onSide) / 2;
+        var top = frame.middle.y - _blockHeight(onSide) / 2;
         for (final block in onSide) {
           final half = block.half;
           final y = top + half.y;

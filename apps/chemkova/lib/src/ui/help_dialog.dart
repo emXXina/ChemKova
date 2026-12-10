@@ -353,8 +353,10 @@ const List<HelpSection> helpSections = [
         'Distribute pictures in its popup',
         'Space three or more evenly across or down, the outermost staying '
             'where they are, each row (or column) on its own. Pluses and '
-            'arrows between them count, so the gaps either side of a plus '
-            'or an arrow match the rest.',
+            'arrows between them count: the gaps either side of a plus '
+            'match the rest, and arrows between the items come out equal, '
+            'except that one with a wide text or reagent on it keeps the '
+            'length it needs.',
       ),
       (
         'Delocalised picture in its popup',

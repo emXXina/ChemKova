@@ -277,6 +277,90 @@ void main() {
     });
   });
 
+  group('Distribute with arrows joining the items of a row', () {
+    // Three ethanes in a row, the first arrow short and the second long.
+    final molecule = chain(
+      const [Point2(300, 0), Point2(314.4, 0)],
+      onto: chain(
+        const [Point2(60, 0), Point2(74.4, 0)],
+        onto: chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      ),
+    );
+    Arrow between(int from, int to, double tail, double head) => Arrow(
+      pageToModel(Point2(tail, 0)),
+      pageToModel(Point2(head, 0)),
+      fromItems: [ItemRef.atom(from)],
+      toItems: [ItemRef.atom(to)],
+    );
+    double lengthOf(Editor editor, int id) =>
+        headOf(editor, id).x - tailOf(editor, id).x;
+    Editor laidOut() {
+      // A mechanism arrow on the first ethane follows it, no item of the
+      // row.
+      final mechanism = Arrow(
+        pageToModel(const Point2(14.4, -5)),
+        pageToModel(const Point2(0, -5)),
+      ).anchoring(ArrowPart.atom(1), ArrowPart.atom(0));
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: molecule,
+            arrows: {
+              0: between(0, 2, 22, 52),
+              1: between(2, 4, 82, 292),
+              2: mechanism,
+            },
+          ),
+        );
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+      return editor;
+    }
+
+    test('makes the arrows equal, every gap the reaction\'s', () {
+      final editor = laidOut()..selectAll();
+
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+
+      expect(lengthOf(editor, 0), closeTo(lengthOf(editor, 1), 1e-6));
+      expectPage(
+        modelToPage(editor.molecule.atoms[0]!.position),
+        const Point2(0, 0),
+      );
+      expectPage(
+        modelToPage(editor.molecule.atoms[4]!.position),
+        const Point2(300, 0),
+      );
+      expectPage(tailOf(editor, 0), joinedTail);
+      final middle = modelToPage(editor.molecule.atoms[2]!.position);
+      expectPage(
+        headOf(editor, 0),
+        Point2(middle.x - bareAtomHalfSize - JoinedArrowLayout.gap, 0),
+      );
+
+      // Distributing again changes nothing.
+      editor.distributeSelection(horizontally: true);
+      expectPage(modelToPage(editor.molecule.atoms[2]!.position), middle);
+    });
+
+    test('an arrow keeps the length its text needs, the other takes the '
+        'rest', () {
+      final editor = laidOut();
+      editor.setText(null, const Point2(37, -14), const [
+        TextRun('a rather long reagent'),
+      ]);
+      expect(editor.document.texts.values.single.onArrow, 0);
+      editor.selectAll();
+
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+
+      final needed = arrowNeededLength(editor.document, 0, editor.metrics);
+      expect(lengthOf(editor, 0), closeTo(needed, 1e-6));
+      expect(lengthOf(editor, 1), lessThan(needed));
+      expect(lengthOf(editor, 1), greaterThan(ArrowLayout.minLength));
+      expectPage(tailOf(editor, 0), joinedTail);
+    });
+  });
+
   group('a reagent an electron-pushing arrow joins to a structure', () {
     // Ethane at the left, a reagent ethane above the arrow's middle, and
     // the mechanism arrow from the reagent's left atom to the ethane's

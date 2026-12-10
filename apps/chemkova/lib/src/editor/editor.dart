@@ -7802,9 +7802,10 @@ final class Editor {
   /// brackets with all they enclose when the selection reaches beyond
   /// them; a selection within one pair of brackets lines up what's inside.
   /// Captions, texts on arrows, texts at brackets, structures written on
-  /// arrows as reagents with their signs, and reaction pluses and arrows
-  /// that join anything, even at one end, are left out, as they're laid
-  /// out from what they belong to and follow it.
+  /// arrows as reagents with their signs, reaction pluses and arrows that
+  /// join anything, even at one end, and arrows anchored to parts of
+  /// structures are left out, as they're laid out from what they belong
+  /// to and follow it.
   List<_Parts> _selectionItems() {
     if (!hasSelection) return const [];
     final document = _document;
@@ -7905,7 +7906,9 @@ final class Editor {
     final arrows = {
       for (final id in parts.arrows)
         if (document.arrows[id] case final arrow?
-            when arrow.fromItems.isEmpty && arrow.toItems.isEmpty)
+            when arrow.fromItems.isEmpty &&
+                arrow.toItems.isEmpty &&
+                !arrow.isAnchored)
           id,
     };
     for (final id in texts) {
@@ -8109,7 +8112,16 @@ final class Editor {
       return rows.length == 1 && !rows.contains(-1) ? rows.single : null;
     }
 
-    final followers = <({int row, PageBox box})>[];
+    final axis = horizontally ? const Point2(1, 0) : const Point2(0, 1);
+    double along(Point2 point) => horizontally ? point.x : point.y;
+    final gapOf = reactionGap(_document, metrics);
+
+    // Pluses and arrows between the row's items, which follow them: a plus
+    // with its box, an arrow joining one item at each end with the least
+    // length its texts and reagents need and where its ends sit beside the
+    // items once the layout puts them the reaction's gap from what's
+    // drawn, and any other arrow with its box.
+    final followers = <_DistributedFollower>[];
     for (final MapEntry(key: id, value: text) in _document.texts.entries) {
       if (!isReactionPlus(text) || isReagentSign(_document, text)) continue;
       final refs = [?text.plusAfter, ?text.plusBefore];
@@ -8119,54 +8131,167 @@ final class Editor {
         followers.add((
           row: row,
           box: (topLeft: topLeft, bottomRight: bottomRight),
+          min: null,
+          gap: null,
+          before: null,
+          after: null,
         ));
       }
     }
-    for (final arrow in _document.arrows.values) {
+    for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
       if (arrow.fromItems.isEmpty && arrow.toItems.isEmpty) continue;
-      final along = modelToPage(arrow.head) - modelToPage(arrow.tail);
+      final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
       final (forward, sideways) = horizontally
-          ? (along.x.abs(), along.y.abs())
-          : (along.y.abs(), along.x.abs());
+          ? (pointing.x.abs(), pointing.y.abs())
+          : (pointing.y.abs(), pointing.x.abs());
       if (forward < sideways) continue;
-      if (rowJoining([...arrow.fromItems, ...arrow.toItems]) case final row?) {
-        final (topLeft, bottomRight) = arrowBounds(arrow);
-        followers.add((
-          row: row,
-          box: (topLeft: topLeft, bottomRight: bottomRight),
-        ));
+      final row = rowJoining([...arrow.fromItems, ...arrow.toItems]);
+      if (row == null) continue;
+      final (topLeft, bottomRight) = arrowBounds(arrow);
+      final box = (topLeft: topLeft, bottomRight: bottomRight);
+      if ((arrow.from, arrow.to) case (final from?, final to?)
+          when arrow.fromItems.length == 1 && arrow.toItems.length == 1) {
+        final (fromItem, toItem) = (itemOf(from)!, itemOf(to)!);
+        final fromFirst =
+            middle(items[fromItem].box) <= middle(items[toItem].box);
+        final (left, right) = fromFirst
+            ? (fromItem, toItem)
+            : (toItem, fromItem);
+        final (leftRefs, rightRefs) = fromFirst
+            ? (arrow.fromItems, arrow.toItems)
+            : (arrow.toItems, arrow.fromItems);
+        final gap = gapOf(from);
+        final leftEnd = joinedEndAt(_document, leftRefs, axis, metrics, gap);
+        final rightEnd = joinedEndAt(
+          _document,
+          rightRefs,
+          axis * -1,
+          metrics,
+          gap,
+        );
+        if (leftEnd != null && rightEnd != null) {
+          followers.add((
+            row: row,
+            box: box,
+            min: arrowNeededLength(_document, id, metrics),
+            gap: gap,
+            before: along(leftEnd) - end(items[left].box),
+            after: start(items[right].box) - along(rightEnd),
+          ));
+          continue;
+        }
       }
+      followers.add((
+        row: row,
+        box: box,
+        min: null,
+        gap: null,
+        before: null,
+        after: null,
+      ));
     }
 
     final moves = <(_Parts, Point2)>[];
     for (final rowId in {for (var i = 0; i < items.length; i++) rowOfItem(i)}) {
-      final blocks = <({_Parts? parts, PageBox box})>[
+      final blocks = <_DistributedBlock>[
         for (final (i, item) in items.indexed)
-          if (rowOfItem(i) == rowId) (parts: item.parts, box: item.box),
+          if (rowOfItem(i) == rowId)
+            (
+              parts: item.parts,
+              box: item.box,
+              min: null,
+              gap: null,
+              before: null,
+              after: null,
+            ),
         for (final follower in followers)
-          if (follower.row == rowId) (parts: null, box: follower.box),
+          if (follower.row == rowId)
+            (
+              parts: null,
+              box: follower.box,
+              min: follower.min,
+              gap: follower.gap,
+              before: follower.before,
+              after: follower.after,
+            ),
       ]..sort((a, b) => middle(a.box).compareTo(middle(b.box)));
       final first = blocks.indexWhere((block) => block.parts != null);
       final last = blocks.lastIndexWhere((block) => block.parts != null);
       if (last - first < 2) continue;
       final spaced = blocks.sublist(first, last + 1);
-      final sizes = spaced.fold(
-        0.0,
-        (sum, block) => sum + end(block.box) - start(block.box),
-      );
-      final gap =
-          (end(spaced.last.box) - start(spaced.first.box) - sizes) /
-          (spaced.length - 1);
-      var cursor = end(spaced.first.box) + gap;
-      for (final (:parts, :box) in spaced.sublist(1, spaced.length - 1)) {
-        if (parts != null) {
-          final shift = cursor - start(box);
+      double sizeOf(_DistributedBlock block) =>
+          end(block.box) - start(block.box);
+      final span = end(spaced.last.box) - start(spaced.first.box);
+      final joints = spaced.length - 1;
+      // Beside an arrow sharing the row's length, the gap is where its end
+      // sits; elsewhere the row's spacing decides.
+      var gaps = <double?>[
+        for (var k = 0; k < joints; k++)
+          spaced[k].after ?? spaced[k + 1].before,
+      ];
+      final fixed = spaced
+          .where((block) => block.min == null)
+          .fold(0.0, (sum, block) => sum + sizeOf(block));
+      final flexible = [
+        for (final (k, block) in spaced.indexed)
+          if (block.min != null) k,
+      ];
+      final lengths = <int, double>{};
+      double free;
+      if (flexible.isEmpty) {
+        free = (span - fixed) / joints;
+      } else {
+        // Every other gap is the reaction's, and the arrows share the
+        // rest: equally, or each at least what its texts need. Where even
+        // that doesn't fit, they get that and every gap shrinks alike.
+        free = spaced[flexible.first].gap!;
+        final available =
+            span - fixed - gaps.fold(0.0, (sum, gap) => sum + (gap ?? free));
+        final least = flexible.fold(0.0, (sum, k) => sum + spaced[k].min!);
+        if (least > available + 1e-9) {
+          for (final k in flexible) {
+            lengths[k] = spaced[k].min!;
+          }
+          gaps = List.filled(joints, null);
+          free = (span - fixed - least) / joints;
+        } else {
+          var remaining = available;
+          var rest = flexible;
+          while (rest.isNotEmpty) {
+            final share = remaining / rest.length;
+            final over = [
+              for (final k in rest)
+                if (spaced[k].min! > share) k,
+            ];
+            if (over.isEmpty) {
+              for (final k in rest) {
+                lengths[k] = share;
+              }
+              break;
+            }
+            for (final k in over) {
+              lengths[k] = spaced[k].min!;
+              remaining -= spaced[k].min!;
+            }
+            rest = [
+              for (final k in rest)
+                if (!over.contains(k)) k,
+            ];
+          }
+        }
+      }
+      var cursor = end(spaced.first.box);
+      for (var k = 1; k < spaced.length - 1; k++) {
+        cursor += gaps[k - 1] ?? free;
+        final block = spaced[k];
+        if (block.parts case final parts?) {
+          final shift = cursor - start(block.box);
           moves.add((
             parts,
             horizontally ? Point2(shift, 0) : Point2(0, shift),
           ));
         }
-        cursor += end(box) - start(box) + gap;
+        cursor += lengths[k] ?? sizeOf(block);
       }
     }
     return _moveItems(moves);
@@ -8727,6 +8852,31 @@ enum ArrowEnd { tail, head, branchOut, branchIn }
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.
 typedef _Parts = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
+
+/// A block Distribute spaces along a row: an item with its [parts], or a
+/// plus or an arrow between items, which follows them. An arrow joining
+/// one item at each end shares the row's length with the others, with the
+/// least length its texts need ([min]), its reaction's gap ([gap]) and how
+/// far its ends sit from the items' boxes ([before] and [after]).
+typedef _DistributedBlock = ({
+  _Parts? parts,
+  PageBox box,
+  double? min,
+  double? gap,
+  double? before,
+  double? after,
+});
+
+/// A plus or an arrow Distribute spaces in its [row], as a
+/// [_DistributedBlock] without parts.
+typedef _DistributedFollower = ({
+  int row,
+  PageBox box,
+  double? min,
+  double? gap,
+  double? before,
+  double? after,
+});
 
 typedef _Joins = ({Set<int> arrows, Set<int> pluses});
 

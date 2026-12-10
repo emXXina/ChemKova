@@ -746,14 +746,10 @@ void main() {
       final plus = plusIn(editor);
       expect(editor.document.arrows[arrow]!.to, const ItemRef.atom(1));
       expect(editor.document.texts[plus]!.plusBefore, ItemRef.text(e));
-      final (arrowLeft, arrowRight) = arrowBounds(
-        editor.document.arrows[arrow]!,
-      );
-      final length = arrowRight.x - arrowLeft.x;
-
       editor.selectAll();
       expect(editor.distributeSelection(horizontally: true), isTrue);
 
+      // The arrow takes what's left once every gap is the reaction's.
       final na = structureBox(editor.molecule, {0}, editor.metrics);
       final ion = structureBox(editor.molecule, {1}, editor.metrics);
       final (plusLeft, plusRight) = editor.metrics.textBox(
@@ -761,14 +757,22 @@ void main() {
         editor.document.texts[plus]!,
       );
       final (eLeft, _) = editor.metrics.textBox(e, editor.document.texts[e]!);
+      final (arrowLeft, arrowRight) = arrowBounds(
+        editor.document.arrows[arrow]!,
+      );
       final gap = plusLeft.x - ion.bottomRight.x;
       expect(eLeft.x - plusRight.x, closeTo(gap, 1e-9));
       expect(
-        ion.topLeft.x - na.bottomRight.x,
-        closeTo(length + 2 * gap, 1e-9),
+        arrowLeft.x - na.bottomRight.x,
+        closeTo(ion.topLeft.x - arrowRight.x, 1e-9),
       );
       expect(modelToPage(editor.molecule.atoms[0]!.position).x, 0);
       expect(editor.pageAnchorOf(e).x, closeTo(150, 1e-9));
+
+      // Distributing again changes nothing.
+      final ionAt = editor.molecule.atoms[1]!.position;
+      editor.distributeSelection(horizontally: true);
+      expect(editor.molecule.atoms[1]!.position.x, closeTo(ionAt.x, 1e-6));
     });
 
     test('circling charges lays the drawing out again', () {
