@@ -1,6 +1,21 @@
 {
   "format": "chemkova-notices",
   "version": 1,
-  "latestVersion": "1.0.0",
-  "notices": []
+  "latestVersion": "1.0.1",
+  "notices": [
+    {
+      "id": "1.0.1",
+      "date": "2026-12-10",
+      "before": "1.0.1",
+      "title": {
+        "en": "ChemKova 1.0.1 is out",
+        "de": "ChemKova 1.0.1 ist da"
+      },
+      "text": {
+        "en": "ChemKova now runs on macOS too. New: a presentation mode for lectures that shows keys and clicks, coefficients such as the 2 of 2 H₂O, and arrows joining several items at one end. Fixed: lone labels such as CO2 count as molecules, bonds into a narrow I stop at the right distance, and reagents no longer jump.",
+        "de": "ChemKova läuft jetzt auch unter macOS. Neu: ein Präsentationsmodus für Vorlesungen, der Tasten und Klicks zeigt, Koeffizienten wie die 2 in 2 H₂O und Pfeile, die an einem Ende mehrere Teile verbinden. Behoben: einzelne Beschriftungen wie CO2 gelten als Moleküle, Bindungen zu einem schmalen I enden im richtigen Abstand, und Reagenzien springen nicht mehr."
+      },
+      "link": "https://github.com/emXXina/ChemKova/releases/tag/v1.0.1"
+    }
+  ]
 }

@@ -5,7 +5,7 @@ import 'dart:convert';
 
 /// This copy's version, kept in step with `pubspec.yaml` by a test, as
 /// Flutter can't read the pubspec's version without a plugin.
-const appVersion = '1.0.0';
+const appVersion = '1.0.1';
 
 /// Fetched with a plain GET that sends neither the version nor any ID, so
 /// every copy asks the same, and the app compares versions itself.
