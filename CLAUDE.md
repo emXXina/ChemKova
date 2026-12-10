@@ -74,7 +74,7 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 ### Business model and license
 
 - ChemKova is a personal project, and the user, M. Pauline Peters, owns the code.
-- It's licensed under GPL-3.0-or-later (`LICENSE` at the root, and the README's License section). That keeps dual licensing open without offering it yet: don't mention other licenses or paid services in the README or other public text until the user decides to.
+- It's licensed under GPL-3.0-or-later (`LICENSE` at the root, and the README's License section). That keeps dual licensing open without offering it yet: don't mention other licenses or paid services in the README or other public text until the user decides to. Voluntary support is different: since 2026-12-10 the website's Support section (between In early development and Use the pictures), a text link beside the hero's buttons and `.github/FUNDING.yml` link to <https://ko-fi.com/chemkova>, as a plain link only, never Ko-fi's script widget or iframe, because the website loads nothing from other servers and the privacy notice says so.
 - The potential revenue sources are feature sponsoring, service and support contracts, and dual licensing.
 - Pull requests are as welcome as issues. Each one is outside code, so the "Outside code" rule below applies before merging.
 - The repo is on GitHub as `emXXina/ChemKova`, and commits use the user's GitHub noreply address, never a personal one.
