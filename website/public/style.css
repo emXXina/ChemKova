@@ -318,7 +318,7 @@ figure video {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem 2rem;
+  gap: 1rem 3rem;
   padding: 1.75rem;
   border: 1px solid var(--border);
   border-radius: 0.75rem;
@@ -336,7 +336,7 @@ figure video {
 
 .support p {
   margin: 0;
-  max-width: 44rem;
+  max-width: 50rem;
 }
 
 .support .button {
