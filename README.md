@@ -1,4 +1,4 @@
-<p align="left">🇩🇪 <a href="#deutsch">Deutsche Version weiter unten</a></p>
+<p align="left">ᴅᴇ <a href="#deutsch">Deutsche Version weiter unten</a></p>
 
 <p align="center">
   <picture>
