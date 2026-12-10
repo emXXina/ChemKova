@@ -113,6 +113,88 @@ void main() {
       expectPage(headOf(editor, 0), Point2(joinedHead.x, 20));
     });
 
+    test('the + beside an end\'s handle joins one more item', () {
+      final one = Arrow(
+        pageToModel(const Point2(30, 0)),
+        pageToModel(const Point2(80, 0)),
+        fromItems: const [ItemRef.atom(0)],
+        toItems: const [ItemRef.atom(4)],
+      );
+      final editor = Editor()
+        ..load(Document(molecule: molecule, arrows: {0: one}));
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+      final tail = tailOf(editor, 0);
+      final pluses = editor
+          .highlighting(arrowId: 0, shapesArrow: true)
+          .whereType<ArrowJoinHandleOp>()
+          .toList();
+      expect(pluses, hasLength(2));
+      final plus = pluses.reduce(
+        (a, b) => a.centre.distanceTo(tail) <= b.centre.distanceTo(tail)
+            ? a
+            : b,
+      );
+      expect(editor.arrowJoinHandleAt(0, plus.centre), (
+        head: false,
+        member: null,
+      ));
+
+      editor
+        ..startJoiningArrow(0, (head: false, member: null), plus.centre)
+        ..joinArrow(const Point2(7.2, 40))
+        ..finishJoiningArrow();
+
+      final joined = editor.document.arrows[0]!;
+      expect(joined.fromItems, hasLength(2));
+      expect(joined.fromItems.first, const ItemRef.atom(0));
+      expect(
+        sameItem(editor.document, joined.fromItems[1], const ItemRef.atom(2)),
+        isTrue,
+      );
+      expectPage(tailOf(editor, 0), Point2(joinedTail.x, 20));
+    });
+
+    test('a member\'s handle swaps its item, or takes it off on empty '
+        'canvas', () {
+      final four = chain(
+        const [Point2(0, 80), Point2(14.4, 80)],
+        onto: molecule,
+      );
+      final editor = Editor()
+        ..load(Document(molecule: four, arrows: {0: arrow}));
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+      final handles = editor
+          .highlighting(arrowId: 0, shapesArrow: true)
+          .whereType<ArrowMemberHandleOp>()
+          .toList();
+      expect(handles, hasLength(2));
+      final upper = handles.firstWhere((handle) => handle.centre.y > 30);
+      const member = (head: false, member: 1);
+      expect(editor.arrowJoinHandleAt(0, upper.centre), member);
+
+      editor
+        ..startJoiningArrow(0, member, upper.centre)
+        ..joinArrow(const Point2(7.2, 80))
+        ..finishJoiningArrow();
+
+      final swapped = editor.document.arrows[0]!.fromItems;
+      expect(swapped, hasLength(2));
+      expect(swapped.first, const ItemRef.atom(0));
+      expect(
+        sameItem(editor.document, swapped[1], const ItemRef.atom(6)),
+        isTrue,
+      );
+
+      editor
+        ..startJoiningArrow(0, member, const Point2(7.2, 80))
+        ..joinArrow(const Point2(300, 300))
+        ..finishJoiningArrow();
+
+      expect(editor.document.arrows[0]!.fromItems, const [ItemRef.atom(0)]);
+      // Down at the first ethane alone, on the line slanting to the third.
+      expect(tailOf(editor, 0).y, lessThan(10));
+    });
+
     test('keeps the others when one is deleted', () {
       final editor = Editor()
         ..load(Document(molecule: molecule, arrows: {0: arrow}));

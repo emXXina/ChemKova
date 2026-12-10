@@ -76,6 +76,12 @@ final class Editor {
   })?
   _shaping;
 
+  /// Joining one more item to an arrow's end by the + beside its handle,
+  /// or changing one of several it joins by that item's handle, while the
+  /// arrow's popup is open: the handle, where the pointer is on the page,
+  /// and the arrow as it would join once dropped there.
+  ({int arrowId, ArrowJoinHandle handle, Point2 at, Arrow joined})? _joining;
+
   /// The atom whose charge is under the pointer.
   int? _hoveredChargeAtomId;
 
@@ -543,13 +549,23 @@ final class Editor {
         HoverLabelOp(previewLabel, hydrogens: previewHydrogens),
       if (arrow != null) ...[
         for (final (_, point) in _arrowEnds(arrow)) ArrowHandleOp(point),
-        if (shapesArrow)
+        if (shapesArrow) ...[
           for (final (:handle, :from, :centre) in _shapeHandles(arrow))
             switch (handle.part) {
               ArrowShapePart.point => ArrowPointHandleOp(centre),
               ArrowShapePart.junction => ArrowJunctionHandleOp(centre),
               _ => ArrowShapeHandleOp(from!, centre),
             },
+          for (final (:handle, :centre) in _joinHandles(pending, arrow))
+            handle.member == null
+                ? ArrowJoinHandleOp(centre)
+                : ArrowMemberHandleOp(centre),
+          if (_joining case final joining? when joining.arrowId == arrowId)
+            ArrowShapeHandleOp(
+              modelToPage(joining.handle.head ? arrow.head : arrow.tail),
+              joining.at,
+            ),
+        ],
       ],
       if (cycle != null && cycleHandleNear != null)
         if (cycleRadiusHandle(cycle, near: cycleHandleNear) case final handle?)
@@ -1547,6 +1563,152 @@ final class Editor {
   }
 
   void cancelShapingArrow() => _shaping = null;
+
+  /// The handles for joining items to [arrow]'s ends in [document]: a +
+  /// beside the handle of each end that joins something and isn't
+  /// anchored, on the left of the way the arrow leaves or arrives there,
+  /// and one at the middle of each of several items an end joins as one.
+  List<({ArrowJoinHandle handle, Point2 centre})> _joinHandles(
+    Document document,
+    Arrow arrow,
+  ) {
+    final path = ArrowPath(arrow);
+    if (path.length == 0) return const [];
+    final handles = <({ArrowJoinHandle handle, Point2 centre})>[];
+    for (final head in [false, true]) {
+      final items = head ? arrow.toItems : arrow.fromItems;
+      final part = head ? arrow.headPart : arrow.tailPart;
+      if (items.isEmpty || part != null) continue;
+      final d = path.directionAt(head ? path.length : 0);
+      final end = head ? path.head : path.tail;
+      handles.add((
+        handle: (head: head, member: null),
+        centre:
+            end +
+            Point2(d.y, -d.x) * (JoinHandleLayout.offset * view.handleScale),
+      ));
+      if (items.length < 2) continue;
+      for (final (index, ref) in items.indexed) {
+        final item = joinedItem(document, ref, metrics);
+        if (item == null) continue;
+        handles.add((
+          handle: (head: head, member: index),
+          centre: item.middle,
+        ));
+      }
+    }
+    return handles;
+  }
+
+  /// The handle for joining items to an end of arrow [arrowId] within
+  /// reach of [pagePosition], the nearest, or null.
+  ArrowJoinHandle? arrowJoinHandleAt(int arrowId, Point2 pagePosition) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null) return null;
+    ArrowJoinHandle? nearest;
+    var nearestDistance = _arrowEndGrabRadius;
+    for (final (:handle, :centre) in _joinHandles(_document, arrow)) {
+      final distance = centre.distanceTo(pagePosition);
+      if (distance <= nearestDistance) {
+        nearest = handle;
+        nearestDistance = distance;
+      }
+    }
+    return nearest;
+  }
+
+  /// Starts joining an item to an end of arrow [arrowId] by [handle],
+  /// pressed at [pagePosition].
+  void startJoiningArrow(
+    int arrowId,
+    ArrowJoinHandle handle,
+    Point2 pagePosition,
+  ) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null) return;
+    _joining = (
+      arrowId: arrowId,
+      handle: handle,
+      at: pagePosition,
+      joined: arrow,
+    );
+  }
+
+  /// Takes the handle to [pagePosition], where the end would join the item
+  /// nearest it ([_joinedBy]).
+  void joinArrow(Point2 pagePosition) {
+    final joining = _joining;
+    final arrow = _document.arrows[joining?.arrowId];
+    if (joining == null || arrow == null) return;
+    _joining = (
+      arrowId: joining.arrowId,
+      handle: joining.handle,
+      at: pagePosition,
+      joined: _joinedBy(_document, arrow, joining.handle, pagePosition),
+    );
+  }
+
+  /// Keeps what the handle joined, in one undo step.
+  void finishJoiningArrow() {
+    final joining = _joining;
+    _joining = null;
+    if (joining == null || !_document.arrows.containsKey(joining.arrowId)) {
+      return;
+    }
+    final before = _document;
+    _document = _document.replaceArrow(joining.arrowId, joining.joined);
+    _recordChangeFrom(before);
+  }
+
+  void cancelJoiningArrow() => _joining = null;
+
+  /// [arrow] as [handle] dropped at [pagePosition] joins it: the structure
+  /// or text whose drawn parts come nearest there, within
+  /// [JoinHandleLayout.reach], joined to the end too for the +, unless the
+  /// end or the other end joins it already, or in place of the item for a
+  /// member's handle, which is taken off the end where nothing is near.
+  /// The arrow itself when nothing changes.
+  Arrow _joinedBy(
+    Document document,
+    Arrow arrow,
+    ArrowJoinHandle handle,
+    Point2 pagePosition,
+  ) {
+    Nearby? nearest;
+    for (final item in joinableItems(
+      document,
+      metrics,
+      skippedAtoms: readLegend(document, spanWidth).fragmentAtomIds,
+      withPluses: true,
+    )) {
+      final near = nearbyPart(document, item, pagePosition, metrics);
+      if (near.distance <= JoinHandleLayout.reach &&
+          (nearest == null || near.distance < nearest.distance)) {
+        nearest = near;
+      }
+    }
+    final found = nearest?.anchor;
+    final items = handle.head ? arrow.toItems : arrow.fromItems;
+    final others = handle.head ? arrow.fromItems : arrow.toItems;
+    final taken =
+        found != null &&
+        (holdsItem(document, items, found) ||
+            holdsItem(document, others, found));
+    final List<ItemRef> joined;
+    if (handle.member case final member?) {
+      if (member >= items.length || (found != null && taken)) return arrow;
+      joined = [
+        for (final (i, ref) in items.indexed)
+          if (i != member) ref else ?found,
+      ];
+    } else {
+      if (found == null || taken) return arrow;
+      joined = [...items, found];
+    }
+    return handle.head
+        ? arrow.joiningItems(arrow.fromItems, joined)
+        : arrow.joiningItems(joined, arrow.toItems);
+  }
 
   /// Adds a point on arrow [arrowId]'s curve, in one undo step, halfway
   /// along its longest piece, which splits that piece in two without
@@ -8055,6 +8217,10 @@ final class Editor {
         when _document.arrows.containsKey(shaping.arrowId)) {
       return _document.replaceArrow(shaping.arrowId, shaping.shaped);
     }
+    if (_joining case final joining?
+        when _document.arrows.containsKey(joining.arrowId)) {
+      return _document.replaceArrow(joining.arrowId, joining.joined);
+    }
     if (_ringDrag case final drag?) {
       // Joined as dropping it will join it, so what it joins shows first.
       final molecule = _withDraggedRing(_molecule, drag);
@@ -8496,6 +8662,22 @@ enum ArrowShapePart { tail, head, point, back, forward, junction, branchEnd }
 /// which point, and for a branch's 0 for the one going out and 1 for the
 /// one coming in.
 typedef ArrowShapeHandle = ({ArrowShapePart part, int index});
+
+/// A handle for joining items to an arrow's tail, or its head for [head]:
+/// the + beside the end's handle for a null [member], or the handle at the
+/// middle of the item [member] among the several the end joins.
+typedef ArrowJoinHandle = ({bool head, int? member});
+
+/// Where the handles for joining items to an arrow's end sit.
+abstract final class JoinHandleLayout {
+  /// From an end's handle to the + beside it, square to the arrow, before
+  /// the handles shrink when zoomed in.
+  static const offset = 3 * ArrowHandleOp.radius;
+
+  /// How far from the pointer an item's drawn parts may be for the item to
+  /// join when a handle is dropped.
+  static const reach = AcsStyle.bondLength;
+}
 
 /// Which part of the selection is at a point.
 enum SelectionPart { none, body, rotationHandle }

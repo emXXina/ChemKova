@@ -264,6 +264,33 @@ class DrawingPainter extends CustomPainter {
               ..drawPath(diamond, _handleFill)
               ..drawPath(diamond, _handleArrow),
           );
+        case ArrowJoinHandleOp(:final centre):
+          const r = ArrowHandleOp.radius;
+          const arm = r * 0.6;
+          handle(
+            centre,
+            () => canvas
+              ..drawCircle(Offset.zero, r, _handleFill)
+              ..drawCircle(Offset.zero, r, _handleArrow)
+              ..drawLine(
+                const Offset(-arm, 0),
+                const Offset(arm, 0),
+                _handleArrow,
+              )
+              ..drawLine(
+                const Offset(0, -arm),
+                const Offset(0, arm),
+                _handleArrow,
+              ),
+          );
+        case ArrowMemberHandleOp(:final centre):
+          const r = ArrowHandleOp.radius * 0.8;
+          handle(
+            centre,
+            () => canvas
+              ..drawCircle(Offset.zero, r, _handleFill)
+              ..drawCircle(Offset.zero, r, _handleArrow),
+          );
         case ArrowShapeHandleOp(:final end, :final centre):
           canvas.drawLine(
             _offset(end),

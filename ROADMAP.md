@@ -11,11 +11,7 @@ For the project: tick items off when they're done and move them into that day's 
 
 ## Coming next
 
-The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest. What's left of it is joining several items to one end of a reaction arrow while drawing, now that an end can hold several, such as an ion pair drawn apart or a substrate with its nucleophile:
-
-- [ ] A small plus beside an arrow's tail and head handles, while that end joins something, pulls out a handle that joins another item to that end; each item joined keeps a small handle at its middle while the arrow's handles show, which swaps it for another item when dragged there or takes it off the list when dragged into empty space
-
-The next goal after that is still to be chosen from [Later](#later).
+The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest. The next goal is still to be chosen from [Later](#later).
 
 <details>
 <summary>Why there are no smart guides</summary>
@@ -166,6 +162,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Thursday, 10 December 2026
 
+- [x] A small + beside an arrow's end handles, with its popup open, joins one more structure or text to that end once the arrow exists, and each of several items an end joins has a small handle at its middle that swaps it for what it's dropped on or takes it off the end when dropped on empty canvas
 - [x] Shift+click on an atom or bond of a structure with nothing selected yet adds the whole structure while the selection already holds a whole structure, so an ion pair drawn apart is selected in two clicks; a structure with any atom selected still gains or loses the atom or bond alone
 - [x] A bond into a narrow single letter such as I stops the usual margin from it, where it stopped 5.2 pt from the letter's centre as from a round C or O, leaving I–Me with a wide gap after the I and a bond shoved towards Me
 

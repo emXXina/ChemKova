@@ -676,6 +676,20 @@ const List<HelpSection> helpSections = [
             'tangent goes back to it; Shift turns snapping off.',
       ),
       (
+        'Drag the small + beside an arrow\'s end handle, with its popup '
+            'open, to a structure or text',
+        'Joins it to that end too, as one with what the end joins already, '
+            'such as the second half of an ion pair drawn apart; the arrow '
+            'then runs from the middle of them all. The + shows only at an '
+            'end that joins something.',
+      ),
+      (
+        'Drag the small handle at the middle of one of several items an '
+            'arrow\'s end joins, with its popup open',
+        'Swaps that item for the structure or text it\'s dropped on, or '
+            'takes it off the end when dropped on empty canvas.',
+      ),
+      (
         'Other Side in an arrow\'s popup (⟵|⟶, as for Mirror)',
         'Curves it round the other side of the line between its ends, such '
             'as to the right of a C=O instead of the left, the way ChemKova '

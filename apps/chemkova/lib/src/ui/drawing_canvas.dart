@@ -277,6 +277,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// The pointer dragging a shaping handle of the arrow whose popup is open,
   /// and whether the pointer is over one or an end's handle, for the cursor.
   int? _shapingPointer;
+
+  /// The pointer dragging a handle that joins items to an arrow's end.
+  int? _joiningPointer;
   bool _overShapeHandle = false;
 
   /// The shaping handle being dragged and where the press was, as a press
@@ -421,6 +424,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final over =
         (arrowId != null &&
             (_editor.arrowShapeHandleAt(arrowId, position) != null ||
+                _editor.arrowJoinHandleAt(arrowId, position) != null ||
                 _editor.isOnArrowEnd(arrowId, position))) ||
         (cycle != null &&
             _editor.isOnCycleRadiusHandle(cycle.cycle, cycle.at, position));
@@ -485,6 +489,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (_editedArrowId case final arrowId? when _activePointer == null) {
       final position = _toPage(event.localPosition);
+      if (_editor.arrowJoinHandleAt(arrowId, position) case final handle?) {
+        _editor.startJoiningArrow(arrowId, handle, position);
+        setState(() => _joiningPointer = event.pointer);
+        widget.onChanged();
+        return;
+      }
       if (_editor.arrowShapeHandleAt(arrowId, position) case final handle?) {
         _readModifiers();
         _editor.startShapingArrow(arrowId, handle, position);
@@ -758,6 +768,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       widget.onChanged();
       return;
     }
+    if (event.pointer == _joiningPointer) {
+      _editor.joinArrow(_toPage(event.localPosition));
+      widget.onChanged();
+      return;
+    }
     if (event.pointer == _panPointer) {
       final delta = event.localPosition - _panLast!;
       _panLast = event.localPosition;
@@ -782,6 +797,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer == _resizingPointer) {
       _editor.finishResizingCycle();
       setState(() => _resizingPointer = null);
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _joiningPointer) {
+      _editor.finishJoiningArrow();
+      setState(() => _joiningPointer = null);
       widget.onChanged();
       return;
     }
@@ -967,6 +988,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer == _shapingPointer) {
       _editor.cancelShapingArrow();
       setState(() => _shapingPointer = null);
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _joiningPointer) {
+      _editor.cancelJoiningArrow();
+      setState(() => _joiningPointer = null);
       widget.onChanged();
       return;
     }
@@ -1646,6 +1673,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 // Shaping handles turn an end, as end handles stretch it.
                 _
                     when _shapingPointer != null ||
+                        _joiningPointer != null ||
                         _resizingPointer != null ||
                         _overShapeHandle =>
                   SystemMouseCursors.precise,

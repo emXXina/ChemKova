@@ -28,7 +28,7 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the − and + buttons beside the zoom percentage,
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
-  - the selection's rotation handle,
+  - the selection's rotation handle, and the small + beside an arrow's end handles, which joins one more item to that end,
   - the × that closes the presentation mode's version,
   - the ⌄ button that scrolls a list down,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.

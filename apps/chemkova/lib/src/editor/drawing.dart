@@ -983,6 +983,25 @@ final class ArrowJunctionHandleOp extends SelectionOp {
   final Point2 centre;
 }
 
+/// A small + at [centre] beside the handle of an arrow's end that joins
+/// something, shown while the arrow's popup is open: dragged to another
+/// structure or text, it joins that to the end too, as one with the rest.
+final class ArrowJoinHandleOp extends SelectionOp {
+  const ArrowJoinHandleOp(this.centre);
+
+  final Point2 centre;
+}
+
+/// A small handle at [centre], the middle of one of several items an
+/// arrow's end joins as one, shown while the arrow's popup is open:
+/// dragged to another structure or text, it swaps the item for that, and
+/// dragged into empty space, it takes the item off the end.
+final class ArrowMemberHandleOp extends SelectionOp {
+  const ArrowMemberHandleOp(this.centre);
+
+  final Point2 centre;
+}
+
 /// Previews the label of an atom normally drawn without one, such as a
 /// carbon in a chain, while the pointer is over it. Shown on screen only;
 /// exports leave it out.
