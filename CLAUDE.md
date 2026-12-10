@@ -206,7 +206,7 @@ A pure Dart package with no Flutter dependency.
 
 ## Status
 
-Early development. Version 1.0.0, the first release, came out on 2026-12-08 for Windows and Linux, and the repository went public with it. The macOS build was set up on 2026-12-09, through GitHub Actions, and hasn't been tried on a Mac yet. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
+Early development. Version 1.0.0, the first release, came out on 2026-12-08 for Windows and Linux, and the repository went public with it. The macOS build was set up on 2026-12-09, through GitHub Actions, and hasn't been tried on a Mac yet, so the website leaves macOS out until it has; reverting the commit that took it off brings the macOS card and mentions back. The chemistry core exists and passes its tests, including SMILES stereochemistry for tetrahedral centres and double bonds, and ring perception, Hückel aromaticity and conjugated systems. Allenes, atropisomers, and square-planar metals aren't covered.
 
 Alignment is done, as `ROADMAP.md` records: mechanism arrows anchored to bonds, electron pairs, radicals and charges, placed with A, and reaction cycles built on the curved arrows' arcs, recognised from joined arrows, with a popup, Make Round, members snapping back onto their circle, branched arrows leading in and out, and Roman numerals counted apart from compound numbers. Smart guides were tried and dropped, as the plan explains. The next goal is still to be chosen from the roadmap's Later section.
 
