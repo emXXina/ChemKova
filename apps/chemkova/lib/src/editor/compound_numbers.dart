@@ -120,6 +120,7 @@ bool canTakeNumber(Document document, int textId) {
   final text = document.texts[textId];
   return text != null &&
       text.captionOf == null &&
+      text.coefficientOf == null &&
       text.onBracket == null &&
       text.numberOf == null &&
       !isNumeral(text) &&

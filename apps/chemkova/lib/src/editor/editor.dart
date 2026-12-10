@@ -12,6 +12,7 @@ import 'atom_label.dart';
 import 'attached_texts.dart';
 import 'brackets.dart';
 import 'charge_layout.dart';
+import 'coefficients.dart';
 import 'compound_numbers.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
@@ -846,7 +847,10 @@ final class Editor {
     final molecule = document.molecule;
     final atoms = {
       ..._wholeStructures(molecule, [
-        for (final id in textIds) ?document.texts[id]?.captionOf,
+        for (final id in textIds) ...[
+          ?document.texts[id]?.captionOf,
+          ?document.texts[id]?.coefficientOf?.atomId,
+        ],
       ]),
       // Items, with the structures an electron-pushing arrow ties to them.
       for (final id in [
@@ -870,6 +874,7 @@ final class Editor {
         for (final id in textIds) ...[
           ?document.texts[id]?.plusAfter?.textId,
           ?document.texts[id]?.plusBefore?.textId,
+          ?document.texts[id]?.coefficientOf?.textId,
         ],
         for (final id in highlightedArrows)
           if (document.arrows[id] case final arrow?)
@@ -1005,9 +1010,14 @@ final class Editor {
   /// [document] with text [id], just typed, snapped as a text dragged
   /// there would be onto the line of an arrow's free end or a plus's free
   /// side it's typed beside, at the reaction's gap. Only once it's typed,
-  /// as its width, and so its gap, changes while it is.
+  /// as its width, and so its gap, changes while it is. A coefficient
+  /// typed before a structure stands before it instead.
   Document _withTypedTextSnapped(Document document, int id) {
     final fragments = readLegend(document, spanWidth).fragmentAtomIds;
+    if (isCoefficientText(document.texts[id]!) &&
+        coefficientTarget(document, id, fragments, metrics) != null) {
+      return document;
+    }
     Point2 placed(Point2 point) => point;
     final shift = combinedSnap([
       ...freeArrowEndShift(
@@ -4690,7 +4700,12 @@ final class Editor {
   _Parts? _reactionMovedBy(_Item item) {
     if (item.textId case final textId?) {
       final text = _document.texts[textId]!;
-      if (text.captionOf case final atomId?
+      if (text.coefficientOf?.textId case final namedId?
+          when _document.texts[namedId]?.onArrow == null &&
+              _document.texts.containsKey(namedId)) {
+        return reactionParts(_document, textIds: {namedId, textId});
+      }
+      if (text.captionOf ?? text.coefficientOf?.atomId case final atomId?
           when _molecule.atoms.containsKey(atomId)) {
         return reactionParts(
           _document,
@@ -5976,6 +5991,9 @@ final class Editor {
       if (text.onBracket case final bracketId?) {
         return brackets.containsKey(bracketId) ? text : text.atBracket(null);
       }
+      if (text.coefficientOf case final item?) {
+        return text.coefficientFor(copiedItem(item));
+      }
       final atomId = text.captionOf;
       if (atomId == null || ids.contains(atomId)) return text;
       return text.captioning(copiedAtom(atomId));
@@ -6196,6 +6214,9 @@ final class Editor {
       (document, newId) = document.addText(switch (text) {
         TextItem(onArrow: final arrowId?) => moved.writtenOn(arrowIds[arrowId]),
         TextItem(captionOf: final atomId?) => moved.captioning(ids[atomId]),
+        TextItem(coefficientOf: final item?) => moved.coefficientFor(
+          pastedAtom(item),
+        ),
         TextItem(onBracket: _?) => moved.atBracket(null),
         TextItem(numberOf: _?) => moved.numbering(null),
         _ when text.plusAfter != null || text.plusBefore != null =>
@@ -6231,6 +6252,12 @@ final class Editor {
         document = document.replaceText(
           newId,
           document.texts[newId]!.numbering(namedId),
+        );
+      }
+      if (textIds[text.coefficientOf?.textId] case final namedId?) {
+        document = document.replaceText(
+          newId,
+          document.texts[newId]!.coefficientFor(ItemRef.text(namedId)),
         );
       }
       if (text.plusAfter != null || text.plusBefore != null) {
@@ -7866,6 +7893,7 @@ final class Editor {
       for (final id in parts.texts)
         if (document.texts[id] case final text?
             when text.captionOf == null &&
+                text.coefficientOf == null &&
                 text.onArrow == null &&
                 text.onBracket == null &&
                 text.numberOf == null &&
@@ -7939,8 +7967,18 @@ final class Editor {
     for (final id in arrows) {
       itemOf(('arrow', id)).arrows.add(id);
     }
-    // Texts at brackets aren't items, but count in their box.
+    // Texts at brackets and coefficients aren't items, but count in the
+    // box of what they belong to.
     for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      if (structureOf[text.coefficientOf?.atomId] case final key?) {
+        itemOf(('structure', key)).texts.add(id);
+        continue;
+      }
+      if (text.coefficientOf?.textId case final namedId?
+          when owner.containsKey(('text', namedId))) {
+        itemOf(('text', namedId)).texts.add(id);
+        continue;
+      }
       final units = unitsOf[text.onBracket]?.where(owner.containsKey);
       if (units == null || units.isEmpty) continue;
       itemOf(units.first).texts.add(id);

@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'attached_texts.dart';
+import 'coefficients.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
@@ -137,17 +138,24 @@ List<Box> bracketBoxesAround(
 }
 
 /// The box around [atoms] with their labels and charges
-/// ([structureBox]) and the brackets around them with the texts at their
+/// ([structureBox]), the brackets around them with the texts at their
 /// corners ([bracketBoxesAround]), so gaps and captions measure from the
-/// brackets rather than reaching into them.
+/// brackets rather than reaching into them, and, unless
+/// [withCoefficients] is false, their coefficients, as the 2 of 2 H₂O.
 Box structureBounds(
   Document document,
   Set<int> atoms,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  bool withCoefficients = true,
+}) {
   var box = structureBox(document.molecule, atoms, metrics);
   for (final frame in bracketBoxesAround(document, atoms, metrics)) {
     box = _boxUnion(box, frame);
+  }
+  if (withCoefficients) {
+    for (final id in coefficientsOf(document, atoms)) {
+      box = _boxUnion(box, _boxOf(metrics.textBox(id, document.texts[id]!)));
+    }
   }
   return box;
 }

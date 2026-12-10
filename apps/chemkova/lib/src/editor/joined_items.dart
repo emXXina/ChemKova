@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'attached_texts.dart';
 import 'brackets.dart';
+import 'coefficients.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'label_metrics.dart';
@@ -51,11 +52,12 @@ Point2 sideDirection(Point2 v, {bool placed = false}) {
 }
 
 /// Whether text [id] can be joined by a reaction plus or an arrow: free
-/// text, not a caption, a text on an arrow or a number, which belong to
-/// something else, nor a plus or minus.
+/// text, not a caption, a coefficient, a text on an arrow or a number,
+/// which belong to something else, nor a plus or minus.
 bool canJoin(int id, TextItem text) =>
     !isSignText(text) &&
     text.captionOf == null &&
+    text.coefficientOf == null &&
     text.onArrow == null &&
     text.onBracket == null &&
     text.numberOf == null;
@@ -115,12 +117,18 @@ JoinedItem structureItem(
   );
 }
 
-JoinedItem textItem(int id, TextItem text, LabelMetrics metrics) {
-  final (topLeft, bottomRight) = metrics.textBox(id, text);
+/// Text [id] as an item, its box taking in its coefficients, as the 2 of
+/// 2 NADH.
+JoinedItem textItem(
+  Document document,
+  int id,
+  TextItem text,
+  LabelMetrics metrics,
+) {
   final (rowTopLeft, rowBottomRight) = textRowBox(id, text, metrics);
   return (
     ref: ItemRef.text(id),
-    box: (topLeft: topLeft, bottomRight: bottomRight),
+    box: textBoundsWithCoefficients(document, id, text, metrics),
     letters: (topLeft: rowTopLeft, bottomRight: rowBottomRight),
     middle: (rowTopLeft + rowBottomRight) * 0.5,
   );
@@ -180,6 +188,7 @@ JoinedItem? joinedItem(Document document, ItemRef? ref, LabelMetrics metrics) {
   final id = ref.textId!;
   return switch (document.texts[id]) {
     final text? when canJoinByArrow(document, id, text) => textItem(
+      document,
       id,
       text,
       metrics,
@@ -217,7 +226,7 @@ List<JoinedItem> joinableItems(
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (!skippedTexts.contains(id) &&
         _isItem(document, id, text, withPluses)) {
-      items.add(textItem(id, text, metrics));
+      items.add(textItem(document, id, text, metrics));
     }
   }
   return items;
@@ -249,7 +258,7 @@ List<JoinedItem> movingItems(
   for (final id in movingTexts) {
     if (document.texts[id] case final text?
         when _isItem(document, id, text, withPluses)) {
-      items.add(textItem(id, text, metrics));
+      items.add(textItem(document, id, text, metrics));
     }
   }
   return items;
@@ -435,7 +444,7 @@ Nearby nearbyPart(
       );
     }
   }
-  for (final box in bracketBoxesAround(document, atoms, metrics)) {
+  for (final box in boxesAround(document, atoms, metrics)) {
     final point = _nearestInBox(at, box);
     take(point, _nearestAtom(molecule, atoms, point));
   }
@@ -529,7 +538,7 @@ Iterable<(Point2, Point2, ItemRef, ItemRef)> _partsOf(
       );
     }
   }
-  for (final box in bracketBoxesAround(document, atoms, metrics)) {
+  for (final box in boxesAround(document, atoms, metrics)) {
     final (a, c) = (box.topLeft, box.bottomRight);
     final (b, d) = (Point2(c.x, a.y), Point2(a.x, c.y));
     for (final (p, q) in [(a, b), (b, c), (c, d), (d, a)]) {

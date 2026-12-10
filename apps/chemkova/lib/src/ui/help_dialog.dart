@@ -396,9 +396,9 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a text',
-        'Moves it. A caption takes its structure along, with everything '
-            'joined to it by pluses and arrows; Shift turns snapping off, '
-            'so it all lands just where it\'s dropped.',
+        'Moves it. A caption or coefficient takes its structure along, '
+            'with everything joined to it by pluses and arrows; Shift '
+            'turns snapping off, so it all lands just where it\'s dropped.',
       ),
       (
         'Hold a text, then drag',
@@ -427,6 +427,12 @@ const List<HelpSection> helpSections = [
             'spaces (0–5 °C) or names (Diels–Alder), and an em dash between '
             'formulas, for a bond (C—H, CH₃—OH), or for two hyphens, once '
             'the word ends.',
+      ),
+      (
+        '1/2 at the start of a line in a text',
+        'Becomes a fraction, ¹⁄₂, once the word ends, as a coefficient '
+            'such as the 1/2 of 1/2 O₂. Further into a line, as in '
+            'hexane/EtOAc 10/1, it stays as typed.',
       ),
       (
         '^ or _ in a text, such as c^2 or H_2O',
@@ -467,6 +473,12 @@ const List<HelpSection> helpSections = [
       (
         'Drop a text under a structure',
         'Makes it the structure\'s caption, which moves with it.',
+      ),
+      (
+        'Type or drop a number just left of a structure or text',
+        'Makes it a coefficient, such as the 2 of 2 H₂O or 2 NADH: it '
+            'stands a word space before what it belongs to, level with '
+            'it, and moves with it. 2, ½, 3/2 and 0.5 all count.',
       ),
       (
         'Drop a text beside an arrow',

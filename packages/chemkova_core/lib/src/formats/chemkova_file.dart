@@ -102,6 +102,8 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           'x': text.position.x,
           'y': text.position.y,
           'captionOf': ?text.captionOf,
+          if (text.coefficientOf case final item?)
+            'coefficientOf': _itemRefToJson(item),
           'onArrow': ?text.onArrow,
           'onBracket': ?text.onBracket,
           'numberOf': ?text.numberOf,
@@ -575,6 +577,7 @@ TextItem _readText(Map<String, Object?> text, String where) => TextItem(
     _field<num>(text, 'y', where).toDouble(),
   ),
   captionOf: _field<int?>(text, 'captionOf', where),
+  coefficientOf: _readItemRef(text, 'coefficientOf', where),
   onArrow: _field<int?>(text, 'onArrow', where),
   onBracket: _field<int?>(text, 'onBracket', where),
   numberOf: _field<int?>(text, 'numberOf', where),

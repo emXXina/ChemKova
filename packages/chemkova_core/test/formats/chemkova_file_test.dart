@@ -255,6 +255,16 @@ void main() {
           position: const Point2(6, 0),
           numberOf: 2,
         ),
+        4: TextItem(
+          const [TextRun('2')],
+          position: const Point2(-2, 0),
+          coefficientOf: const ItemRef.atom(7),
+        ),
+        5: TextItem(
+          const [TextRun('2')],
+          position: const Point2(-2, 2),
+          coefficientOf: const ItemRef.text(1),
+        ),
       },
     );
 
@@ -270,6 +280,10 @@ void main() {
     expect(read.texts[2]!.onArrow, 4);
     expect(written.split('captionOf'), hasLength(2));
     expect(written.split('onArrow'), hasLength(2));
+    expect(read.texts[4]!.coefficientOf, const ItemRef.atom(7));
+    expect(read.texts[5]!.coefficientOf, const ItemRef.text(1));
+    expect(read.texts[0]!.coefficientOf, isNull);
+    expect(written.split('coefficientOf'), hasLength(3));
   });
 
   test('round-trips what a reaction plus stands between', () {

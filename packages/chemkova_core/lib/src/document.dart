@@ -59,6 +59,7 @@ final class TextItem {
     List<TextRun> runs, {
     required this.position,
     this.captionOf,
+    this.coefficientOf,
     this.onArrow,
     this.onBracket,
     this.numberOf,
@@ -81,9 +82,14 @@ final class TextItem {
   /// for groups, so atoms drawn onto the structure later count too.
   final int? captionOf;
 
+  /// What this text is the coefficient of, such as the 2 of 2 H₂O, standing
+  /// before it: a structure, by any of its atoms, as for [captionOf], or a
+  /// text; or null.
+  final ItemRef? coefficientOf;
+
   /// The arrow this text is written on, such as its reagents, conditions
-  /// or yield, or null. A text belongs to one structure, arrow, bracket or
-  /// text at most.
+  /// or yield, or null. A text belongs to one structure, as its caption or
+  /// its coefficient, arrow, bracket or text at most.
   final int? onArrow;
 
   /// The bracket this text stands at, after its top or bottom corner, such
@@ -116,6 +122,7 @@ final class TextItem {
     runs,
     position: position,
     captionOf: captionOf,
+    coefficientOf: coefficientOf,
     onArrow: onArrow,
     onBracket: onBracket,
     numberOf: numberOf,
@@ -135,6 +142,7 @@ final class TextItem {
     runs,
     position: position,
     captionOf: captionOf,
+    coefficientOf: coefficientOf,
     onArrow: onArrow,
     onBracket: onBracket,
     numberOf: numberOf,
@@ -151,6 +159,14 @@ final class TextItem {
     position: position,
     captionOf: atomId,
     showsFormula: showsFormula,
+    autoFormat: autoFormat,
+  );
+
+  /// The coefficient of [item], or free for null.
+  TextItem coefficientFor(ItemRef? item) => TextItem(
+    runs,
+    position: position,
+    coefficientOf: item,
     autoFormat: autoFormat,
   );
 

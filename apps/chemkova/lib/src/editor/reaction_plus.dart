@@ -7,7 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'attached_texts.dart';
-import 'brackets.dart';
+import 'coefficients.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
@@ -168,7 +168,7 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
               d,
               metrics,
               gap,
-              around: bracketBoxesAround(document, atoms, metrics),
+              around: boxesAround(document, atoms, metrics),
             ) ??
             gap;
       } else {

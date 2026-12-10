@@ -465,7 +465,8 @@ final class StyledText {
 
   /// This text with the word that ends at [end] written as it's meant,
   /// once it ends: as a formula, as [withFormulaCaseBefore] says, with its
-  /// hyphens as the dashes [withDashesBefore] makes of them; or null to
+  /// hyphens as the dashes [withDashesBefore] makes of them, or as a
+  /// fraction, as [withFractionBefore] makes 3/2 into ³⁄₂; or null to
   /// leave it. A word in [kept], which the user put back as typed, stays.
   /// Two hyphens become one em dash, so the text may get shorter.
   StyledText? withWordFinishedBefore(int end, {Set<String> kept = const {}}) {
@@ -473,10 +474,42 @@ final class StyledText {
     if (kept.contains(text.substring(start, end))) return null;
     final raised = withScriptMarkersBefore(end) ?? this;
     final raisedEnd = end - text.length + raised.text.length;
-    final cased = raised.withFormulaCaseBefore(raisedEnd) ?? raised;
+    final fraction = raised.withFractionBefore(raisedEnd) ?? raised;
+    final cased = fraction.withFormulaCaseBefore(raisedEnd) ?? fraction;
     final dashed = cased.withDashesBefore(raisedEnd) ?? cased;
     return identical(dashed, this) ? null : dashed;
   }
+
+  /// This text with the word that ends at [end] written as a fraction, its
+  /// numerator raised and its denominator lowered either side of a fraction
+  /// slash (U+2044), as 3/2 becomes ³⁄₂, when it starts its line and is
+  /// two whole numbers on the line either side of a slash, as a
+  /// coefficient such as the 1/2 of 1/2 O₂ is; or null. Fractions further
+  /// into a line, such as the ratio of hexane/EtOAc 10/1, stay as typed.
+  StyledText? withFractionBefore(int end) {
+    final (start, _) = wordAround(end);
+    if (start > 0 && !_isLineBreak(text[start - 1])) return null;
+    final match = _fraction.firstMatch(text.substring(start, end));
+    if (match == null) return null;
+    for (var i = start; i < end; i++) {
+      if (styles[i].script != TextScript.normal) return null;
+    }
+    final slash = start + match.group(1)!.length;
+    return StyledText(
+      '${text.substring(0, slash)}\u2044${text.substring(slash + 1)}',
+      [
+        ...styles.take(start),
+        for (var i = start; i < slash; i++)
+          styles[i].copyWith(script: TextScript.superscript),
+        styles[slash],
+        for (var i = slash + 1; i < end; i++)
+          styles[i].copyWith(script: TextScript.subscript),
+        ...styles.skip(end),
+      ],
+    );
+  }
+
+  static final _fraction = RegExp(r'^(\d+)/\d+$');
 
   /// This text with each ^ and _ in the word that ends at [end] raising or
   /// lowering what comes after it, as LaTeX writes superscripts and

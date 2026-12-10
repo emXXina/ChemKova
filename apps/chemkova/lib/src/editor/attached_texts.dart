@@ -10,6 +10,7 @@ import 'anchored_arrows.dart';
 import 'arrow_layout.dart';
 import 'brackets.dart';
 import 'charge_layout.dart';
+import 'coefficients.dart';
 import 'compound_numbers.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
@@ -283,8 +284,13 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
   // texts on arrows too, which measure a text with its number as one
   // block, as a number still where it was, such as on its text after Add
   // Number or left behind by a dragged text, would stretch the block and
-  // push the text away from the arrow.
-  var captioned = _laidOutCaptions(document, metrics);
+  // push the text away from the arrow. Coefficients stand before their
+  // structures before anything measures them, and again at the end, as
+  // laying out texts and reagents can move structures.
+  var captioned = _laidOutCaptions(
+    laidOutCoefficients(document, metrics),
+    metrics,
+  );
   // An arrow joining a plus starts from where the plus stands.
   if (_joinsPlus(captioned)) captioned = laidOutPluses(captioned, metrics);
   final joined = withArrowTextsCarried(
@@ -295,10 +301,13 @@ Document _laidOutOnce(Document document, LabelMetrics metrics) {
   // as laying out texts and reagents can move structures, such as one
   // written on an arrow, and they'd lag one layout behind.
   return laidOutAnchoredArrows(
-    _laidOutTextNumbers(
-      laidOutBracketTexts(
-        laidOutPluses(
-          _laidOutArrowTexts(_laidOutTextNumbers(joined, metrics), metrics),
+    laidOutCoefficients(
+      _laidOutTextNumbers(
+        laidOutBracketTexts(
+          laidOutPluses(
+            _laidOutArrowTexts(_laidOutTextNumbers(joined, metrics), metrics),
+            metrics,
+          ),
           metrics,
         ),
         metrics,
@@ -732,9 +741,12 @@ List<_ArrowBlock> _arrowBlocks(
       ref: ItemRef.text(id),
       atoms: const {},
       texts: {id},
-      own: _box(metrics.textBox(id, text)),
+      own: textBoundsWithCoefficients(document, id, text, metrics),
       level: modelToPage(text.position).y,
-      followers: numbers[id] ?? const [],
+      followers: [
+        ...?numbers[id],
+        ...textCoefficientsOf(document, id),
+      ],
     );
   }
   final seen = <int>{};
@@ -759,7 +771,9 @@ List<_ArrowBlock> _arrowBlocks(
       level: (letters.topLeft.y + letters.bottomRight.y) / 2,
       followers: [
         for (final MapEntry(key: id, value: text) in document.texts.entries)
-          if (atoms.contains(text.captionOf)) id,
+          if (atoms.contains(text.captionOf) ||
+              atoms.contains(text.coefficientOf?.atomId))
+            id,
       ],
     );
   }
@@ -1020,8 +1034,10 @@ TextItem _onSideSnapped(
 }
 
 /// [document] with texts [textIds] attached where they are: at a corner of
-/// the bracket they're beside, or else, for a number such as 4 or IV, the
-/// compound number of the text it's under, or else written on the arrow
+/// the bracket they're beside, or else, for a number such as 2 or ½, the
+/// coefficient of the structure it stands before ([coefficientTarget]),
+/// or, for a number such as 4 or IV, the compound number of the text it's
+/// under, or else written on the arrow
 /// they're beside or made captions of the structure they're under,
 /// whichever is nearer, or free where they're near none or [attaches] is
 /// false. Definitions such as R¹ = Me stay free, as their fragments are
@@ -1079,12 +1095,36 @@ Document withTextsAttachedWhereDropped(
           text.plusAfter != after ||
           text.plusBefore != before ||
           text.captionOf != null ||
+          text.coefficientOf != null ||
           text.onArrow != null ||
           text.onBracket != null ||
           text.numberOf != null) {
         result = result.replaceText(id, placed.joiningPlus(after, before));
       }
       continue;
+    }
+    if (attaches && !definitions.contains(id) && isCoefficientText(text)) {
+      final target = coefficientTarget(
+        result,
+        id,
+        legend.fragmentAtomIds,
+        metrics,
+        excludedTexts: definitions,
+      );
+      if (target != null) {
+        final current = text.coefficientOf;
+        final same = switch ((current?.atomId, target.atomId)) {
+          (final now?, final atom?) => structureOf(
+            result.molecule,
+            atom,
+          ).contains(now),
+          _ => current == target,
+        };
+        if (!same) {
+          result = result.replaceText(id, text.coefficientFor(target));
+        }
+        continue;
+      }
     }
     if (attaches && !definitions.contains(id) && isNumeral(text)) {
       if (_numberTarget(result, id, definitions, metrics) case final named?) {
@@ -1124,6 +1164,7 @@ Document withTextsAttachedWhereDropped(
       attached = text.writtenOn(arrow.$1);
     } else {
       if (text.captionOf == null &&
+          text.coefficientOf == null &&
           text.onArrow == null &&
           text.onBracket == null &&
           text.numberOf == null) {
@@ -1136,8 +1177,9 @@ Document withTextsAttachedWhereDropped(
   return result;
 }
 
-/// [document] after a change from [before], with captions whose atom is
-/// gone given another atom of their structure in [before], and deleted
+/// [document] after a change from [before], with captions and
+/// coefficients whose atom is gone given another atom of their structure
+/// in [before], and deleted
 /// along with their structure when none of it is left, and texts on
 /// arrows or at brackets deleted with them, as are texts' numbers with
 /// their texts. Texts naming an atom, arrow, bracket or text [before]
@@ -1165,7 +1207,17 @@ Document withLiveAttachedTexts(Document before, Document document) {
           : result.replaceText(id, text.writtenOn(null));
       continue;
     }
-    final atomId = text.captionOf;
+    if (text.coefficientOf?.textId case final textId?) {
+      final named = document.texts[textId];
+      if (named == null && before.texts.containsKey(textId)) {
+        result = result.removeText(id);
+      } else if (named == null || textId == id || !takesCoefficient(named)) {
+        result = result.replaceText(id, text.coefficientFor(null));
+      }
+      continue;
+    }
+    final coefficient = text.coefficientOf != null;
+    final atomId = text.captionOf ?? text.coefficientOf?.atomId;
     if (atomId == null || molecule.atoms.containsKey(atomId)) continue;
     if (!before.molecule.atoms.containsKey(atomId)) {
       result = result.replaceText(id, text.captioning(null));
@@ -1175,9 +1227,17 @@ Document withLiveAttachedTexts(Document before, Document document) {
       before.molecule,
       atomId,
     ).where(molecule.atoms.containsKey);
-    result = left.isEmpty
-        ? result.removeText(id)
-        : result.replaceText(id, text.captioning(left.reduce(math.min)));
+    if (left.isEmpty) {
+      result = result.removeText(id);
+    } else {
+      final kept = left.reduce(math.min);
+      result = result.replaceText(
+        id,
+        coefficient
+            ? text.coefficientFor(ItemRef.atom(kept))
+            : text.captioning(kept),
+      );
+    }
   }
   // After the rest, which may have deleted the texts they're numbers of.
   for (final MapEntry(key: id, value: text) in result.texts.entries) {
@@ -1189,6 +1249,7 @@ Document withLiveAttachedTexts(Document before, Document document) {
     } else if (named == null ||
         textId == id ||
         named.captionOf != null ||
+        named.coefficientOf != null ||
         named.onBracket != null ||
         named.numberOf != null ||
         isNumeral(named)) {

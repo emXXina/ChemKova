@@ -8,7 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'attached_texts.dart';
-import 'brackets.dart';
+import 'coefficients.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
 import 'joined_items.dart';
@@ -129,7 +129,7 @@ Box _boxOf((Point2, Point2) bounds) =>
         d,
         metrics,
         gap,
-        around: bracketBoxesAround(document, end.atoms, metrics),
+        around: boxesAround(document, end.atoms, metrics),
       ) ??
       (boxExit(box, from, d) ?? 0) + gap;
   for (final caption in end.captions) {

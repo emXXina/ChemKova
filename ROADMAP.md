@@ -165,6 +165,8 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 - [x] A small + beside an arrow's end handles, with its popup open, joins one more structure or text to that end once the arrow exists, and each of several items an end joins has a small handle at its middle that swaps it for what it's dropped on or takes it off the end when dropped on empty canvas
 - [x] Shift+click on an atom or bond of a structure with nothing selected yet adds the whole structure while the selection already holds a whole structure, so an ion pair drawn apart is selected in two clicks; a structure with any atom selected still gains or loses the atom or bond alone
 - [x] A bond into a narrow single letter such as I stops the usual margin from it, where it stopped 5.2 pt from the letter's centre as from a round C or O, leaving I–Me with a wide gap after the I and a bond shoved towards Me
+- [x] Coefficients: a number, decimal or fraction typed or dropped just before a structure or a text, as the 2 of 2 H₂O or 2 NADH, belongs to it, standing a word space before it and level with it, and moves, copies and goes with it; pluses and arrows measure from it
+- [x] Fractions: 1/2 typed at the start of a line becomes ¹⁄₂ once its word ends, as auto-formatting does for formulas
 
 ### Wednesday, 9 December 2026
 

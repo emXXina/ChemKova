@@ -389,4 +389,34 @@ void main() {
     expect(styled.wordAround(0), (0, 2));
     expect(styled.wordAround(6), (3, 6));
   });
+
+  group('fractions once their word ends', () {
+    /// [text] typed, each word finished as it ends, and the last one as
+    /// when the text is applied, marked as [marked] marks it.
+    String finished(String text) {
+      var styled = StyledText.empty;
+      for (final char in text.split('')) {
+        styled = styled.edited(styled.text + char);
+        if (styled.endsWordAt(styled.text.length - 1)) {
+          final end = styled.text.length - 1;
+          styled = styled.withWordFinishedBefore(end) ?? styled;
+        }
+      }
+      final end = styled.text.length;
+      return marked(styled.withWordFinishedBefore(end) ?? styled);
+    }
+
+    test('at the start of a line, as a coefficient', () {
+      expect(finished('1/2'), '^1⁄_2');
+      expect(finished('3/2 O2'), '^3⁄_2 O_2');
+      expect(finished('12/5'), '^1^2⁄_5');
+      expect(finished('H2\n1/2'), 'H_2\n^1⁄_2');
+    });
+
+    test('not further into a line, nor beside letters', () {
+      expect(finished('hexane/EtOAc 10/1'), 'hexane/EtOAc 10/1');
+      expect(finished('1/2a'), '1/2a');
+      expect(finished('1/'), '1/');
+    });
+  });
 }
