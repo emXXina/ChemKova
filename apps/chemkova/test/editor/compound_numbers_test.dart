@@ -411,6 +411,8 @@ void main() {
 
       expect(compoundName(text('+ H+\n+  NADH')), 'H+\nNADH');
       expect(compoundName(text('− NAD+')), 'NAD+');
+      // A proton shift, as in Issue_005, is the same H⁺.
+      expect(compoundName(text('~ H+')), 'H+');
       expect(compoundName(text(' - ')), '');
     });
   });

@@ -90,12 +90,13 @@ CompoundNumber? compoundNumber(TextItem text) {
   return null;
 }
 
-final _sign = RegExp(r'^[+\-−–\s]+');
+final _sign = RegExp(r'^[+\-−–~∼\s]+');
 final _spaces = RegExp(r'\s+');
 
 /// The compound [text] names, such as NADH for + NADH: its lines without
-/// the + or − in front, which say whether it goes in or comes out, so the
-/// same name gets the same number on either side of an arrow.
+/// the + or − in front, which say whether it goes in or comes out, or the
+/// ~ of a shift, as in ~ H⁺ for a proton moving within the molecule, so
+/// the same name gets the same number on either side of an arrow.
 String compoundName(TextItem text) => [
   for (final line in text.text.split('\n'))
     if (line.replaceFirst(_sign, '').trim().replaceAll(_spaces, ' ')
