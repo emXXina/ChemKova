@@ -53,6 +53,7 @@ ChemKova reads tetrahedral stereocentres and E/Z double bonds from wedges and wr
 
 ### Interface
 
+- [ ] **Smooth for a hand-shaped arrow:** a button in the arrow's popup that takes the lumps out of a curve led round other things with a point dragged into a corner, keeping its path, its ends and the ways they point, asked for by an issue on 11 December 2026. Tried the same day as a least-squares fit of the fewest cubic pieces within a tenth of a bond length of the old path, and set aside as more involved than wanted for now: it removed points that happened to shape nothing and could be pressed twice for two slightly different results.
 - [ ] **A tidier selection popup.** It has grown long with Add Number, Add Formula, Add Brackets, Group, Ungroup, Mirror, Align and Distribute, and wraps onto more rows in small windows.
 - [ ] **The Templates panel along the top or bottom of the window** laid out so that opening or closing a section moves the others around less.
 - [ ] **A ChemKova pointer** for presentation mode: larger, in ChemKova's green and shaped so it's recognisably ChemKova's, natively on Windows and Linux, as Flutter has no custom pointers on desktop and one drawn by the app lags behind. The green halo stands in for it.

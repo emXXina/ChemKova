@@ -99,6 +99,23 @@ void main() {
       expect(ops.whereType<LineOp>().single.to.x, lessThan(page.x + half.x));
     });
 
+    test('an arrow anchored to parts of structures has a head two thirds '
+        'the size, and stays clear of them as before', () {
+      final free = arrow(ArrowKind.reaction);
+      final anchored = free.anchoring(ArrowPart.atom(0), ArrowPart.bond(0));
+      double headSize(Arrow arrow) {
+        final head = arrowOps(arrow).whereType<PolygonOp>().single;
+        return head.points.first.distanceTo(head.points[1]);
+      }
+
+      expect(
+        headSize(anchored),
+        closeTo(headSize(free) * ArrowLayout.mechanismHeadScale, 1e-9),
+      );
+      expect(ArrowPath(anchored).headLength, closeTo(4, 1e-9));
+      expect(ArrowPath(free).headLength, 6);
+    });
+
     test('resonance arrows have a head at both ends', () {
       final heads = arrowOps(arrow(ArrowKind.resonance))
           .whereType<PolygonOp>()

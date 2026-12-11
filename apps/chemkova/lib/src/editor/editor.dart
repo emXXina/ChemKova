@@ -2014,7 +2014,7 @@ final class Editor {
         if (line.length == 0) return arrow;
         var (along, _) = _nearestAlong(line, target);
         // Clear of the head, which would cover it.
-        final last = math.max(0.0, line.length - 2 * ArrowLayout.headLength);
+        final last = math.max(0.0, line.length - 2 * line.headLength);
         along = along.clamp(0.0, last);
         if (snaps && (along - line.length / 2).abs() < _junctionSnap) {
           along = line.length / 2;
@@ -2080,9 +2080,12 @@ final class Editor {
           final ownLength = ownReach * (own.head - own.tail).length;
           // A turned end moves round its part, which moves the handle with
           // it, so a few rounds look for the turn that puts it nearest the
-          // pointer. An end that jumps, such as to a bond's other side,
-          // can send them back and forth, so the nearest is kept.
+          // pointer, settled once a round repeats the one before, which
+          // keeps a snapped tangent exact. An end that jumps, such as to a
+          // bond's other side, can send them back and forth, so then the
+          // nearest is kept.
           ({Arrow shaped, double off})? best;
+          (double, double)? last;
           var placed = arrow;
           for (var round = 0; round < 4; round++) {
             final chord = placed.head - placed.tail;
@@ -2093,6 +2096,9 @@ final class Editor {
               dragged,
             );
             final v = square ?? _onAxis(dragged);
+            // Snapped level or upright, it stays so rather than going back
+            // to ChemKova's direction a few degrees off it.
+            final onAxis = square == null && !identical(v, dragged);
             if (chord.length == 0 || v.length == 0) break;
             var angle = math.atan2(chord.cross(v), chord.dot(v));
             if (angle.abs() > maxAnchoredArrowAngle) {
@@ -2108,11 +2114,21 @@ final class Editor {
             );
             if (turn >= math.pi) turn -= 2 * math.pi;
             var stretch = ownLength == 0 ? 1.0 : v.length / ownLength;
-            if (snaps && square == null && turn.abs() < _arcSnap) turn = 0;
+            if (snaps &&
+                square == null &&
+                turn.abs() < (onAxis ? 1e-9 : _arcSnap)) {
+              turn = 0;
+            }
             if (snaps && (stretch - 1).abs() < _reachSnap) stretch = 1;
             final shaped = tail
                 ? arrow.copyWith(tailTurn: turn, tailStretch: stretch)
                 : arrow.copyWith(headTurn: turn, headStretch: stretch);
+            if (last case (final lastTurn, final lastStretch)
+                when (turn - lastTurn).abs() < 1e-9 &&
+                    (stretch - lastStretch).abs() < 1e-9) {
+              return shaped;
+            }
+            last = (turn, stretch);
             placed = anchoredShape(document, shaped, metrics) ?? shaped;
             final controls = arrowControls(placed);
             final off = to.distanceTo(

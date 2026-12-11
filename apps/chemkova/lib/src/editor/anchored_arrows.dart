@@ -37,17 +37,23 @@ abstract final class AnchoredArrowLayout {
   static const reach = 0.3 * AcsStyle.bondLength;
 
   /// Between an end and the middle of the electron pair or radical electron
-  /// it's at, or the edge of the charge.
-  static const markGap = 2.5;
+  /// it's at, or the edge of the charge. A mark is small, so an end as close
+  /// as [gap] swallows a radical's dot; it stays a dot's width clear instead.
+  static const markGap = 3 * ElectronLayout.dotRadius;
 
   /// Between an end and the label of the atom it's at, or the atom itself
-  /// when it's drawn without one.
-  static const atomGap = 1.5;
-  static const bareAtomGap = 0.2 * AcsStyle.bondLength;
+  /// when it's drawn without one, where the bonds meet.
+  static const atomGap = gap;
+  static const bareAtomGap = 0.1 * AcsStyle.bondLength;
 
   /// Between an end at a bond and the bond's outermost line on that side,
   /// such as a double bond's second line.
-  static const bondGap = 1.5;
+  static const bondGap = gap;
+
+  /// How close an end comes to what it's at. Halved from 1.5 on 11 December
+  /// 2026 with the smaller heads, so an arrow sits by its part rather than
+  /// pointing at it from a distance.
+  static const gap = 0.75;
 
   /// How far off the line between two atoms the head of an arrow forming a
   /// bond between them sits.
@@ -860,7 +866,8 @@ Point2 _besideNewBond(
 /// the atom to it, for the arrow to leave or arrive along; otherwise [way]
 /// is null, as [out] is that way. With [round] false, as for an end turned
 /// by hand, which keeps pointing the way it was turned, it sits where [out]
-/// leaves the whole label instead.
+/// leaves the whole label instead. Where [out] runs through one of the
+/// atom's electron marks or its charge, it sits beyond that ([_beyondMark]).
 _End _beyondAtom(
   Document document,
   int atomId,
@@ -870,6 +877,9 @@ _End _beyondAtom(
 }) {
   final molecule = document.molecule;
   final centre = modelToPage(molecule.atoms[atomId]!.position);
+  if (_beyondMark(document, atomId, centre, out, metrics) case final end?) {
+    return end;
+  }
   final label = atomLabel(molecule, atomId);
   if (label == null) {
     return (at: centre + out * AnchoredArrowLayout.bareAtomGap, way: null);
@@ -1007,6 +1017,55 @@ _Shape? _clearer(
   // structure is dragged.
   final secondIsClearer = crowding(second) < crowding(first) - 1e-9;
   return secondIsClearer != other ? second : first;
+}
+
+/// Where an end leaving or arriving at [atomId], at [centre], along [out]
+/// sits when [out] runs through one of its electron pairs, radical
+/// electrons or its charge, within the head's half width, which the head
+/// would cover otherwise: beyond the mark, as an end anchored to it sits,
+/// with [way] the mark's direction for the arrow to leave or arrive along,
+/// so a head onto a radical's atom from its dot's side points into the dot;
+/// or [AnchoredArrowLayout.markGap] clear of the charge. Null when [out]
+/// misses them.
+_End? _beyondMark(
+  Document document,
+  int atomId,
+  Point2 centre,
+  Point2 out,
+  LabelMetrics metrics,
+) {
+  final marks = marksOf(document.molecule, atomId, metrics);
+  const headHalf = ArrowLayout.headHalfWidth * ArrowLayout.mechanismHeadScale;
+  bool through(Point2 topLeft, Point2 bottomRight) {
+    final middle = (topLeft + bottomRight) * 0.5;
+    final m = middle - centre;
+    if (m.dot(out) <= 0) return false;
+    final half =
+        math.max(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y) / 2;
+    return out.cross(m).abs() < half + headHalf;
+  }
+
+  if (marks.marks case final electrons?) {
+    for (final shape in electronMarkShapes(electrons, metrics.widthOf)) {
+      if (through(shape.topLeft, shape.bottomRight)) {
+        final way = unitAt(shape.direction);
+        return (
+          at: shape.centre + way * AnchoredArrowLayout.markGap,
+          way: way,
+        );
+      }
+    }
+  }
+  if (marks.charge case final charge?) {
+    final shape = chargeShape(charge, metrics.widthOf);
+    if (through(shape.topLeft, shape.bottomRight)) {
+      return (
+        at: _beyondCharge(document, atomId, shape.centre, out, metrics),
+        way: null,
+      );
+    }
+  }
+  return null;
 }
 
 /// [d] turned [angle] radians clockwise on the page.

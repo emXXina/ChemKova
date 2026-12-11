@@ -10,6 +10,7 @@ import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/electron_layout.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -985,5 +986,87 @@ void main() {
     // It leaves the pair above the oxygen upward, then curves.
     expect(ArrowPath(fromPair).directionAt(0).y, lessThan(-0.99));
     expect(fromPair.isStraight, isFalse);
+  });
+
+  test('a head onto a radical\'s atom from the side of its dot lands beyond '
+      'the dot, pointing into it, rather than on it', () {
+    final parts = formaldehyde();
+    Atom methylRadical(Point2 at) => Atom(
+      carbon,
+      position: pageToModel(at),
+      radical: Radical.doublet,
+      radicalAngles: const [180],
+    );
+    var molecule = parts.molecule.replaceAtom(
+      parts.methane,
+      methylRadical(const Point2(60, 0)),
+    );
+    final int top;
+    (molecule, top) = molecule.addAtom(methylRadical(const Point2(60, -40)));
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.electron(parts.methane, 0),
+        ArrowPart.atom(top),
+      ),
+    );
+    relayOut(editor);
+
+    final dot = electronMarkShapes(
+      marksOf(editor.molecule, top, editor.metrics).marks!,
+      editor.metrics.widthOf,
+    ).single.centre;
+    final path = ArrowPath(editor.document.arrows[0]!);
+    expect(path.head.x, lessThan(dot.x));
+    expect(
+      path.head.distanceTo(dot),
+      closeTo(AnchoredArrowLayout.markGap, 1e-6),
+    );
+    // It arrives along the dot's direction. The arrowhead, drawn along the
+    // last head length, leans a little, as the curve is still bending there.
+    expect(path.directionAt(path.length).x, greaterThan(0.999));
+    final (_, arriving) = path.endAt(path.length);
+    expect(arriving.x, greaterThan(0.95));
+  });
+
+  test('a head turned upright by hand snaps upright, not back to ChemKova\'s '
+      'nearly upright direction', () {
+    final parts = formaldehyde();
+    final molecule = parts.molecule.replaceAtom(
+      parts.methane,
+      Atom(carbon, position: pageToModel(const Point2(100, 0))),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.electron(parts.o, 0),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = true;
+    relayOut(editor);
+    Point2 arriving() {
+      final controls = arrowControls(editor.document.arrows[0]!);
+      return (controls[controls.length - 1] - controls[controls.length - 2])
+          .unit;
+    }
+
+    // Leaving the pair straight up, the arc arrives nearly straight down,
+    // a few degrees off, as its ends sit at different heights.
+    final own = arriving();
+    expect(own.x.abs(), greaterThan(1e-3));
+    expect(own.x.abs(), lessThan(math.sin(math.pi / 30)));
+    final op = editor
+        .highlighting(arrowId: 0, shapesArrow: true)
+        .whereType<ArrowShapeHandleOp>()
+        .toList()[1];
+    const head = (part: ArrowShapePart.head, index: 0);
+
+    editor
+      ..startShapingArrow(0, head, op.centre)
+      ..shapeArrow(op.end + Point2(0, -(op.centre - op.end).length))
+      ..finishShapingArrow();
+
+    expect(arriving().x.abs(), lessThan(1e-9));
+    expect(editor.document.arrows[0]!.headTurn, isNot(0));
   });
 }

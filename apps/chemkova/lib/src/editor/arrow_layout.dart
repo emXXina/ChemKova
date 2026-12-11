@@ -39,11 +39,19 @@ abstract final class ArrowLayout {
   /// substrates and products sweep in and out of catalytic cycles.
   static const branchTurn = math.pi / 3;
 
+  /// A reaction arrow's head. An arrow anchored to parts of structures,
+  /// pushing electrons, has one [mechanismHeadScale] the size, so it sits
+  /// among a structure's bonds without covering them, as textbooks draw
+  /// mechanism arrows lighter than reaction arrows ([arrowHeadScale]).
   static const headLength = 6.0;
   static const headHalfWidth = 2.0;
 
   /// How far the middle of the head's back is swept in towards its tip.
   static const headNotch = 1.2;
+
+  /// How much smaller a mechanism arrow's head is than a reaction arrow's,
+  /// in each direction.
+  static const mechanismHeadScale = 2 / 3;
 
   /// Between the two lines of equilibrium and retrosynthesis arrows.
   static const lineGap = 2.6;
@@ -64,6 +72,11 @@ const maxArrowAngle = 0.875 * math.pi;
 /// head lies almost straight above, as its tangents reach no further than
 /// a bond length, where a free arrow's would loop far out.
 const maxAnchoredArrowAngle = 0.97 * math.pi;
+
+/// How large [arrow]'s head is beside a reaction arrow's: smaller for a
+/// mechanism arrow, one anchored to parts of structures at either end.
+double arrowHeadScale(Arrow arrow) =>
+    arrow.isAnchored ? ArrowLayout.mechanismHeadScale : 1;
 
 /// The control points of [arrow]'s curve in molfile coordinates: its tail,
 /// then for each cubic Bézier piece its two controls and the point it ends
@@ -241,10 +254,11 @@ Arrow arcWithPointsAt(Arrow arrow, List<double> shares) {
 /// when its controls lie on the line between its ends. Distances along it
 /// are in points from the tail.
 final class ArrowPath {
-  /// [arrow]'s line.
-  factory ArrowPath(Arrow arrow) => ArrowPath._([
-    for (final point in arrowControls(arrow)) modelToPage(point),
-  ]);
+  /// [arrow]'s line, with its head's length.
+  factory ArrowPath(Arrow arrow) => ArrowPath._(
+    [for (final point in arrowControls(arrow)) modelToPage(point)],
+    headLength: ArrowLayout.headLength * arrowHeadScale(arrow),
+  );
 
   /// One piece from [tail] to [head], leaving and arriving [tailAngle] and
   /// [headAngle] clockwise from the line between them, as seen on the page,
@@ -271,7 +285,7 @@ final class ArrowPath {
     ]);
   }
 
-  ArrowPath._(this.controls) {
+  ArrowPath._(this.controls, {this.headLength = ArrowLayout.headLength}) {
     var distance = 0.0;
     var previous = controls.first;
     _samples.add((piece: 0, t: 0, distance: 0));
@@ -289,6 +303,10 @@ final class ArrowPath {
   /// The tail, then each piece's two controls and the point it ends at, on
   /// the page.
   final List<Point2> controls;
+
+  /// How long the head at its end is, which it points along and turns
+  /// into ([endAt], [turnAtHead]).
+  final double headLength;
   final _samples = <({int piece, double t, double distance})>[];
 
   Point2 get tail => controls.first;
@@ -415,13 +433,13 @@ final class ArrowPath {
   /// Which way it turns over the last head length into its head: more
   /// than 0 for clockwise as seen, less for anticlockwise, 0 when straight.
   double get turnAtHead {
-    final reach = math.min(ArrowLayout.headLength, length);
+    final reach = math.min(headLength, length);
     return directionAt(length - reach).cross(directionAt(length));
   }
 
   /// The same over the first head length out of its tail.
   double get turnAtTail {
-    final reach = math.min(ArrowLayout.headLength, length);
+    final reach = math.min(headLength, length);
     return directionAt(0).cross(directionAt(reach));
   }
 
@@ -450,7 +468,7 @@ final class ArrowPath {
   /// head points along so it sits on a curve as it does on a straight line.
   (Point2, Point2) endAt(double distance, {double offset = 0}) {
     final tip = _shifted(distance, offset);
-    final reach = math.min(ArrowLayout.headLength, length);
+    final reach = math.min(headLength, length);
     final from = _shifted(distance == 0 ? reach : length - reach, offset);
     if (tip.distanceTo(from) < 1e-9) {
       final d = directionAt(distance);
@@ -496,7 +514,10 @@ ArrowPath branchPath(
   ArrowPath main,
   ArrowBranch branch, {
   required bool out,
-}) => ArrowPath._(branchControls(main, branch, out: out));
+}) => ArrowPath._(
+  branchControls(main, branch, out: out),
+  headLength: main.headLength,
+);
 
 /// The controls of [branch]'s line on the page ([branchPath]), as
 /// [ArrowPath.controls] lists them.
@@ -652,9 +673,10 @@ List<DrawOp> arrowOps(Arrow arrow) {
   final end = path.length;
   if (end == 0) return const [];
   const width = AcsStyle.lineWidth;
-  const length = ArrowLayout.headLength;
-  const half = ArrowLayout.headHalfWidth;
-  const notch = ArrowLayout.headNotch;
+  final scale = arrowHeadScale(arrow);
+  final length = ArrowLayout.headLength * scale;
+  final half = ArrowLayout.headHalfWidth * scale;
+  final notch = ArrowLayout.headNotch * scale;
 
   Point2 back(Point2 tip, Point2 d) => tip - d * (length - notch);
   Point2 leftOf(Point2 d) => Point2(d.y, -d.x);
@@ -685,7 +707,13 @@ List<DrawOp> arrowOps(Arrow arrow) {
         ...along(0, end - (length - notch), stop: back(tip, d)),
         fullHead(tip, d),
         for (final (:out, branch: _, path: line) in arrowBranches(arrow, path))
-          ..._branchOps(line, out: out, back: back, head: fullHead),
+          ..._branchOps(
+            line,
+            out: out,
+            back: back,
+            head: fullHead,
+            headDepth: length - notch,
+          ),
       ];
     case ArrowKind.fishhook:
       // The barb on the outside of a curve, where it's clear of the line,
@@ -725,7 +753,7 @@ List<DrawOp> arrowOps(Arrow arrow) {
       const gap = ArrowLayout.lineGap / 2;
       const spread = gap + ArrowLayout.openHeadOverhang;
       // Where the head's arms are as far apart as the lines.
-      const meet = length * gap / spread;
+      final meet = length * gap / spread;
       return [
         for (final side in [1.0, -1.0]) ...[
           ...along(
@@ -741,22 +769,18 @@ List<DrawOp> arrowOps(Arrow arrow) {
 }
 
 /// A branch along [line], with a [head] at its free end if it goes [out],
-/// its line stopping at the head's [back].
+/// its line stopping at the head's [back], [headDepth] short of the tip.
 List<DrawOp> _branchOps(
   ArrowPath line, {
   required bool out,
   required Point2 Function(Point2 tip, Point2 d) back,
   required PolygonOp Function(Point2 tip, Point2 d) head,
+  required double headDepth,
 }) {
   if (!out) return _linesAlong(line, 0, line.length);
   final (tip, d) = line.endAt(line.length);
   return [
-    ..._linesAlong(
-      line,
-      0,
-      line.length - (ArrowLayout.headLength - ArrowLayout.headNotch),
-      stop: back(tip, d),
-    ),
+    ..._linesAlong(line, 0, line.length - headDepth, stop: back(tip, d)),
     head(tip, d),
   ];
 }
