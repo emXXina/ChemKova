@@ -113,6 +113,24 @@ void main() {
       expectPage(headOf(editor, 0), Point2(joinedHead.x, 20));
     });
 
+    test('one of them dragged snaps so the arrow stays level', () {
+      final editor = Editor()
+        ..load(Document(molecule: molecule, arrows: {0: arrow}));
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+      editor.clearSelection();
+
+      // The lower ethane makes the bottom of the box around both, so the
+      // middle follows it halfway.
+      drag(editor, const Point2(7.2, 40), const Point2(7.2, 46));
+
+      expect(
+        modelToPage(editor.molecule.atoms[2]!.position).y,
+        closeTo(40, 1e-6),
+      );
+      expectPage(tailOf(editor, 0), Point2(joinedTail.x, 20));
+      expectPage(headOf(editor, 0), Point2(joinedHead.x, 20));
+    });
+
     test('the + beside an end\'s handle joins one more item', () {
       final one = Arrow(
         pageToModel(const Point2(30, 0)),

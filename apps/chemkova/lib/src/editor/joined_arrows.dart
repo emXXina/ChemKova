@@ -957,8 +957,10 @@ LineSnap? angleStepShift(Point2 anchor, Point2 middle) {
 /// [movingTexts] lines up with the item at the other end of an arrow
 /// joining both, which stays: the line between their middles in a 15°
 /// step, such as level, so the arrow is too. Only whole structures moved
-/// count, as a structure partly moved changes shape. Every such shift
-/// within [distance], except along [skippedArrows].
+/// count, as a structure partly moved changes shape. Of several items an
+/// end joins as one, some may move while the rest stay
+/// ([_partlyMovedShift]). Every such shift within [distance], except along
+/// [skippedArrows].
 List<LineSnap> joinedArrowShift(
   Document document,
   Point2 Function(Point2) placed,
@@ -980,15 +982,97 @@ List<LineSnap> joinedArrowShift(
       (from, to, arrow.fromItems, arrow.toItems),
       (to, from, arrow.toItems, arrow.fromItems),
     ]) {
-      if (moves(movedRefs) != true || moves(fixedRefs) != false) continue;
-      final snap = angleStepShift(
-        pageToModel(fixed.middle),
-        placed(pageToModel(moved.middle)),
-      );
+      if (moves(fixedRefs) != false) continue;
+      final snap = switch (moves(movedRefs)) {
+        true => angleStepShift(
+          pageToModel(fixed.middle),
+          placed(pageToModel(moved.middle)),
+        ),
+        _ => _partlyMovedShift(
+          document,
+          placed,
+          movedRefs,
+          fixed.middle,
+          movingAtoms,
+          movingTexts,
+          metrics,
+        ),
+      };
       if (snap != null && snap.shift.length < distance) snaps.add(snap);
     }
   }
   return snaps;
+}
+
+/// [angleStepShift] for the items [refs] an arrow's end joins as one when
+/// some of them move whole and the rest stay, such as a nucleophile
+/// dragged beside its substrate: how far to shift the movers, once
+/// [placed], so the middle of the box around all the items' letters is in
+/// a 15° step from [anchor], a point on the page. The middle moves by only
+/// a part of the shift, as the box's edges go with it or stay, so the
+/// shift is found by secants on how the middle answers. Null when an item
+/// moves in part, none moves, or the middle doesn't answer.
+LineSnap? _partlyMovedShift(
+  Document document,
+  Point2 Function(Point2) placed,
+  List<ItemRef> refs,
+  Point2 anchor,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+  LabelMetrics metrics,
+) {
+  final boxes = <(Box, bool)>[];
+  for (final ref in refs) {
+    final item = joinedItem(document, ref, metrics);
+    if (item == null) continue;
+    final moving = movesWith(document, ref, movingAtoms, movingTexts);
+    if (moving == null) return null;
+    boxes.add((item.letters, moving));
+  }
+  if (!boxes.any((box) => box.$2)) return null;
+
+  Point2 middleWith(Point2 shift) {
+    var (minX, minY) = (double.infinity, double.infinity);
+    var (maxX, maxY) = (-double.infinity, -double.infinity);
+    for (final (box, moving) in boxes) {
+      final corners = [
+        box.topLeft,
+        Point2(box.bottomRight.x, box.topLeft.y),
+        box.bottomRight,
+        Point2(box.topLeft.x, box.bottomRight.y),
+      ];
+      for (final corner in corners) {
+        final model = pageToModel(corner);
+        final point = moving ? placed(model) + shift : model;
+        minX = math.min(minX, point.x);
+        minY = math.min(minY, point.y);
+        maxX = math.max(maxX, point.x);
+        maxY = math.max(maxY, point.y);
+      }
+    }
+    return Point2((minX + maxX) / 2, (minY + maxY) / 2);
+  }
+
+  final from = pageToModel(anchor);
+  final step = angleStepShift(from, middleWith(const Point2(0, 0)));
+  if (step == null) return null;
+  final across = Point2(-step.along.y, step.along.x);
+  double off(double t) => (middleWith(across * t) - from).dot(across);
+  var (previous, offPrevious) = (0.0, off(0));
+  if (offPrevious.abs() < 1e-9) {
+    return (shift: const Point2(0, 0), along: step.along);
+  }
+  // As if the middle moved with the shift, then corrected by the slope.
+  var t = -offPrevious;
+  for (var i = 0; i < 8; i++) {
+    final offAt = off(t);
+    if (offAt.abs() < 1e-9) return (shift: across * t, along: step.along);
+    final slope = (offAt - offPrevious) / (t - previous);
+    if (slope < 1e-6) return null;
+    (previous, offPrevious) = (t, offAt);
+    t -= offAt / slope;
+  }
+  return null;
 }
 
 /// The free ends of [arrow], joined to nothing and anchored to nothing:
