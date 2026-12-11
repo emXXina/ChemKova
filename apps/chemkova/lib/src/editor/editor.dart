@@ -8065,7 +8065,8 @@ final class Editor {
   /// gap is equal, with the pluses and arrows joining the row's items, and
   /// arrows joined at one end, counted as blocks of their own width and
   /// length between them, so both sides of a plus count as gaps. Those
-  /// follow what they join, and arrows across the row are left out.
+  /// follow what they join, and arrows across the row are left out. Items
+  /// an arrow's end joins as one are one item ([_joinedAsOne]).
   /// Returns whether anything moved.
   bool distributeSelection({required bool horizontally}) {
     if (!canDistributeSelection) return false;
@@ -8080,7 +8081,7 @@ final class Editor {
     const padding = Point2(HighlightLayout.padding, HighlightLayout.padding);
 
     final items = <({_Parts parts, PageBox box})>[];
-    for (final parts in _selectionItems()) {
+    for (final parts in _joinedAsOne(_selectionItems())) {
       final (:topLeft, :bottomRight) = _boundsOf(_document, parts)!;
       items.add((
         parts: parts,
@@ -8106,6 +8107,13 @@ final class Editor {
         }
       }
       return null;
+    }
+
+    // The item all of [refs] are part of, as what an end joins as one is
+    // one item.
+    int? itemJoining(List<ItemRef> refs) {
+      final found = {for (final ref in refs) itemOf(ref)};
+      return found.length == 1 ? found.single : null;
     }
 
     // The row the pluses and arrows joining [refs] belong to, if all they
@@ -8155,9 +8163,8 @@ final class Editor {
       if (row == null) continue;
       final (topLeft, bottomRight) = arrowBounds(arrow);
       final box = (topLeft: topLeft, bottomRight: bottomRight);
-      if ((arrow.from, arrow.to) case (final from?, final to?)
-          when arrow.fromItems.length == 1 && arrow.toItems.length == 1) {
-        final (fromItem, toItem) = (itemOf(from)!, itemOf(to)!);
+      if ((itemJoining(arrow.fromItems), itemJoining(arrow.toItems))
+          case (final fromItem?, final toItem?) when fromItem != toItem) {
         final fromFirst =
             middle(items[fromItem].box) <= middle(items[toItem].box);
         final (left, right) = fromFirst
@@ -8166,7 +8173,7 @@ final class Editor {
         final (leftRefs, rightRefs) = fromFirst
             ? (arrow.fromItems, arrow.toItems)
             : (arrow.toItems, arrow.fromItems);
-        final gap = gapOf(from);
+        final gap = gapOf(arrow.from!);
         final leftEnd = joinedEndAt(_document, leftRefs, axis, metrics, gap);
         final rightEnd = joinedEndAt(
           _document,
@@ -8301,6 +8308,49 @@ final class Editor {
       }
     }
     return _moveItems(moves);
+  }
+
+  /// [items] with those an arrow's end joins as one, such as a substrate
+  /// and the nucleophile that attacks it, merged into one: the arrow is
+  /// laid out from the box around them all and its reaction moves them
+  /// together, so spacing them apart would break it. An end joining
+  /// anything that isn't among [items] merges nothing.
+  List<_Parts> _joinedAsOne(List<_Parts> items) {
+    final group = List.generate(items.length, (i) => i);
+    int groupOf(int i) => group[i] == i ? i : group[i] = groupOf(group[i]);
+    int? itemOf(ItemRef ref) {
+      for (final (i, item) in items.indexed) {
+        if (item.atoms.contains(ref.atomId) ||
+            item.texts.contains(ref.textId)) {
+          return i;
+        }
+      }
+      return null;
+    }
+
+    for (final arrow in _document.arrows.values) {
+      for (final refs in [arrow.fromItems, arrow.toItems]) {
+        if (refs.length < 2) continue;
+        final found = [for (final ref in refs) itemOf(ref)];
+        if (found.contains(null)) continue;
+        for (final i in found) {
+          group[groupOf(i!)] = groupOf(found.first!);
+        }
+      }
+    }
+    final merged = <int, _Parts>{};
+    for (final (i, item) in items.indexed) {
+      final root = groupOf(i);
+      final other = merged[root];
+      merged[root] = other == null
+          ? item
+          : (
+              atoms: {...other.atoms, ...item.atoms},
+              texts: {...other.texts, ...item.texts},
+              arrows: {...other.arrows, ...item.arrows},
+            );
+    }
+    return merged.values.toList();
   }
 
   /// [box] with x and y swapped, so a test across rows tests across

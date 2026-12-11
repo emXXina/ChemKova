@@ -359,6 +359,47 @@ void main() {
       expect(lengthOf(editor, 1), greaterThan(ArrowLayout.minLength));
       expectPage(tailOf(editor, 0), joinedTail);
     });
+
+    test('a substrate and the nucleophile its arrow leaves as one stay '
+        'together, and the arrow shares the length', () {
+      final nucleophile = chain(
+        const [Point2(-40, 0), Point2(-25.6, 0)],
+        onto: molecule,
+      );
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: nucleophile,
+            arrows: {
+              0: Arrow(
+                pageToModel(const Point2(22, 0)),
+                pageToModel(const Point2(52, 0)),
+                fromItems: const [ItemRef.atom(0), ItemRef.atom(6)],
+                toItems: const [ItemRef.atom(2)],
+              ),
+              1: between(2, 4, 82, 292),
+            },
+          ),
+        );
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+      editor.selectAll();
+
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+
+      expect(lengthOf(editor, 0), closeTo(lengthOf(editor, 1), 1e-6));
+      expectPage(
+        modelToPage(editor.molecule.atoms[6]!.position),
+        const Point2(-40, 0),
+      );
+      expectPage(
+        modelToPage(editor.molecule.atoms[0]!.position),
+        const Point2(0, 0),
+      );
+      expectPage(
+        modelToPage(editor.molecule.atoms[4]!.position),
+        const Point2(300, 0),
+      );
+    });
   });
 
   group('a reagent an electron-pushing arrow joins to a structure', () {
