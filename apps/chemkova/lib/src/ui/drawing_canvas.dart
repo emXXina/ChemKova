@@ -3245,10 +3245,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   double _labelWidth(Iterable<LabelSpan> spans) {
     var width = 0.0;
     for (final span in spans) {
+      // Raised spans, such as the mass number of ¹³C before its symbol,
+      // are as small as subscripts.
       final painter = TextPainter(
         text: TextSpan(
           text: span.text,
-          style: span.subscript
+          style: span.small
               ? _labelStyle.copyWith(
                   fontSize: _labelStyle.fontSize! * LabelLayout.subscriptScale,
                 )

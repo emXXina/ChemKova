@@ -416,6 +416,30 @@ void main() {
       expect(editor.labelText(1), 'CH3');
     });
 
+    test('reads and writes isotopes, which a label without one takes away', () {
+      final editor = chainEnd()..setAtomLabel(1, '13ch3');
+
+      expect(editor.molecule.atoms[1]!.isotope, 13);
+      expect(editor.molecule.atoms[1]!.alias, isNull);
+      expect(editor.labelText(1), '13CH3');
+      editor.setAtomLabel(0, '13ch3');
+      expect(editor.labelText(0), 'H313C');
+      editor.setAtomLabel(0, editor.labelText(0));
+      expect(editor.molecule.atoms[0]!.isotope, 13);
+      expect(editor.molecule.atoms[0]!.explicitHydrogens, isNull);
+      editor.setAtomLabel(1, 'd');
+      expect(editor.molecule.atoms[1]!.element.symbol, 'H');
+      expect(editor.molecule.atoms[1]!.isotope, 2);
+      expect(editor.labelText(1), 'D');
+      editor.setAtomLabel(1, 'cd3');
+      expect(editor.molecule.atoms[1]!.alias, 'CD3');
+      expect(editor.molecule.atoms[1]!.isotope, isNull);
+      expect(editor.isGroupLabel('CD3', atomId: 1), isTrue);
+      editor.setAtomLabel(1, '13C');
+      editor.setAtomLabel(1, 'C');
+      expect(editor.molecule.atoms[1]!.isotope, isNull);
+    });
+
     test('shows a typed count of 1 or 0 while typing, as typed', () {
       final editor = chainEnd();
       List<(String, bool)> typing(String text) => [

@@ -514,6 +514,97 @@ void main() {
     });
   });
 
+  group('isotopes', () {
+    List<String> spansOf(LabelOp label) => [
+      for (final span in label.spans) span.text,
+    ];
+
+    test('draw their mass number raised before the symbol', () {
+      final label = fullLabel(
+        Molecule(atoms: {0: Atom(carbon, isotope: 13)}),
+        0,
+      );
+
+      expect(spansOf(label), ['13', 'C', 'H', '4']);
+      expect(label.spans.first.raised, isTrue);
+      expect(label.leadIndex, 1);
+      expect(label.lead.text, 'C');
+    });
+
+    test('keep the mass number with the symbol after the hydrogens', () {
+      final molecule = chain(
+        [const Point2(0, 0), const Point2(modelBondLength, 0)],
+        [BondOrder.single],
+      ).replaceAtom(0, Atom(carbon, isotope: 13));
+
+      final label = fullLabel(molecule, 0);
+
+      expect(spansOf(label), ['H', '3', '13', 'C']);
+      expect(label.spans[2].raised, isTrue);
+      expect(label.spans[2].stacked, isFalse);
+      expect(label.leadIndex, 3);
+    });
+
+    test('draw deuterium and tritium as D and T', () {
+      final hydrogen = ChemicalElement.parse('H');
+      LabelOp labelOf(int isotope) =>
+          fullLabel(Molecule(atoms: {0: Atom(hydrogen, isotope: isotope)}), 0);
+
+      expect(spansOf(labelOf(2)), ['D']);
+      expect(spansOf(labelOf(3)), ['T']);
+    });
+
+    test('keep the mass number of a chain carbon shown as its symbol', () {
+      final molecule = chain(
+        [
+          const Point2(-modelBondLength, 0),
+          const Point2(0, 0),
+          const Point2(modelBondLength, 0),
+        ],
+        [BondOrder.single, BondOrder.single],
+      ).replaceAtom(1, Atom(ChemicalElement.parse('N'), isotope: 15));
+
+      final label = drawnLabel(molecule, 1);
+
+      expect(spansOf(label), ['15', 'N']);
+      expect(label.leadIndex, 1);
+      expect(spansOf(stackedHydrogens(molecule, 1)!), ['H']);
+    });
+
+    test('raise the mass numbers of formulas, either way round', () {
+      LabelOp labelOf(String alias, {bool bondOnRight = false}) {
+        final molecule = Molecule(
+          atoms: {
+            0: Atom(carbon, alias: alias),
+            1: Atom(
+              carbon,
+              position: Point2(
+                bondOnRight ? modelBondLength : -modelBondLength,
+                0,
+              ),
+            ),
+          },
+          bonds: {0: const Bond(0, 1)},
+        );
+        return fullLabel(molecule, 0);
+      }
+
+      final forwards = labelOf('13CH3');
+      expect(spansOf(forwards), ['13', 'C', 'H', '3']);
+      expect(forwards.spans[0].raised, isTrue);
+      expect(forwards.spans[3].subscript, isTrue);
+      expect(forwards.leadIndex, 1);
+      final backwards = labelOf('13CH3', bondOnRight: true);
+      expect(spansOf(backwards), ['H', '3', '13', 'C']);
+      expect(backwards.spans[2].raised, isTrue);
+      expect(backwards.spans[2].stacked, isFalse);
+      expect(backwards.leadIndex, 3);
+      final deuterated = labelOf('CD3', bondOnRight: true);
+      expect(spansOf(deuterated), ['D', '3', 'C']);
+      expect(deuterated.spans[1].subscript, isTrue);
+    });
+  });
+
   test('centres the lead span on the atom when hydrogens come first', () {
     const anchor = Point2(0, 0);
     final (topLeft, bottomRight) = estimateLabelBounds(

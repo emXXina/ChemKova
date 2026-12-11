@@ -28,7 +28,6 @@ Guide lines that appear while dragging, as in presentation software, were tried 
   - The line is drawn by dragging from the ring's middle, as a bond from an atom, while the rest of the ring's inside still moves the structure; Shift frees its length and angle.
   - It holds the complex together when moved, copied and saved, and exports that can't hold it say so.
   - A ring joined to a metal this way gets no warning about its missing charge, as the metal makes up for it.
-- [ ] **Isotopes** in labels, such as ¹³C or D.
 - [ ] **Haworth projections** for sugars: furanose and pyranose rings as templates, lying flat with a bold front edge and perspective bonds beside it, with the ring oxygen at the back right and substituents as straight lines up or down. The all-carbon rings are in the Templates panel's Conformations section already. SMILES reads the stereochemistry from up and down: α or β at the anomeric carbon from its OH, and an unknown anomer for a wavy bond there.
 - [ ] **Fischer projections:** carbon chains drawn as crossing lines, with D- and L-sugars as templates. SMILES reads the stereochemistry by the convention that horizontal bonds point towards the viewer and vertical ones away.
 - [ ] **Marking projections** instead of guessing them from the drawing, since a quaternary carbon drawn at right angles, or a flat ring with vertical substituents, can look like a projection without being one, and one drawing can mix projections with wedges:
@@ -98,7 +97,9 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 - Aromaticity is read from the Kekulé structure as drawn, by Hückel's rule for each ring and for pairs of fused rings. Larger systems that are only aromatic round three or more rings together, and antiaromaticity, aren't recognised.
 - SMILES exports aren't canonical: the same structure drawn in a different order gives a different string. Rings are written as drawn: in Kekulé form, or with lower-case aromatic atoms where they have a circle.
 - Up and down on the chair, boat and envelope templates aren't read as stereochemistry, so substituents on them need wedges or hashes to count in SMILES.
-- Formula captions have no molar mass for structures with isotopes, as the table holds only standard atomic weights. Labels that aren't elements or known groups, such as R, are written as they are, after the elements.
+- Formula captions have no molar mass for isotopes outside ChemKova's table of atomic masses, which holds the nuclides chemists label with or measure; the warning names the isotope. Labels that aren't elements or known groups, such as R, are written as they are, after the elements.
+- Hydrogens an atom implies have no isotope, so a deuterated group such as CD₃ or OD is a formula with D atoms of its own, like CH₂OH, rather than a carbon whose count follows its bonds as CH₃'s does: a second bond to CD₃ warns instead of making it CD₂.
+- A mass number right after a count reads as part of the count, so (CH₂)₂¹³CH₃ can't be typed as a formula; after a bracket or a group without a count, as in CH(OH)13CH3 or Me13CO2H, it reads. A leading bracket with a count, as in (CD₃)₂SO or (CH₃)₂SO, reads as a link rather than a molecule; CD₃SOCD₃ and Me₂SO read as molecules.
 - Formulas read the bonds of oxygen and sulfur from what fits, which suits CO₂Me and SO₂Ph but would give P(=O)(=O) for PO₃H₂, so groups like it need an entry in the table. A ligand such as PPh₃ on a metal counts as a link in a chain, as P can form five bonds, so it's warned about.
 
 ### Labels and groups
@@ -160,6 +161,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 ## Done
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
+
+### Friday, 11 December 2026
+
+- [x] Isotopes in labels: a mass number before the symbol, as 13C or 18OH, D and T for deuterium and tritium, also in formulas such as CD₃, OD, ¹³CO₂Me, CDCl₃ or D₂O, drawn with the mass number raised, written to SMILES and molfiles, and counted in formula captions with the isotopes' masses
 
 ### Thursday, 10 December 2026
 

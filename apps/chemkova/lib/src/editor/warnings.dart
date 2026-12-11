@@ -552,6 +552,12 @@ String placeholderName(Placeholder placeholder) {
 
 const _superscriptDigits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 
+/// [number] in superscript digits, as a mass number is written in a
+/// message, as the ¹³ of ¹³C.
+String superscriptDigits(int number) => [
+  for (final digit in '$number'.split('')) _superscriptDigits[int.parse(digit)],
+].join();
+
 /// Oxidation states raised, with Roman numerals as modifier letters.
 final _superscripts = {
   for (final (i, digit) in _superscriptDigits.split('').indexed) '$i': digit,

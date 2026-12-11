@@ -181,6 +181,52 @@ void main() {
       expect(findAbbreviation('CH(OH)Me')!.reversed, 'Me(HO)HC');
     });
 
+    test('read deuterium, tritium and mass numbers as isotopes', () {
+      String smilesWith(String label) =>
+          writeSmiles(expandAbbreviations(methylWith(label)));
+
+      expect(smilesWith('CD3'), 'CC([2H])([2H])[2H]');
+      expect(smilesWith('CHD2'), 'CC([2H])[2H]');
+      expect(smilesWith('OD'), 'CO[2H]');
+      expect(smilesWith('ND2'), 'CN([2H])[2H]');
+      expect(smilesWith('CT3'), 'CC([3H])([3H])[3H]');
+      expect(smilesWith('13CH3'), 'C[13CH3]');
+      expect(smilesWith('13CO2Me'), 'C[13C](=O)OC');
+      expect(smilesWith('CH(OH)13CH3'), 'CC(O)[13CH3]');
+      // After a count, the digits are the count's, so a mass number there
+      // can't be told apart from them.
+      expect(smilesWith('(CH2)213CH3'), isNot('CCC[13CH3]'));
+      expect(smilesWith('18OH'), 'C[18OH]');
+      expect(smilesWith('C18O2Me'), 'CC(=[18O])[18O]C');
+      for (final label in ['Cd3', 'CdCl2', 'Dy', 'TaCl5', 'OTf', 'TBS']) {
+        final atoms = findAbbreviation(label)?.atoms.atoms.values;
+        expect(
+          atoms?.any((atom) => atom.isotope != null) ?? false,
+          isFalse,
+          reason: label,
+        );
+      }
+    });
+
+    test('write isotopes either way round, knowing where mass numbers are', () {
+      expect(findAbbreviation('CD3')!.reversed, 'D3C');
+      expect(findAbbreviation('D3C')!.name, 'CD3');
+      expect(findAbbreviation('OD')!.reversed, 'DO');
+      expect(findAbbreviation('CHD2')!.reversed, 'D2HC');
+      final labelled = findAbbreviation('13CH3')!;
+      expect(labelled.reversed, 'H313C');
+      expect(labelled.massNumbersIn('13CH3'), [(0, 2)]);
+      expect(labelled.massNumbersIn('H313C'), [(2, 4)]);
+      expect(labelled.massNumbersIn('CH3'), isEmpty);
+      final ester = findAbbreviation('13CO2Me')!;
+      expect(ester.reversed, 'MeO213C');
+      expect(ester.massNumbersIn('MeO213C'), [(4, 6)]);
+      final typedBackwards = findAbbreviation('H313C')!;
+      expect(typedBackwards.name, '13CH3');
+      expect(typedBackwards.massNumbersIn('H313C'), [(2, 4)]);
+      expect(findAbbreviation('CD3')!.massNumbersIn('CD3'), isEmpty);
+    });
+
     test('links in a chain form two bonds', () {
       for (final link in ['CO2', 'CO', 'SO2', 'NMe', '(CH2)3', 'OCH2O']) {
         expect(findAbbreviation(link)!.bonds, 2, reason: link);
@@ -425,6 +471,29 @@ void main() {
       for (final label in [
         'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'NaCl', 'NaOH', 'C2H6', //
       ]) {
+        expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
+      }
+    });
+
+    test('read deuterium and tritium, and mass numbers, as isotopes', () {
+      for (final (label, smiles) in [
+        ('D2', '[2H][2H]'),
+        ('HD', '[H][2H]'),
+        ('T2', '[3H][3H]'),
+        ('D2O', 'O([2H])[2H]'),
+        ('CDCl3', 'C([2H])(Cl)(Cl)Cl'),
+        ('CD3OD', 'C([2H])([2H])([2H])O[2H]'),
+        ('CD3CN', 'C([2H])([2H])([2H])C#N'),
+        ('CD2Cl2', 'C([2H])([2H])(Cl)Cl'),
+        ('CD3SOCD3', 'C([2H])([2H])([2H])S(=O)C([2H])([2H])[2H]'),
+        ('H218O', '[18OH2]'),
+        ('13CO2', '[13C](=O)=O'),
+        ('Me13CO2H', 'C[13C](=O)O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)?.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      for (final label in ['HH', 'DD', 'D', 'T', 'C2D6']) {
         expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
       }
     });

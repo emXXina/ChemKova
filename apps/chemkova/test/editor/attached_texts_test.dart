@@ -438,6 +438,33 @@ void main() {
       ]);
       expect(runs[3].script, TextScript.superscript);
     });
+
+    test('runs raise a mass number before its symbol, D and T as they are', () {
+      final hydrogen = ChemicalElement.parse('H');
+      final carbon = ChemicalElement.parse('C');
+      final runs = formulaCaptionRuns(
+        molecularFormula(
+          Molecule(
+            atoms: {
+              0: Atom(carbon, isotope: 13),
+              1: Atom(carbon),
+              2: Atom(hydrogen, isotope: 2),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+          ),
+          const [0, 1, 2],
+        ),
+      );
+
+      expect([for (final run in runs) run.text], [
+        '13',
+        'CCH',
+        '5',
+        'D\nM = 32.07 g/mol',
+      ]);
+      expect(runs[0].script, TextScript.superscript);
+      expect(runs[2].script, TextScript.subscript);
+    });
   });
 
   group('highlights the structure a caption belongs to', () {

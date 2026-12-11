@@ -410,7 +410,8 @@ List<TextRun> formulaCaptionRuns(MolecularFormula formula) {
     }
   }
 
-  for (final (symbol, count) in formula.parts) {
+  for (final (:symbol, :isotope, :count) in formula.parts) {
+    if (isotope != null) add('$isotope', TextScript.superscript);
     add(symbol);
     if (count > 1) add('$count', TextScript.subscript);
   }
@@ -460,8 +461,14 @@ String? _missingMassReason(MolecularFormula formula) {
         ? '${names.single} stands for a part of the structure left open'
         : '${_listed(names)} stand for parts of the structure left open';
   }
-  if (formula.hasIsotopes) {
-    return 'atoms given as one isotope have no standard atomic weight';
+  if (formula.unknownIsotopes case [_, ...] && final isotopes) {
+    final names = [
+      for (final (element, massNumber) in isotopes)
+        '${superscriptDigits(massNumber)}${element.symbol}',
+    ];
+    return names.length == 1
+        ? 'ChemKova has no mass for ${names.single}'
+        : 'ChemKova has no masses for ${_listed(names)}';
   }
   if (formula.withoutWeight case [_, ...] && final elements) {
     final symbols = [for (final element in elements) element.symbol];

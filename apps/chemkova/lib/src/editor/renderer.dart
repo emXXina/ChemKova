@@ -836,9 +836,25 @@ LabelOp? atomLabel(Molecule molecule, int atomId) =>
 /// the symbol, drawn by [stackedHydrogens] instead.
 LabelOp drawnLabel(Molecule molecule, int atomId) {
   final label = fullLabel(molecule, atomId);
-  return _hydrogensBelow(molecule, atomId) == null
-      ? label
-      : LabelOp(label.anchor, [label.lead]);
+  if (_hydrogensBelow(molecule, atomId) == null) return label;
+  final symbol = _symbolSpans(molecule.atoms[atomId]!);
+  return LabelOp(label.anchor, symbol, leadIndex: symbol.length - 1);
+}
+
+/// The element symbol of [atom] as drawn, last, as the span centred on
+/// the atom: D or T for hydrogen's isotopes, and for any other isotope its
+/// mass number raised before the symbol, as in ¹³C.
+List<LabelSpan> _symbolSpans(Atom atom) {
+  final symbol = atom.element.symbol;
+  return switch ((symbol, atom.isotope)) {
+    (_, null) => [LabelSpan(symbol)],
+    ('H', 2) => const [LabelSpan('D')],
+    ('H', 3) => const [LabelSpan('T')],
+    (_, final isotope) => [
+      LabelSpan('$isotope', raised: true),
+      LabelSpan(symbol),
+    ],
+  };
 }
 
 /// How far [stackedHydrogens] stand from their symbol's baseline. A full line
@@ -903,14 +919,22 @@ LabelOp fullLabel(Molecule molecule, int atomId, {int? writtenCount}) {
     return _aliasLabel(molecule, atomId, anchor, 'Me');
   }
   final count = writtenCount ?? molecule.hydrogenCount(atomId);
-  final symbol = LabelSpan(atom.element.symbol);
+  final symbol = _symbolSpans(atom);
   final hydrogens = [
     if (count > 0 || writtenCount != null) const LabelSpan('H'),
     if (count > 1 || writtenCount != null) LabelSpan('$count', subscript: true),
   ];
   return _hydrogensOnLeft(molecule, atomId)
-      ? LabelOp(anchor, [...hydrogens, symbol], leadIndex: hydrogens.length)
-      : LabelOp(anchor, [symbol, ...hydrogens]);
+      ? LabelOp(
+          anchor,
+          [...hydrogens, ...symbol],
+          leadIndex: hydrogens.length + symbol.length - 1,
+        )
+      : LabelOp(
+          anchor,
+          [...symbol, ...hydrogens],
+          leadIndex: symbol.length - 1,
+        );
 }
 
 /// Without bonds, or with bonds straight up or down or balanced on both
@@ -1021,11 +1045,15 @@ LabelOp _aliasLabel(
   }
   final atEnd = labelWrittenBackwards(molecule, atomId);
   final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
-  final spans = _aliasSpans(switch (group) {
+  final written = switch (group) {
     null => alias,
     _ when atEnd => group.reversed,
     _ => group.name,
-  });
+  };
+  final spans = _aliasSpans(
+    written,
+    massNumbers: group?.massNumbersIn(written) ?? const [],
+  );
   if (molecule.bondIdsOf(atomId).isEmpty ||
       group == null && _noEndFacesBonds(molecule, atomId)) {
     return LabelOp(anchor, spans);
@@ -1130,29 +1158,50 @@ List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
 }
 
 /// Free text as drawn. Digits are almost always counts, as in CF3 or
-/// (CH2)2, so they're drawn as subscripts. ^ and _ raise or lower what
-/// comes after them, as in texts (see [labelScripts]), so R_2 is two R
-/// groups, R₂, where R2 is R², and a raised part right after a lowered
-/// one, or the other way round, is stacked on it, as in R₂².
-List<LabelSpan> _aliasSpans(String alias) {
+/// (CH2)2, so they're drawn as subscripts, except the [massNumbers] of a
+/// formula with isotopes, as the 13 of 13CH3, which are raised before
+/// their symbol, as ¹³CH₃. ^ and _ raise or lower what comes after them,
+/// as in texts (see [labelScripts]), so R_2 is two R groups, R₂, where R2
+/// is R², and a raised part right after a lowered one, or the other way
+/// round, is stacked on it, as in R₂², though never a mass number, which
+/// belongs to the symbol after it, as in H₃¹³C.
+List<LabelSpan> _aliasSpans(
+  String alias, {
+  List<(int, int)> massNumbers = const [],
+}) {
+  final scripts = labelCharScripts(alias);
+  final massNumberAt = List.filled(alias.length, false);
+  for (final (start, end) in massNumbers) {
+    for (var i = start; i < end; i++) {
+      scripts[i] = TextScript.superscript;
+      massNumberAt[i] = true;
+    }
+  }
   final spans = <LabelSpan>[];
-  for (final (text, script) in labelScripts(alias)) {
+  var lastMassNumber = false;
+  for (final (i, script) in scripts.indexed) {
+    if (script == null) continue;
+    final text = alias[i];
     final subscript = script == TextScript.subscript;
     final raised = script == TextScript.superscript;
     final stacked =
         spans.isNotEmpty &&
         !spans.last.stacked &&
+        !massNumberAt[i] &&
+        !lastMassNumber &&
         (subscript && spans.last.raised || raised && spans.last.subscript);
     if (spans.isNotEmpty &&
         !stacked &&
         spans.last.subscript == subscript &&
-        spans.last.raised == raised) {
+        spans.last.raised == raised &&
+        lastMassNumber == massNumberAt[i]) {
       spans.last = spans.last.withText(spans.last.text + text);
     } else {
       spans.add(
         LabelSpan(text, subscript: subscript, raised: raised, stacked: stacked),
       );
     }
+    lastMassNumber = massNumberAt[i];
   }
   return spans;
 }

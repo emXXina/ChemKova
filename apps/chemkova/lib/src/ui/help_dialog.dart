@@ -112,6 +112,13 @@ const List<HelpSection> helpSections = [
             'for reaction equations, and can be expanded too.',
       ),
       (
+        'D, T, or a mass number before the symbol, such as 13C or 18OH',
+        'Gives the isotope: D and T are deuterium and tritium, as are 2H '
+            'and 3H, and 13C is drawn as ¹³C. Formulas take them too, such '
+            'as CD₃, OD, ¹³CO₂Me, CDCl₃ or D₂O, and Expand draws the D '
+            'atoms out. Exports, formulas and molar masses count them.',
+      ),
+      (
         '^ or _ in a label, such as R_2 or NR^1R^2',
         'Raises or lowers what comes after it, as in texts. R2 is R², the '
             'second R group, while R_2 is R₂, two R groups, and R2_2 or '

@@ -5,11 +5,16 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'text_formula.dart';
 
-final _labelPattern = RegExp(r'^([A-Z][a-z]?)(?:H(\d*))?$');
+/// A mass number, the symbol and its hydrogens, as in 13CH3.
+final _labelPattern = RegExp(r'^(\d*)([A-Z][a-z]?)(?:H(\d*))?$');
 
 /// Hydrogens first, as labels are drawn when their bonds are on the right.
-/// The symbol must start with a capital, so "Ho" stays holmium.
+/// The symbol must start with a capital, so "Ho" stays holmium. The digits
+/// between are the hydrogens' count, or end in a mass number, as in H218O.
 final _hydrogensFirstPattern = RegExp(r'^H(\d*)([A-Z][a-z]?)$');
+
+/// Hydrogen's isotopes by the letters they're written as.
+const _hydrogenIsotopes = {'D': 2, 'T': 3};
 
 /// Labels that name a group or an element, with each reading's name.
 /// Chemists drawing structures mean acetyl, propyl, tosyl and aryl far more
@@ -25,51 +30,117 @@ const ambiguousLabels = {
 
 /// Reads a typed atom label: an element symbol, optionally followed by its
 /// hydrogens, such as "O", "Cl" or "NH2", or preceded by them, such as "HO"
-/// or "H2N". The first letter may be lower case.
+/// or "H2N". The first letter may be lower case. A mass number before the
+/// symbol gives the atom as that [isotope], as in "13C", "18OH" or "H218O",
+/// and D and T are deuterium and tritium, hydrogen with isotope 2 or 3, as
+/// are "2H" and "3H".
 /// [hydrogens] is null when the label names none, and [hydrogensFirst] says
 /// whether they come before the symbol. Returns null for anything else,
 /// including "CO", whose capital O can't belong to the symbol, and Ac, Pr,
 /// Ts and Ar, which are groups.
-({ChemicalElement element, int? hydrogens, bool hydrogensFirst})?
+({ChemicalElement element, int? hydrogens, bool hydrogensFirst, int? isotope})?
 parseAtomLabel(String text) {
-  final trimmed = text.trim();
-  if (trimmed.isEmpty) return null;
-  final normalised = trimmed[0].toUpperCase() + trimmed.substring(1);
-  if (ambiguousLabels.containsKey(normalised)) return null;
-  final String symbol;
-  final String? hydrogens;
-  var hydrogensFirst = false;
-  if (_labelPattern.firstMatch(normalised) case final match?) {
-    (symbol, hydrogens) = (match[1]!, match[2]);
-  } else if (_hydrogensFirstPattern.firstMatch(normalised) case final match?) {
-    (symbol, hydrogens) = (match[2]!, match[1]);
-    hydrogensFirst = true;
-  } else {
-    return null;
-  }
-  final element = ChemicalElement.tryParse(symbol);
-  if (element == null) return null;
+  final parts = _labelParts(text);
+  if (parts == null) return null;
+  final hydrogens = parts.hydrogens;
   return (
-    element: element,
+    element: parts.element,
     hydrogens: hydrogens == null
         ? null
         : hydrogens.isEmpty
         ? 1
         : int.parse(hydrogens),
-    hydrogensFirst: hydrogensFirst,
+    hydrogensFirst: parts.hydrogensFirst,
+    isotope: parts.isotope,
   );
 }
 
 /// The hydrogen count written in a typed label, such as 1 in "BH1", 0 in
 /// "NH0" or 2 in "H2N", or null when it writes none, as in "NH" or "COOH".
 int? writtenHydrogenCount(String text) {
-  final trimmed = text.trim();
-  if (trimmed.isEmpty) return null;
-  final normalised = trimmed[0].toUpperCase() + trimmed.substring(1);
-  final digits =
-      _labelPattern.firstMatch(normalised)?[2] ??
-      _hydrogensFirstPattern.firstMatch(normalised)?[1];
+  final digits = _labelParts(text)?.hydrogens;
   return digits == null || digits.isEmpty ? null : int.parse(digits);
+}
+
+/// [text] as [parseAtomLabel] takes it apart, with the hydrogens' count as
+/// written, or null for anything that isn't a single atom's label.
+({
+  ChemicalElement element,
+  String? hydrogens,
+  bool hydrogensFirst,
+  int? isotope,
+})?
+_labelParts(String text) {
+  final normalised = capitaliseFirstLetter(text.trim());
+  if (normalised.isEmpty || ambiguousLabels.containsKey(normalised)) {
+    return null;
+  }
+  if (_labelPattern.firstMatch(normalised) case final match?) {
+    final (massNumber, symbol, hydrogens) = (match[1]!, match[2]!, match[3]);
+    final read = _symbolRead(symbol, massNumber);
+    if (read == null) return null;
+    return (
+      element: read.element,
+      hydrogens: hydrogens,
+      hydrogensFirst: false,
+      isotope: read.isotope,
+    );
+  }
+  if (_hydrogensFirstPattern.firstMatch(normalised) case final match?) {
+    final (digits, symbol) = (match[1]!, match[2]!);
+    // The fewest digits that leave a mass number the element could have
+    // are the count, so H218O is H₂ and ¹⁸O, while H2O has two hydrogens.
+    for (var split = 0; split <= digits.length; split++) {
+      final read = _symbolRead(symbol, digits.substring(split));
+      if (read == null) continue;
+      return (
+        element: read.element,
+        hydrogens: digits.substring(0, split),
+        hydrogensFirst: true,
+        isotope: read.isotope,
+      );
+    }
+  }
+  return null;
+}
+
+/// [symbol] as an element with the isotope [massNumber] gives, D and T as
+/// hydrogen's, or null where it's no element or no isotope it could have.
+({ChemicalElement element, int? isotope})? _symbolRead(
+  String symbol,
+  String massNumber,
+) {
+  if (_hydrogenIsotopes[symbol] case final isotope?) {
+    return massNumber.isEmpty
+        ? (element: ChemicalElement.parse('H'), isotope: isotope)
+        : null;
+  }
+  final element = ChemicalElement.tryParse(symbol);
+  if (element == null) return null;
+  if (massNumber.isEmpty) return (element: element, isotope: null);
+  final isotope = int.parse(massNumber);
+  return element.hasPlausibleMassNumber(isotope)
+      ? (element: element, isotope: isotope)
+      : null;
+}
+
+/// [text] with its first letter in capitals, after any mass number, so
+/// "13c" is "13C" as "c" is "C".
+String capitaliseFirstLetter(String text) {
+  final at = _afterLeadingDigits(text);
+  return at == text.length
+      ? text
+      : text.replaceRange(at, at + 1, text[at].toUpperCase());
+}
+
+/// Where [text] goes on after the digits it starts with, a mass number, or
+/// its length when it has nothing after them.
+int _afterLeadingDigits(String text) {
+  var at = 0;
+  while (at < text.length && _isDigit(text[at])) {
+    at++;
+  }
+  return at;
 }
 
 /// The label two letter keys pressed quickly over an atom make, read as
@@ -97,7 +168,7 @@ String? keyedLabel(String first, String second) {
 /// as in O--. "−" is the proper minus sign, which some keyboards type.
 final _chargeSuffix = RegExp(r'(?:(\d+)([+\-−])|([+\-−])(\d+)|(\++|[\-−]+))$');
 
-final _symbolPattern = RegExp(r'^[A-Za-z][a-z]?$');
+final _symbolPattern = RegExp(r'^\d*([A-Za-z][a-z]?)$');
 
 /// Splits the charge off the end of a typed label, such as "Fe2+" into "Fe"
 /// and 2. The charge is 0 when the text ends without one.
@@ -176,9 +247,7 @@ String typedInDrawnCase(String text) {
       text.substring(start, end).toLowerCase() != rest.toLowerCase()) {
     return text;
   }
-  if (parseAtomLabel(rest) != null) {
-    rest = rest[0].toUpperCase() + rest.substring(1);
-  }
+  if (parseAtomLabel(rest) != null) rest = capitaliseFirstLetter(rest);
   return text.replaceRange(start, end, rest);
 }
 
@@ -229,6 +298,12 @@ String labelCase(String rest, int charge) {
       for (final char in rest.split(''))
         _scriptMarks.hasMatch(char) ? char : cased[next++],
     ].join();
+  }
+  // A mass number, as the 13 of 13ch3, leaves the rest read as without it.
+  final letterAt = _afterLeadingDigits(rest);
+  if (letterAt > 0 && letterAt < rest.length) {
+    return rest.substring(0, letterAt) +
+        labelCase(rest.substring(letterAt), charge);
   }
   if (rest.isEmpty || !_isLetter(rest[0])) return rest;
   final mixed = !_smallAfterFirst(rest);
@@ -388,9 +463,16 @@ bool _ranksBefore((int, int, List<int>) a, (int, int, List<int>) b) {
   return false;
 }
 
-bool _isSymbol(String text) =>
-    _symbolPattern.hasMatch(text) &&
-    ChemicalElement.tryParse(text[0].toUpperCase() + text.substring(1)) != null;
+/// Whether [text] is a lone element symbol, with a mass number before it
+/// or not, as in Fe, 13C or D, after which a count goes before the sign of
+/// a charge, as in Fe2+.
+bool _isSymbol(String text) {
+  final match = _symbolPattern.firstMatch(text);
+  if (match == null) return false;
+  final symbol = capitaliseFirstLetter(match[1]!);
+  return _hydrogenIsotopes.containsKey(symbol) ||
+      ChemicalElement.tryParse(symbol) != null;
+}
 
 /// [text] with [charge] after it, as typed in a label, such as "NH4+",
 /// "Fe2+" or "O-". A count goes before the sign only after a lone element
@@ -411,10 +493,11 @@ final _scriptMarks = RegExp(r'[\^_{}]');
 
 /// [label] without the ^ and _ that change nothing: a _ before digits,
 /// which are subscripts anyway, as in CH_3, unless that would make it a
-/// placeholder, as R_2 would be R²; and the ^ of R^2, which is the
-/// placeholder R2 drawn as R². Several of a placeholder are written as
-/// [findPlaceholders] reads them, so R^2_2 and R_2^2 are R2_2, two R²
-/// groups. Labels that keep other marks stay as typed.
+/// placeholder, as R_2 would be R²; the ^ of R^2, which is the
+/// placeholder R2 drawn as R²; and the ^ before a mass number, as in ^13C
+/// or ^{13}CH3, which is raised anyway. Several of a placeholder are
+/// written as [findPlaceholders] reads them, so R^2_2 and R_2^2 are R2_2,
+/// two R² groups. Labels that keep other marks stay as typed.
 String _withoutNeedlessScripts(String label) {
   if (!label.contains(_scriptMarks)) return label;
   if (_raisedRGroup.firstMatch(label) case final match?) {
@@ -422,14 +505,23 @@ String _withoutNeedlessScripts(String label) {
     if (placeholder != null) return placeholder.label;
   }
   if (_repeatedPlaceholder(label) case final repeated?) return repeated;
-  final plain = label.replaceAllMapped(
+  var plain = label.replaceAllMapped(
     _loweredDigits,
     (match) => match[1] ?? match[2]!,
   );
+  if (_raisedMassNumber.firstMatch(plain) case final match?) {
+    final unmarked = (match[1] ?? match[2]!) + plain.substring(match.end);
+    if (parseAtomLabel(unmarked) != null ||
+        findAbbreviation(unmarked) != null) {
+      plain = unmarked;
+    }
+  }
   return plain.contains(_scriptMarks) || findPlaceholder(plain) != null
       ? label
       : plain;
 }
+
+final _raisedMassNumber = RegExp(r'^\^(?:(\d+)|\{(\d+)\})(?=[A-Za-z])');
 
 /// [label] as [findPlaceholders] reads several of a placeholder, such as
 /// R2_2 for R^2_2, R_2^2 or R_{2}^{2}, or null if it names none.

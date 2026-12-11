@@ -751,6 +751,7 @@ Atom _labelledAtom(String label, Point2 position) {
           read.element,
           position: position,
           charge: typed.charge,
+          isotope: read.isotope,
           explicitHydrogens: read.hydrogens,
           hydrogensFirst: read.hydrogensFirst,
         );

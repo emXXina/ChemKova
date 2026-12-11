@@ -22,6 +22,14 @@ final class ChemicalElement {
 
   @override
   String toString() => symbol;
+
+  /// Whether [massNumber] could be one of this element's isotopes: at
+  /// least its atomic number, and not far beyond its heaviest known one.
+  /// Loose on purpose, so that a count typed before a symbol, as the 2
+  /// before the O of H₂O read backwards, isn't taken for a mass number,
+  /// while any isotope a chemist might label is.
+  bool hasPlausibleMassNumber(int massNumber) =>
+      massNumber >= atomicNumber && massNumber <= 3 * atomicNumber + 2;
 }
 
 const List<String> _symbols = [

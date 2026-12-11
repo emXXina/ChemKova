@@ -139,16 +139,67 @@ void main() {
     expect(formula.molarMass, isNotNull);
   });
 
-  test('has no molar mass for isotopes or elements without a weight', () {
-    final labelled = Molecule(atoms: {0: Atom(carbon, isotope: 13)});
+  test('has no molar mass for elements without a weight', () {
     final technetium = Molecule(atoms: {0: Atom(ChemicalElement.parse('Tc'))});
 
-    expect(formulaOfAll(labelled).hasIsotopes, isTrue);
-    expect(formulaOfAll(labelled).molarMass, isNull);
     expect(
       formulaOfAll(technetium).withoutWeight.single,
       ChemicalElement.parse('Tc'),
     );
     expect(formulaOfAll(technetium).molarMass, isNull);
+  });
+
+  group('isotopes', () {
+    final hydrogen = ChemicalElement.parse('H');
+
+    test('count apart from their element, after it, with their masses', () {
+      final labelled = Molecule(atoms: {0: Atom(carbon, isotope: 13)});
+      final formula = formulaOfAll(labelled);
+
+      expect(formula.toString(), '13CH4');
+      expect(formula.parts.first, (symbol: 'C', isotope: 13, count: 1));
+      expect(formula.molarMass!.toStringAsFixed(2), '17.04');
+    });
+
+    test('go before their element, with D and T as letters after H', () {
+      final ethane = Molecule(
+        atoms: {
+          0: Atom(carbon, isotope: 13),
+          1: Atom(carbon),
+          2: Atom(hydrogen, isotope: 2),
+          3: Atom(hydrogen, isotope: 3),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2), 2: const Bond(1, 3)},
+      );
+      final formula = formulaOfAll(ethane);
+
+      expect(formula.toString(), '13CCH4DT');
+      expect(formula.parts[3], (symbol: 'D', isotope: null, count: 1));
+      expect(formula.molarMass!.toStringAsFixed(2), '34.08');
+    });
+
+    test('are read in condensed formulas', () {
+      final water = Molecule(atoms: {0: Atom(carbon, alias: 'D2O')});
+      final ethane = Molecule(
+        atoms: {0: Atom(carbon), 1: Atom(carbon, alias: 'CD3')},
+        bonds: {0: const Bond(0, 1)},
+      );
+
+      expect(formulaOfAll(water).toString(), 'D2O');
+      expect(formulaOfAll(water).molarMass!.toStringAsFixed(2), '20.03');
+      expect(formulaOfAll(ethane).toString(), 'C2H3D3');
+      expect(formulaOfAll(ethane).molarMass!.toStringAsFixed(2), '33.09');
+    });
+
+    test('leave the molar mass out for those the table lacks', () {
+      final molybdenum = ChemicalElement.parse('Mo');
+      final formula = formulaOfAll(
+        Molecule(atoms: {0: Atom(molybdenum, isotope: 100)}),
+      );
+
+      expect(formula.toString(), '100Mo');
+      expect(formula.unknownIsotopes, [(molybdenum, 100)]);
+      expect(formula.molarMass, isNull);
+    });
   });
 }

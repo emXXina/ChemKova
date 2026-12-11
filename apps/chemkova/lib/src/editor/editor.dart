@@ -4441,15 +4441,21 @@ final class Editor {
     final label =
         parseAtomLabel(rest) ??
         (_keepsElement(atom, rest)
-            ? (element: atom.element, hydrogens: null, hydrogensFirst: false)
+            ? (
+                element: atom.element,
+                hydrogens: null,
+                hydrogensFirst: false,
+                isotope: null,
+              )
             : null);
+    // The label says all there is about the atom, so one without a mass
+    // number, or free text, takes an isotope away.
     final Atom changed;
     if (label == null) {
       changed = Atom(
         atom.element,
         position: atom.position,
         charge: charge,
-        isotope: atom.isotope,
         radical: atom.radical,
         alias: rest,
         chargeAngle: chargeAngle,
@@ -4466,7 +4472,7 @@ final class Editor {
         label.element,
         position: atom.position,
         charge: charge,
-        isotope: label.element == atom.element ? atom.isotope : null,
+        isotope: label.isotope,
         radical: atom.radical,
         chargeAngle: chargeAngle,
         electronPairs: atom.electronPairs,

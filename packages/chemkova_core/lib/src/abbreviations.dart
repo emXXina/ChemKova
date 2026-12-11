@@ -18,7 +18,10 @@ final class Abbreviation {
     this.charge, {
     this.reversedLead,
     this.drawing,
-  });
+    List<(int, int)> massNumbersInName = const [],
+    List<(int, int)> massNumbersInReversed = const [],
+  }) : _massNumbersInName = massNumbersInName,
+       _massNumbersInReversed = massNumbersInReversed;
 
   /// As written when its bond comes from the left, such as "CO2Me".
   final String name;
@@ -26,6 +29,19 @@ final class Abbreviation {
   /// As written when its bond comes from the right, such as "MeO2C", so the
   /// atom it's bonded through still faces the bond.
   final String reversed;
+
+  final List<(int, int)> _massNumbersInName;
+  final List<(int, int)> _massNumbersInReversed;
+
+  /// Where mass numbers stand in [written], which is [name] or [reversed],
+  /// as the start and end of the 13 of 13CH3, which labels draw raised
+  /// before the symbol, as ¹³CH₃. Deuterium and tritium are written D and
+  /// T, so they have none.
+  List<(int, int)> massNumbersIn(String written) => written == name
+      ? _massNumbersInName
+      : written == reversed
+      ? _massNumbersInReversed
+      : const [];
 
   /// Where in [reversed] the atom it's bonded through is written, when
   /// that isn't its last letter, as in HOCH₂, or null.
@@ -721,7 +737,7 @@ Molecule? expandAbbreviation(
       first.element,
       position: position,
       charge: first.charge,
-      isotope: atom.isotope,
+      isotope: first.isotope ?? atom.isotope,
       radical: atom.radical,
       explicitHydrogens: first.explicitHydrogens,
       electronPairs: atom.electronPairs,
@@ -1125,18 +1141,42 @@ sealed class _Token {
   final int count;
 }
 
-/// An element with the hydrogens written beside it, such as CH₂ or OH.
+/// An element with the hydrogens written beside it, such as CH₂ or OH. A
+/// mass number before it, as in 13CH3, gives it as that [isotope], and its
+/// hydrogens written as D or T are deuterium or tritium, the
+/// [hydrogenIsotope], which become atoms of their own, as hydrogens an
+/// atom implies have no isotope.
 final class _ElementToken extends _Token {
-  const _ElementToken(this.element, this.hydrogens, super.count);
+  const _ElementToken(
+    this.element,
+    this.hydrogens,
+    super.count, {
+    this.isotope,
+    this.hydrogenIsotope,
+  });
 
   final ChemicalElement element;
   final int? hydrogens;
+  final int? isotope;
+  final int? hydrogenIsotope;
 }
 
-/// Hydrogens written after a count or a bracket, as in CO₂H.
+/// Hydrogens written after a count or a bracket, as in CO₂H, or as D or T
+/// for deuterium or tritium, the [isotope].
 final class _HydrogenToken extends _Token {
-  const _HydrogenToken(super.count);
+  const _HydrogenToken(super.count, {this.isotope});
+
+  final int? isotope;
 }
+
+final _hydrogen = ChemicalElement.parse('H');
+
+/// H, D or T, as hydrogen of [isotope] is written in a formula.
+String _hydrogenLetter(int? isotope) => switch (isotope) {
+  2 => 'D',
+  3 => 'T',
+  _ => 'H',
+};
 
 final class _GroupToken extends _Token {
   const _GroupToken(this.group, super.count);
@@ -1177,20 +1217,61 @@ Abbreviation? _composeGroup(String text) {
       if (fragment == null) continue;
       final forward = reading == _Reading.forward;
       final first = tokens.first;
+      final forwards = _write(tokens, forward: true);
+      final backwards = _write(tokens, forward: false);
+      final typed = forward ? forwards : backwards;
       return Abbreviation._(
-        forward ? text : _forwardText(tokens),
-        forward ? _reversedText(tokens) : text,
+        forward ? text : forwards.text,
+        forward ? backwards.text : text,
         fragment,
         0,
         reversedLead:
             reading == _Reading.backwardsHydrogensAfter &&
                 first is _ElementToken
-            ? text.length - _forwardText([first]).length
+            ? text.length - _write([first], forward: true).text.length
             : null,
+        // A count written as 1, as in OH1, isn't written out again, so the
+        // typed spelling can differ; then its mass numbers aren't known.
+        massNumbersInName: forward
+            ? _sameSpelling(typed, text)
+            : forwards.massNumbers,
+        massNumbersInReversed: forward
+            ? backwards.massNumbers
+            : _sameSpelling(typed, text),
       );
     }
   }
   return null;
+}
+
+List<(int, int)> _sameSpelling(_Written written, String text) =>
+    written.text == text ? written.massNumbers : const [];
+
+/// H₂, D₂, T₂, HD, HT or DT, the hydrogen molecules, or null. Formulas
+/// only read hydrogen beside its atom, so they're their own case.
+Abbreviation? _hydrogenMolecule(String text) {
+  final match = RegExp(r'^([HDT])(?:2|(?!\1)([HDT]))$').firstMatch(text);
+  if (match == null) return null;
+  int? isotopeOf(String letter) => switch (letter) {
+    'D' => 2,
+    'T' => 3,
+    _ => null,
+  };
+  final first = isotopeOf(match[1]!);
+  final second = isotopeOf(match[2] ?? match[1]!);
+  final fragment = _Fragment(
+    Molecule(
+      atoms: {
+        0: Atom(_hydrogen, isotope: first),
+        1: Atom(_hydrogen, isotope: second),
+      },
+      bonds: {0: const Bond(0, 1)},
+    ),
+    {1: 0},
+    const [],
+    whole: true,
+  );
+  return Abbreviation._(text, text, fragment, 0);
 }
 
 /// [text] as a molecule of its own, with no bond to the rest, as a label
@@ -1199,20 +1280,7 @@ Abbreviation? _composeGroup(String text) {
 /// the atoms left with room once all are read. Null where an atom is still
 /// left with room, as in OMe, or CO, which needs charges.
 Abbreviation? _composeWhole(String text) {
-  if (text == 'H2') {
-    // Formulas only read hydrogen beside its atom, so H₂ is its own case.
-    final hydrogen = ChemicalElement.parse('H');
-    final fragment = _Fragment(
-      Molecule(
-        atoms: {0: Atom(hydrogen), 1: Atom(hydrogen)},
-        bonds: {0: const Bond(0, 1)},
-      ),
-      {1: 0},
-      const [],
-      whole: true,
-    );
-    return Abbreviation._(text, text, fragment, 0);
-  }
+  if (_hydrogenMolecule(text) case final molecule?) return molecule;
   var tried = 0;
   for (final tokens in _tokenize(text, 0, text.length, _Reading.forward)) {
     if (++tried > _maxReadings) break;
@@ -1230,7 +1298,20 @@ Abbreviation? _composeWhole(String text) {
           carbonyls: carbonyls,
           hydrogensFromEnd: fromEnd,
         ).compose(tokens);
-        if (fragment != null) return Abbreviation._(text, text, fragment, 0);
+        if (fragment != null) {
+          final massNumbers = _sameSpelling(
+            _write(tokens, forward: true),
+            text,
+          );
+          return Abbreviation._(
+            text,
+            text,
+            fragment,
+            0,
+            massNumbersInName: massNumbers,
+            massNumbersInReversed: massNumbers,
+          );
+        }
       }
     }
   }
@@ -1239,32 +1320,49 @@ Abbreviation? _composeWhole(String text) {
 
 String _countText(int count) => count == 1 ? '' : '$count';
 
-String _forwardText(List<_Token> tokens) => [
-  for (final token in tokens) _forwardPart(token) + _countText(token.count),
-].join();
+typedef _Written = ({String text, List<(int, int)> massNumbers});
 
-String _forwardPart(_Token token) => switch (token) {
-  _ElementToken(:final element, :final hydrogens) =>
-    '${element.symbol}${hydrogens == null ? '' : 'H${_countText(hydrogens)}'}',
-  _HydrogenToken() => 'H',
-  _GroupToken(:final group) => group.name,
-  _BracketToken(:final inner) => '(${_forwardText(inner)})',
-};
+/// [tokens] written out: forwards, or each part the other way round with
+/// its hydrogens before their atom, as in HOH₂C for CH₂OH; with where its
+/// mass numbers stand, as the 13 of 13CH3, which labels draw raised.
+_Written _write(List<_Token> tokens, {required bool forward}) {
+  final text = StringBuffer();
+  final massNumbers = <(int, int)>[];
+  void write(List<_Token> tokens) {
+    for (final token in forward ? tokens : tokens.reversed) {
+      switch (token) {
+        case _ElementToken(
+          :final element,
+          :final hydrogens,
+          :final isotope,
+          :final hydrogenIsotope,
+        ):
+          final written = hydrogens == null
+              ? ''
+              : '${_hydrogenLetter(hydrogenIsotope)}${_countText(hydrogens)}';
+          if (!forward) text.write(written);
+          if (isotope != null) {
+            massNumbers.add((text.length, text.length + '$isotope'.length));
+            text.write(isotope);
+          }
+          text.write(element.symbol);
+          if (forward) text.write(written);
+        case _HydrogenToken(:final isotope):
+          text.write(_hydrogenLetter(isotope));
+        case _GroupToken(:final group):
+          text.write(forward ? group.name : group.reversed);
+        case _BracketToken(:final inner):
+          text.write('(');
+          write(inner);
+          text.write(')');
+      }
+      text.write(_countText(token.count));
+    }
+  }
 
-/// Each part written the other way round too, hydrogens before their atom,
-/// as in HOH₂C for CH₂OH.
-String _reversedText(List<_Token> tokens) => [
-  for (final token in tokens.reversed)
-    _reversedPart(token) + _countText(token.count),
-].join();
-
-String _reversedPart(_Token token) => switch (token) {
-  _ElementToken(:final element, :final hydrogens) =>
-    '${hydrogens == null ? '' : 'H${_countText(hydrogens)}'}${element.symbol}',
-  _HydrogenToken() => 'H',
-  _GroupToken(:final group) => group.reversed,
-  _BracketToken(:final inner) => '(${_reversedText(inner)})',
-};
+  write(tokens);
+  return (text: text.toString(), massNumbers: massNumbers);
+}
 
 /// Every way [text] between [start] and [end] splits into parts, in the
 /// order they bond, so text read backwards comes out reversed. Longer
@@ -1286,15 +1384,26 @@ Iterable<List<_Token>> _tokenize(
   }
 }
 
-/// A count at [at], 1 without one, and where it ends; null for 0.
-(int, int)? _count(String text, int at, int end) {
+/// The counts at [at] with where each ends: the digits there, or 1 without
+/// any; and where the digits, or the last of them, could be a mass number
+/// of the element after them instead, as the 13 of Me13CO2H or the 18 of
+/// H218O, the count before those too, 1 without any. None for 0.
+Iterable<(int, int)> _counts(String text, int at, int end) sync* {
   var stop = at;
   while (stop < end && _isDigit(text[stop])) {
     stop++;
   }
-  if (stop == at) return (1, at);
+  if (stop == at) {
+    yield (1, at);
+    return;
+  }
   final count = int.parse(text.substring(at, stop));
-  return count == 0 ? null : (count, stop);
+  if (count != 0) yield (count, stop);
+  for (var split = at; split < stop; split++) {
+    if (_symbolsAt(text, split, end).isEmpty) continue;
+    final before = split == at ? 1 : int.parse(text.substring(at, split));
+    if (before != 0) yield (before, split);
+  }
 }
 
 bool _isDigit(String char) => '0123456789'.contains(char);
@@ -1303,20 +1412,42 @@ bool _isLower(String text, int at, int end) =>
     at < end && text[at] != text[at].toUpperCase();
 
 /// An element symbol at [at] and where it ends, two letters first, but not
-/// hydrogen, which only comes with its atom.
-Iterable<(ChemicalElement, int)> _symbolsAt(
+/// hydrogen, which only comes with its atom; with the mass number before
+/// it, as the 13 of 13CH3, or null for the natural isotope mixture.
+Iterable<(ChemicalElement, int?, int)> _symbolsAt(
   String text,
   int at,
   int end,
 ) sync* {
+  var symbolAt = at;
+  while (symbolAt < end && _isDigit(text[symbolAt])) {
+    symbolAt++;
+  }
+  final isotope = symbolAt == at
+      ? null
+      : int.parse(text.substring(at, symbolAt));
   for (final length in const [2, 1]) {
-    if (at + length > end) continue;
-    final symbol = text.substring(at, at + length);
+    if (symbolAt + length > end) continue;
+    final symbol = text.substring(symbolAt, symbolAt + length);
     if (symbol == 'H') continue;
-    if (ChemicalElement.tryParse(symbol) case final element?) {
-      yield (element, at + length);
+    if (ChemicalElement.tryParse(symbol) case final element?
+        when isotope == null || element.hasPlausibleMassNumber(isotope)) {
+      yield (element, isotope, symbolAt + length);
     }
   }
+}
+
+/// The hydrogen isotope written as a letter at [at]: null for H, 2 for D
+/// and 3 for T, as long as no small letter follows, so Hg, Dy and Ta stay
+/// elements; or null when there's none.
+({int? isotope})? _hydrogenAt(String text, int at, int end) {
+  if (at >= end || _isLower(text, at + 1, end)) return null;
+  return switch (text[at]) {
+    'H' => (isotope: null),
+    'D' => (isotope: 2),
+    'T' => (isotope: 3),
+    _ => null,
+  };
 }
 
 Iterable<(_Token, int)> _tokensAt(
@@ -1336,10 +1467,10 @@ Iterable<(_Token, int)> _tokensAt(
       }
     }
     if (close < 0) return;
-    final (count, next) = _count(text, close + 1, end) ?? (0, -1);
-    if (next < 0) return;
-    for (final inner in _tokenize(text, at + 1, close, reading)) {
-      if (inner.isNotEmpty) yield (_BracketToken(inner, count), next);
+    for (final (count, next) in _counts(text, close + 1, end)) {
+      for (final inner in _tokenize(text, at + 1, close, reading)) {
+        if (inner.isNotEmpty) yield (_BracketToken(inner, count), next);
+      }
     }
     return;
   }
@@ -1352,47 +1483,70 @@ Iterable<(_Token, int)> _tokensAt(
         (group, written.length),
   ]..sort((a, b) => b.$2.compareTo(a.$2));
   for (final (group, length) in groups) {
-    if (_count(text, at + length, end) case (final count, final next)) {
+    for (final (count, next) in _counts(text, at + length, end)) {
       yield (_GroupToken(group, count), next);
     }
   }
 
-  final hydrogenHere = text[at] == 'H' && !_isLower(text, at + 1, end);
+  final hydrogenHere = _hydrogenAt(text, at, end);
   if (reading != _Reading.backwards) {
-    if (hydrogenHere) {
-      if (_count(text, at + 1, end) case (final count, final next)) {
-        yield (_HydrogenToken(count), next);
+    if (hydrogenHere != null) {
+      for (final (count, next) in _counts(text, at + 1, end)) {
+        yield (_HydrogenToken(count, isotope: hydrogenHere.isotope), next);
       }
       return;
     }
-    for (final (element, next) in _symbolsAt(text, at, end)) {
-      if (next < end && text[next] == 'H' && !_isLower(text, next + 1, end)) {
-        if (_count(text, next + 1, end) case (final hydrogens, final after)) {
-          yield (_ElementToken(element, hydrogens, 1), after);
+    for (final (element, isotope, next) in _symbolsAt(text, at, end)) {
+      if (_hydrogenAt(text, next, end) case final hydrogen?) {
+        for (final (hydrogens, after) in _counts(text, next + 1, end)) {
+          yield (
+            _ElementToken(
+              element,
+              hydrogens,
+              1,
+              isotope: isotope,
+              hydrogenIsotope: hydrogen.isotope,
+            ),
+            after,
+          );
         }
-      } else if (_count(text, next, end) case (final count, final after)) {
-        yield (_ElementToken(element, null, count), after);
+      } else {
+        for (final (count, after) in _counts(text, next, end)) {
+          yield (_ElementToken(element, null, count, isotope: isotope), after);
+        }
       }
     }
     return;
   }
 
-  if (hydrogenHere) {
-    final (hydrogens, symbolAt) = _count(text, at + 1, end) ?? (0, -1);
-    if (symbolAt < 0) return;
-    // An atom with its hydrogens before it has no count after it, so HO₂C
-    // reads as hydrogen, O₂, C.
-    for (final (element, next) in _symbolsAt(text, symbolAt, end)) {
-      if (next == end || !_isDigit(text[next])) {
-        yield (_ElementToken(element, hydrogens, 1), next);
+  if (hydrogenHere != null) {
+    for (final (hydrogens, symbolAt) in _counts(text, at + 1, end)) {
+      // An atom with its hydrogens before it has no count after it, so HO₂C
+      // reads as hydrogen, O₂, C.
+      for (final (element, isotope, next) in _symbolsAt(text, symbolAt, end)) {
+        if (next == end || !_isDigit(text[next])) {
+          yield (
+            _ElementToken(
+              element,
+              hydrogens,
+              1,
+              isotope: isotope,
+              hydrogenIsotope: hydrogenHere.isotope,
+            ),
+            next,
+          );
+        }
       }
+      yield (
+        _HydrogenToken(hydrogens, isotope: hydrogenHere.isotope),
+        symbolAt,
+      );
     }
-    yield (_HydrogenToken(hydrogens), symbolAt);
     return;
   }
-  for (final (element, next) in _symbolsAt(text, at, end)) {
-    if (_count(text, next, end) case (final count, final after)) {
-      yield (_ElementToken(element, null, count), after);
+  for (final (element, isotope, next) in _symbolsAt(text, at, end)) {
+    for (final (count, after) in _counts(text, next, end)) {
+      yield (_ElementToken(element, null, count, isotope: isotope), after);
     }
   }
 }
@@ -1418,14 +1572,15 @@ final class _Composer {
   final bool hydrogensFromEnd;
 
   /// Hydrogens written before any atom, as the H₂ of H₂O₂, which go onto
-  /// the atoms left with room once all are read.
-  var _pending = 0;
+  /// the atoms left with room once all are read, each with its isotope.
+  final _pending = <int?>[];
 
   /// Groups a molecule of its own starts with beyond the one that leads
   /// it, as the second Et of Et₂O, which go onto the next atom read.
   (_Fragment, int)? _held;
 
   final _elements = <ChemicalElement>[];
+  final _isotopes = <int?>[];
   final _hydrogens = <int>[];
 
   /// Atoms of known groups, which are complete and take no more bonds.
@@ -1465,7 +1620,13 @@ final class _Composer {
     final molecule = Molecule(
       atoms: {
         for (final (id, element) in _elements.indexed)
-          id: _groupAtoms[id] ?? Atom(element, explicitHydrogens: explicit[id]),
+          id:
+              _groupAtoms[id] ??
+              Atom(
+                element,
+                isotope: _isotopes[id],
+                explicitHydrogens: explicit[id],
+              ),
       },
       bonds: {
         for (final (id, (a, b)) in _bonds.indexed)
@@ -1479,13 +1640,28 @@ final class _Composer {
   final _groupAtoms = <int, Atom>{};
 
   void _placePendingHydrogens() {
-    for (var i = 0; i < _elements.length && _pending > 0; i++) {
-      final atom = hydrogensFromEnd ? _elements.length - 1 - i : i;
-      final taken = math.min(_open(atom), _pending);
-      _hydrogens[atom] += taken;
-      _pending -= taken;
+    final atoms = _elements.length;
+    for (var i = 0; i < atoms && _pending.isNotEmpty; i++) {
+      final atom = hydrogensFromEnd ? atoms - 1 - i : i;
+      final taken = math.min(_open(atom), _pending.length);
+      for (final isotope in _pending.sublist(0, taken)) {
+        _addHydrogen(atom, isotope);
+      }
+      _pending.removeRange(0, taken);
     }
-    if (_pending > 0) throw const _NotAGroup();
+    if (_pending.isNotEmpty) throw const _NotAGroup();
+  }
+
+  /// Adds a hydrogen to [atom]: one it implies, or, as deuterium or
+  /// tritium, an atom of its own bonded to it, since implied hydrogens have
+  /// no isotope.
+  void _addHydrogen(int atom, int? isotope) {
+    if (isotope == null) {
+      _hydrogens[atom]++;
+      if (_room(atom) < 0) throw const _NotAGroup();
+    } else {
+      _addAtom(_hydrogen, 0, atom, isotope: isotope);
+    }
   }
 
   int _used(int atom) {
@@ -1507,9 +1683,15 @@ final class _Composer {
       ? 0
       : implicitHydrogenCount(_elements[atom], bondOrderSum: _used(atom));
 
-  int _addAtom(ChemicalElement element, int hydrogens, int? to) {
+  int _addAtom(
+    ChemicalElement element,
+    int hydrogens,
+    int? to, {
+    int? isotope,
+  }) {
     final id = _elements.length;
     _elements.add(element);
+    _isotopes.add(isotope);
     _hydrogens.add(hydrogens);
     if (to != null) _bond(to, id);
     if (_room(id) < 0) throw const _NotAGroup();
@@ -1528,7 +1710,13 @@ final class _Composer {
   int? _read(List<_Token> tokens, int? current) {
     for (final token in tokens) {
       switch (token) {
-        case _ElementToken(:final element, :final hydrogens, :final count):
+        case _ElementToken(
+          :final element,
+          :final hydrogens,
+          :final count,
+          :final isotope,
+          :final hydrogenIsotope,
+        ):
           if (current == null &&
               (_elements.isNotEmpty || count > 1 && !whole)) {
             throw const _NotAGroup();
@@ -1538,7 +1726,17 @@ final class _Composer {
           for (var k = 0; k < count; k++) {
             // A molecule starting with a count, such as O₂, is a chain.
             final to = current ?? last;
-            last = _addAtom(element, hydrogens ?? 0, to);
+            last = _addAtom(
+              element,
+              hydrogenIsotope == null ? hydrogens ?? 0 : 0,
+              to,
+              isotope: isotope,
+            );
+            if (hydrogenIsotope != null) {
+              for (var j = 0; j < hydrogens!; j++) {
+                _addHydrogen(last, hydrogenIsotope);
+              }
+            }
             if (k == 0) {
               if (_held case (final fragment, final held)?) {
                 for (var j = 0; j < held; j++) {
@@ -1564,13 +1762,14 @@ final class _Composer {
           if (current == null || tookHeld || _open(last!) >= 1) {
             current = last;
           }
-        case _HydrogenToken(:final count):
+        case _HydrogenToken(:final count, :final isotope):
           if (current == null) {
             if (!whole || _elements.isNotEmpty) throw const _NotAGroup();
-            _pending += count;
+            _pending.addAll(List.filled(count, isotope));
           } else {
-            _hydrogens[current] += count;
-            if (_room(current) < 0) throw const _NotAGroup();
+            for (var k = 0; k < count; k++) {
+              _addHydrogen(current, isotope);
+            }
           }
         case _GroupToken(:final group, :final count):
           if (group.bonds != 1) throw const _NotAGroup();
@@ -1605,6 +1804,7 @@ final class _Composer {
     for (final MapEntry(key: id, value: atom)
         in fragment.molecule.atoms.entries) {
       _elements.add(atom.element);
+      _isotopes.add(atom.isotope);
       _hydrogens.add(0);
       _closed.add(offset + id);
       _groupAtoms[offset + id] = atom;

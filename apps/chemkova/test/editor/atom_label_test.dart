@@ -57,13 +57,65 @@ void main() {
     expectLabel('nH2', 'N', 2);
   });
 
+  test('reads D, T and mass numbers as isotopes', () {
+    void expectIsotope(String text, String symbol, int? isotope) {
+      final label = parseAtomLabel(text);
+      expect(label?.element.symbol, symbol, reason: text);
+      expect(label?.isotope, isotope, reason: text);
+    }
+
+    expectIsotope('D', 'H', 2);
+    expectIsotope('T', 'H', 3);
+    expectIsotope('d', 'H', 2);
+    expectIsotope('2H', 'H', 2);
+    expectIsotope('3H', 'H', 3);
+    expectIsotope('13C', 'C', 13);
+    expectIsotope('13c', 'C', 13);
+    expectIsotope('13CH3', 'C', 13);
+    expectIsotope('18OH', 'O', 18);
+    expectIsotope('H218O', 'O', 18);
+    expectIsotope('H2O', 'O', null);
+    expectIsotope('Dy', 'Dy', null);
+    expectIsotope('Th', 'Th', null);
+    expectLabel('13CH3', 'C', 3);
+    expectLabel('H218O', 'O', 2);
+    expectLabel('HD', 'H', 1);
+    expect(parseAtomLabel('H218O')!.hydrogensFirst, isTrue);
+    expect(writtenHydrogenCount('H218O'), 2);
+    expect(writtenHydrogenCount('13CH3'), 3);
+    // No mass number carbon could have, nor a mass number for D or T.
+    for (final text in ['2C', '13D', 'D2', 'T2', '13']) {
+      expect(parseAtomLabel(text), isNull, reason: text);
+    }
+  });
+
+  test('reads isotopes typed in lower case and with charges', () {
+    expect(typedInDrawnCase('13c'), '13C');
+    expect(typedInDrawnCase('13ch3'), '13CH3');
+    expect(typedInDrawnCase('cd3'), 'CD3');
+    expect(typedInDrawnCase('od'), 'OD');
+    expect(typedInDrawnCase('d2o'), 'D2O');
+    expect(typedInDrawnCase('cdcl3'), 'CDCl3');
+    expect(typedInDrawnCase('cd3od'), 'CD3OD');
+    expect(typedInDrawnCase('13co2me'), '13CO2Me');
+    expect(typedInDrawnCase('cd'), 'Cd');
+    // Cl is a common element and Cd isn't, as for cdcl3; the capital keeps it.
+    expect(typedInDrawnCase('cdcl2'), 'CDCl2');
+    expect(typedInDrawnCase('CdCl2'), 'CdCl2');
+    expect(readLabel('13C2+'), (rest: '13C', charge: 2));
+    expect(readLabel('D+'), (rest: 'D', charge: 1));
+    expect(withCharge('13C', 2), '13C2+');
+    expect(readLabel('^13C').rest, '13C');
+    expect(readLabel('^{13}CH3').rest, '13CH3');
+    expect(readLabel('^13X').rest, '^13X');
+  });
+
   test('rejects text that is not a single atom label', () {
     for (final text in [
       '',
       'Xx',
       'CO',
       'OH-',
-      '2H',
       'C H',
       'NH2O',
       'H2',

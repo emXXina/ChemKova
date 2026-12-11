@@ -201,7 +201,11 @@ int _firstLetter(String text) {
       }
       reach(end, cost, canCount: false);
     }
-    if (_isUpper(char) && ChemicalElement.tryParse(char) != null) {
+    // D and T, deuterium and tritium, read as the elements they stand for.
+    if (_isUpper(char) &&
+        (ChemicalElement.tryParse(char) != null ||
+            char == 'D' ||
+            char == 'T')) {
       reach(i + 1, cost, canCount: true);
     }
     if (i + 2 <= candidate.length) {
