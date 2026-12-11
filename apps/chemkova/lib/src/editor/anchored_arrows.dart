@@ -385,8 +385,10 @@ Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
 /// Its tail sits just beyond an electron pair or radical electron it
 /// starts at, leaving along that mark's direction, out from its atom; just
 /// clear of a charge, on the side it leaves towards; just off a bond's
-/// middle on that side; or just beyond an atom's label. Its head sits just
-/// short of an atom's label, arriving from the side it comes from; just off
+/// middle on that side; or just beyond an atom's symbol, clear of the
+/// hydrogens beside it. Its head sits just short of an atom's symbol,
+/// arriving from the side it comes from, or at the symbol's corner where
+/// hydrogens are in the way, pointing into it (see [_beyondAtom]); just off
 /// a bond's middle on that side; near the middle of the line between two
 /// atoms, a little off it towards where it comes from; just beyond an
 /// electron pair or radical electron, arriving along its direction, as a
@@ -498,8 +500,17 @@ Arrow? anchoredShape(
               _turned(d, headAngle),
               metrics,
             );
-      tail = placedTail ?? tailBeside(_turned(d, tailAngle)) ?? oldTail;
-      head = placedHead ?? headBeside(_turned(d, headAngle)) ?? oldHead;
+      // An end moved round its atom's symbol, clear of the hydrogens
+      // beside it, leaves or arrives the way it was moved, so it still
+      // points at the symbol.
+      if (placedTail?.way case final way?) {
+        tailAngle = _clamped(_signedAngle(d, way));
+      }
+      if (placedHead?.way case final way?) {
+        headAngle = _clamped(_signedAngle(d, way * -1));
+      }
+      tail = placedTail?.at ?? tailBeside(_turned(d, tailAngle)) ?? oldTail;
+      head = placedHead?.at ?? headBeside(_turned(d, headAngle)) ?? oldHead;
     }
     return (
       tail: tail,
@@ -561,7 +572,9 @@ Arrow? anchoredShape(
     turned ? arrow.headTurn : 0,
   );
   var (tail, head) = (shaped.tail, shaped.head);
-  if (tailAngle != -shaped.tailAngle || headAngle != -shaped.headAngle) {
+  final tailTurned = tailAngle != -shaped.tailAngle;
+  final headTurned = headAngle != -shaped.headAngle;
+  if (tailTurned || headTurned) {
     // A turned end moves round its part to where it now leaves or arrives,
     // so it still points at it.
     for (var i = 0; i < 3; i++) {
@@ -575,7 +588,8 @@ Arrow? anchoredShape(
           tailSpot,
           _turned(d, -tailAngle),
           metrics,
-        );
+          round: !tailTurned,
+        ).at;
       } else if (tailBeside(_turned(d, -tailAngle)) case final beside?) {
         tail = beside;
       }
@@ -586,7 +600,8 @@ Arrow? anchoredShape(
           headSpot,
           _turned(d, -headAngle),
           metrics,
-        );
+          round: !headTurned,
+        ).at;
       } else if (headBeside(_turned(d, -headAngle)) case final beside?) {
         head = beside;
       }
@@ -652,62 +667,82 @@ _Shape? _ontoOwnAtom(
   if (towards.length == 0) return null;
   final out = towards.unit.perpendicular * side;
   final tail = _besideBond(document, bond, middle, out);
-  final head = _beyondAtom(document, atomId, out, metrics);
+  final (at: head, :way) = _beyondAtom(document, atomId, out, metrics);
   final d = head - tail;
   if (d.length == 0) return null;
   return (
     tail: tail,
     head: head,
     tailAngle: _clamped(_signedAngle(d.unit, out)),
-    headAngle: _clamped(_signedAngle(d.unit, out * -1)),
+    headAngle: _clamped(_signedAngle(d.unit, (way ?? out) * -1)),
     tailReach: AnchoredArrowLayout.ownAtomTailReach / d.length,
     headReach: AnchoredArrowLayout.ownAtomHeadReach / d.length,
   );
 }
 
+/// An end of an arrow at its part, and, when it was moved round its atom's
+/// symbol clear of the hydrogens beside it, the way out from the atom to
+/// it, which the arrow leaves or arrives along instead (see [_beyondAtom]).
+typedef _End = ({Point2 at, Point2? way});
+
 /// Where an arrow anchored at [part], at [spot], starts, leaving along
 /// [leaving].
-Point2 _tailAt(
+_End _tailAt(
   Document document,
   ArrowPart part,
   ({Point2 at, Point2? out}) spot,
   Point2 leaving,
-  LabelMetrics metrics,
-) => switch (part.kind) {
-  ArrowPartKind.electron =>
-    spot.at + (spot.out ?? leaving) * AnchoredArrowLayout.markGap,
-  ArrowPartKind.charge => _beyondCharge(
-    document,
-    part.atomId!,
-    spot.at,
-    leaving,
-    metrics,
+  LabelMetrics metrics, {
+  bool round = true,
+}) => switch (part.kind) {
+  ArrowPartKind.electron => (
+    at: spot.at + (spot.out ?? leaving) * AnchoredArrowLayout.markGap,
+    way: null,
   ),
-  ArrowPartKind.bond => _besideBond(document, part, spot.at, leaving),
-  _ => _beyondAtom(document, part.atomId!, leaving, metrics),
+  ArrowPartKind.charge => (
+    at: _beyondCharge(document, part.atomId!, spot.at, leaving, metrics),
+    way: null,
+  ),
+  ArrowPartKind.bond => (
+    at: _besideBond(document, part, spot.at, leaving),
+    way: null,
+  ),
+  _ => _beyondAtom(document, part.atomId!, leaving, metrics, round: round),
 };
 
 /// Where an arrow anchored at [part], at [spot], ends, arriving along
 /// [arriving].
-Point2 _headAt(
+_End _headAt(
   Document document,
   ArrowPart part,
   ({Point2 at, Point2? out}) spot,
   Point2 arriving,
-  LabelMetrics metrics,
-) => switch (part.kind) {
-  ArrowPartKind.electron =>
-    spot.at + (spot.out ?? arriving * -1) * AnchoredArrowLayout.markGap,
-  ArrowPartKind.charge => _beyondCharge(
+  LabelMetrics metrics, {
+  bool round = true,
+}) => switch (part.kind) {
+  ArrowPartKind.electron => (
+    at: spot.at + (spot.out ?? arriving * -1) * AnchoredArrowLayout.markGap,
+    way: null,
+  ),
+  ArrowPartKind.charge => (
+    at: _beyondCharge(document, part.atomId!, spot.at, arriving * -1, metrics),
+    way: null,
+  ),
+  ArrowPartKind.bond => (
+    at: _besideBond(document, part, spot.at, arriving * -1),
+    way: null,
+  ),
+  ArrowPartKind.newBond => (
+    at: _besideNewBond(document, part, spot.at, arriving),
+    way: null,
+  ),
+  _ => _beyondAtom(
     document,
     part.atomId!,
-    spot.at,
     arriving * -1,
     metrics,
+    round: round,
   ),
-  ArrowPartKind.bond => _besideBond(document, part, spot.at, arriving * -1),
-  ArrowPartKind.newBond => _besideNewBond(document, part, spot.at, arriving),
-  _ => _beyondAtom(document, part.atomId!, arriving * -1, metrics),
 };
 
 /// [centre], the sign of [atomId]'s charge, moved [way] to
@@ -816,28 +851,98 @@ Point2 _besideNewBond(
   return middle + normal * AnchoredArrowLayout.newBondOffset;
 }
 
-/// Just beyond atom [atomId]'s label, or the atom itself without one, in
-/// direction [out].
-Point2 _beyondAtom(
+/// Just beyond atom [atomId]'s element symbol, or the atom itself without
+/// a label, in direction [out]. The end sits at the symbol rather than the
+/// hydrogens or count beside it, so an arrow onto the O of OH₂ lands on
+/// the O. Where a ray out from the atom would leave the symbol through
+/// them, as to the right at OH₂, the end sits at the symbol's corner on
+/// that side instead, the one nearer [out], and [way] is the way out from
+/// the atom to it, for the arrow to leave or arrive along; otherwise [way]
+/// is null, as [out] is that way. With [round] false, as for an end turned
+/// by hand, which keeps pointing the way it was turned, it sits where [out]
+/// leaves the whole label instead.
+_End _beyondAtom(
   Document document,
   int atomId,
   Point2 out,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  bool round = true,
+}) {
   final molecule = document.molecule;
   final centre = modelToPage(molecule.atoms[atomId]!.position);
-  if (atomLabel(molecule, atomId) == null) {
-    return centre + out * AnchoredArrowLayout.bareAtomGap;
+  final label = atomLabel(molecule, atomId);
+  if (label == null) {
+    return (at: centre + out * AnchoredArrowLayout.bareAtomGap, way: null);
   }
-  final box = atomBox(molecule, atomId, metrics, withCharges: false);
-  // How far from the centre a ray in direction [out] leaves the box.
+  final widths = [for (final span in label.spans) metrics.widthOf(span)];
+  final left = spanLefts(label, widths)[label.leadIndex];
+  final right = left + widths[label.leadIndex];
+  const halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
+  final top = label.anchor.y - halfCap;
+  final bottom = label.anchor.y + halfCap;
+  // The symbol's sides the label's other letters stand against: its
+  // hydrogens and their count beside it, or stacked above or below it.
+  final stacked = stackedHydrogens(molecule, atomId);
+  final covered = (
+    left: label.leadIndex > 0,
+    right: label.leadIndex < label.spans.length - 1,
+    top: stacked != null && stacked.anchor.y < label.anchor.y,
+    bottom: stacked != null && stacked.anchor.y > label.anchor.y,
+  );
+  // How far from the centre a ray in direction [out] reaches an edge.
   double reach(double before, double after, double d) =>
       d == 0 ? double.infinity : (d > 0 ? after : before) / d.abs();
-  final toEdge = math.min(
-    reach(centre.x - box.topLeft.x, box.bottomRight.x - centre.x, out.x),
-    reach(centre.y - box.topLeft.y, box.bottomRight.y - centre.y, out.y),
-  );
-  return centre + out * (toEdge + AnchoredArrowLayout.atomGap);
+  final toSide = reach(centre.x - left, right - centre.x, out.x);
+  final toTopOrBottom = reach(centre.y - top, bottom - centre.y, out.y);
+  final throughSide = toSide < toTopOrBottom;
+  final exitCovered = throughSide
+      ? (out.x > 0 ? covered.right : covered.left)
+      : (out.y > 0 ? covered.bottom : covered.top);
+  if (!exitCovered) {
+    final toEdge = math.min(toSide, toTopOrBottom);
+    return (
+      at: centre + out * (toEdge + AnchoredArrowLayout.atomGap),
+      way: null,
+    );
+  }
+  if (!round) {
+    final box = atomBox(molecule, atomId, metrics, withCharges: false);
+    final toEdge = math.min(
+      reach(centre.x - box.topLeft.x, box.bottomRight.x - centre.x, out.x),
+      reach(centre.y - box.topLeft.y, box.bottomRight.y - centre.y, out.y),
+    );
+    return (
+      at: centre + out * (toEdge + AnchoredArrowLayout.atomGap),
+      way: null,
+    );
+  }
+  // The corners of the covered edge, preferring one whose other side is
+  // free, then the one nearer the way out.
+  final corners = throughSide
+      ? [
+          (Point2(out.x > 0 ? right : left, top), covered.top),
+          (Point2(out.x > 0 ? right : left, bottom), covered.bottom),
+        ]
+      : [
+          (Point2(left, out.y > 0 ? bottom : top), covered.left),
+          (Point2(right, out.y > 0 ? bottom : top), covered.right),
+        ];
+  Point2? best;
+  var bestScore = double.negativeInfinity;
+  for (final (corner, coveredToo) in corners) {
+    final way = corner - centre;
+    if (way.length == 0) continue;
+    final score = way.unit.dot(out) - (coveredToo ? 2 : 0);
+    if (score > bestScore) {
+      best = corner;
+      bestScore = score;
+    }
+  }
+  if (best == null) {
+    return (at: centre + out * AnchoredArrowLayout.atomGap, way: null);
+  }
+  final way = (best - centre).unit;
+  return (at: best + way * AnchoredArrowLayout.atomGap, way: way);
 }
 
 /// Of the curves from [first] and [second], the one fewer atoms and bonds

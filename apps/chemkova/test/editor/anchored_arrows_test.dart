@@ -342,6 +342,63 @@ void main() {
     }
   });
 
+  test('onto the oxygen of an OH₂ from its bond\'s right, the head sits at '
+      'the O, clear of the hydrogens, pointing into it', () {
+    // A protonated hemiaminal, as before water leaves: its carbon at the
+    // origin, the OH₂⁺ up to the right, an NH₂ up to the left and two
+    // methyls below.
+    var molecule = Molecule();
+    final int c;
+    final int o;
+    final int n;
+    final int bond;
+    const oxygenAt = Point2(7.2, -12.47);
+    (molecule, c) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(0, 0))),
+    );
+    (molecule, o) = molecule.addAtom(
+      Atom(oxygen, position: pageToModel(oxygenAt), charge: 1),
+    );
+    (molecule, bond) = molecule.addBond(Bond(c, o));
+    (molecule, n) = molecule.addAtom(
+      Atom(
+        ChemicalElement.parse('N'),
+        position: pageToModel(const Point2(-7.2, -12.47)),
+      ),
+    );
+    (molecule, _) = molecule.addBond(Bond(c, n));
+    for (final x in [-12.47, 12.47]) {
+      final int methyl;
+      (molecule, methyl) = molecule.addAtom(
+        Atom(carbon, position: pageToModel(Point2(x, 7.2))),
+      );
+      (molecule, _) = molecule.addBond(Bond(c, methyl));
+    }
+    expect(molecule.hydrogenCount(o), 2);
+
+    for (final otherSide in [false, true]) {
+      final editor = editorWith(
+        molecule,
+        freeArrow()
+            .anchoring(ArrowPart.bond(bond), ArrowPart.atom(o))
+            .copyWith(otherSide: otherSide),
+      );
+      relayOut(editor);
+
+      final head = headOf(editor);
+      // The O is about 7 pt wide, and the H₂ reach 12 pt further right:
+      // on either side the head stays by the O.
+      expect(head.x, lessThan(oxygenAt.x + 7), reason: 'other: $otherSide');
+      final path = ArrowPath(editor.document.arrows[0]!);
+      final (_, direction) = path.endAt(path.length);
+      expect(
+        direction.dot((oxygenAt - head).unit),
+        greaterThan(0.9),
+        reason: 'other: $otherSide',
+      );
+    }
+  });
+
   test('held and dragged with Shift, it goes where it is dropped, curved '
       'and anchored to nothing', () {
     final parts = formaldehyde();
@@ -695,7 +752,12 @@ void main() {
         .whereType<ArrowShapeHandleOp>()
         .toList()[1];
     final arm = op.centre - op.end;
-    final aside = Point2(-arm.y, arm.x) * 0.7;
+    // Across the arm, towards the tail, so the head turns round the atom
+    // gently; turned the other way it hooks in nearly square to the line
+    // between the ends, and the arrowhead, drawn along the last head
+    // length, then points past the atom.
+    var aside = Point2(-arm.y, arm.x) * 0.7;
+    if (aside.x > 0) aside = aside * -1;
     const head = (part: ArrowShapePart.head, index: 0);
 
     editor
