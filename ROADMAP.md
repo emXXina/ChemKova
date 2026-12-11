@@ -164,6 +164,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Friday, 11 December 2026
 
+- [x] A new notice no longer pops up on a card over the canvas: the bell turns green, and the notices show when it's clicked. The link in the bell's popup wraps instead of running past its edge
 - [x] Isotopes in labels: a mass number before the symbol, as 13C or 18OH, D and T for deuterium and tritium, also in formulas such as CD₃, OD, ¹³CO₂Me, CDCl₃ or D₂O, drawn with the mass number raised, written to SMILES and molfiles, and counted in formula captions with the isotopes' masses
 
 ### Thursday, 10 December 2026

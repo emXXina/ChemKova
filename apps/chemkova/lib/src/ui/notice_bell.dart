@@ -17,7 +17,9 @@ const _language = 'en';
 /// something is, and crossed out when checking is off or the last check
 /// failed, without a message, so anyone who pays attention notices; the
 /// tooltip says why. A click lists the notices, newest first, and
-/// [onOpened] marks them read.
+/// [onOpened] marks them read. Nothing else announces a notice: a card
+/// below the view controls did until 11 December 2026 and was dropped, as
+/// a new version shouldn't pop up in the middle of someone's work.
 class NoticeBell extends StatelessWidget {
   const NoticeBell({
     super.key,
@@ -133,8 +135,9 @@ class _NoticeList extends StatelessWidget {
       _? => 'This is ChemKova $appVersion, the latest version.',
       null => 'This is ChemKova $appVersion$note.',
     };
+    // Wide enough for a release's address and its icon on one line.
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360, maxHeight: 440),
+      constraints: const BoxConstraints(maxWidth: 440, maxHeight: 440),
       child: CopyableArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -167,13 +170,10 @@ class _NoticeList extends StatelessWidget {
 }
 
 class _NoticeText extends StatelessWidget {
-  const _NoticeText(this.notice, {required this.onLinkOpened, this.maxLines});
+  const _NoticeText(this.notice, {required this.onLinkOpened});
 
   final Notice notice;
   final ValueChanged<Uri> onLinkOpened;
-
-  /// Shortens the text on the card; the bell's popup shows all of it.
-  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -198,28 +198,36 @@ class _NoticeText extends StatelessWidget {
         if (text.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              text,
-              maxLines: maxLines,
-              overflow: maxLines == null ? null : TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium,
-            ),
+            child: Text(text, style: theme.textTheme.bodyMedium),
           ),
         if (notice.link case final link?)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                visualDensity: VisualDensity.compact,
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              // Moved left by its padding, so the address lines up with the
+              // text above and the button's box reaches into the margin.
+              child: Transform.translate(
+                offset: const Offset(-_linkPadding, 0),
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _linkPadding,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => onLinkOpened(link),
+                  // A release's address is longer than the popup is wide.
+                  child: OutgoingLinkLabel(Text(_shown(link)), wraps: true),
+                ),
               ),
-              onPressed: () => onLinkOpened(link),
-              child: OutgoingLinkLabel(Text(_shown(link))),
             ),
           ),
       ],
     );
   }
+
+  static const _linkPadding = 10.0;
 
   static const _months = [
     'January',
@@ -243,64 +251,5 @@ class _NoticeText extends StatelessWidget {
   static String _shown(Uri link) {
     final text = link.toString().replaceFirst('https://', '');
     return text.endsWith('/') ? text.substring(0, text.length - 1) : text;
-  }
-}
-
-/// A new notice, shown once at the top right of the canvas until drawing
-/// starts or it's closed. Nothing in it takes focus until its text is
-/// selected, so keys still reach the drawing.
-class NoticeCard extends StatelessWidget {
-  const NoticeCard({
-    super.key,
-    required this.notice,
-    required this.onClosed,
-    required this.onLinkOpened,
-  });
-
-  final Notice notice;
-  final VoidCallback onClosed;
-  final ValueChanged<Uri> onLinkOpened;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        boxShadow: floatingShadows,
-      ),
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(4),
-        child: SizedBox(
-          width: 300,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 4, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: CopyableArea(
-                    child: _NoticeText(
-                      notice,
-                      onLinkOpened: onLinkOpened,
-                      maxLines: 5,
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: TextButton(
-                    onPressed: onClosed,
-                    child: const Text('Close'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }

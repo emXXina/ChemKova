@@ -198,11 +198,6 @@ class _EditorScreenState extends State<EditorScreen> {
   String? _noticeFailure;
   Timer? _noticeTimer;
 
-  /// A new notice shown on a card until the drawing changes from
-  /// [_announcedOver] or the card is closed.
-  Notice? _announcedNotice;
-  Document? _announcedOver;
-
   /// The canvas receives a click on it before an open menu closes, so it
   /// checks this to keep that click from drawing.
   var _menuOpen = false;
@@ -1119,31 +1114,6 @@ class _EditorScreenState extends State<EditorScreen> {
       _notices = check.notices ?? _notices;
       _noticeFailure = check.failure;
     });
-    await _announceNotices();
-  }
-
-  /// Shows the newest unread notice on a card, once: a card shown in one
-  /// window or at one start isn't shown again. Presentation mode holds it
-  /// back until it's turned off, so nothing pops up in front of an audience.
-  Future<void> _announceNotices() async {
-    if (_presentation != null) return;
-    final fresh = [
-      for (final notice in unreadNotices(_notices, _settings.readNotices))
-        if (!_settings.announcedNotices.contains(notice.id)) notice,
-    ];
-    if (fresh.isEmpty) return;
-    setState(() {
-      _announcedNotice = fresh.first;
-      _announcedOver = _editor.document;
-    });
-    await _changeSettings(
-      _settings.copyWith(
-        announcedNotices: {
-          ..._settings.announcedNotices,
-          for (final notice in fresh) notice.id,
-        },
-      ),
-    );
   }
 
   List<Notice> get _noticesForThisVersion =>
@@ -1151,23 +1121,11 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Opening the bell's popup marks everything in it read.
   Future<void> _readNotices() async {
-    setState(() => _announcedNotice = null);
     await _reloadSettings();
     final ids = {for (final notice in _noticesForThisVersion) notice.id};
     if (_settings.readNotices.containsAll(ids)) return;
     await _changeSettings(
       _settings.copyWith(readNotices: {..._settings.readNotices, ...ids}),
-    );
-  }
-
-  /// Closing a card is reading it, as its text was there to read.
-  Future<void> _closeNoticeCard() async {
-    final notice = _announcedNotice;
-    if (notice == null) return;
-    setState(() => _announcedNotice = null);
-    await _reloadSettings();
-    await _changeSettings(
-      _settings.copyWith(readNotices: {..._settings.readNotices, notice.id}),
     );
   }
 
@@ -1189,12 +1147,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _setCheckForNewVersions(bool check) async {
-    if (!check) {
-      setState(() {
-        _announcedNotice = null;
-        _noticeFailure = null;
-      });
-    }
+    if (!check) setState(() => _noticeFailure = null);
     await _changeSettings(_settings.copyWith(checkForNewVersions: check));
     if (check) await _checkNotices();
   }
@@ -1205,7 +1158,6 @@ class _EditorScreenState extends State<EditorScreen> {
       setState(() {
         _presentation = PresentationController();
         _presentationVersionClosed = false;
-        _announcedNotice = null;
       });
       return;
     }
@@ -1213,7 +1165,6 @@ class _EditorScreenState extends State<EditorScreen> {
     final presentation = _presentation!;
     setState(() => _presentation = null);
     WidgetsBinding.instance.addPostFrameCallback((_) => presentation.dispose());
-    unawaited(_announceNotices());
   }
 
   /// Not in tests, nor where there's no app folder to keep what was read.
@@ -2344,11 +2295,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _drawingCanvas() => DrawingCanvas(
     key: _canvasKey,
     editor: _editor,
-    onChanged: () => setState(() {
-      if (!identical(_editor.document, _announcedOver)) {
-        _announcedNotice = null;
-      }
-    }),
+    onChanged: () => setState(() {}),
     isInputBlocked: () => _menuOpen,
     ringDragOverCanvas: _ringDragOverCanvas,
     onCopy: _copy,
@@ -2358,14 +2305,6 @@ class _EditorScreenState extends State<EditorScreen> {
     onSaveAsGroup: _saveAsGroup,
     onTemplateDropped: _takeInGroupsOf,
     canPaste: () async => await readCopiedPart() != null,
-    notice: switch (_announcedNotice) {
-      final notice? => NoticeCard(
-        notice: notice,
-        onClosed: _closeNoticeCard,
-        onLinkOpened: _openNoticeLink,
-      ),
-      null => null,
-    },
   );
 
   Widget _canvasWithTemplates() {

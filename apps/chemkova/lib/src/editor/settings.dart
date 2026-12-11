@@ -40,7 +40,6 @@ final class Settings {
     this.atomKeys = defaultAtomKeys,
     this.checkForNewVersions = true,
     this.readNotices = const {},
-    this.announcedNotices = const {},
   });
 
   /// Whether the canvas shows drawing warnings, about likely mistakes, such
@@ -125,10 +124,6 @@ final class Settings {
   /// card, so every window shows them as read.
   final Set<String> readNotices;
 
-  /// The ids of notices whose card was shown, so it shows once, not in
-  /// every window or at every start.
-  final Set<String> announcedNotices;
-
   Settings copyWith({
     bool? showWarnings,
     bool? exportWarningsOnCanvas,
@@ -147,7 +142,6 @@ final class Settings {
     Map<int, String>? atomKeys,
     bool? checkForNewVersions,
     Set<String>? readNotices,
-    Set<String>? announcedNotices,
   }) => Settings(
     showWarnings: showWarnings ?? this.showWarnings,
     exportWarningsOnCanvas:
@@ -173,7 +167,6 @@ final class Settings {
     atomKeys: atomKeys ?? this.atomKeys,
     checkForNewVersions: checkForNewVersions ?? this.checkForNewVersions,
     readNotices: readNotices ?? this.readNotices,
-    announcedNotices: announcedNotices ?? this.announcedNotices,
   );
 
   /// With the Templates panel sized [width] and [height], null fitting what
@@ -199,7 +192,6 @@ final class Settings {
     atomKeys: atomKeys,
     checkForNewVersions: checkForNewVersions,
     readNotices: readNotices,
-    announcedNotices: announcedNotices,
   );
 
   /// With [folder] as the library folder, or the default one for null,
@@ -225,7 +217,6 @@ final class Settings {
     atomKeys: atomKeys,
     checkForNewVersions: checkForNewVersions,
     readNotices: readNotices,
-    announcedNotices: announcedNotices,
   );
 
   @override
@@ -251,8 +242,7 @@ final class Settings {
       _sameKeys(other.canvasKeys, canvasKeys) &&
       _sameKeys(other.atomKeys, atomKeys) &&
       other.checkForNewVersions == checkForNewVersions &&
-      _sameIds(other.readNotices, readNotices) &&
-      _sameIds(other.announcedNotices, announcedNotices);
+      _sameIds(other.readNotices, readNotices);
 
   static bool _sameIds(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
@@ -287,7 +277,6 @@ final class Settings {
     ]),
     checkForNewVersions,
     Object.hashAllUnordered(readNotices),
-    Object.hashAllUnordered(announcedNotices),
   ]);
 
   String encode() => jsonEncode({
@@ -317,7 +306,6 @@ final class Settings {
     },
     'checkForNewVersions': checkForNewVersions,
     'readNotices': readNotices.toList(),
-    'announcedNotices': announcedNotices.toList(),
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -407,8 +395,9 @@ final class Settings {
         final bool value => value,
         _ => defaults.checkForNewVersions,
       },
+      // Files written before 11 December 2026 also hold announcedNotices,
+      // for the card that showed a new notice once, which is left out.
       readNotices: _ids(document['readNotices']),
-      announcedNotices: _ids(document['announcedNotices']),
     );
   }
 
