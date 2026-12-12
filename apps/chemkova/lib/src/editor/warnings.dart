@@ -15,6 +15,8 @@ final class AtomWarning {
     this.bondIds = const [],
     this.link,
     this.aboutExports = false,
+    this.lostInExports = false,
+    this.unfinished = false,
     this.actions = const [],
   }) : textId = null;
 
@@ -25,6 +27,8 @@ final class AtomWarning {
   }) : atomId = null,
        bondIds = const [],
        link = null,
+       lostInExports = false,
+       unfinished = false,
        actions = const [];
 
   /// Null for a warning on a text.
@@ -42,6 +46,16 @@ final class AtomWarning {
   /// Whether SMILES or molfile exports differ from the drawing because of
   /// it, such as free text written as its element, so Export As shows it.
   final bool aboutExports;
+
+  /// Whether SMILES leaves out what it's about as well, as a wedge that
+  /// marks no stereocentre, so Export As lists it beside the export
+  /// warnings, though it's about the drawing.
+  final bool lostInExports;
+
+  /// Whether drawing on could settle it, such as a wedge at an atom with
+  /// only two bonds, so the editor holds it while the structure is still
+  /// being drawn (see `Editor.settleWarnings`).
+  final bool unfinished;
 
   /// Buttons after [message] that settle it, such as Use My Fmoc.
   final List<WarningAction> actions;
@@ -116,9 +130,7 @@ List<AtomWarning> findWarnings(
       if (_drawingGroupWarning(molecule, atomId) case final warning?)
         warning
       else if (!chargeNeeded.containsKey(atomId))
-        if (_message(molecule, atomId, defined)
-            case (final message, :final aboutExports)?)
-          AtomWarning(atomId, message, aboutExports: aboutExports),
+        ?_atomWarning(molecule, atomId, defined),
       if (stereo.ignoredCentres[atomId] case final problem?)
         _stereoWarning(resolveDrawnBonds(expanded), atomId, problem),
       if (depthOnly[atomId] case final bondIds?)
@@ -136,6 +148,7 @@ List<AtomWarning> findWarnings(
           _missingChargeMessage(others.isEmpty ? chargeNeeded[first]! : 0),
           bondIds: ringBonds(molecule, ring),
           aboutExports: true,
+          unfinished: true,
         ),
   ];
 }
@@ -282,10 +295,10 @@ AtomWarning _depthOnlyWarning(
   );
 }
 
-/// Wedges and hashes that SMILES leaves out, because the drawing would
-/// otherwise claim a stereochemistry the export doesn't have. [molecule]
-/// is read as stereo analysis reads it, so unwedged hashes it could place
-/// are hashes from their stereocentre.
+/// Wedges and hashes that mark no stereocentre, which SMILES leaves out,
+/// as the drawing would otherwise claim a stereochemistry the export
+/// doesn't have. [molecule] is read as stereo analysis reads it, so
+/// unwedged hashes it could place are hashes from their stereocentre.
 AtomWarning _stereoWarning(
   Molecule molecule,
   int atomId,
@@ -315,38 +328,55 @@ AtomWarning _stereoWarning(
           _ => 'wedges',
         };
   final symbol = molecule.atoms[atomId]!.element.symbol;
-  final reason = switch (problem) {
+  final doesnt = one ? 'doesn\'t' : 'don\'t';
+  final hint = problem == StereoProblem.notTetrahedral
+      ? _turnAroundHint(molecule, marks)
+      : '';
+  final claim = switch (problem) {
     StereoProblem.wavyBond =>
-      'a wavy bond there says its arrangement is '
-          'unknown.',
+      '${one ? 'contradicts' : 'contradict'} the wavy bond there, which says '
+          'its arrangement is unknown.',
     StereoProblem.notTetrahedral =>
-      '${_notTetrahedral(molecule, atomId)}${_turnAroundHint(molecule, marks)}',
+      '$doesnt mark a stereocentre: ${_notTetrahedral(molecule, atomId)}',
     StereoProblem.flat =>
-      'its bonds are drawn too close to a straight line '
+      'can\'t be read: its bonds are drawn too close to a straight line '
           'to show which way they point.',
     StereoProblem.contradictoryMarks =>
-      'they contradict each other, as '
-          'bonds alternate between front and back around a stereocentre. '
-          'IUPAC recommends against drawing them like this.',
+      'contradict each other, as bonds alternate between front and back '
+          'around a stereocentre. IUPAC recommends against drawing them like '
+          'this.',
     StereoProblem.identicalNeighbours =>
-      'two of its neighbouring groups are '
-          'the same, so it isn\'t a stereocentre.',
+      '$doesnt mark a stereocentre: two of its neighbouring groups are the '
+          'same.',
     StereoProblem.ambiguousHash =>
-      'a hashed bond without a narrow end only shows its stereocentre when '
-          'its other end has at most one more neighbour, and here both ends '
-          'have more. A hash, narrow at the stereocentre, says which end is '
-          'meant.',
+      '$doesnt say which end is the stereocentre: a hashed bond without a '
+          'narrow end only shows its stereocentre when its other end has at '
+          'most one more neighbour, and here both ends have more. A hash, '
+          'narrow at the stereocentre, says which end is meant.',
+  };
+  // Drawing on may make the atom a stereocentre: a third bond, a fourth
+  // that takes its bonds out of line, or a group that tells its neighbours
+  // apart. A wedge towards an atom with more bonds is drawn from the wrong
+  // end instead.
+  final bondCount = molecule.bondIdsOf(atomId).length;
+  final unfinished = switch (problem) {
+    StereoProblem.notTetrahedral => bondCount < 3 && hint.isEmpty,
+    StereoProblem.flat => bondCount < 4,
+    StereoProblem.identicalNeighbours => true,
+    _ => false,
   };
   return AtomWarning(
     atomId,
-    'SMILES leaves out the $noun at $symbol: $reason',
+    'The $noun at $symbol $claim SMILES leaves ${one ? 'it' : 'them'} '
+        'out.$hint',
     bondIds: marks,
     link:
         problem == StereoProblem.contradictoryMarks ||
             problem == StereoProblem.ambiguousHash
         ? iupacStereoDrawingLink
         : null,
-    aboutExports: true,
+    lostInExports: true,
+    unfinished: unfinished,
   );
 }
 
@@ -384,7 +414,7 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
       '${bond.stereo.name} to turn it around.';
 }
 
-(String, {bool aboutExports})? _message(
+AtomWarning? _atomWarning(
   Molecule molecule,
   int atomId,
   Set<String> defined,
@@ -395,10 +425,10 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
   if (isAttachmentPoint(atom)) {
     final bonds = molecule.bondOrderSum(atomId);
     if (bonds <= 1) return null;
-    return (
+    return AtomWarning(
+      atomId,
       'The attachment point has ${_bonds(bonds)}, but marks where one bond '
           'leaves the fragment.',
-      aboutExports: false,
     );
   }
   // Placeholders take any number of bonds; `legendWarnings` compares them
@@ -408,7 +438,8 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
         defined.contains(placeholder.label)) {
       return null;
     }
-    return (
+    return AtomWarning(
+      atomId,
       '"${withCharge(placeholder.label, atom.charge)}" isn\'t an element or '
           'a group ChemKova knows, so SMILES and molfile exports write it '
           'as any atom, *. To make it one, draw it out, select it and '
@@ -425,32 +456,34 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
     if (group == null) return null;
     if (group.bonds == 0) {
       if (count == 0) return null;
-      return (
+      return AtomWarning(
+        atomId,
         '$typed has ${_bonds(count)}, but is a molecule of its own, which '
             'forms none.',
-        aboutExports: false,
       );
     }
     final bonds = molecule.bondOrderSum(atomId);
     if (bonds > group.bonds) {
-      return (
+      return AtomWarning(
+        atomId,
         '$typed has ${_bonds(bonds)}, but can form only '
             '${_bonds(group.bonds)}.',
-        aboutExports: false,
       );
     }
     // A link in a chain, such as CO2, passes one bond on to its last atom,
     // which a double bond can't share.
     if (bonds > count) {
-      return ('$typed can only form single bonds.', aboutExports: false);
+      return AtomWarning(atomId, '$typed can only form single bonds.');
     }
     if (count < group.bonds) {
       final missing = group.bonds - count;
-      return (
+      return AtomWarning(
+        atomId,
         '$typed has ${_bonds(count)}, but forms ${_bonds(group.bonds)}, '
             'so SMILES and molfile exports fill the missing '
             '${missing == 1 ? 'bond with a hydrogen' : 'bonds with hydrogens'}.',
         aboutExports: true,
+        unfinished: true,
       );
     }
     return null;
@@ -468,10 +501,10 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
   // Radical electrons count towards the valence, but aren't bonds.
   final bonds = used - atom.radical.electrons;
   if (molecule.hasValenceProblem(atomId)) {
-    return (
+    return AtomWarning(
+      atomId,
       '$subject has ${_uses(bonds, radical: atom.radical)}, but can form '
           'at most ${valences.last}.',
-      aboutExports: false,
     );
   }
   if (molecule.hasTooManyElectronPairs(atomId)) {
@@ -481,16 +514,17 @@ String _turnAroundHint(Molecule molecule, List<int> marks) {
       pairs: atom.electronPairs.length,
       radical: atom.radical,
     );
-    return (
+    return AtomWarning(
+      atomId,
       '$subject has $uses, but only $electrons valence electrons for them.',
-      aboutExports: false,
     );
   }
   if (molecule.hasUnfilledValence(atomId)) {
-    return (
+    return AtomWarning(
+      atomId,
       '$subject has ${_uses(bonds, radical: atom.radical)}, but normally '
           'forms ${_listOf(valences)}.',
-      aboutExports: false,
+      unfinished: true,
     );
   }
   return null;

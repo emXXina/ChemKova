@@ -532,12 +532,17 @@ void main() {
 
       final label = editor.drawing.whereType<LabelOp>().single;
       expect(label.spans.map((span) => span.text), ['C', 'H', '2']);
+      // Drawing on could give it its bonds, so the warning waits.
+      expect(editor.warnings, isEmpty);
+      editor.settleWarnings();
       expect(editor.drawing.whereType<ValenceWarningOp>(), hasLength(1));
       expect(editor.warnings.single.atomId, 1);
     });
 
     test('hides warning circles when warnings are off', () {
-      final editor = chainEnd()..setAtomLabel(1, 'CH2');
+      final editor = chainEnd()
+        ..setAtomLabel(1, 'CH2')
+        ..settleWarnings();
 
       editor.showWarnings = false;
 
@@ -564,7 +569,9 @@ void main() {
     });
 
     test('explains the warning of the atom under the pointer', () {
-      final editor = chainEnd()..setAtomLabel(1, 'CH2');
+      final editor = chainEnd()
+        ..setAtomLabel(1, 'CH2')
+        ..settleWarnings();
 
       editor.hover(editor.pagePositionOf(0));
       expect(editor.hoveredWarnings, isNull);
@@ -645,6 +652,7 @@ void main() {
       expect(editor.labelLead(1), 'C');
       final label = editor.drawing.whereType<LabelOp>().single;
       expect(label.spans.map((span) => span.text), ['C', 'OR']);
+      editor.settleWarnings();
       expect(editor.warnings.single.atomId, 1);
     });
 
@@ -3059,5 +3067,105 @@ void main() {
     );
     editor.undo();
     expect(editor.molecule.atoms, hasLength(3));
+  });
+
+  group('warnings that wait', () {
+    Atom at(String symbol, double x, double y) =>
+        Atom(ChemicalElement.parse(symbol), position: Point2(x, y));
+
+    Editor chainEnd() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      return editor;
+    }
+
+    test('wait while the structure is drawn on and show once another is '
+        'started', () {
+      final editor = chainEnd();
+      editor.setAtomLabel(1, 'CH');
+      expect(editor.warnings, isEmpty);
+      expect(editor.drawing.whereType<ValenceWarningOp>(), isEmpty);
+
+      click(editor, positionOf(editor, 1));
+      expect(editor.molecule.atoms, hasLength(3));
+      expect(editor.warnings, isEmpty);
+
+      click(editor, const Point2(10, 10));
+      expect(editor.warnings.single.atomId, 1);
+      expect(editor.drawing.whereType<ValenceWarningOp>(), hasLength(1));
+    });
+
+    test('a wedge at an atom short of bonds waits, one from the wrong end '
+        'shows at once', () {
+      final editor = chainEnd();
+      editor.setBondStereo(0, BondStereo.wedge);
+      expect(editor.warnings, isEmpty);
+
+      // The far end gets its bonds, so the wedge points the wrong way.
+      click(editor, positionOf(editor, 1));
+      click(editor, positionOf(editor, 1));
+      expect(editor.warnings.single.message, contains('turn it around'));
+    });
+
+    test('a bond being dragged shows only the problems it would cause', () {
+      // A stereocentre with F, a drawn methyl and an Et label.
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: at('C', 0, 0),
+                1: at('F', 0, 1.5),
+                2: at('C', -1.3, -0.75),
+                3: Atom(
+                  ChemicalElement.parse('C'),
+                  position: const Point2(1.3, -0.75),
+                  alias: 'Et',
+                ),
+              },
+              bonds: {
+                0: const Bond(0, 1, stereo: BondStereo.wedge),
+                1: const Bond(0, 2),
+                2: const Bond(0, 3),
+              },
+            ),
+          ),
+        );
+      expect(editor.warnings, isEmpty);
+
+      // Drawn on to an ethyl, the methyl matches the Et label, so C is no
+      // stereocentre, which waits until the drawing goes on.
+      const to = Point2(-2.6, -1.5);
+      editor
+        ..press(modelToPage(positionOf(editor, 2)))
+        ..move(modelToPage(to));
+      expect(editor.drawing.whereType<BondWarningOp>(), isEmpty);
+      expect(editor.warnings, isEmpty);
+      editor.release(modelToPage(to));
+      expect(editor.molecule.atoms, hasLength(5));
+      expect(editor.warnings, isEmpty);
+      editor.settleWarnings();
+      expect(editor.warnings.single.message, contains('neighbouring groups'));
+
+      // Too many bonds show before the drop.
+      editor
+        ..press(modelToPage(positionOf(editor, 1)))
+        ..move(modelToPage(const Point2(1.5, 2.5)));
+      expect(editor.warnings.map((warning) => warning.atomId), contains(1));
+      editor.cancel();
+      expect(editor.warnings.map((warning) => warning.atomId), [0]);
+    });
+
+    test('are kept through undo and shown by load', () {
+      final editor = chainEnd();
+      editor.setAtomLabel(1, 'CH');
+      click(editor, positionOf(editor, 1));
+      editor.undo();
+      expect(editor.warnings, isEmpty);
+
+      editor.load(editor.document);
+      expect(editor.warnings.single.atomId, 1);
+    });
   });
 }

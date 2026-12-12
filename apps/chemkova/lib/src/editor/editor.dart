@@ -265,6 +265,7 @@ final class Editor {
   /// where they were; atoms that undo removes drop out of it.
   void _restore(Document document) {
     _document = document;
+    _setGrowing(_growing, document.molecule);
     stopRubbing();
     _gesture = null;
     _resizing = null;
@@ -343,6 +344,7 @@ final class Editor {
       metrics,
     );
     _document = laidOutAttachedTexts(live, metrics);
+    _noteEdit(before.molecule, _document.molecule);
     _undoStack.add(before);
     _redoStack.clear();
   }
@@ -357,7 +359,122 @@ final class Editor {
   bool showExportWarnings = true;
 
   bool _shows(AtomWarning warning) =>
+      _showsKind(warning) && !_isHeld(warning);
+
+  bool _showsKind(AtomWarning warning) =>
       warning.aboutExports ? showExportWarnings : showWarnings;
+
+  /// Atoms of the structure the latest edits are growing. Their unfinished
+  /// warnings (`AtomWarning.unfinished`), such as a wedge at an atom with
+  /// only two bonds, wait, as drawing on settles most of them, and shown at
+  /// once they'd flicker with every bond and teach users to ignore the
+  /// orange. They show once the drawing goes on somewhere else, with an
+  /// edit that touches neither these atoms nor their neighbours, and on
+  /// Esc, a pause, saving, copying and Export As ([settleWarnings]).
+  var _growing = <int>{};
+
+  /// [_growing] with its neighbours, as the branch drawn on from a centre
+  /// is what tells its neighbours apart.
+  var _heldAtoms = <int>{};
+
+  bool _isHeld(AtomWarning warning) =>
+      warning.unfinished && _heldAtoms.contains(warning.atomId);
+
+  void _setGrowing(Set<int> atoms, Molecule molecule) {
+    _growing = {
+      for (final id in atoms)
+        if (molecule.atoms.containsKey(id)) id,
+    };
+    _heldAtoms = {
+      for (final id in _growing) ...[
+        id,
+        for (final bondId in molecule.bondIdsOf(id))
+          molecule.bonds[bondId]!.otherAtom(id),
+      ],
+    };
+  }
+
+  /// Whether any warning waits for the drawing to go on.
+  bool get holdsWarnings =>
+      _growing.isNotEmpty &&
+      _allWarningsOf(
+        _document,
+      ).any((warning) => _isHeld(warning) && _showsKind(warning));
+
+  /// Shows the warnings that wait (see [_growing]).
+  void settleWarnings() {
+    _growing = {};
+    _heldAtoms = {};
+  }
+
+  /// Notes an edit from [before] to [after] for the warnings that wait: one
+  /// that touches the structure being grown, or an atom beside it, grows it
+  /// on; any other, such as a new structure or a caption, starts afresh
+  /// with what it touched.
+  void _noteEdit(Molecule before, Molecule after) {
+    final touched = {
+      for (final MapEntry(key: id, value: atom) in after.atoms.entries)
+        if (!_unchangedAtom(before.atoms[id], atom) ||
+            !_sameBonds(before, after, id))
+          id,
+    };
+    _setGrowing(
+      touched.any(_heldAtoms.contains) ? {..._growing, ...touched} : touched,
+      after,
+    );
+  }
+
+  /// Unlike [_sameAtom], this counts the position and leaves out the
+  /// angles of electron pairs and radical dots, which follow the layout.
+  static bool _unchangedAtom(Atom? before, Atom after) =>
+      before != null &&
+      before.element.symbol == after.element.symbol &&
+      before.position.x == after.position.x &&
+      before.position.y == after.position.y &&
+      before.charge == after.charge &&
+      before.chargeAngle == after.chargeAngle &&
+      before.isotope == after.isotope &&
+      before.radical == after.radical &&
+      before.explicitHydrogens == after.explicitHydrogens &&
+      before.alias == after.alias &&
+      before.electronPairs.length == after.electronPairs.length &&
+      before.hydrogensFirst == after.hydrogensFirst;
+
+  static bool _sameBonds(Molecule before, Molecule after, int atomId) {
+    final bondIds = after.bondIdsOf(atomId);
+    if (before.bondIdsOf(atomId).length != bondIds.length) return false;
+    for (final bondId in bondIds) {
+      final was = before.bonds[bondId];
+      final bond = after.bonds[bondId]!;
+      if (was == null ||
+          was.begin != bond.begin ||
+          was.end != bond.end ||
+          was.order != bond.order ||
+          was.stereo != bond.stereo) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Which of [document]'s warnings [drawing] and [warnings] show: those
+  /// [_shows], and while [document] is the drawing with a bond being
+  /// dragged or a selection being moved, only the unfinished ones at atoms
+  /// flagged already, so a problem the drop would cause, such as too many
+  /// bonds, shows before it, but nothing flickers as the pointer moves.
+  bool Function(AtomWarning) _shownIn(Document document) {
+    if (identical(document.molecule, _molecule) ||
+        (_gesture == null && _ringDrag == null)) {
+      return _shows;
+    }
+    final flagged = {
+      for (final warning in _warningsOf(_document))
+        if (warning.unfinished) warning.atomId,
+    };
+    return (warning) =>
+        _shows(warning) &&
+        (!warning.unfinished || flagged.contains(warning.atomId));
+  }
 
   /// Draws charges in circles, on screen and in [exportDrawing]. Circles
   /// are larger than plain signs, so changing it lays the drawing out again
@@ -615,7 +732,7 @@ final class Editor {
     editedTextId: editedTextId,
     quietAtomIds: selected?.atoms ?? const {},
     quietTextIds: selected?.texts ?? const {},
-    showsWarning: _shows,
+    showsWarning: _shownIn(document),
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
     electronPairLines: electronPairLines,
@@ -2936,20 +3053,28 @@ final class Editor {
   }
 
   /// The warnings shown, including problems caused by the bond being
-  /// drawn, matching [drawing].
-  List<AtomWarning> get warnings => _warningsOf(_pendingDocument());
+  /// drawn, matching [drawing] (see [_shownIn]).
+  List<AtomWarning> get warnings {
+    final pending = _pendingDocument();
+    return _warningsOf(pending, shows: _shownIn(pending));
+  }
 
   /// The molecule's warnings and those of the legend's definitions and
-  /// formula captions, as far as [showWarnings] and [showExportWarnings]
-  /// show them.
-  List<AtomWarning> _warningsOf(Document document) => [
+  /// formula captions, as far as [shows], or else [showWarnings],
+  /// [showExportWarnings] and the hold on unfinished ones, show them.
+  List<AtomWarning> _warningsOf(
+    Document document, {
+    bool Function(AtomWarning)? shows,
+  }) => _allWarningsOf(document).where(shows ?? _shows).toList();
+
+  List<AtomWarning> _allWarningsOf(Document document) => [
     ...findWarnings(
       document.molecule,
       defined: readLegend(document, spanWidth).labels,
     ),
     ...legendWarnings(document, spanWidth),
     ...formulaWarnings(document),
-  ].where(_shows).toList();
+  ];
 
   /// How SMILES and molfile exports differ from the drawing, for Export As,
   /// even while the canvas doesn't show it.
@@ -2957,7 +3082,7 @@ final class Editor {
     final molecule = withoutLegend(_document, spanWidth);
     return [
       for (final warning in findWarnings(molecule, defined: legend.labels))
-        if (warning.aboutExports) warning.message,
+        if (warning.aboutExports || warning.lostInExports) warning.message,
       for (final warning in legendWarnings(_document, spanWidth))
         if (warning.aboutExports) warning.message,
       ?partialBondsLeftOut(molecule)?.message,
@@ -5248,6 +5373,7 @@ final class Editor {
   void load(Document document) {
     _restore(document);
     _select(_nothing);
+    settleWarnings();
     _undoStack.clear();
     _redoStack.clear();
   }

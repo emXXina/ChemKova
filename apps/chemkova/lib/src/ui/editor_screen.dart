@@ -80,6 +80,12 @@ import 'shortcut_keys.dart';
 import 'theme.dart';
 import 'window_title.dart';
 
+/// How long the drawing rests before the warnings that wait for it to go
+/// on show (`Editor.settleWarnings`), as they do when it goes on somewhere
+/// else: long enough to place the next bond without them, short enough that
+/// a pause to look shows them.
+const warningSettleDelay = Duration(seconds: 3);
+
 class EditorScreen extends StatefulWidget {
   const EditorScreen({
     super.key,
@@ -295,6 +301,7 @@ class _EditorScreenState extends State<EditorScreen> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     _sessionTimer?.cancel();
+    _settleTimer?.cancel();
     _noticeTimer?.cancel();
     _elementKeyTimer?.cancel();
     _numberKeyTimer?.cancel();
@@ -326,6 +333,25 @@ class _EditorScreenState extends State<EditorScreen> {
 
   late final AppLifecycleListener _lifecycle;
   Timer? _sessionTimer;
+
+  /// Shows the warnings that wait after [warningSettleDelay] without an
+  /// edit; [_settleWatched] is the drawing it was started for.
+  Timer? _settleTimer;
+  Document? _settleWatched;
+
+  /// Starts [_settleTimer] over when the drawing has changed since, while a
+  /// warning waits, so a pause shows it. Called from [build], which every
+  /// edit reaches.
+  void _watchHeldWarnings() {
+    final document = _editor.document;
+    if (identical(document, _settleWatched)) return;
+    _settleWatched = document;
+    _settleTimer?.cancel();
+    if (!_editor.holdsWarnings) return;
+    _settleTimer = Timer(warningSettleDelay, () {
+      if (mounted) setState(_editor.settleWarnings);
+    });
+  }
   Object? _savedSessionKey;
 
   /// Why the session couldn't be saved the last time, or null if it could.
@@ -1326,12 +1352,15 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (event.logicalKey == LogicalKeyboardKey.escape && !_isTyping) {
       // Drops what's being dragged, such as a bond or a moved selection,
-      // leaving the drawing as it was, and otherwise the selection.
+      // leaving the drawing as it was, and otherwise the selection, and
+      // shows the warnings that wait either way.
+      final settled = _editor.holdsWarnings;
+      _editor.settleWarnings();
       if (_editor.hasPress) {
         setState(_editor.cancel);
         return true;
       }
-      if (_editor.clearSelection()) {
+      if (_editor.clearSelection() || settled) {
         setState(() {});
         return true;
       }
@@ -1662,6 +1691,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Returns whether the selection is on the clipboard.
   Future<bool> _copy() async {
+    setState(_editor.settleWarnings);
     final part = _editor.selectedPart;
     if (part == null) return false;
     try {
@@ -1795,12 +1825,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// Whether the drawing was saved, rather than cancelled or failed.
   Future<bool> _save() async {
+    setState(_editor.settleWarnings);
     final path = _path;
     if (path == null) return _saveAs();
     return _saveTo(path);
   }
 
   Future<bool> _saveAs() async {
+    setState(_editor.settleWarnings);
     final path = await _askForPath(
       FileFormat.chemkova.label,
       FileFormat.chemkova.extension,
@@ -1851,6 +1883,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Each option says what it's for first, and then what exactly it makes,
   /// for people who want to know.
   Future<void> _exportAs() async {
+    setState(_editor.settleWarnings);
     // Another window may have changed the background since.
     await _reloadSettings();
     final fonts = await exportFonts();
@@ -2286,6 +2319,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    _watchHeldWarnings();
     final unsaved = _hasUnsavedChanges ? '*' : '';
     return WindowTitle(
       title: '$unsaved$_fileName - ChemKova',

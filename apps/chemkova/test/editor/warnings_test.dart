@@ -252,6 +252,26 @@ void main() {
     expect(aboutExports(overloaded), isFalse);
   });
 
+  test('marks the warnings drawing on could settle', () {
+    final element = carbon.element;
+    bool unfinished(Molecule molecule) =>
+        findWarnings(molecule).single.unfinished;
+
+    expect(unfinished(withEnd(Atom(element, explicitHydrogens: 2))), isTrue);
+    expect(unfinished(withEnd(Atom(element, alias: 'CO2'))), isTrue);
+    // Free text needs a definition, not another bond.
+    expect(unfinished(withEnd(Atom(element, alias: 'COR'))), isFalse);
+    final overloaded = Molecule(
+      atoms: {
+        0: carbon,
+        1: Atom(ChemicalElement.parse('F'), position: const Point2(1.5, 0)),
+        2: Atom(element, position: const Point2(3, 0)),
+      },
+      bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+    );
+    expect(unfinished(overloaded), isFalse);
+  });
+
   test('finds nothing wrong with ordinary atoms', () {
     expect(findWarnings(withEnd(carbon)), isEmpty);
   });
@@ -286,11 +306,32 @@ void main() {
 
       expect(warning.atomId, 0);
       expect(warning.bondIds, [0]);
-      expect(warning.aboutExports, isTrue);
+      // About the drawing, though SMILES loses the hash too.
+      expect(warning.aboutExports, isFalse);
+      expect(warning.lostInExports, isTrue);
+      expect(warning.unfinished, isTrue);
       expect(
         warning.message,
-        'SMILES leaves out the hash at C: two of its neighbouring groups are '
-        'the same, so it isn\'t a stereocentre.',
+        'The hash at C doesn\'t mark a stereocentre: two of its neighbouring '
+        'groups are the same. SMILES leaves it out.',
+      );
+    });
+
+    test('a wedge at an atom still short of bonds can wait', () {
+      final molecule = Molecule(
+        atoms: {0: carbon, 1: at('C', 1.5, 0)},
+        bonds: {0: const Bond(0, 1, stereo: BondStereo.wedge)},
+      );
+
+      final warning = findWarnings(molecule).single;
+
+      expect(warning.unfinished, isTrue);
+      expect(warning.aboutExports, isFalse);
+      expect(warning.lostInExports, isTrue);
+      expect(
+        warning.message,
+        'The wedge at C doesn\'t mark a stereocentre: C has only 1 bond, and '
+        'a stereocentre needs at least three. SMILES leaves it out.',
       );
     });
 
@@ -301,11 +342,15 @@ void main() {
       final warning = findWarnings(molecule).single;
 
       expect(warning.atomId, 1);
+      // Drawn from the wrong end rather than not finished, so it doesn't
+      // wait.
+      expect(warning.unfinished, isFalse);
       expect(
         warning.message,
-        'SMILES leaves out the wedge at F: F has only 1 bond, and a '
-        'stereocentre needs at least three. The narrow end marks the '
-        'stereocentre; click the wedge to turn it around.',
+        'The wedge at F doesn\'t mark a stereocentre: F has only 1 bond, and '
+        'a stereocentre needs at least three. SMILES leaves it out. The '
+        'narrow end marks the stereocentre; click the wedge to turn it '
+        'around.',
       );
     });
 
@@ -329,11 +374,13 @@ void main() {
       final warning = findWarnings(molecule).single;
 
       expect(warning.bondIds, [0, 2]);
+      expect(warning.unfinished, isFalse);
       expect(
         warning.message,
-        startsWith('SMILES leaves out the wedges and hashes at C: they '),
+        startsWith('The wedges and hashes at C contradict each other, as '),
       );
       expect(warning.message, contains('IUPAC recommends against'));
+      expect(warning.message, endsWith('this. SMILES leaves them out.'));
       expect(warning.link, iupacStereoDrawingLink);
     });
 
@@ -419,7 +466,10 @@ void main() {
       expect(warning.link, iupacStereoDrawingLink);
       expect(
         warning.message,
-        startsWith('SMILES leaves out the hashed bond at C: a hashed bond '),
+        startsWith(
+          'The hashed bond at C doesn\'t say which end is the stereocentre: '
+          'a hashed bond ',
+        ),
       );
     });
 

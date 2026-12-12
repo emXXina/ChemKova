@@ -1050,14 +1050,25 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Settings → Show Drawing Warnings',
-        'Shows likely mistakes, such as an atom with too many bonds, in '
-            'orange on the canvas and in the bar below it.',
+        'Shows likely mistakes, such as an atom with too many bonds or a '
+            'wedge that marks no stereocentre, in orange on the canvas and '
+            'in the bar below it.',
       ),
       (
         'Settings → Show Export Warnings on the Canvas',
         'Shows there too where SMILES and molfiles will differ from the '
-            'drawing, such as a wedge SMILES leaves out. Off, only Export As '
+            'drawing, such as free text written as *. Off, only Export As '
             'lists them.',
+      ),
+      (
+        'Draw somewhere else, press Esc or pause',
+        'Shows the warnings that wait: a mistake drawing on could fix, '
+            'such as a wedge at an atom with only two bonds or CH₂ at the '
+            'end of a chain, waits while you draw on there, so it doesn\'t '
+            'flash up with every bond. It shows once you draw elsewhere, '
+            'press Esc, save, copy, open Export As or pause for a few '
+            'seconds. Mistakes drawing on can\'t fix, such as too many '
+            'bonds, show at once.',
       ),
       (
         'Turn off in the bar below the canvas',

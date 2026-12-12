@@ -21,6 +21,7 @@ import 'package:chemkova/src/ui/clipboard_image.dart';
 import 'package:chemkova/src/ui/copyable_area.dart';
 import 'package:chemkova/src/ui/drawing_canvas.dart';
 import 'package:chemkova/src/ui/drawing_painter.dart';
+import 'package:chemkova/src/ui/editor_screen.dart' show warningSettleDelay;
 import 'package:chemkova/src/ui/label_font.dart';
 import 'package:chemkova/src/ui/popup_buttons.dart';
 import 'package:chemkova/src/ui/popup_buttons_dialog.dart';
@@ -851,17 +852,22 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
+      // Drawing on could give the carbon its bonds, so it waits for a pause.
+      expect(find.textContaining('normally forms'), findsNothing);
+      await tester.pump(warningSettleDelay);
       expect(
         find.textContaining('C has 3 bonds, but normally forms 4.'),
         findsOneWidget,
       );
     });
 
+    /// Also pauses long enough for a warning that waits to show.
     Future<void> setLabel(WidgetTester tester, Offset atom, String text) async {
       await holdOn(tester, atom);
       await tester.enterText(find.byType(TextField), text);
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
+      await tester.pump(warningSettleDelay);
     }
 
     Future<void> pressCtrlE(WidgetTester tester) async {
@@ -1040,7 +1046,8 @@ void main() {
       await holdOn(tester, atom + toEnd / 2);
       await tester.tap(find.byTooltip(wedgeTooltip));
       await tester.pumpAndSettle();
-      final message = find.textContaining('SMILES leaves out the wedge');
+      await tester.pump(warningSettleDelay);
+      final message = find.textContaining('The wedge at C doesn\'t mark');
       expect(tester.widget<Text>(message).maxLines, 1);
 
       await tester.tap(find.text('Show all'));
