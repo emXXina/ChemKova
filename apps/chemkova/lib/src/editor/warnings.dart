@@ -4,7 +4,6 @@
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'atom_label.dart';
-import 'reaction_plus.dart';
 import 'ring_template.dart';
 
 /// A problem with one atom, or with a text, such as an R-group definition
@@ -199,31 +198,6 @@ AtomWarning? depthBondsMadePlain(Molecule molecule) {
 }
 
 const _depthOrder = ['bold', 'perspective', 'hashed'];
-
-/// That SMILES and molfiles hold only the structure, leaving out
-/// [document]'s texts, reaction pluses, arrows and brackets, or null without
-/// any. For Export As only, as they're drawn on purpose. The texts of
-/// [definitions] are left out of the count, as R groups are left open in
-/// SMILES on purpose, and RGfiles hold what they define.
-String? itemsLeftOut(Document document, {Set<int> definitions = const {}}) {
-  final texts = [
-    for (final MapEntry(:key, :value) in document.texts.entries)
-      if (!definitions.contains(key)) value,
-  ];
-  final pluses = texts.where(isReactionPlus).length;
-  final parts = [
-    if (texts.length - pluses case final count when count > 0)
-      count == 1 ? 'text' : 'texts',
-    if (pluses > 0) pluses == 1 ? 'plus' : 'pluses',
-    if (document.arrows.isNotEmpty)
-      document.arrows.length == 1 ? 'arrow' : 'arrows',
-    if (document.brackets.isNotEmpty)
-      document.brackets.length == 1 ? 'brackets' : 'pairs of brackets',
-  ];
-  if (parts.isEmpty) return null;
-  return 'SMILES and molfiles hold only the structure, so they leave out '
-      'the ${_andList(parts)}.';
-}
 
 /// That SMILES and molfiles leave the dashed bonds out, which hold only
 /// covalent bonds, or null without any. It's for Export As only, as the

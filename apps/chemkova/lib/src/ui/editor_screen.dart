@@ -1938,7 +1938,8 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Copies the structure as one line of text, such as '
                 'CC(=O)O, for Python and RDKit. Groups such as OMe go in as '
-                'their atoms, other free-text labels as their element.',
+                'their atoms, other free-text labels as their element. Texts, '
+                'arrows and brackets are left out.',
             onPressed: () => Navigator.pop(context, _copySmiles),
           ),
           _ExportOption(
@@ -1948,8 +1949,8 @@ class _EditorScreenState extends State<EditorScreen> {
                 'Saves the structure with its 2D coordinates as an MDL '
                 'V2000 molfile, for ChemDraw, ChemSketch and RDKit. Groups '
                 'such as OMe go in as their atoms, other free-text labels '
-                'as their element, R groups as R# atoms. Texts, arrows and '
-                'R group definitions are left out.',
+                'as their element, R groups as R# atoms. Texts, arrows, '
+                'brackets and R group definitions are left out.',
             onPressed: () =>
                 Navigator.pop(context, () => _export(FileFormat.molfile)),
           ),

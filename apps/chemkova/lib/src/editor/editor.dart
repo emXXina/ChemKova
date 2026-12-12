@@ -2962,12 +2962,6 @@ final class Editor {
         if (warning.aboutExports) warning.message,
       ?partialBondsLeftOut(molecule)?.message,
       ?depthBondsMadePlain(molecule)?.message,
-      ?itemsLeftOut(
-        _document,
-        definitions: {
-          for (final definition in legend.definitions) definition.textId,
-        },
-      ),
     ];
   }
 

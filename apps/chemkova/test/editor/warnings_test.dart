@@ -576,23 +576,5 @@ void main() {
       expect(depthBondsMadePlain(molecule), isNull);
       expect(depthBondsMadePlain(withEnd(carbon)), isNull);
     });
-
-    test('names the items SMILES and molfiles leave out', () {
-      TextItem text(String content) =>
-          TextItem([TextRun(content)], position: const Point2(0, 0));
-      final document = Document(
-        molecule: withEnd(carbon),
-        texts: {0: text('rt'), 1: text('+'), 2: text('R¹ = Me')},
-        arrows: {0: const Arrow(Point2(0, 0), Point2(3, 0))},
-        brackets: {0: Bracket(atoms: {0})},
-      );
-
-      expect(
-        itemsLeftOut(document, definitions: {2}),
-        'SMILES and molfiles hold only the structure, so they leave out the '
-        'text, plus, arrow and brackets.',
-      );
-      expect(itemsLeftOut(Document(molecule: withEnd(carbon))), isNull);
-    });
   });
 }
