@@ -424,6 +424,50 @@ PageBox frameTextBox(Frame frame) {
 PageBox frameCutBox(Frame frame) =>
     frame.cutAtTextArea ? frameTextBox(frame) : framePageBox(frame);
 
+/// [document]'s frames in reading order, for exports of only frames: a row
+/// at a time from the top, where frames whose pages overlap in height make
+/// a row, and left to right within it, so pages laid side by side on the
+/// canvas come out in that order, and moving a frame reorders them.
+List<Frame> framesInReadingOrder(Document document) {
+  final frames = document.frames.values.toList()
+    ..sort((a, b) {
+      final byTop = framePageBox(a).topLeft.y.compareTo(
+        framePageBox(b).topLeft.y,
+      );
+      return byTop != 0
+          ? byTop
+          : framePageBox(a).topLeft.x.compareTo(framePageBox(b).topLeft.x);
+    });
+  final ordered = <Frame>[];
+  var row = <Frame>[];
+  var rowBottom = double.negativeInfinity;
+  void endRow() {
+    row.sort(
+      (a, b) =>
+          framePageBox(a).topLeft.x.compareTo(framePageBox(b).topLeft.x),
+    );
+    ordered.addAll(row);
+    row = [];
+  }
+
+  for (final frame in frames) {
+    final page = framePageBox(frame);
+    if (row.isNotEmpty && page.topLeft.y >= rowBottom) endRow();
+    row.add(frame);
+    rowBottom = row.length == 1
+        ? page.bottomRight.y
+        : math.max(rowBottom, page.bottomRight.y);
+  }
+  endRow();
+  return ordered;
+}
+
+/// Where exports of only frames cut, a box per frame in reading order
+/// ([framesInReadingOrder]), or an empty list for a drawing without frames.
+List<PageBox> frameCutBoxes(Document document) => [
+  for (final frame in framesInReadingOrder(document)) frameCutBox(frame),
+];
+
 /// The sides of [box] as lines, clockwise from the top.
 List<(Point2, Point2)> boxSides(PageBox box) {
   final (:topLeft, :bottomRight) = box;

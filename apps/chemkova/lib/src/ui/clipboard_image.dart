@@ -12,6 +12,7 @@ import '../editor/emf_export.dart';
 import '../editor/pdf_export.dart';
 import '../editor/renderer.dart';
 import '../editor/svg_export.dart';
+import '../editor/view.dart';
 import 'drawing_painter.dart';
 import 'export_font_files.dart';
 import 'png_export.dart';
@@ -30,16 +31,20 @@ const clipboardChannel = MethodChannel('chemkova/clipboard');
 /// systems use, so every one is sent, but the PDF, which only macOS takes,
 /// is only made there. The EMF, SVG, PDF and PNG are transparent unless
 /// [whiteBackground]; the bitmap is always on white, as [writeDib] explains.
+/// Cut at [cutAt], a frame's cutting edge, every picture shows only what
+/// lies inside it.
 /// Throws a [PlatformException] if the clipboard refuses it, and a
 /// [MissingPluginException] on platforms without the channel yet.
 Future<void> copyDrawingAsImage(
   List<DrawOp> drawing, {
   bool whiteBackground = false,
+  PageBox? cutAt,
   String? chemKovaFile,
 }) async {
   final bitmaps = await writePngAndDib(
     drawing,
     whiteBackground: whiteBackground,
+    cutAt: cutAt,
   );
   final fonts = await exportFonts();
   await clipboardChannel.invokeMethod<void>('copyImage', {
@@ -48,12 +53,14 @@ Future<void> copyDrawingAsImage(
       DrawingPainter.spanWidth,
       whiteBackground: whiteBackground,
       fonts: fonts,
+      cutAt: cutAt,
     ),
     'svg': writeSvg(
       drawing,
       DrawingPainter.spanWidth,
       whiteBackground: whiteBackground,
       fonts: fonts,
+      cutAt: cutAt,
     ),
     if (Platform.isMacOS)
       'pdf': writePdf(
@@ -61,6 +68,7 @@ Future<void> copyDrawingAsImage(
         DrawingPainter.spanWidth,
         whiteBackground: whiteBackground,
         fonts: fonts,
+        cutAt: cutAt == null ? null : [cutAt],
       ),
     'png': bitmaps.png,
     'dib': bitmaps.dib,

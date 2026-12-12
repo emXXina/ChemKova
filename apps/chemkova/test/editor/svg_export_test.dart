@@ -32,6 +32,27 @@ void main() {
     expect(svg, contains('width="20.4pt" height="15.3pt"'));
   });
 
+  test('cut at a frame, is its box and clips to it', () {
+    final svg = writeSvg(
+      [
+        const LineOp(Point2(0, 0), Point2(14.4, 0)),
+        const LineOp(Point2(0, 50), Point2(14.4, 50)),
+        const LineOp(Point2(10, 0), Point2(30, 0)),
+      ],
+      widthOf,
+      cutAt: (topLeft: Point2(-5, -5), bottomRight: Point2(20, 10)),
+    );
+
+    expect(svg, contains('viewBox="-5 -5 25 15"'));
+    expect(svg, contains('width="25pt" height="15pt"'));
+    expect(svg, contains('<clipPath id="cut"><rect x="-5" y="-5" '));
+    expect(svg, contains('<g clip-path="url(#cut)">'));
+    // The line below the box is left out; the one crossing its edge stays
+    // whole, for the clip to cut.
+    expect(numbers(svg, 'y2'), [0, 0]);
+    expect(numbers(svg, 'x2'), [14.4, 30]);
+  });
+
   test('centres the element symbol on the atom, as on screen', () {
     final svg = writeSvg([
       const LabelOp(Point2(100, 50), [

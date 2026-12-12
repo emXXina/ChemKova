@@ -12,6 +12,7 @@ void main() {
     for (final settings in const [
       Settings(askAboutUnsavedChangesWhenClosing: true),
       Settings(whiteExportBackground: false),
+      Settings(exportOnlyFrames: true),
       Settings(circledCharges: true),
       Settings(dashedDelocalisation: true),
       Settings(bondEnds: BondEnds.hydrogens),
@@ -94,6 +95,7 @@ void main() {
   test('the defaults close without asking and export on white', () {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
     expect(const Settings().whiteExportBackground, isTrue);
+    expect(const Settings().exportOnlyFrames, isFalse);
     expect(const Settings().circledCharges, isFalse);
     expect(const Settings().dashedDelocalisation, isFalse);
     expect(const Settings().electronPairLines, isFalse);
@@ -113,6 +115,7 @@ void main() {
         'version': 1,
         'askAboutUnsavedChangesWhenClosing': ?value,
         'whiteExportBackground': ?value,
+        'exportOnlyFrames': ?value,
         'circledCharges': ?value,
         'dashedDelocalisation': ?value,
         'electronPairLines': ?value,

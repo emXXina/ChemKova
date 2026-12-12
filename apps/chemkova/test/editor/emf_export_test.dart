@@ -42,6 +42,7 @@ const moveTo = 27;
 const lineTo = 54;
 const createFont = 82;
 const textOut = 84;
+const intersectClipRect = 30;
 const createPen = 95;
 
 void main() {
@@ -72,6 +73,34 @@ void main() {
     final move = records.singleWhere((record) => record.type == moveTo);
     final line = records.singleWhere((record) => record.type == lineTo);
     expect(int32(line, 8) - int32(move, 8), 2540);
+  });
+
+  test('cut at a frame, is its box and clips to it', () {
+    final records = recordsOf(
+      writeEmf(
+        [
+          const LineOp(Point2(0, 0), Point2(14.4, 0)),
+          const LineOp(Point2(0, 50), Point2(14.4, 50)),
+        ],
+        widthOf,
+        cutAt: (topLeft: Point2(-5, -5), bottomRight: Point2(20, 10)),
+      ),
+    );
+
+    // 25 by 15 points are 8.82 by 5.29 mm.
+    expect(int32(records.first, 24 + 8), 882 - 1);
+    expect(int32(records.first, 24 + 12), 529 - 1);
+    final clip = records.singleWhere(
+      (record) => record.type == intersectClipRect,
+    );
+    expect([for (var i = 8; i <= 20; i += 4) int32(clip, i)], [
+      0,
+      0,
+      883,
+      530,
+    ]);
+    // The line below the box is left out.
+    expect(records.where((record) => record.type == lineTo), hasLength(1));
   });
 
   test('shares one pen between lines of the same width', () {

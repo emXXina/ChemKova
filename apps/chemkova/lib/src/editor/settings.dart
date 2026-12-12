@@ -24,6 +24,7 @@ final class Settings {
     this.exportWarningsOnCanvas = true,
     this.askAboutUnsavedChangesWhenClosing = false,
     this.whiteExportBackground = true,
+    this.exportOnlyFrames = false,
     this.circledCharges = false,
     this.dashedDelocalisation = false,
     this.electronPairLines = false,
@@ -61,6 +62,11 @@ final class Settings {
   /// in chats in dark mode, or in uploads that expect an opaque picture need
   /// a background behind them. Transparent suits pictures laid over a page.
   final bool whiteExportBackground;
+
+  /// Whether image exports and Copy image cut at the drawing's frames
+  /// rather than taking the whole drawing. It only counts while the drawing
+  /// has frames; Export As shows it greyed out otherwise.
+  final bool exportOnlyFrames;
 
   /// Draws charges in circles, as ⊕ and ⊖, which many German textbooks do.
   /// ACS style writes them plain, so that's the default.
@@ -129,6 +135,7 @@ final class Settings {
     bool? exportWarningsOnCanvas,
     bool? askAboutUnsavedChangesWhenClosing,
     bool? whiteExportBackground,
+    bool? exportOnlyFrames,
     bool? circledCharges,
     bool? dashedDelocalisation,
     bool? electronPairLines,
@@ -150,6 +157,7 @@ final class Settings {
         askAboutUnsavedChangesWhenClosing ??
         this.askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground ?? this.whiteExportBackground,
+    exportOnlyFrames: exportOnlyFrames ?? this.exportOnlyFrames,
     circledCharges: circledCharges ?? this.circledCharges,
     dashedDelocalisation: dashedDelocalisation ?? this.dashedDelocalisation,
     electronPairLines: electronPairLines ?? this.electronPairLines,
@@ -176,6 +184,7 @@ final class Settings {
     exportWarningsOnCanvas: exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground,
+    exportOnlyFrames: exportOnlyFrames,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
     electronPairLines: electronPairLines,
@@ -201,6 +210,7 @@ final class Settings {
     exportWarningsOnCanvas: exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
     whiteExportBackground: whiteExportBackground,
+    exportOnlyFrames: exportOnlyFrames,
     circledCharges: circledCharges,
     dashedDelocalisation: dashedDelocalisation,
     electronPairLines: electronPairLines,
@@ -227,6 +237,7 @@ final class Settings {
       other.askAboutUnsavedChangesWhenClosing ==
           askAboutUnsavedChangesWhenClosing &&
       other.whiteExportBackground == whiteExportBackground &&
+      other.exportOnlyFrames == exportOnlyFrames &&
       other.circledCharges == circledCharges &&
       other.dashedDelocalisation == dashedDelocalisation &&
       other.electronPairLines == electronPairLines &&
@@ -257,6 +268,7 @@ final class Settings {
     exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing,
     whiteExportBackground,
+    exportOnlyFrames,
     circledCharges,
     dashedDelocalisation,
     electronPairLines,
@@ -286,6 +298,7 @@ final class Settings {
     'exportWarningsOnCanvas': exportWarningsOnCanvas,
     'askAboutUnsavedChangesWhenClosing': askAboutUnsavedChangesWhenClosing,
     'whiteExportBackground': whiteExportBackground,
+    'exportOnlyFrames': exportOnlyFrames,
     'circledCharges': circledCharges,
     'dashedDelocalisation': dashedDelocalisation,
     'electronPairLines': electronPairLines,
@@ -351,6 +364,10 @@ final class Settings {
       whiteExportBackground: switch (document['whiteExportBackground']) {
         final bool value => value,
         _ => defaults.whiteExportBackground,
+      },
+      exportOnlyFrames: switch (document['exportOnlyFrames']) {
+        final bool value => value,
+        _ => defaults.exportOnlyFrames,
       },
       circledCharges: switch (document['circledCharges']) {
         final bool value => value,

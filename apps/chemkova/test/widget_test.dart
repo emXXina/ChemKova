@@ -9,6 +9,7 @@ import 'package:chemkova/main.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/frames.dart';
 import 'package:chemkova/src/editor/renderer.dart' show renderText;
 import 'package:chemkova/src/editor/session.dart';
 import 'package:chemkova/src/editor/view.dart';
@@ -269,7 +270,12 @@ void main() {
     }
 
     bool white() => tester
-        .widget<SegmentedButton<bool>>(find.byType(SegmentedButton<bool>))
+        .widget<SegmentedButton<bool>>(
+          find.ancestor(
+            of: find.text('White background'),
+            matching: find.byType(SegmentedButton<bool>),
+          ),
+        )
         .selected
         .single;
 
@@ -291,6 +297,47 @@ void main() {
     settings.settings = const Settings();
     await openExportAs();
     expect(white(), isTrue);
+  });
+
+  testWidgets('Export As greys out Only frames until the drawing has one', (
+    tester,
+  ) async {
+    final settings = MemorySettingsStore();
+    await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
+    Future<void> openExportAs() async {
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Export As…'));
+      await tester.pumpAndSettle();
+    }
+
+    SegmentedButton<bool> frames() => tester.widget<SegmentedButton<bool>>(
+      find.ancestor(
+        of: find.text('Only frames'),
+        matching: find.byType(SegmentedButton<bool>),
+      ),
+    );
+
+    await openExportAs();
+    expect(frames().segments.last.enabled, isFalse);
+    expect(frames().selected.single, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    final editor = tester
+        .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+        .editor;
+    editor.addFrame(FramePresets.a4InWord);
+    await tester.pump();
+
+    await openExportAs();
+    expect(frames().segments.last.enabled, isTrue);
+    await tester.tap(find.text('Only frames'));
+    await tester.pumpAndSettle();
+    expect(frames().selected.single, isTrue);
+    expect(settings.settings.exportOnlyFrames, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
   });
 
   group('the label font warning', () {
@@ -545,6 +592,32 @@ void main() {
       final image = await copyImage(tester);
 
       expect(recordTypes(image['emf']! as Uint8List), contains(emfRectangle));
+    });
+
+    testWidgets('the image is cut at the frame when Only frames is set', (
+      tester,
+    ) async {
+      await drawEthane(
+        tester,
+        settings: const Settings(exportOnlyFrames: true),
+      );
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      editor.addFrame(FramePresets.a4InWord);
+      await tester.pump();
+
+      final image = await copyImage(tester);
+
+      const intersectClipRect = 30;
+      final emf = image['emf']! as Uint8List;
+      expect(recordTypes(emf), contains(intersectClipRect));
+      // The text area of A4 in Word: 451.28 by 697.89 points, in
+      // hundredths of a millimetre, less the edge the header leaves out.
+      final header = ByteData.sublistView(emf);
+      expect(header.getInt32(24 + 8, Endian.little), 15920 - 1);
+      expect(header.getInt32(24 + 12, Endian.little), 24620 - 1);
+      expect(image['svg']! as String, contains('clip-path="url(#cut)"'));
     });
 
     testWidgets('known groups go in as their atoms', (tester) async {

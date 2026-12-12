@@ -11,6 +11,7 @@ import '../editor/drawing.dart';
 import '../editor/export_layout.dart';
 import '../editor/jpeg_resolution.dart';
 import '../editor/png_resolution.dart';
+import '../editor/view.dart';
 import 'drawing_painter.dart';
 
 /// Sharp enough for print, and still small enough to share. JPEGs have it
@@ -18,14 +19,15 @@ import 'drawing_painter.dart';
 const pngDotsPerInch = 300.0;
 
 /// A PNG of [drawing] at [pngDotsPerInch], cropped like the other exports,
-/// on a transparent background unless [whiteBackground]. It's painted by the
-/// screen's painter, so it looks like the screen. Highlights and warnings are
-/// left out.
+/// or cut at [cutAt], a frame's cutting edge, on a transparent background
+/// unless [whiteBackground]. It's painted by the screen's painter, so it
+/// looks like the screen. Highlights and warnings are left out.
 Future<Uint8List> writePng(
   List<DrawOp> drawing, {
   bool whiteBackground = false,
+  PageBox? cutAt,
 }) async {
-  final image = await _paint(drawing, whiteBackground);
+  final image = await _paint(drawing, whiteBackground, cutAt);
   try {
     return await _png(image);
   } finally {
@@ -39,8 +41,8 @@ const _jpegQuality = 95;
 
 /// The image [writePng] makes, as a JPEG, always on white, as JPEG has no
 /// transparency. Flutter can't encode JPEG, so the `image` package does.
-Future<Uint8List> writeJpg(List<DrawOp> drawing) async {
-  final image = await _paint(drawing, true);
+Future<Uint8List> writeJpg(List<DrawOp> drawing, {PageBox? cutAt}) async {
+  final image = await _paint(drawing, true, cutAt);
   try {
     final rgba = await image.toByteData(
       format: ui.ImageByteFormat.rawStraightRgba,
@@ -65,8 +67,9 @@ Future<Uint8List> writeJpg(List<DrawOp> drawing) async {
 Future<({Uint8List png, Uint8List dib})> writePngAndDib(
   List<DrawOp> drawing, {
   bool whiteBackground = false,
+  PageBox? cutAt,
 }) async {
-  final image = await _paint(drawing, whiteBackground);
+  final image = await _paint(drawing, whiteBackground, cutAt);
   try {
     final rgba = await image.toByteData(
       format: ui.ImageByteFormat.rawStraightRgba,
@@ -85,8 +88,12 @@ Future<({Uint8List png, Uint8List dib})> writePngAndDib(
   }
 }
 
-Future<ui.Image> _paint(List<DrawOp> drawing, bool whiteBackground) async {
-  final layout = ExportLayout(drawing, DrawingPainter.spanWidth);
+Future<ui.Image> _paint(
+  List<DrawOp> drawing,
+  bool whiteBackground,
+  PageBox? cutAt,
+) async {
+  final layout = ExportLayout(drawing, DrawingPainter.spanWidth, cutAt: cutAt);
   const pixelsPerPoint = pngDotsPerInch / 72;
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder)

@@ -301,6 +301,49 @@ void main() {
       );
       expect(layout.ops, isEmpty);
     });
+
+    test('cut at a frame, exports take its cutting edge as their box', () {
+      final editor = framedEthane();
+      final layout = ExportLayout(
+        editor.exportDrawing,
+        estimateSpanWidth,
+        cutAt: frameCutBox(frameOf(editor)),
+      );
+
+      // The text area of A4 in Word, without the usual margin around it.
+      expect(layout.left, closeTo(2.36 + 72, 1e-6));
+      expect(layout.top, closeTo(-20.945 + 72, 1e-6));
+      expect(layout.width, closeTo(595.28 - 144, 1e-6));
+      expect(layout.height, closeTo(841.89 - 144, 1e-6));
+      expect(layout.cut, isNotNull);
+      // The bond inside stays, the text outside the page goes.
+      expect(layout.ops.whereType<LineOp>(), hasLength(1));
+      expect(layout.ops.whereType<LabelOp>(), isEmpty);
+    });
+
+    test('frames come in reading order, a row at a time', () {
+      Frame at(double x, double y, String name) => Frame(
+        topLeft: pageToModel(Point2(x, y)),
+        width: 100,
+        height: 100,
+        name: name,
+      );
+      // Added out of order: B starts lower than A but overlaps it in
+      // height, so they make a row; C is below both.
+      final document = Document(
+        molecule: Molecule(),
+        frames: {0: at(0, 200, 'C'), 1: at(150, 10, 'B'), 2: at(0, 0, 'A')},
+      );
+
+      expect(framesInReadingOrder(document).map((f) => f.name), [
+        'A',
+        'B',
+        'C',
+      ]);
+      final cuts = frameCutBoxes(document);
+      expect(cuts, hasLength(3));
+      expectPage(cuts[1].topLeft, const Point2(150, 10));
+    });
   });
 
   group('adding', () {

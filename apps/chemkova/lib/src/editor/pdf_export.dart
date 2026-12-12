@@ -10,9 +10,10 @@ import 'drawing.dart';
 import 'export_fonts.dart';
 import 'export_layout.dart';
 import 'true_type.dart';
+import 'view.dart';
 
-/// A one-page PDF of [drawing], with the page cropped to it and sized in
-/// points, so it keeps the ACS sizes when placed in a document or printed.
+/// A PDF of [drawing], one page cropped to it and sized in points, so it
+/// keeps the ACS sizes when placed in a document or printed.
 /// Highlights and warnings are left out.
 ///
 /// Labels are in [fonts], embedded with only the letters used, so they look
@@ -30,50 +31,19 @@ import 'true_type.dart';
 ///
 /// The page is transparent unless [whiteBackground]: readers show it white,
 /// but documents it's placed in show through.
+///
+/// Cut at [cutAt], the frames' cutting edges, it has a page per box, each
+/// the box's size, showing only what lies inside it; the fonts are shared.
 Uint8List writePdf(
   List<DrawOp> drawing,
   SpanWidth widthOf, {
   bool whiteBackground = false,
   ExportFonts fonts = ExportFonts.none,
+  List<PageBox>? cutAt,
 }) {
-  final layout = ExportLayout(drawing, widthOf);
-  // PDF's y axis points up, from the bottom of the page.
-  String x(double points) => formatPoints(points - layout.left);
-  String y(double points) => formatPoints(layout.bottom - points);
-
-  final content = StringBuffer();
-  if (whiteBackground) {
-    // Filled white, then back to black for the labels.
-    content.writeln(
-      '1 g 0 0 ${formatPoints(layout.width)} ${formatPoints(layout.height)} '
-      're f 0 g',
-    );
-  }
-  final lines = layout.ops.whereType<LineOp>();
-  final circles = layout.ops.whereType<CircleOp>();
-  if (lines.isNotEmpty || circles.isNotEmpty) {
-    content.writeln('0 G 1 J 1 j'); // Black, with round caps and joins.
-    for (final line in lines) {
-      content.writeln(
-        '${formatPoints(line.width)} w '
-        '${x(line.from.x)} ${y(line.from.y)} m '
-        '${x(line.to.x)} ${y(line.to.y)} l S',
-      );
-    }
-    for (final circle in circles) {
-      content.writeln(
-        '${formatPoints(circle.width)} w ${_circle(circle, x, y)}',
-      );
-    }
-  }
-  for (final polygon in layout.ops.whereType<PolygonOp>()) {
-    final points = polygon.points;
-    content.writeln(
-      '${x(points.first.x)} ${y(points.first.y)} m '
-      '${[for (final p in points.skip(1)) '${x(p.x)} ${y(p.y)} l'].join(' ')} '
-      'h f',
-    );
-  }
+  final layouts = cutAt == null || cutAt.isEmpty
+      ? [ExportLayout(drawing, widthOf)]
+      : [for (final box in cutAt) ExportLayout(drawing, widthOf, cutAt: box)];
   // Each embedded font, numbered in the order first used, with the glyphs
   // drawn from it and a character each stands for, so text copied from the
   // PDF reads as it should.
@@ -83,66 +53,29 @@ Uint8List writePdf(
     return 'E${embedded.keys.toList().indexOf(font) + 1}';
   }
 
-  for (final label in layout.ops.whereType<LabelOp>()) {
-    final lefts = spanLefts(label, [
-      for (final span in label.spans) widthOf(span),
-    ]);
-    for (final (i, span) in label.spans.indexed) {
-      final size = formatPoints(spanFontSize(span));
-      final baseline = y(spanBaseline(label, span));
-      final main = fonts.mainFont(span);
-      void show(String name, String left, String string) => content.writeln(
-        'BT /$name $size Tf $left $baseline Td $string Tj ET',
-      );
-      for (final run in fontRuns(
-        span,
-        lefts[i],
-        widthOf,
-        fonts,
-      )) {
-        if (run.fallback case final fallback?) {
-          final font = fallback.font;
-          final name = embeddedName(font);
-          final string = _glyphString(run.text, font, embedded[font]!);
-          final slant = fallback.fakeItalic
-              ? formatPoints(fakeItalicSlant)
-              : '0';
-          // Thickened by stroking the outline too, in its own graphics
-          // state, so the line width and mode don't carry on.
-          final bold = fallback.fakeBold
-              ? '2 Tr ${formatPoints(fakeBoldWidth(spanFontSize(span)))} w '
-              : '';
-          content.writeln(
-            'q 0 G $bold'
-            'BT /$name $size Tf 1 0 $slant 1 ${x(run.left)} $baseline Tm '
-            '$string Tj ET Q',
-          );
-        } else if (main != null) {
-          final name = embeddedName(main);
-          final string = _glyphString(run.text, main, embedded[main]!);
-          show(name, x(run.left), string);
-        } else {
-          var start = 0;
-          for (final (:text, :face) in _helveticaRuns(run.text)) {
-            final before = run.text.substring(0, start);
-            final left = before.isEmpty
-                ? run.left
-                : run.left + widthOf(span.withText(before));
-            if (face == _Face.symbol) {
-              show('F$_symbolFont', x(left), '(${_symbolString(text)})');
-            } else {
-              show('F${fontStyleOf(span) + 1}', x(left), '(${_pdfString(text)})');
-            }
-            start += text.length;
-          }
-        }
-      }
-    }
-  }
-  final stream = latin1.encode(content.toString());
+  final streams = [
+    for (final layout in layouts)
+      latin1.encode(
+        _pageContent(
+          layout,
+          widthOf,
+          fonts,
+          embeddedName,
+          embedded,
+          whiteBackground: whiteBackground,
+        ),
+      ),
+  ];
   final fontsUsed = embedded.keys.toList();
-  // Each embedded font takes five objects after the built-in fonts.
-  int firstObjectOf(TrueTypeFont font) => 10 + 5 * fontsUsed.indexOf(font);
+  // A page and its content stream each, after the catalogue and the page
+  // tree; then the five built-in fonts, then five objects per embedded font.
+  final pages = layouts.length;
+  int pageObject(int page) => 3 + 2 * page;
+  int contentObject(int page) => 4 + 2 * page;
+  final firstFontObject = 3 + 2 * pages;
+  final symbolObject = firstFontObject + 4;
+  int firstObjectOf(TrueTypeFont font) =>
+      firstFontObject + 5 + 5 * fontsUsed.indexOf(font);
 
   final pdf = BytesBuilder(copy: false);
   final offsets = <int>[];
@@ -161,20 +94,27 @@ Uint8List writePdf(
   // A comment with bytes above 127 tells tools that the file is binary.
   write('%PDF-1.4\n%âãÏÓ\n');
   object('<< /Type /Catalog /Pages 2 0 R >>');
-  object('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  final embeddedNames = [
+  object(
+    '<< /Type /Pages /Kids ['
+    '${[for (var i = 0; i < pages; i++) '${pageObject(i)} 0 R'].join(' ')}] '
+    '/Count $pages >>',
+  );
+  final fontNames = [
+    for (var i = 0; i < 4; i++) ' /F${i + 1} ${firstFontObject + i} 0 R',
+    ' /F$_symbolFont $symbolObject 0 R',
     for (final (i, font) in fontsUsed.indexed)
       ' /E${i + 1} ${firstObjectOf(font)} 0 R',
   ].join();
-  object(
-    '<< /Type /Page /Parent 2 0 R '
-    '/MediaBox [0 0 ${formatPoints(layout.width)} '
-    '${formatPoints(layout.height)}] '
-    '/Resources << /Font << /F1 5 0 R /F2 6 0 R /F3 7 0 R /F4 8 0 R '
-    '/F$_symbolFont 9 0 R$embeddedNames >> >> '
-    '/Contents 4 0 R >>',
-  );
-  object('<< /Length ${stream.length} >>', stream);
+  for (final (i, layout) in layouts.indexed) {
+    object(
+      '<< /Type /Page /Parent 2 0 R '
+      '/MediaBox [0 0 ${formatPoints(layout.width)} '
+      '${formatPoints(layout.height)}] '
+      '/Resources << /Font <<$fontNames >> >> '
+      '/Contents ${contentObject(i)} 0 R >>',
+    );
+    object('<< /Length ${streams[i].length} >>', streams[i]);
+  }
   for (final font in [
     'Helvetica',
     'Helvetica-Bold',
@@ -243,6 +183,114 @@ Uint8List writePdf(
     'startxref\n$xref\n%%EOF\n',
   );
   return pdf.takeBytes();
+}
+
+/// One page's content stream: [layout] drawn with its top left corner at
+/// the page's, on white if [whiteBackground]. Fallback and Arial glyphs are
+/// counted into [embedded] under the names [embeddedName] gives their fonts,
+/// which pages share.
+String _pageContent(
+  ExportLayout layout,
+  SpanWidth widthOf,
+  ExportFonts fonts,
+  String Function(TrueTypeFont) embeddedName,
+  Map<TrueTypeFont, Map<int, int>> embedded, {
+  required bool whiteBackground,
+}) {
+  // PDF's y axis points up, from the bottom of the page.
+  String x(double points) => formatPoints(points - layout.left);
+  String y(double points) => formatPoints(layout.bottom - points);
+
+  final content = StringBuffer();
+  if (whiteBackground) {
+    // Filled white, then back to black for the labels.
+    content.writeln(
+      '1 g 0 0 ${formatPoints(layout.width)} ${formatPoints(layout.height)} '
+      're f 0 g',
+    );
+  }
+  final lines = layout.ops.whereType<LineOp>();
+  final circles = layout.ops.whereType<CircleOp>();
+  if (lines.isNotEmpty || circles.isNotEmpty) {
+    content.writeln('0 G 1 J 1 j'); // Black, with round caps and joins.
+    for (final line in lines) {
+      content.writeln(
+        '${formatPoints(line.width)} w '
+        '${x(line.from.x)} ${y(line.from.y)} m '
+        '${x(line.to.x)} ${y(line.to.y)} l S',
+      );
+    }
+    for (final circle in circles) {
+      content.writeln(
+        '${formatPoints(circle.width)} w ${_circle(circle, x, y)}',
+      );
+    }
+  }
+  for (final polygon in layout.ops.whereType<PolygonOp>()) {
+    final points = polygon.points;
+    content.writeln(
+      '${x(points.first.x)} ${y(points.first.y)} m '
+      '${[for (final p in points.skip(1)) '${x(p.x)} ${y(p.y)} l'].join(' ')} '
+      'h f',
+    );
+  }
+  for (final label in layout.ops.whereType<LabelOp>()) {
+    final lefts = spanLefts(label, [
+      for (final span in label.spans) widthOf(span),
+    ]);
+    for (final (i, span) in label.spans.indexed) {
+      final size = formatPoints(spanFontSize(span));
+      final baseline = y(spanBaseline(label, span));
+      final main = fonts.mainFont(span);
+      void show(String name, String left, String string) => content.writeln(
+        'BT /$name $size Tf $left $baseline Td $string Tj ET',
+      );
+      for (final run in fontRuns(
+        span,
+        lefts[i],
+        widthOf,
+        fonts,
+      )) {
+        if (run.fallback case final fallback?) {
+          final font = fallback.font;
+          final name = embeddedName(font);
+          final string = _glyphString(run.text, font, embedded[font]!);
+          final slant = fallback.fakeItalic
+              ? formatPoints(fakeItalicSlant)
+              : '0';
+          // Thickened by stroking the outline too, in its own graphics
+          // state, so the line width and mode don't carry on.
+          final bold = fallback.fakeBold
+              ? '2 Tr ${formatPoints(fakeBoldWidth(spanFontSize(span)))} w '
+              : '';
+          content.writeln(
+            'q 0 G $bold'
+            'BT /$name $size Tf 1 0 $slant 1 ${x(run.left)} $baseline Tm '
+            '$string Tj ET Q',
+          );
+        } else if (main != null) {
+          final name = embeddedName(main);
+          final string = _glyphString(run.text, main, embedded[main]!);
+          show(name, x(run.left), string);
+        } else {
+          var start = 0;
+          for (final (:text, :face) in _helveticaRuns(run.text)) {
+            final before = run.text.substring(0, start);
+            final left = before.isEmpty
+                ? run.left
+                : run.left + widthOf(span.withText(before));
+            if (face == _Face.symbol) {
+              show('F$_symbolFont', x(left), '(${_symbolString(text)})');
+            } else {
+              show('F${fontStyleOf(span) + 1}', x(left), '(${_pdfString(text)})');
+            }
+            start += text.length;
+          }
+        }
+      }
+    }
+  }
+  return content.toString();
 }
 
 /// PDF has no circles, so this draws four Bézier curves, each a quarter

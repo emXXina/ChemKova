@@ -6,10 +6,13 @@ import 'package:chemkova_core/chemkova_core.dart' show Point2;
 import 'drawing.dart';
 import 'export_fonts.dart';
 import 'export_layout.dart';
+import 'view.dart';
 
 /// An SVG image of [drawing], sized in points like the page, so it keeps the
 /// ACS sizes when placed in a document. Highlights and warnings are left out.
-/// It's transparent unless [whiteBackground].
+/// It's transparent unless [whiteBackground]. Cut at [cutAt], a frame's
+/// cutting edge, it's that box, clipped, so viewers that draw outside the
+/// view box, as Inkscape does, show nothing of the rest.
 ///
 /// Labels are text in Arial, so they can be edited. Characters Arial lacks,
 /// such as ⇌, are drawn as the outlines of the glyphs the screen falls back
@@ -20,8 +23,9 @@ String writeSvg(
   SpanWidth widthOf, {
   bool whiteBackground = false,
   ExportFonts fonts = ExportFonts.none,
+  PageBox? cutAt,
 }) {
-  final layout = ExportLayout(drawing, widthOf);
+  final layout = ExportLayout(drawing, widthOf, cutAt: cutAt);
   final lines = layout.ops.whereType<LineOp>().toList();
   final circles = layout.ops.whereType<CircleOp>().toList();
   final polygons = layout.ops.whereType<PolygonOp>().toList();
@@ -39,6 +43,15 @@ String writeSvg(
       'viewBox="${formatPoints(layout.left)} ${formatPoints(layout.top)} '
       '$width $height">',
     );
+  if (layout.cut != null) {
+    svg
+      ..writeln(
+        '<clipPath id="cut"><rect x="${formatPoints(layout.left)}" '
+        'y="${formatPoints(layout.top)}" width="$width" height="$height"/>'
+        '</clipPath>',
+      )
+      ..writeln('<g clip-path="url(#cut)">');
+  }
   if (whiteBackground) {
     svg.writeln(
       '<rect x="${formatPoints(layout.left)}" y="${formatPoints(layout.top)}" '
@@ -122,6 +135,7 @@ String writeSvg(
         ..writeln('</g>');
     }
   }
+  if (layout.cut != null) svg.writeln('</g>');
   svg.writeln('</svg>');
   return svg.toString();
 }

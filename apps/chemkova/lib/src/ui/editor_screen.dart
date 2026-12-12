@@ -1062,6 +1062,17 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _setWhiteExportBackground(bool white) =>
       _changeSettings(_settings.copyWith(whiteExportBackground: white));
 
+  Future<void> _setExportOnlyFrames(bool onlyFrames) =>
+      _changeSettings(_settings.copyWith(exportOnlyFrames: onlyFrames));
+
+  /// Where image exports cut, a box per frame in reading order, or null for
+  /// the whole drawing: while Only frames is off, or there's no frame.
+  List<PageBox>? get _exportCuts {
+    if (!_settings.exportOnlyFrames) return null;
+    final cuts = frameCutBoxes(_editor.document);
+    return cuts.isEmpty ? null : cuts;
+  }
+
   Future<void> _setShowWarnings(bool on) =>
       _changeSettings(_settings.copyWith(showWarnings: on));
 
@@ -1787,9 +1798,12 @@ class _EditorScreenState extends State<EditorScreen> {
     final export = await showDialog<Future<void> Function()>(
       context: context,
       builder: (context) => _ExportDialog(
-        footer: _ExportBackgroundToggle(
+        footer: _ExportToggles(
           white: _settings.whiteExportBackground,
-          onChanged: _setWhiteExportBackground,
+          onWhiteChanged: _setWhiteExportBackground,
+          onlyFrames: _settings.exportOnlyFrames,
+          hasFrames: _editor.document.frames.isNotEmpty,
+          onOnlyFramesChanged: _setExportOnlyFrames,
         ),
         children: [
           const _ExportSection('For documents and slides'),
@@ -1814,7 +1828,8 @@ class _EditorScreenState extends State<EditorScreen> {
                       'LibreOffice, Inkscape and similar programs.'
                 : 'Copies a vector image (EMF), a 300 dpi PNG and a bitmap '
                       'on white, for Word, PowerPoint, Discord and similar '
-                      'programs.',
+                      'programs. Only frames: the first frame, reading '
+                      'across the canvas.',
             onPressed: () => Navigator.pop(context, _copyImage),
           ),
           _ExportOption(
@@ -1823,7 +1838,7 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Saves one page the size of the drawing, in vectors at ACS '
                 'sizes, with labels in Arial, embedded. For LaTeX, printing '
-                'and documents.',
+                'and documents. Only frames: a page per frame.',
             onPressed: () => Navigator.pop(context, _exportPdf),
           ),
           _ExportOption(
@@ -1831,7 +1846,8 @@ class _EditorScreenState extends State<EditorScreen> {
             title: 'Save SVG image…',
             details:
                 'Saves a vector image at ACS sizes, with labels as text in '
-                'Arial. For websites, Inkscape and documents.',
+                'Arial. For websites, Inkscape and documents. Only frames: '
+                'a numbered file per frame.',
             onPressed: () => Navigator.pop(context, _exportSvg),
           ),
           _ExportOption(
@@ -1840,7 +1856,7 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Saves a ${pngDotsPerInch.round()} dpi picture, for '
                 'websites, chats and programs that take neither PDF nor '
-                'SVG.',
+                'SVG. Only frames: a numbered file per frame.',
             onPressed: () => Navigator.pop(context, _exportPng),
           ),
           _ExportOption(
@@ -1849,7 +1865,7 @@ class _EditorScreenState extends State<EditorScreen> {
             details:
                 'Saves a ${pngDotsPerInch.round()} dpi picture, always on '
                 'white, for forms and programs that take only JPG. PNG keeps '
-                'lines sharper.',
+                'lines sharper. Only frames: a numbered file per frame.',
             onPressed: () => Navigator.pop(context, _exportJpg),
           ),
           const _ExportSection('For chemistry programs and code'),
@@ -1899,6 +1915,7 @@ class _EditorScreenState extends State<EditorScreen> {
       await copyDrawingAsImage(
         _editor.exportDrawing,
         whiteBackground: _settings.whiteExportBackground,
+        cutAt: _exportCuts?.first,
       );
     } on MissingPluginException {
       _showMessage('Copying images isn\'t available on this system yet.');
@@ -1938,6 +1955,7 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  /// The PDF takes every frame as a page, so it's one file either way.
   Future<void> _exportPdf() async {
     final path = await _askForPath(_pdfLabel, _pdfExtension, 'Export');
     if (path == null) return;
@@ -1946,41 +1964,99 @@ class _EditorScreenState extends State<EditorScreen> {
       DrawingPainter.spanWidth,
       whiteBackground: _settings.whiteExportBackground,
       fonts: await exportFonts(),
+      cutAt: _exportCuts,
     );
     await _writeBytes(path, pdf);
   }
 
   Future<void> _exportPng() async {
-    final path = await _askForPath(_pngLabel, _pngExtension, 'Export');
-    if (path == null) return;
-    final png = await writePng(
-      _editor.exportDrawing,
-      whiteBackground: _settings.whiteExportBackground,
-    );
-    await _writeBytes(path, png);
+    final cuts = _exportCuts;
+    final paths = await _askForPaths(_pngLabel, _pngExtension, cuts);
+    if (paths == null) return;
+    for (final (i, path) in paths.indexed) {
+      final png = await writePng(
+        _editor.exportDrawing,
+        whiteBackground: _settings.whiteExportBackground,
+        cutAt: cuts?[i],
+      );
+      if (!await _writeBytes(path, png)) return;
+    }
   }
 
   Future<void> _exportJpg() async {
-    final path = await _askForPath(
+    final cuts = _exportCuts;
+    final paths = await _askForPaths(
       _jpgLabel,
       _jpgExtension,
-      'Export',
+      cuts,
       otherExtensions: const ['jpeg'],
     );
-    if (path == null) return;
-    await _writeBytes(path, await writeJpg(_editor.exportDrawing));
+    if (paths == null) return;
+    for (final (i, path) in paths.indexed) {
+      final jpg = await writeJpg(_editor.exportDrawing, cutAt: cuts?[i]);
+      if (!await _writeBytes(path, jpg)) return;
+    }
   }
 
   Future<void> _exportSvg() async {
-    final path = await _askForPath(_svgLabel, _svgExtension, 'Export');
-    if (path == null) return;
-    final svg = writeSvg(
-      _editor.exportDrawing,
-      DrawingPainter.spanWidth,
-      whiteBackground: _settings.whiteExportBackground,
-      fonts: await exportFonts(),
-    );
-    await _write(path, svg);
+    final cuts = _exportCuts;
+    final paths = await _askForPaths(_svgLabel, _svgExtension, cuts);
+    if (paths == null) return;
+    final fonts = await exportFonts();
+    for (final (i, path) in paths.indexed) {
+      final svg = writeSvg(
+        _editor.exportDrawing,
+        DrawingPainter.spanWidth,
+        whiteBackground: _settings.whiteExportBackground,
+        fonts: fonts,
+        cutAt: cuts?[i],
+      );
+      if (!await _write(path, svg)) return;
+    }
+  }
+
+  /// The files an image export writes: one, at the path asked for, or with
+  /// [cuts] for several frames one per frame, numbered before the
+  /// extension, Scheme-1.png, Scheme-2.png, …, asking before replacing any
+  /// of those, as the file dialog can't know they're meant. Null when the
+  /// dialog was cancelled.
+  Future<List<String>?> _askForPaths(
+    String label,
+    String extension,
+    List<PageBox>? cuts, {
+    List<String> otherExtensions = const [],
+  }) async {
+    String? suggested;
+    while (true) {
+      final path = await _askForPath(
+        label,
+        extension,
+        'Export',
+        otherExtensions: otherExtensions,
+        suggestedName: suggested,
+      );
+      if (path == null) return null;
+      if (cuts == null || cuts.length == 1) return [path];
+      final paths = [
+        for (var i = 1; i <= cuts.length; i++) _numberedPath(path, i),
+      ];
+      final existing = <String>[];
+      for (final each in paths) {
+        if (await existingFileName(each) case final name?) existing.add(name);
+      }
+      if (existing.isEmpty || !mounted) return paths;
+      if (await _confirmReplacingFiles(existing)) return paths;
+      suggested = _nameOf(path);
+    }
+  }
+
+  /// [path] with -[number] before its extension.
+  static String _numberedPath(String path, int number) {
+    final dot = path.lastIndexOf('.');
+    final slash = math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+    return dot > slash
+        ? '${path.substring(0, dot)}-$number${path.substring(dot)}'
+        : '$path-$number';
   }
 
   /// Adds [extension] to a name typed without it, or without one of
@@ -1994,9 +2070,10 @@ class _EditorScreenState extends State<EditorScreen> {
     String extension,
     String confirmText, {
     List<String> otherExtensions = const [],
+    String? suggestedName,
   }) async {
     final extensions = [extension, ...otherExtensions];
-    var suggested = '$_baseName.$extension';
+    var suggested = suggestedName ?? '$_baseName.$extension';
     while (true) {
       final location = await getSaveLocation(
         acceptedTypeGroups: [XTypeGroup(label: label, extensions: extensions)],
@@ -2010,21 +2087,27 @@ class _EditorScreenState extends State<EditorScreen> {
       final path = '$typed.$extension';
       final existing = await existingFileName(path);
       if (existing == null || !mounted) return path;
-      if (await _confirmReplacingFile(existing)) return path;
+      if (await _confirmReplacingFiles([existing])) return path;
       suggested = _nameOf(path);
     }
   }
 
-  /// As the file dialog asks, for a file it didn't know was meant.
-  Future<bool> _confirmReplacingFile(String name) async {
+  /// As the file dialog asks, for files it didn't know were meant.
+  Future<bool> _confirmReplacingFiles(List<String> names) async {
+    final listed = names.length == 1
+        ? names.single
+        : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
     final replace = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: CopyableArea(child: Text('Replace $name?')),
+        title: CopyableArea(child: Text('Replace $listed?')),
         content: CopyableArea(
           child: Text(
-            '$name already exists in this folder. Replacing it overwrites '
-            'what it holds.',
+            names.length == 1
+                ? '$listed already exists in this folder. Replacing it '
+                      'overwrites what it holds.'
+                : '$listed already exist in this folder. Replacing them '
+                      'overwrites what they hold.',
           ),
         ),
         actions: [
@@ -2844,43 +2927,79 @@ class _ExportWarnings extends StatelessWidget {
   }
 }
 
-/// Chooses between a transparent and a white background for image exports,
-/// a setting that changes at once. It keeps its own state, because the
-/// dialog isn't rebuilt when the setting changes.
-class _ExportBackgroundToggle extends StatefulWidget {
-  const _ExportBackgroundToggle({required this.white, required this.onChanged});
+/// The choices below the options, settings that change at once: a
+/// transparent or a white background for image exports, and the entire
+/// drawing or only its frames, greyed out while the drawing has none. Each
+/// keeps its own state, because the dialog isn't rebuilt when a setting
+/// changes.
+class _ExportToggles extends StatefulWidget {
+  const _ExportToggles({
+    required this.white,
+    required this.onWhiteChanged,
+    required this.onlyFrames,
+    required this.hasFrames,
+    required this.onOnlyFramesChanged,
+  });
 
   final bool white;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool> onWhiteChanged;
+  final bool onlyFrames;
+  final bool hasFrames;
+  final ValueChanged<bool> onOnlyFramesChanged;
 
   @override
-  State<_ExportBackgroundToggle> createState() =>
-      _ExportBackgroundToggleState();
+  State<_ExportToggles> createState() => _ExportTogglesState();
 }
 
-class _ExportBackgroundToggleState extends State<_ExportBackgroundToggle> {
+class _ExportTogglesState extends State<_ExportToggles> {
   late var _white = widget.white;
+  late var _onlyFrames = widget.onlyFrames && widget.hasFrames;
 
   @override
   Widget build(BuildContext context) => SizedBox(
     width: _exportRowWidth(context),
     child: Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      // The segments name the background themselves, so no label is needed.
-      child: Center(
-        child: SegmentedButton<bool>(
-          segments: const [
-            ButtonSegment(value: false, label: Text('Transparent background')),
-            ButtonSegment(value: true, label: Text('White background')),
-          ],
-          selected: {_white},
-          onSelectionChanged: (selection) {
-            setState(() => _white = selection.single);
-            widget.onChanged(_white);
-          },
-          showSelectedIcon: false,
-          style: const ButtonStyle(visualDensity: VisualDensity.compact),
-        ),
+      // The segments name the choices themselves, so no label is needed.
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(
+                value: false,
+                label: Text('Transparent background'),
+              ),
+              ButtonSegment(value: true, label: Text('White background')),
+            ],
+            selected: {_white},
+            onSelectionChanged: (selection) {
+              setState(() => _white = selection.single);
+              widget.onWhiteChanged(_white);
+            },
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          ),
+          SegmentedButton<bool>(
+            segments: [
+              const ButtonSegment(value: false, label: Text('Entire drawing')),
+              ButtonSegment(
+                value: true,
+                label: const Text('Only frames'),
+                enabled: widget.hasFrames,
+              ),
+            ],
+            selected: {_onlyFrames},
+            onSelectionChanged: (selection) {
+              setState(() => _onlyFrames = selection.single);
+              widget.onOnlyFramesChanged(_onlyFrames);
+            },
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          ),
+        ],
       ),
     ),
   );

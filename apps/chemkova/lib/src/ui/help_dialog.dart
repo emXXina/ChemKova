@@ -914,6 +914,13 @@ const List<HelpSection> helpSections = [
             'where exports cut, the dashed one a guide.',
       ),
       (
+        'Only frames in Export As',
+        'Cuts Copy image, PDFs and images at the frames\' solid edges '
+            'instead of taking the whole drawing: a PDF page per frame, a '
+            'numbered image file per frame, and the first frame for Copy '
+            'image. Greyed out while the drawing has no frame.',
+      ),
+      (
         'Click or right-click a frame\'s edge, or hold and let go',
         'Opens its popup: Select, the ruler for the Frame Size dialog, '
             'whether exports cut at the page edge or the text area, Turn, '
@@ -1022,7 +1029,9 @@ const List<HelpSection> helpSections = [
       (
         'Ctrl+E',
         'Export As: images, PDF, SMILES and molfiles. Above each kind, an '
-            'orange card says how they\'ll differ from the drawing.',
+            'orange card says how they\'ll differ from the drawing. Below '
+            'them, a transparent or white background, and the entire '
+            'drawing or only its frames.',
       ),
       (
         'Settings → Show Drawing Warnings',

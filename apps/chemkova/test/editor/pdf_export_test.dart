@@ -36,6 +36,43 @@ void main() {
     }
   });
 
+  test('cut at frames, has a page per frame with the fonts shared', () {
+    const box1 = (topLeft: Point2(-5, -5), bottomRight: Point2(20, 10));
+    const box2 = (topLeft: Point2(95, -5), bottomRight: Point2(120, 10));
+    final text = textOf(
+      writePdf(
+        [
+          const LineOp(Point2(0, 0), Point2(14.4, 0)),
+          const LineOp(Point2(100, 0), Point2(114.4, 0)),
+          const LineOp(Point2(0, 50), Point2(14.4, 50)),
+        ],
+        widthOf,
+        cutAt: [box1, box2],
+      ),
+    );
+
+    expect(text, contains('/Kids [3 0 R 5 0 R] /Count 2'));
+    // Each page is its box, without a margin, and the fonts follow the
+    // pages.
+    expect(RegExp(r'/MediaBox \[0 0 25 15\]').allMatches(text), hasLength(2));
+    expect(text, contains('/F1 7 0 R'));
+    expect(text, contains('/Contents 4 0 R'));
+    expect(text, contains('/Contents 6 0 R'));
+    final streams = RegExp(
+      r'stream\n(.*?)\nendstream',
+      dotAll: true,
+    ).allMatches(text).map((match) => match[1]!).toList();
+    expect(streams, hasLength(2));
+    // One line each, 5 points in from the box's left edge, 10 above its
+    // bottom; the line at y 50 lies in neither box.
+    for (final stream in streams) {
+      expect(stream, contains('5 10 m 19.4 10 l S'));
+      expect(RegExp(r' m ').allMatches(stream), hasLength(1));
+    }
+    final xref = int.parse(RegExp(r'startxref\n(\d+)\n').firstMatch(text)![1]!);
+    expect(text.substring(xref), startsWith('xref\n0 12\n'));
+  });
+
   test('gives the content stream its length in bytes', () {
     final text = textOf(
       writePdf([const LineOp(Point2(0, 0), Point2(14.4, 0))], widthOf),

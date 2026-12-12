@@ -10,6 +10,7 @@ import 'acs_style.dart';
 import 'drawing.dart';
 import 'export_fonts.dart';
 import 'export_layout.dart';
+import 'view.dart';
 
 /// An Enhanced Metafile (EMF) of [drawing], the vector format Windows
 /// programs such as Word and PowerPoint paste. It's sized in points like the
@@ -25,14 +26,16 @@ import 'export_layout.dart';
 /// (see [fontRuns]), as programs showing the image may fall back on
 /// another font, or none.
 ///
-/// It's transparent unless [whiteBackground].
+/// It's transparent unless [whiteBackground]. Cut at [cutAt], a frame's
+/// cutting edge, it's that box, with the drawing clipped to it.
 Uint8List writeEmf(
   List<DrawOp> drawing,
   SpanWidth widthOf, {
   bool whiteBackground = false,
   ExportFonts fonts = ExportFonts.none,
+  PageBox? cutAt,
 }) {
-  final layout = ExportLayout(drawing, widthOf);
+  final layout = ExportLayout(drawing, widthOf, cutAt: cutAt);
   int x(double points) => ((points - layout.left) * _unitsPerPoint).round();
   int y(double points) => ((points - layout.top) * _unitsPerPoint).round();
   int length(double points) => (points * _unitsPerPoint).round();
@@ -50,6 +53,15 @@ Uint8List writeEmf(
     ..add(_setBkMode, [_transparent])
     ..add(_setTextAlign, [_baselineLeft])
     ..add(_setTextColor, [_black]);
+  if (layout.cut != null) {
+    // The clip's right and bottom edges are left out, like a rectangle's.
+    records.add(_intersectClipRect, [
+      0,
+      0,
+      length(layout.width) + 1,
+      length(layout.height) + 1,
+    ]);
+  }
   if (whiteBackground) {
     // GDI leaves out a rectangle's right and bottom edges, so it reaches one
     // unit further to cover the frame.
@@ -265,6 +277,7 @@ Uint8List writeEmf(
 const _unitsPerPoint = 2540 / 72;
 
 const _polygon = 3;
+const _intersectClipRect = 30;
 const _polyBezierTo = 5;
 const _setPolyFillMode = 19;
 const _beginPath = 59;
