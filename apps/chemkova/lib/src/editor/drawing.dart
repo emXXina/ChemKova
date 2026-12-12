@@ -886,6 +886,24 @@ final class RingHighlightOp extends DrawOp {
   final List<Point2> points;
 }
 
+/// A frame: a page's edge and, inside its margins, the text area, drawn
+/// as thin grey lines behind the drawing, the one exports cut at darker,
+/// with its name at the top left corner. Shown on screen only; exports
+/// leave it out, and cut at it instead.
+final class FrameOp extends DrawOp {
+  const FrameOp(
+    this.page,
+    this.textArea, {
+    required this.cutAtTextArea,
+    this.name,
+  });
+
+  final ({Point2 topLeft, Point2 bottomRight}) page;
+  final ({Point2 topLeft, Point2 bottomRight}) textArea;
+  final bool cutAtTextArea;
+  final String? name;
+}
+
 /// Marks what's selected, and the controls that act on it. Shown on screen
 /// only; exports leave it out.
 sealed class SelectionOp extends DrawOp {
@@ -952,6 +970,29 @@ final class ArrowHandleOp extends SelectionOp {
 
   static const radius = 2.5;
 }
+
+/// A handle at a corner or the middle of an edge of a selected frame's
+/// page, which a drag resizes, drawn like [ArrowHandleOp].
+final class FrameHandleOp extends SelectionOp {
+  const FrameHandleOp(this.centre);
+
+  final Point2 centre;
+}
+
+/// A measurement shown beside an edge while a frame's edge or margin is
+/// dragged, such as "210 mm · A4", on a small card at the same size on
+/// screen at every zoom: [at] is the middle of the edge, and the card sits
+/// on its [side], outside what it measures, so it doesn't cover it.
+final class ReadoutOp extends SelectionOp {
+  const ReadoutOp(this.at, this.text, this.side);
+
+  final Point2 at;
+  final String text;
+  final ReadoutSide side;
+}
+
+/// Which side of its edge a [ReadoutOp]'s card sits on.
+enum ReadoutSide { left, top, right, bottom }
 
 /// A handle at [centre] at the far end of a tangent of an arrow's curve
 /// from [end], an end of the arrow or a point added on it, joined to it by

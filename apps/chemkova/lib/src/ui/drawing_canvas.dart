@@ -11,6 +11,7 @@ import 'package:chemkova_core/chemkova_core.dart'
         BondStereo,
         BracketKind,
         Document,
+        Frame,
         Point2,
         TextItem,
         TextScript,
@@ -41,6 +42,7 @@ import '../editor/brackets.dart';
 import '../editor/coordinates.dart';
 import '../editor/drawing.dart';
 import '../editor/editor.dart';
+import '../editor/frames.dart';
 import '../editor/geometry.dart';
 import '../editor/latex_symbols.dart';
 import '../editor/label_caret.dart';
@@ -74,6 +76,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.canPaste,
     required this.onSaveAsTemplate,
     required this.onSaveAsGroup,
+    required this.onFrameSize,
     required this.onTemplateDropped,
   });
 
@@ -108,6 +111,10 @@ class DrawingCanvas extends StatefulWidget {
   /// Save as Group… in the selection's popup, which the parent asks a label
   /// for and saves in the library.
   final VoidCallback onSaveAsGroup;
+
+  /// The ruler in a frame's popup, which the parent answers with the Frame
+  /// Size dialog.
+  final ValueChanged<int> onFrameSize;
 
   /// A custom template dragged in and dropped, so the parent takes in the
   /// groups its file carries.
@@ -179,6 +186,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// The bracket whose popup is open, offering its shapes and Delete.
   int? _editedBracketId;
+
+  /// The frame whose popup is open, and where it was opened, as a frame
+  /// can be larger than the canvas, so its popup sits by the pointer.
+  ({int id, Point2 at})? _editedFrame;
+
+  /// The pointer dragging a frame's handle, which resizes it.
+  int? _resizingFramePointer;
+
+  /// The pointer dragging a frame's margin by its dashed line, and the
+  /// side it drags, for the cursor.
+  int? _marginPointer;
+  FrameSide? _draggedMarginSide;
+
+  /// The side of a frame's margin under the pointer, for the cursor.
+  FrameSide? _hoveredMarginSide;
 
   /// The charge, by its atom, or the electron pair or radical electron
   /// whose popup is open, which has the trash can.
@@ -346,6 +368,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ),
   );
 
+  /// Adds a frame from File → Add Frame and brings all of it into view,
+  /// zoomed out as needed but never in, as Fit does. Returns its id.
+  int addFrame(FramePreset preset) {
+    _stopEditing();
+    final id = _editor.addFrame(preset);
+    _setView(
+      CanvasView.showing(
+        _editor.frameBoundsOf(id),
+        _canvasSize,
+        upTo: _editor.view.zoom,
+      ),
+    );
+    return id;
+  }
+
   /// The window's size at the last layout, to tell a resized window from
   /// the canvas changing size inside it.
   Size _windowSize = Size.zero;
@@ -402,6 +439,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedCycle != null ||
       _editedArrowId != null ||
       _editedBracketId != null ||
+      _editedFrame != null ||
       _editsMark ||
       _fixedTextId != null ||
       _textAnchor != null ||
@@ -422,9 +460,30 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 _editor.arrowJoinHandleAt(arrowId, position) != null ||
                 _editor.isOnArrowEnd(arrowId, position))) ||
         (cycle != null &&
-            _editor.isOnCycleRadiusHandle(cycle.cycle, cycle.at, position));
+            _editor.isOnCycleRadiusHandle(cycle.cycle, cycle.at, position)) ||
+        _frameHandleUnder(position) != null;
     if (over != _overShapeHandle) setState(() => _overShapeHandle = over);
+    final marginSide = over ? null : _editor.frameMarginUnder(position)?.side;
+    if (marginSide != _hoveredMarginSide) {
+      setState(() => _hoveredMarginSide = marginSide);
+    }
     if (!_isEditing && _editor.hover(position)) widget.onChanged();
+  }
+
+  /// A handle of a frame that shows its handles, the hovered one, a
+  /// selected one or the one whose popup is open, within reach of
+  /// [position], or null.
+  ({int frameId, FrameHandle handle})? _frameHandleUnder(Point2 position) {
+    for (final id in {
+      ?_editedFrame?.id,
+      ..._editor.selectedFrameIds,
+      ?_editor.frameAt(position),
+    }) {
+      if (_editor.frameHandleOf(id, position) case final handle?) {
+        return (frameId: id, handle: handle);
+      }
+    }
+    return null;
   }
 
   /// Tells the editor again what's under a pointer that stays still, for a
@@ -448,6 +507,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onExit(PointerExitEvent event) {
     _hoverPosition = null;
+    if (_hoveredMarginSide != null) {
+      setState(() => _hoveredMarginSide = null);
+    }
     if (_editor.hover(null)) widget.onChanged();
   }
 
@@ -503,6 +565,34 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         return;
       }
     }
+    // A frame's handle resizes it, whatever popup is open, which closes.
+    if (_activePointer == null) {
+      final position = _toPage(event.localPosition);
+      if (_frameHandleUnder(position) case (:final frameId, :final handle)) {
+        _stopEditing();
+        _editor.startResizingFrame(frameId, handle);
+        setState(() => _resizingFramePointer = event.pointer);
+        widget.onChanged();
+        return;
+      }
+    }
+    // A frame's dashed margin line drags that margin.
+    if (_activePointer == null) {
+      final position = _toPage(event.localPosition);
+      if (_editor.frameMarginUnder(position) case (
+        :final frameId,
+        :final side,
+      )) {
+        _stopEditing();
+        _editor.startDraggingMargin(frameId, side);
+        setState(() {
+          _marginPointer = event.pointer;
+          _draggedMarginSide = side;
+        });
+        widget.onChanged();
+        return;
+      }
+    }
     if (_editedCycle case (:final cycle, :final at)?
         when _activePointer == null) {
       final position = _toPage(event.localPosition);
@@ -535,6 +625,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _editedCycle != null ||
         _editedArrowId != null ||
         _editedBracketId != null ||
+        _editedFrame != null ||
         _editsMark ||
         _fixedTextId != null ||
         _pastePoint != null) {
@@ -564,6 +655,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final bracketId = _editor.pressActsOnSelection
         ? null
         : _editor.pressedBracketId;
+    final frameId = _editor.pressActsOnSelection
+        ? null
+        : _editor.pressedFrameId;
     final chargeAtomId = _editor.pressActsOnSelection
         ? null
         : _editor.pressedChargeAtomId;
@@ -618,6 +712,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         textId != null ||
         arrowId != null ||
         bracketId != null ||
+        frameId != null ||
         chargeAtomId != null ||
         electronMark != null ||
         ring != null) {
@@ -628,6 +723,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             _editor.pressedTextId != textId ||
             _editor.pressedArrowId != arrowId ||
             _editor.pressedBracketId != bracketId ||
+            _editor.pressedFrameId != frameId ||
             _editor.pressedChargeAtomId != chargeAtomId ||
             _editor.pressedElectronMark != electronMark ||
             (ring != null && _editor.isDragging)) {
@@ -635,10 +731,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         }
         // Held, it's lifted, and letting go opens it, while a drag moves it
         // alone, as for atoms, bonds and rings below.
-        final VoidCallback? opens = switch ((textId, arrowId, bracketId)) {
-          (final textId?, _, _) => () => _startEditingText(textId),
-          (_, final arrowId?, _) => () => _startEditingArrow(arrowId),
-          (_, _, final bracketId?) => () => _startEditingBracket(bracketId),
+        final VoidCallback? opens = switch ((
+          textId,
+          arrowId,
+          bracketId,
+          frameId,
+        )) {
+          (final textId?, _, _, _) => () => _startEditingText(textId),
+          (_, final arrowId?, _, _) => () => _startEditingArrow(arrowId),
+          (_, _, final bracketId?, _) => () => _startEditingBracket(bracketId),
+          (_, _, _, final frameId?) => () =>
+              _startEditingFrame(frameId, position),
           _ when chargeAtomId != null || electronMark != null => () =>
               _startEditingMark(chargeAtomId, electronMark),
           _ => null,
@@ -717,6 +820,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final textId = _editor.textAt(position);
     final arrowId = _editor.arrowAt(position);
     final bracketId = _editor.bracketAt(position);
+    final frameId = _editor.frameAt(position);
     final ring = _editor.ringInsideAt(position);
     final cycle = _editor.cycleBandAt(position);
     if (textId != null && atomId == null) {
@@ -725,6 +829,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _startEditingArrow(arrowId);
     } else if (bracketId != null && atomId == null) {
       _startEditingBracket(bracketId);
+    } else if (frameId != null && atomId == null && bondId == null) {
+      _startEditingFrame(frameId, position);
     } else if (atomId != null) {
       _startEditing(atomId);
     } else if (bondId != null) {
@@ -754,6 +860,18 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _trackPointer(event);
     if (event.pointer == _resizingPointer) {
       _editor.resizeCycle(_toPage(event.localPosition));
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _resizingFramePointer) {
+      _readModifiers();
+      _editor.resizeFrame(_toPage(event.localPosition));
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _marginPointer) {
+      _readModifiers();
+      _editor.dragMargin(_toPage(event.localPosition));
       widget.onChanged();
       return;
     }
@@ -792,6 +910,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer == _resizingPointer) {
       _editor.finishResizingCycle();
       setState(() => _resizingPointer = null);
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _resizingFramePointer) {
+      _editor.finishResizingFrame();
+      setState(() => _resizingFramePointer = null);
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _marginPointer) {
+      _editor.finishDraggingMargin();
+      setState(() {
+        _marginPointer = null;
+        _draggedMarginSide = null;
+      });
       widget.onChanged();
       return;
     }
@@ -856,6 +989,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final clickedBracketId = wasClick && !_editor.pressActsOnSelection
         ? _editor.pressedBracketId
         : null;
+    final clickedFrameId = wasClick && !_editor.pressActsOnSelection
+        ? _editor.pressedFrameId
+        : null;
     final clickedChargeAtomId = wasClick && !_editor.pressActsOnSelection
         ? _editor.pressedChargeAtomId
         : null;
@@ -889,6 +1025,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (clickedBracketId != null) {
       _startEditingBracket(clickedBracketId);
+      return;
+    }
+    if (clickedFrameId != null) {
+      _startEditingFrame(clickedFrameId, position);
       return;
     }
     if (clickedChargeAtomId != null || clickedElectronMark != null) {
@@ -977,6 +1117,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer == _resizingPointer) {
       _editor.cancelResizingCycle();
       setState(() => _resizingPointer = null);
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _resizingFramePointer) {
+      _editor.cancelResizingFrame();
+      setState(() => _resizingFramePointer = null);
+      widget.onChanged();
+      return;
+    }
+    if (event.pointer == _marginPointer) {
+      _editor.cancelDraggingMargin();
+      setState(() {
+        _marginPointer = null;
+        _draggedMarginSide = null;
+      });
       widget.onChanged();
       return;
     }
@@ -1170,6 +1325,38 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  void _startEditingFrame(int frameId, Point2 at) {
+    if (!mounted) return;
+    _editor
+      ..hover(null)
+      ..clearSelection();
+    setState(() => _editedFrame = (id: frameId, at: at));
+    widget.onChanged();
+  }
+
+  /// Keeps the popup open, so several fields can be changed in a row; a
+  /// change the frame can't take, such as margins wider than the page, is
+  /// left as it was.
+  void _updateFrame(int frameId, Frame Function(Frame) change) {
+    final frame = _editor.document.frames[frameId];
+    if (frame == null) return;
+    final Frame changed;
+    try {
+      changed = change(frame);
+    } on ArgumentError {
+      return;
+    }
+    _editor.updateFrame(frameId, changed);
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _deleteFrame(int frameId) {
+    _editor.deleteFrame(frameId);
+    _stopEditing();
+    widget.onChanged();
+  }
+
   void _startEditing(int atomId) {
     if (!mounted) return;
     _editor
@@ -1358,6 +1545,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _deleteBracket(bracketId);
       return true;
     }
+    if (_editedFrame case (:final id, at: _)?) {
+      _deleteFrame(id);
+      return true;
+    }
     if (_editsMark) {
       _deleteMark(_editedChargeAtomId, _editedElectronMark);
       return true;
@@ -1379,6 +1570,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _textAnchor = null;
     _editedArrowId = null;
     _editedBracketId = null;
+    _editedFrame = null;
     _editedChargeAtomId = null;
     _editedElectronMark = null;
     _editedRing = null;
@@ -1598,6 +1790,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (!_editor.document.brackets.containsKey(_editedBracketId)) {
       _editedBracketId = null;
     }
+    if (_editedFrame case (:final id, at: _)?
+        when !_editor.document.frames.containsKey(id)) {
+      _editedFrame = null;
+    }
     if (_editsMark &&
         _editor.markBounds(
               chargeAtomId: _editedChargeAtomId,
@@ -1665,11 +1861,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               onExit: _onExit,
               cursor: switch (_editor.hoveredSelectionPart) {
                 _ when _panPointer != null => SystemMouseCursors.move,
+                // A margin's dashed line moves across or up and down.
+                _ when (_draggedMarginSide ?? _hoveredMarginSide) != null =>
+                  (_draggedMarginSide ?? _hoveredMarginSide)!.isHorizontal
+                      ? SystemMouseCursors.resizeLeftRight
+                      : SystemMouseCursors.resizeUpDown,
                 // Shaping handles turn an end, as end handles stretch it.
                 _
                     when _shapingPointer != null ||
                         _joiningPointer != null ||
                         _resizingPointer != null ||
+                        _resizingFramePointer != null ||
                         _overShapeHandle =>
                   SystemMouseCursors.precise,
                 // Texts and charges are moved by dragging them.
@@ -1719,6 +1921,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                             )
                           : _editedBracketId != null
                           ? _editor.highlighting(bracketId: _editedBracketId)
+                          : _editedFrame != null
+                          ? _editor.highlighting(frameId: _editedFrame!.id)
                           : _editsMark
                           ? _editor.highlighting(
                               chargeAtomId: _editedChargeAtomId,
@@ -1764,6 +1968,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _arrowActions(arrowId),
         if (_editedBracketId case final bracketId?)
           _bracketActions(bracketId),
+        if (_editedFrame case (:final id, :final at)?) _frameActions(id, at),
         if (_editsMark) ?_markActions(),
         if (_fixedTextId case final textId?)
           _editor.isSign(textId)
@@ -2093,6 +2298,61 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             },
           ),
       ], takesFocus: true);
+
+  /// By the pointer, as a frame can be larger than the canvas: Select,
+  /// which takes the frame with what it holds; the ruler, which opens the
+  /// Frame Size dialog for exact numbers; which edge exports cut at, two
+  /// pictures greyed out without margins, where the edges are one; Turn;
+  /// and the trash can. It stays open after a cut or turn, so they can be
+  /// tried in a row.
+  Widget _frameActions(int frameId, Point2 at) {
+    final frame = _editor.document.frames[frameId]!;
+    final margins = frame.margins;
+    void cutAt(bool textArea) => _updateFrame(
+      frameId,
+      (frame) => frame.copyWith(cutAtTextArea: textArea),
+    );
+    return _actionBar(
+      _toScreen(at),
+      _popupGap(FrameLayout.bandWidth / 2),
+      [
+        _selectAction(() {
+          _stopEditing();
+          _editor.selectFrameWithContents(frameId);
+          widget.onChanged();
+        }),
+        _actionDivider,
+        _button(PopupButtons.frameSize, () {
+          _stopEditing();
+          widget.onFrameSize(frameId);
+        }),
+        _actionDivider,
+        _button(
+          PopupButtons.cutAtPageEdge,
+          margins.isNone ? null : () => cutAt(false),
+          selected: !margins.isNone && !frame.cutAtTextArea,
+        ),
+        _button(
+          PopupButtons.cutAtTextArea,
+          margins.isNone ? null : () => cutAt(true),
+          selected: !margins.isNone && frame.cutAtTextArea,
+        ),
+        _button(
+          PopupButtons.turnFrame,
+          () => _updateFrame(frameId, (frame) => _named(frameTurned(frame))),
+        ),
+        _actionDivider,
+        _deleteAction(() => _deleteFrame(frameId)),
+      ],
+      takesFocus: true,
+    );
+  }
+
+  /// [frame] named by its size, as resizing names it.
+  static Frame _named(Frame frame) {
+    final name = PageSizes.nameOf(frame.width, frame.height);
+    return frame.copyWith(name: name, clearName: name == null);
+  }
 
   /// Below the text being typed. Its buttons belong with the field, so
   /// clicking them doesn't count as clicking away, and each style shows

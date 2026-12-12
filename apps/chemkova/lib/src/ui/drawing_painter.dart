@@ -10,6 +10,7 @@ import '../editor/acs_style.dart';
 import '../editor/charge_layout.dart';
 import '../editor/drawing.dart';
 import '../editor/electron_layout.dart';
+import '../editor/frames.dart';
 import 'theme.dart';
 
 class DrawingPainter extends CustomPainter {
@@ -54,6 +55,14 @@ class DrawingPainter extends CustomPainter {
   static final _shapeHandleLine = Paint()
     ..color = selectionEdge
     ..strokeWidth = 0.4;
+  static final _frameLine = Paint()
+    ..color = frameEdge
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = FrameLayout.lineWidth;
+  static final _readoutEdge = Paint()
+    ..color = const Color(0xFFBDBDBD)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -208,6 +217,8 @@ class DrawingPainter extends CustomPainter {
             ),
             _selectionFill,
           );
+        case FrameOp(:final page, :final textArea, :final cutAtTextArea):
+          _paintFrameOp(canvas, op, page, textArea, cutAtTextArea);
         case SelectedBondOp(:final from, :final to, :final width):
           canvas.drawLine(
             _offset(from),
@@ -236,6 +247,20 @@ class DrawingPainter extends CustomPainter {
               ..drawCircle(Offset.zero, ArrowHandleOp.radius, _handleFill)
               ..drawCircle(Offset.zero, ArrowHandleOp.radius, _handleArrow),
           );
+        case FrameHandleOp(:final centre):
+          handle(
+            centre,
+            () => canvas
+              ..drawCircle(Offset.zero, FrameLayout.handleRadius, _handleFill)
+              ..drawCircle(Offset.zero, FrameLayout.handleRadius, _handleArrow),
+          );
+        case ReadoutOp(:final at, :final text, :final side):
+          canvas
+            ..save()
+            ..translate(at.x, at.y)
+            ..scale(1 / pixelsPerPoint);
+          _paintReadout(canvas, text, side);
+          canvas.restore();
         case ArrowPointHandleOp(:final centre):
           final square = Rect.fromCenter(
             center: Offset.zero,
@@ -433,6 +458,107 @@ class DrawingPainter extends CustomPainter {
       fill,
     );
     canvas.restore();
+  }
+
+  /// The edge exports cut at solid, the other dashed, so it's clear which
+  /// counts, and the name small at the page's top left corner, inside it.
+  static void _paintFrameOp(
+    Canvas canvas,
+    FrameOp op,
+    ({Point2 topLeft, Point2 bottomRight}) page,
+    ({Point2 topLeft, Point2 bottomRight}) textArea,
+    bool cutAtTextArea,
+  ) {
+    final pageRect = Rect.fromPoints(
+      _offset(page.topLeft),
+      _offset(page.bottomRight),
+    );
+    final textRect = Rect.fromPoints(
+      _offset(textArea.topLeft),
+      _offset(textArea.bottomRight),
+    );
+    if (pageRect != textRect) {
+      canvas.drawPath(
+        dashedRect(cutAtTextArea ? pageRect : textRect, FrameLayout.dash),
+        _frameLine,
+      );
+    }
+    canvas.drawRect(cutAtTextArea ? textRect : pageRect, _frameLine);
+    if (op.name case final name?) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: name,
+          style: const TextStyle(
+            color: frameEdge,
+            fontFamily: AcsStyle.fontFamily,
+            fontFamilyFallback: AcsStyle.fontFamilyFallback,
+            fontSize: FrameLayout.nameSize,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painter.paint(
+        canvas,
+        pageRect.topLeft +
+            const Offset(FrameLayout.nameInset, FrameLayout.nameInset),
+      );
+      painter.dispose();
+    }
+  }
+
+  /// A small white card with [text] in grey, a little off the origin on
+  /// [side], centred along the edge. In screen pixels: the caller has
+  /// undone the zoom.
+  static void _paintReadout(Canvas canvas, String text, ReadoutSide side) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(color: Color(0xFF444444), fontSize: 12),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    const inset = 5.0;
+    const gap = 10.0;
+    final width = painter.width + 2 * inset;
+    final height = painter.height + 2 * inset;
+    final topLeft = switch (side) {
+      ReadoutSide.left => Offset(-gap - width, -height / 2),
+      ReadoutSide.right => Offset(gap, -height / 2),
+      ReadoutSide.top => Offset(-width / 2, -gap - height),
+      ReadoutSide.bottom => Offset(-width / 2, gap),
+    };
+    final rect = RRect.fromRectAndRadius(
+      topLeft & Size(width, height),
+      const Radius.circular(4),
+    );
+    canvas
+      ..drawRRect(rect, _handleFill)
+      ..drawRRect(rect, _readoutEdge);
+    painter.paint(canvas, topLeft + const Offset(inset, inset));
+    painter.dispose();
+  }
+
+  /// [rect]'s outline in dashes [dash] long with gaps as long, from its
+  /// top left corner round.
+  static Path dashedRect(Rect rect, double dash) {
+    final path = Path();
+    void side(Offset from, Offset to) {
+      final length = (to - from).distance;
+      if (length == 0) return;
+      final step = (to - from) / length;
+      for (var at = 0.0; at < length; at += 2 * dash) {
+        final end = (at + dash).clamp(0.0, length);
+        path
+          ..moveTo(from.dx + step.dx * at, from.dy + step.dy * at)
+          ..lineTo(from.dx + step.dx * end, from.dy + step.dy * end);
+      }
+    }
+
+    side(rect.topLeft, rect.topRight);
+    side(rect.topRight, rect.bottomRight);
+    side(rect.bottomRight, rect.bottomLeft);
+    side(rect.bottomLeft, rect.topLeft);
+    return path;
   }
 
   static TextPainter _spanPainter(LabelSpan span, Color color) => TextPainter(

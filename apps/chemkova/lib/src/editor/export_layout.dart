@@ -105,6 +105,7 @@ final class ExportLayout {
     ChargeOp() ||
     ElectronMarksOp() ||
     TextOp() => true,
+    FrameOp() ||
     WarningOp() ||
     ChargeHighlightOp() ||
     ElectronMarkHighlightOp() ||

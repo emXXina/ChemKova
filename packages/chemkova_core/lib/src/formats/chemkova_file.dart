@@ -27,12 +27,14 @@ import '../molecule.dart';
 /// capitals in texts, and structures written on arrows as reagents came
 /// without a new version, as earlier readers ignore them and only lose the
 /// grouping, what a text or structure belongs to, the circle or curve,
-/// showing the Kekulé structure kept underneath, or the style.
+/// showing the Kekulé structure kept underneath, or the style. Frames came
+/// without one too, as earlier readers only lose the pages the drawing was
+/// laid out on.
 const chemKovaFormatVersion = 8;
 
-// The names of Radical, BondStereo, TextScript, ArrowKind, ArrowPartKind and
-// BracketKind values are written into files, so renaming them breaks
-// existing files.
+// The names of Radical, BondStereo, TextScript, ArrowKind, ArrowPartKind,
+// BracketKind and FrameUnit values are written into files, so renaming them
+// breaks existing files.
 
 /// [group] is the label and backwards spelling of a custom group, which
 /// Save as Group… writes beside its drawing, without a new version, as
@@ -75,8 +77,8 @@ GroupSpelling? readChemKovaGroupSpelling(String text) {
 }
 
 /// A document's part of a ChemKova file, for embedding documents in other
-/// JSON documents, such as the app's saved session. Texts, arrows, groups
-/// and brackets are left out when there are none.
+/// JSON documents, such as the app's saved session. Texts, arrows, groups,
+/// brackets and frames are left out when there are none.
 ///
 /// The definitions of the user's own groups that its labels use go along,
 /// only so another library can add them (see
@@ -198,6 +200,27 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (!bracket.wholeStructures) 'wholeStructures': false,
         },
     ],
+  if (document.frames.isNotEmpty)
+    'frames': [
+      for (final MapEntry(key: id, value: frame) in document.frames.entries)
+        {
+          'id': id,
+          'x': frame.topLeft.x,
+          'y': frame.topLeft.y,
+          'width': frame.width,
+          'height': frame.height,
+          if (!frame.margins.isNone)
+            'margins': {
+              'left': frame.margins.left,
+              'top': frame.margins.top,
+              'right': frame.margins.right,
+              'bottom': frame.margins.bottom,
+            },
+          if (frame.cutAtTextArea) 'cutAtTextArea': true,
+          'name': ?frame.name,
+          if (frame.unit != FrameUnit.mm) 'unit': frame.unit.name,
+        },
+    ],
 };
 
 /// Reads what [chemKovaDocumentToJson] writes. Throws a [FormatException]
@@ -241,6 +264,16 @@ Document chemKovaDocumentFromJson(Object? json) {
     }
     brackets[id] = _readBracket(bracket, 'bracket $id');
   }
+  final frames = <int, Frame>{};
+  for (final entry
+      in _field<List<Object?>?>(document, 'frames', 'file') ?? const []) {
+    final frame = _object(entry, 'frame');
+    final id = _field<int>(frame, 'id', 'frame');
+    if (frames.containsKey(id)) {
+      throw FormatException('Duplicate frame id $id');
+    }
+    frames[id] = _readFrame(frame, 'frame $id');
+  }
   return Document(
     molecule: molecule,
     texts: texts,
@@ -251,6 +284,7 @@ Document chemKovaDocumentFromJson(Object? json) {
         _readGroup(_object(entry, 'group')),
     ],
     brackets: brackets,
+    frames: frames,
   );
 }
 
@@ -279,6 +313,35 @@ Bracket _readBracket(Map<String, Object?> bracket, String where) => Bracket(
   arrows: _ids(bracket, 'arrows', where),
   wholeStructures: _field<bool?>(bracket, 'wholeStructures', where) ?? true,
 );
+
+Frame _readFrame(Map<String, Object?> frame, String where) {
+  double length(Map<String, Object?> object, String key, String place) =>
+      _field<num>(object, key, place).toDouble();
+  final margins = _field<Map<String, Object?>?>(frame, 'margins', where);
+  try {
+    return Frame(
+      topLeft: Point2(length(frame, 'x', where), length(frame, 'y', where)),
+      width: length(frame, 'width', where),
+      height: length(frame, 'height', where),
+      margins: margins == null
+          ? FrameMargins.none
+          : FrameMargins(
+              left: length(margins, 'left', '$where margins'),
+              top: length(margins, 'top', '$where margins'),
+              right: length(margins, 'right', '$where margins'),
+              bottom: length(margins, 'bottom', '$where margins'),
+            ),
+      cutAtTextArea: _field<bool?>(frame, 'cutAtTextArea', where) ?? false,
+      name: _field<String?>(frame, 'name', where),
+      unit: switch (_field<String?>(frame, 'unit', where)) {
+        final name? => _byName(FrameUnit.values, name, where, 'unit'),
+        null => FrameUnit.mm,
+      },
+    );
+  } on ArgumentError catch (error) {
+    throw FormatException('$where: ${error.message}');
+  }
+}
 
 Arrow _readArrow(Map<String, Object?> arrow, String where) {
   final kind = _field<String?>(arrow, 'kind', where);

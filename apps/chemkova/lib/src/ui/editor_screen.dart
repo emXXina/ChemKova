@@ -32,6 +32,7 @@ import '../editor/build_info.dart';
 import '../editor/custom_groups.dart' show definesSame, forgetGroupPictures;
 import '../editor/editor.dart';
 import '../editor/file_format.dart';
+import '../editor/frames.dart';
 import '../editor/geometry.dart';
 import '../editor/legal_pages.dart';
 import '../editor/legend.dart';
@@ -51,6 +52,7 @@ import 'drawing_canvas.dart';
 import 'drawing_painter.dart';
 import 'export_font_files.dart';
 import 'file_names.dart';
+import 'frame_size_dialog.dart';
 import 'help_dialog.dart';
 import 'group_choice_dialog.dart';
 import 'group_library.dart';
@@ -2088,6 +2090,49 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!opened) _showMessage("Couldn't open ${link.url} in the browser.");
   }
 
+  /// The last custom frame's size, margins and unit, which Custom Frame
+  /// starts from again, for this window.
+  FramePreset _lastCustomFrame = FramePresets.custom;
+
+  /// Adds the frame; a custom one opens the Frame Size dialog on it at
+  /// once, and Cancel takes it away again.
+  void _addFrame(FramePreset preset) {
+    final canvas = _canvasKey.currentState;
+    if (canvas == null) return;
+    if (preset.name != FramePresets.custom.name) {
+      canvas.addFrame(preset);
+      return;
+    }
+    final before = _editor.document;
+    final id = canvas.addFrame(_lastCustomFrame);
+    _editFrameSize(id, addedOver: before);
+  }
+
+  /// Opens the Frame Size dialog on frame [frameId], showing every change
+  /// on the canvas as it's made; OK keeps them as one undo step, Cancel
+  /// puts the frame back, and takes it away when it was just added over
+  /// [addedOver].
+  Future<void> _editFrameSize(int frameId, {Document? addedOver}) async {
+    final frame = _editor.document.frames[frameId];
+    if (frame == null) return;
+    _editor.startEditingFrame(frameId);
+    final kept = await showFrameSizeDialog(
+      context,
+      frame: frame,
+      onChanged: (frame) => setState(() => _editor.previewFrame(frame)),
+    );
+    if (!mounted) return;
+    setState(() {
+      if (kept != null) {
+        _editor.finishEditingFrame();
+        if (addedOver != null) _lastCustomFrame = FramePresets.of(kept);
+      } else {
+        _editor.cancelEditingFrame();
+        if (addedOver != null) _editor.revertTo(addedOver);
+      }
+    });
+  }
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -2127,6 +2172,7 @@ class _EditorScreenState extends State<EditorScreen> {
             ? null
             : () => _saveAsTemplate(selection: false),
         onExportAs: _exportAs,
+        onAddFrame: _addFrame,
         askAboutUnsavedChangesWhenClosing:
             _settings.askAboutUnsavedChangesWhenClosing,
         onAskAboutUnsavedChangesWhenClosingChanged:
@@ -2303,6 +2349,7 @@ class _EditorScreenState extends State<EditorScreen> {
     onPaste: _paste,
     onSaveAsTemplate: () => _saveAsTemplate(selection: true),
     onSaveAsGroup: _saveAsGroup,
+    onFrameSize: _editFrameSize,
     onTemplateDropped: _takeInGroupsOf,
     canPaste: () async => await readCopiedPart() != null,
   );
@@ -2987,6 +3034,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onSaveAs,
     required this.onSaveAsTemplate,
     required this.onExportAs,
+    required this.onAddFrame,
     required this.askAboutUnsavedChangesWhenClosing,
     required this.presenting,
     required this.onPresentingChanged,
@@ -3030,6 +3078,7 @@ class _AppMenuBar extends StatelessWidget {
   /// Null for an empty drawing, which greys it out.
   final VoidCallback? onSaveAsTemplate;
   final VoidCallback onExportAs;
+  final ValueChanged<FramePreset> onAddFrame;
   final bool askAboutUnsavedChangesWhenClosing;
   final bool presenting;
   final ValueChanged<bool> onPresentingChanged;
@@ -3122,6 +3171,21 @@ class _AppMenuBar extends StatelessWidget {
                     shortcut: _exportShortcut,
                     onPressed: onExportAs,
                     child: const Text('Export As…'),
+                  ),
+                  // Below Export As, as frames are about what's exported.
+                  SubmenuButton(
+                    menuChildren: [
+                      for (final (preset, name) in [
+                        (FramePresets.a4InWord, 'A4 in Word'),
+                        (FramePresets.a4Page, 'A4 Page'),
+                        (FramePresets.custom, 'Custom Frame'),
+                      ])
+                        MenuItemButton(
+                          onPressed: () => onAddFrame(preset),
+                          child: Text(name),
+                        ),
+                    ],
+                    child: const Text('Add Frame'),
                   ),
                 ],
                 child: const Text('File'),

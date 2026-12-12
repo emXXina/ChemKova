@@ -901,6 +901,66 @@ const List<HelpSection> helpSections = [
     ],
   ),
   (
+    title: 'Frames',
+    entries: [
+      (
+        'File → Add Frame',
+        'Puts a page around the selection, or else around the drawing, '
+            'its text area\'s top left corner at theirs, and brings it '
+            'into view: A4 in Word, an A4 page with Word\'s margins of '
+            '2.54 cm, a bare A4 page, or a custom one, which opens the '
+            'Frame Size dialog. What reaches past the right or bottom edge '
+            'is what wouldn\'t fit beside the text. The solid edge is '
+            'where exports cut, the dashed one a guide.',
+      ),
+      (
+        'Click or right-click a frame\'s edge, or hold and let go',
+        'Opens its popup: Select, the ruler for the Frame Size dialog, '
+            'whether exports cut at the page edge or the text area, Turn, '
+            'and the trash can.',
+      ),
+      (
+        'Ruler in a frame\'s popup, or File → Add Frame → Custom Frame',
+        'Opens the Frame Size dialog for exact numbers: width and height '
+            'in mm, cm, inches or points, the named sizes, portrait or '
+            'landscape, the margins with Word\'s presets, and where '
+            'exports cut. Every change shows on the canvas at once; the '
+            'dialog can be dragged aside by its title, and Cancel puts the '
+            'frame back.',
+      ),
+      (
+        'Drag a frame\'s dashed margin line',
+        'Moves that margin, snapping to none, Word\'s Narrow, Moderate and '
+            'Normal, 2 cm, 3 cm and the opposite margin unless Shift is '
+            'held. A readout beside the line shows it in the frame\'s unit, '
+            'as one beside each moving edge shows the width or height, '
+            'with the page size it belongs to, while an edge is dragged.',
+      ),
+      (
+        'Drag a frame\'s edge',
+        'Moves the frame alone, over the drawing. To move it with what it '
+            'holds, Select it in its popup and drag the selection.',
+      ),
+      (
+        'Drag a handle at a corner or edge',
+        'Resizes the frame, each side snapping to the widths and heights '
+            'of A1 to A8 and Letter unless Shift is held. The handles show '
+            'while the pointer is over the frame, while its popup is open '
+            'and while it\'s selected.',
+      ),
+      (
+        'Select in a frame\'s popup',
+        'Selects the frame with what it holds; a rectangle around a frame '
+            'or Shift+click on its edge selects it too. It moves with the '
+            'selection and stays put when the selection is turned.',
+      ),
+      (
+        'Delete over a frame\'s edge',
+        'Deletes the frame, leaving what it holds.',
+      ),
+    ],
+  ),
+  (
     title: 'The view',
     entries: [
       ('Mouse wheel', 'Scrolls up and down, or sideways with Shift.'),

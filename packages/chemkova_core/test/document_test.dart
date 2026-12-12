@@ -85,6 +85,63 @@ void main() {
     expect(() => Document().removeBracket(0), throwsArgumentError);
   });
 
+  test('keeps frame ids apart from the others, and never reuses them', () {
+    final frame = Frame(topLeft: const Point2(0, 0), width: 10, height: 20);
+    final (withText, _) = Document().addText(text);
+    final (withFrame, id) = withText.addFrame(frame);
+    expect(id, 0);
+    expect(withFrame.isEmpty, isFalse);
+    final (_, next) = withFrame.removeFrame(id).addFrame(frame);
+    expect(next, 1);
+    expect(
+      withFrame.replaceFrame(id, frame.copyWith(width: 30)).frames[id]!.width,
+      30,
+    );
+    expect(() => Document().removeFrame(0), throwsArgumentError);
+  });
+
+  test('a frame needs a size and room inside its margins', () {
+    expect(
+      () => Frame(topLeft: const Point2(0, 0), width: 0, height: 20),
+      throwsArgumentError,
+    );
+    expect(
+      () => Frame(
+        topLeft: const Point2(0, 0),
+        width: 10,
+        height: 20,
+        margins: const FrameMargins(left: 5, top: 0, right: 5, bottom: 0),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => Frame(
+        topLeft: const Point2(0, 0),
+        width: 10,
+        height: 20,
+        margins: const FrameMargins(left: -1, top: 0, right: 0, bottom: 0),
+      ),
+      throwsArgumentError,
+    );
+    final frame = Frame(
+      topLeft: const Point2(0, 0),
+      width: 10,
+      height: 20,
+      margins: const FrameMargins(left: 1, top: 2, right: 3, bottom: 4),
+    );
+    expect(frame.textWidth, 6);
+    expect(frame.textHeight, 14);
+  });
+
+  test('units show points without trailing zeros', () {
+    expect(FrameUnit.mm.format(595.28), '210');
+    expect(FrameUnit.mm.format(72), '25.4');
+    expect(FrameUnit.cm.format(72), '2.54');
+    expect(FrameUnit.inch.format(72), '1');
+    expect(FrameUnit.pt.format(595.28), '595.3');
+    expect(FrameUnit.cm.toPoints(2.54), closeTo(72, 1e-9));
+  });
+
   test('keeps a text at its bracket only until it moves elsewhere', () {
     final atBracket = text.atBracket(3);
     expect(atBracket.onBracket, 3);

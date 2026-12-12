@@ -15,6 +15,10 @@ const selectionHighlight = Color(0xFFD3E3F8);
 /// The edge of the rectangle that selects, and the rotation handle.
 const selectionEdge = Color(0xFF3A76C4);
 
+/// A frame's edges: the one exports cut at is drawn solid, the other
+/// dashed, both light so they stay behind the drawing.
+const frameEdge = Color(0xFFB0B0B0);
+
 /// The light orange behind atoms with warnings and in the warning bar.
 /// Orange rather than red, as warnings are about possible mistakes in the
 /// drawing, which are less severe than errors.

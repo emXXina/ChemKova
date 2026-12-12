@@ -874,10 +874,144 @@ final class ItemGroup {
   final Set<int> arrows;
 }
 
+/// The margins of a [Frame], in points, which set its text area off from
+/// its page edge.
+final class FrameMargins {
+  const FrameMargins({
+    required this.left,
+    required this.top,
+    required this.right,
+    required this.bottom,
+  });
+
+  const FrameMargins.all(double margin)
+    : this(left: margin, top: margin, right: margin, bottom: margin);
+
+  static const none = FrameMargins.all(0);
+
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+
+  bool get isNone => left == 0 && top == 0 && right == 0 && bottom == 0;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FrameMargins &&
+      other.left == left &&
+      other.top == top &&
+      other.right == right &&
+      other.bottom == bottom;
+
+  @override
+  int get hashCode => Object.hash(left, top, right, bottom);
+}
+
+/// The unit a frame's sizes are shown and typed in. They're kept in
+/// points whatever the unit.
+enum FrameUnit {
+  mm(pointsPer: 72 / 25.4, symbol: 'mm', decimals: 1),
+  cm(pointsPer: 72 / 2.54, symbol: 'cm', decimals: 2),
+  inch(pointsPer: 72, symbol: 'in', decimals: 2),
+  pt(pointsPer: 1, symbol: 'pt', decimals: 1);
+
+  const FrameUnit({
+    required this.pointsPer,
+    required this.symbol,
+    required this.decimals,
+  });
+
+  final double pointsPer;
+  final String symbol;
+
+  /// How many decimals a length is shown with, at most.
+  final int decimals;
+
+  double toPoints(double value) => value * pointsPer;
+
+  double fromPoints(double points) => points / pointsPer;
+
+  /// [points] in this unit, with up to [decimals] decimals and no trailing
+  /// zeros, such as 210 or 25.4.
+  String format(double points) {
+    final text = fromPoints(points).toStringAsFixed(decimals);
+    if (!text.contains('.')) return text;
+    final trimmed = text.replaceFirst(RegExp(r'\.?0+$'), '');
+    return trimmed == '-0' ? '0' : trimmed;
+  }
+}
+
+/// A page on the canvas, to lay a drawing out against and to cut exports
+/// at: the page edge, or the text area its [margins] leave inside it,
+/// as a word processor's margins do. [topLeft] is in molfile coordinates
+/// like texts, so the frame moves and turns with the drawing; [width],
+/// [height] and the margins are in points, as page sizes are given in them,
+/// and shown in [unit].
+final class Frame {
+  Frame({
+    required this.topLeft,
+    required this.width,
+    required this.height,
+    this.margins = FrameMargins.none,
+    this.cutAtTextArea = false,
+    this.name,
+    this.unit = FrameUnit.mm,
+  }) {
+    if (!(width > 0 && height > 0)) {
+      throw ArgumentError('A frame needs a width and a height');
+    }
+    if (!(margins.left >= 0 &&
+        margins.top >= 0 &&
+        margins.right >= 0 &&
+        margins.bottom >= 0 &&
+        textWidth > 0 &&
+        textHeight > 0)) {
+      throw ArgumentError('A frame\'s margins must leave room inside');
+    }
+  }
+
+  final Point2 topLeft;
+  final double width;
+  final double height;
+  final FrameMargins margins;
+
+  /// Whether exports cut at the text area rather than the page edge.
+  final bool cutAtTextArea;
+
+  /// What it's called, such as "A4 in Word", shown at its corner.
+  final String? name;
+
+  final FrameUnit unit;
+
+  double get textWidth => width - margins.left - margins.right;
+
+  double get textHeight => height - margins.top - margins.bottom;
+
+  Frame copyWith({
+    Point2? topLeft,
+    double? width,
+    double? height,
+    FrameMargins? margins,
+    bool? cutAtTextArea,
+    String? name,
+    bool clearName = false,
+    FrameUnit? unit,
+  }) => Frame(
+    topLeft: topLeft ?? this.topLeft,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    margins: margins ?? this.margins,
+    cutAtTextArea: cutAtTextArea ?? this.cutAtTextArea,
+    name: clearName ? null : name ?? this.name,
+    unit: unit ?? this.unit,
+  );
+}
+
 /// Everything drawn: the structures, the text around them and the arrows
-/// between them, and brackets around them. Immutable like [Molecule], and
-/// text, arrow and bracket ids are never reused within an edit history
-/// either.
+/// between them, brackets around them and frames to lay them out in.
+/// Immutable like [Molecule], and text, arrow, bracket and frame ids are
+/// never reused within an edit history either.
 final class Document {
   Document({
     Molecule? molecule,
@@ -885,12 +1019,15 @@ final class Document {
     Map<int, Arrow> arrows = const {},
     List<ItemGroup> groups = const [],
     Map<int, Bracket> brackets = const {},
+    Map<int, Frame> frames = const {},
   }) : this._(
          molecule ?? Molecule(),
          texts,
          arrows,
          groups,
          brackets,
+         frames,
+         null,
          null,
          null,
          null,
@@ -902,16 +1039,20 @@ final class Document {
     Map<int, Arrow> arrows,
     List<ItemGroup> groups,
     Map<int, Bracket> brackets,
+    Map<int, Frame> frames,
     int? nextTextId,
     int? nextArrowId,
     int? nextBracketId,
+    int? nextFrameId,
   ) : texts = Map.unmodifiable(texts),
       arrows = Map.unmodifiable(arrows),
       groups = List.unmodifiable(groups),
       brackets = Map.unmodifiable(brackets),
+      frames = Map.unmodifiable(frames),
       _nextTextId = nextTextId ?? _nextId(texts.keys),
       _nextArrowId = nextArrowId ?? _nextId(arrows.keys),
-      _nextBracketId = nextBracketId ?? _nextId(brackets.keys);
+      _nextBracketId = nextBracketId ?? _nextId(brackets.keys),
+      _nextFrameId = nextFrameId ?? _nextId(frames.keys);
 
   static int _nextId(Iterable<int> ids) =>
       ids.fold(-1, (highest, id) => id > highest ? id : highest) + 1;
@@ -921,15 +1062,18 @@ final class Document {
   final Map<int, Arrow> arrows;
   final List<ItemGroup> groups;
   final Map<int, Bracket> brackets;
+  final Map<int, Frame> frames;
   final int _nextTextId;
   final int _nextArrowId;
   final int _nextBracketId;
+  final int _nextFrameId;
 
   bool get isEmpty =>
       molecule.atoms.isEmpty &&
       texts.isEmpty &&
       arrows.isEmpty &&
-      brackets.isEmpty;
+      brackets.isEmpty &&
+      frames.isEmpty;
 
   Document _copy({
     Molecule? molecule,
@@ -937,18 +1081,22 @@ final class Document {
     Map<int, Arrow>? arrows,
     List<ItemGroup>? groups,
     Map<int, Bracket>? brackets,
+    Map<int, Frame>? frames,
     int? nextTextId,
     int? nextArrowId,
     int? nextBracketId,
+    int? nextFrameId,
   }) => Document._(
     molecule ?? this.molecule,
     texts ?? this.texts,
     arrows ?? this.arrows,
     groups ?? this.groups,
     brackets ?? this.brackets,
+    frames ?? this.frames,
     nextTextId ?? _nextTextId,
     nextArrowId ?? _nextArrowId,
     nextBracketId ?? _nextBracketId,
+    nextFrameId ?? _nextFrameId,
   );
 
   /// This document itself when [molecule] is its own, so an edit that
@@ -1004,6 +1152,21 @@ final class Document {
   Document removeBracket(int id) {
     _require(brackets, id, 'bracket');
     return _copy(brackets: {...brackets}..remove(id));
+  }
+
+  (Document, int) addFrame(Frame frame) {
+    final id = _nextFrameId;
+    return (_copy(frames: {...frames, id: frame}, nextFrameId: id + 1), id);
+  }
+
+  Document replaceFrame(int id, Frame frame) {
+    _require(frames, id, 'frame');
+    return _copy(frames: {...frames, id: frame});
+  }
+
+  Document removeFrame(int id) {
+    _require(frames, id, 'frame');
+    return _copy(frames: {...frames}..remove(id));
   }
 
   static void _require(Map<int, Object> items, int id, String what) {

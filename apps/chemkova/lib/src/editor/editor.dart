@@ -19,6 +19,7 @@ import 'drawing.dart';
 import 'electron_layout.dart';
 import 'geometry.dart';
 import 'joined_arrows.dart';
+import 'frames.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
 import 'legend.dart';
@@ -61,6 +62,7 @@ final class Editor {
   int? _hoveredTextId;
   int? _hoveredArrowId;
   int? _hoveredBracketId;
+  int? _hoveredFrameId;
 
   /// The end of [_hoveredArrowId] under the pointer, which a drag stretches.
   ArrowEnd? _hoveredArrowEnd;
@@ -131,6 +133,7 @@ final class Editor {
   var _selection = <int>{};
   var _selectedTexts = <int>{};
   var _selectedArrows = <int>{};
+  var _selectedFrames = <int>{};
 
   /// What the last arrow key nudge of the selection made, so further ones
   /// join its undo step. [unmerged] is what it made before atoms that
@@ -203,6 +206,7 @@ final class Editor {
           (gesture.textId != null ||
               gesture.chargeAtomId != null ||
               gesture.electronMark != null ||
+              gesture.frameId != null ||
               (gesture.arrowId != null && gesture.arrowEnd == null));
     }
     return _hoveredTextId != null ||
@@ -211,6 +215,7 @@ final class Editor {
         _hoveredBondId != null ||
         _hoveredRing != null ||
         _hoveredBracketId != null ||
+        _hoveredFrameId != null ||
         (_hoveredArrowId != null && _hoveredArrowEnd == null);
   }
 
@@ -263,6 +268,9 @@ final class Editor {
     stopRubbing();
     _gesture = null;
     _resizing = null;
+    _frameResize = null;
+    _marginDrag = null;
+    _frameEdit = null;
     _ringDrag = null;
     _beforeTemplate = null;
     _templateDragCancelled = false;
@@ -276,6 +284,7 @@ final class Editor {
     _hoveredTextId = null;
     _hoveredArrowId = null;
     _hoveredBracketId = null;
+    _hoveredFrameId = null;
     _hoveredArrowEnd = null;
     _hoveredChargeAtomId = null;
     _hoveredElectronMark = null;
@@ -410,6 +419,7 @@ final class Editor {
       textId: _hoveredTextId ?? _gesture?.draggedTextId,
       arrowId: _hoveredArrowId ?? _gesture?.draggedArrowId,
       bracketId: _hoveredBracketId,
+      frameId: _hoveredFrameId,
       chargeAtomId: _hoveredChargeAtomId ?? _gesture?.chargeAtomId,
       electronMark: _hoveredElectronMark ?? _gesture?.electronMark,
       ring: _gesture == null && _ringDrag == null ? _hoveredRing : null,
@@ -418,8 +428,8 @@ final class Editor {
   ];
 
   /// How a held press shows it's lifted, until it moves: a text or an
-  /// arrow as if selected, a bracket highlighted with what it encloses, and
-  /// empty canvas with a dot where it's held.
+  /// arrow as if selected, a bracket highlighted with what it encloses, a
+  /// frame highlighted, and empty canvas with a dot where it's held.
   Iterable<DrawOp> _liftedOps() sync* {
     final gesture = _gesture;
     if (gesture == null || !gesture.lifted || gesture.isDragging) return;
@@ -427,6 +437,9 @@ final class Editor {
         when _document.brackets.containsKey(bracketId)) {
       yield* bracketHighlight(_document, bracketId, metrics);
       yield* _bracketContent(_document, bracketId);
+    } else if (gesture.frameId case final frameId?
+        when _document.frames.containsKey(frameId)) {
+      yield* frameHighlight(_document, frameId);
     } else if (gesture.textId case final textId?
         when _document.texts.containsKey(textId)) {
       yield SelectedTextOp(metrics.text(textId, _document.texts[textId]!));
@@ -452,6 +465,7 @@ final class Editor {
     int? arrowId,
     bool shapesArrow = false,
     int? bracketId,
+    int? frameId,
     int? chargeAtomId,
     ElectronMarkRef? electronMark,
     List<int>? ring,
@@ -497,6 +511,8 @@ final class Editor {
           op,
     ];
     return [
+      // Frames lie behind everything, as pages do.
+      ...renderFrames(pending),
       ..._definitionLinks(
         pending,
         atomIds: {?atomId, ...draggedSelection.atoms},
@@ -537,6 +553,8 @@ final class Editor {
         ...bracketHighlight(pending, bracketId, metrics),
         ..._bracketContent(pending, bracketId),
       ],
+      if (frameId != null && pending.frames.containsKey(frameId))
+        ...frameHighlight(pending, frameId),
       for (final op in ops)
         if (op is ChargeOp && op.atomId == chargeAtomId) ChargeHighlightOp(op),
       if (electronMark != null)
@@ -571,6 +589,15 @@ final class Editor {
       if (cycle != null && cycleHandleNear != null)
         if (cycleRadiusHandle(cycle, near: cycleHandleNear) case final handle?)
           ArrowHandleOp(handle),
+      if (pending.frames[frameId] case final frame?)
+        for (final handle in FrameHandle.values)
+          FrameHandleOp(handle.on(framePageBox(frame))),
+      if (_frameResize case (:final frameId, :final handle, before: _)
+          when pending.frames.containsKey(frameId))
+        ...resizeReadouts(pending.frames[frameId]!, handle),
+      if (_marginDrag case (:final frameId, :final side, before: _)
+          when pending.frames.containsKey(frameId))
+        marginReadoutOp(pending.frames[frameId]!, side),
       // On top of everything, as a press on it turns the selection whatever
       // lies underneath.
       ...selection.whereType<RotationHandleOp>(),
@@ -621,6 +648,7 @@ final class Editor {
       lines: electronPairLines,
     );
     return [
+      ...renderFrames(_document),
       ..._definitionLinks(_document, atomIds: {atomId}),
       if (drawnBefore || !typed)
         AtomHighlightOp(AtomFrame(label.anchor, shown)),
@@ -691,6 +719,7 @@ final class Editor {
     }
     final joins = _newJoins(_document, withTyped);
     return [
+      ...renderFrames(_document),
       ..._definitionLinks(withTyped, textIds: {typedId}),
       ..._attachmentLinks(
         withTyped,
@@ -2492,6 +2521,289 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// The frame whose edges are at a point on the page, or null.
+  int? frameAt(Point2 pagePosition) => frameUnder(_document, pagePosition);
+
+  /// The frame under the current press, until the press turns into a
+  /// drag, which moves it.
+  int? get pressedFrameId {
+    final gesture = _gesture;
+    return gesture == null || gesture.isDragging ? null : gesture.frameId;
+  }
+
+  /// Frame [frameId]'s page on the page, for placing its popup.
+  PageBox frameBoundsOf(int frameId) =>
+      framePageBox(_document.frames[frameId]!);
+
+  /// Adds a frame as [preset] has it, in one undo step, and returns its
+  /// id. It goes around the selection, or else around whatever isn't
+  /// inside a frame yet, its text area's top left corner at theirs, so
+  /// what reaches past its right or bottom edge is what wouldn't fit
+  /// beside the text in Word; when everything is framed already, beside
+  /// the last frame; and for an empty drawing in the middle of the view.
+  int addFrame(FramePreset preset) {
+    final before = _document;
+    final (document, id) = _document.addFrame(_placedFrame(preset));
+    _document = document;
+    _clearHover();
+    _recordChangeFrom(before);
+    return id;
+  }
+
+  Frame _placedFrame(FramePreset preset) {
+    final selected = _selectedParts;
+    final around = _isEmpty(selected) ? _unframedParts(_document) : selected;
+    if (_boundsOf(_document, around) case final box?) {
+      return FramePresets.at(
+        preset,
+        Point2(
+          box.topLeft.x - preset.margins.left,
+          box.topLeft.y - preset.margins.top,
+        ),
+      );
+    }
+    if (_document.frames.isNotEmpty) {
+      final page = framePageBox(_document.frames.values.last);
+      return FramePresets.at(
+        preset,
+        Point2(page.bottomRight.x + FrameLayout.gap, page.topLeft.y),
+      );
+    }
+    final area = visiblePage;
+    return FramePresets.placed(
+      preset,
+      area == null
+          ? Point2(preset.width / 2, preset.height / 2)
+          : (area.topLeft + area.bottomRight) * 0.5,
+    );
+  }
+
+  /// Everything no frame holds yet.
+  _Parts _unframedParts(Document document) {
+    final all = _allOf(document);
+    final framed = <int>{};
+    final framedTexts = <int>{};
+    final framedArrows = <int>{};
+    for (final id in document.frames.keys) {
+      final held = _frameContents(document, id);
+      framed.addAll(held.atoms);
+      framedTexts.addAll(held.texts);
+      framedArrows.addAll(held.arrows);
+    }
+    return (
+      atoms: all.atoms.difference(framed),
+      texts: all.texts.difference(framedTexts),
+      arrows: all.arrows.difference(framedArrows),
+    );
+  }
+
+  /// Replaces frame [frameId] with [frame], as its popup's fields, cut
+  /// toggle and Turn do, in one undo step.
+  void updateFrame(int frameId, Frame frame) {
+    if (!_document.frames.containsKey(frameId)) return;
+    final before = _document;
+    _document = _document.replaceFrame(frameId, frame);
+    _recordChangeFrom(before);
+  }
+
+  void deleteFrame(int frameId) {
+    if (!_document.frames.containsKey(frameId)) return;
+    final before = _document;
+    _document = _document.removeFrame(frameId);
+    _selectedFrames = _selectedFrames.difference({frameId});
+    _clearHover();
+    _recordChangeFrom(before);
+  }
+
+  /// What frame [frameId] holds: the structures, free texts and arrows
+  /// whose middles lie inside the edge exports cut at, with their groups.
+  _Parts _frameContents(Document document, int frameId) {
+    final box = frameCutBox(document.frames[frameId]!);
+    final molecule = document.molecule;
+    final atoms = <int>{};
+    final seen = <int>{};
+    for (final id in molecule.atoms.keys) {
+      if (!seen.add(id)) continue;
+      final structure = _structureOf(molecule, id);
+      seen.addAll(structure);
+      final bounds = _boundsOf(document, (
+        atoms: structure,
+        texts: const {},
+        arrows: const {},
+      ))!;
+      if (boxContains(box, (bounds.topLeft + bounds.bottomRight) * 0.5)) {
+        atoms.addAll(structure);
+      }
+    }
+    final texts = <int>{};
+    for (final id in document.texts.keys) {
+      final bounds = _boundsOf(document, (
+        atoms: const {},
+        texts: {id},
+        arrows: const {},
+      ))!;
+      if (boxContains(box, (bounds.topLeft + bounds.bottomRight) * 0.5)) {
+        texts.add(id);
+      }
+    }
+    final arrows = {
+      for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+        if (boxContains(box, modelToPage((arrow.tail + arrow.head) * 0.5)))
+          id,
+    };
+    return _withGroups(document, (atoms: atoms, texts: texts, arrows: arrows));
+  }
+
+  /// [document] with the frames [frameIds] moved by [move], as the
+  /// selection moves.
+  static Document _withFramesMoved(
+    Document document,
+    Iterable<int> frameIds,
+    Point2 Function(Point2) move,
+  ) {
+    var moved = document;
+    for (final id in frameIds) {
+      final frame = moved.frames[id]!;
+      moved = moved.replaceFrame(
+        id,
+        frame.copyWith(topLeft: move(frame.topLeft)),
+      );
+    }
+    return moved;
+  }
+
+  /// The handle of frame [frameId] within reach of [pagePosition], or null.
+  FrameHandle? frameHandleOf(int frameId, Point2 pagePosition) {
+    final frame = _document.frames[frameId];
+    return frame == null
+        ? null
+        : frameHandleAt(frame, pagePosition, view.handleScale);
+  }
+
+  /// Starts dragging [handle] of frame [frameId], which resizes it.
+  void startResizingFrame(int frameId, FrameHandle handle) {
+    if (!_document.frames.containsKey(frameId)) return;
+    _frameResize = (frameId: frameId, handle: handle, before: _document);
+  }
+
+  /// Resizes the frame so the handle follows the pointer at
+  /// [pagePosition], snapping to named page sizes within
+  /// [FrameLayout.snapPixels] on screen unless Shift is held.
+  void resizeFrame(Point2 pagePosition) {
+    final resizing = _frameResize;
+    if (resizing == null) return;
+    final frame = resizing.before.frames[resizing.frameId]!;
+    _document = resizing.before.replaceFrame(
+      resizing.frameId,
+      frameResized(
+        frame,
+        resizing.handle,
+        pagePosition,
+        snapDistance: _snapDistance,
+      ),
+    );
+  }
+
+  /// How near a dragged edge or margin snaps, in points: a fixed distance
+  /// on screen, or nothing with Shift.
+  double get _snapDistance =>
+      snaps ? FrameLayout.snapPixels / view.pixelsPerPoint : 0;
+
+  /// Keeps the size the handle gave, in one undo step.
+  void finishResizingFrame() {
+    final resizing = _frameResize;
+    _frameResize = null;
+    if (resizing != null) _recordChangeFrom(resizing.before);
+  }
+
+  void cancelResizingFrame() {
+    final resizing = _frameResize;
+    _frameResize = null;
+    if (resizing != null) _document = resizing.before;
+  }
+
+  ({int frameId, FrameHandle handle, Document before})? _frameResize;
+
+  /// The margin of a frame whose dashed line is at [pagePosition], or
+  /// null. The frame drawn last wins.
+  ({int frameId, FrameSide side})? frameMarginUnder(Point2 pagePosition) {
+    for (final MapEntry(key: id, value: frame)
+        in _document.frames.entries.toList().reversed) {
+      if (frameMarginAt(frame, pagePosition) case final side?) {
+        return (frameId: id, side: side);
+      }
+    }
+    return null;
+  }
+
+  /// Starts dragging frame [frameId]'s margin on [side].
+  void startDraggingMargin(int frameId, FrameSide side) {
+    if (!_document.frames.containsKey(frameId)) return;
+    _marginDrag = (frameId: frameId, side: side, before: _document);
+  }
+
+  /// Moves the margin so its line follows the pointer at [pagePosition],
+  /// snapping to common margins and the opposite one within
+  /// [FrameLayout.snapPixels] on screen unless Shift is held.
+  void dragMargin(Point2 pagePosition) {
+    final dragging = _marginDrag;
+    if (dragging == null) return;
+    final frame = dragging.before.frames[dragging.frameId]!;
+    _document = dragging.before.replaceFrame(
+      dragging.frameId,
+      frameWithMarginDragged(
+        frame,
+        dragging.side,
+        pagePosition,
+        snapDistance: _snapDistance,
+      ),
+    );
+  }
+
+  /// Keeps the margin the drag gave, in one undo step.
+  void finishDraggingMargin() {
+    final dragging = _marginDrag;
+    _marginDrag = null;
+    if (dragging != null) _recordChangeFrom(dragging.before);
+  }
+
+  void cancelDraggingMargin() {
+    final dragging = _marginDrag;
+    _marginDrag = null;
+    if (dragging != null) _document = dragging.before;
+  }
+
+  ({int frameId, FrameSide side, Document before})? _marginDrag;
+
+  /// Starts editing frame [frameId] in the Frame Size dialog: changes
+  /// shown with [previewFrame] make no undo steps until
+  /// [finishEditingFrame] keeps them all as one, or [cancelEditingFrame]
+  /// puts the frame back.
+  void startEditingFrame(int frameId) {
+    if (!_document.frames.containsKey(frameId)) return;
+    _frameEdit = (frameId: frameId, before: _document);
+  }
+
+  void previewFrame(Frame frame) {
+    final editing = _frameEdit;
+    if (editing == null) return;
+    _document = editing.before.replaceFrame(editing.frameId, frame);
+  }
+
+  void finishEditingFrame() {
+    final editing = _frameEdit;
+    _frameEdit = null;
+    if (editing != null) _recordChangeFrom(editing.before);
+  }
+
+  void cancelEditingFrame() {
+    final editing = _frameEdit;
+    _frameEdit = null;
+    if (editing != null) _document = editing.before;
+  }
+
+  ({int frameId, Document before})? _frameEdit;
+
   /// The bracket whose lines are at a point on the page, or null.
   int? bracketAt(Point2 pagePosition) =>
       bracketUnder(_document, pagePosition, metrics);
@@ -2781,6 +3093,7 @@ final class Editor {
     int? textId;
     int? arrowId;
     int? bracketId;
+    int? frameId;
     ArrowEnd? arrowEnd;
     int? chargeAtomId;
     ElectronMarkRef? electronMark;
@@ -2795,6 +3108,7 @@ final class Editor {
       textId = item.textId;
       arrowId = item.arrowId;
       bracketId = item.bracketId;
+      frameId = item.frameId;
       arrowEnd = item.arrowEnd;
       chargeAtomId = item.chargeAtomId;
       electronMark = item.electronMark;
@@ -2805,6 +3119,7 @@ final class Editor {
         textId = null;
         arrowId = null;
         bracketId = null;
+        frameId = null;
         arrowEnd = null;
         chargeAtomId = null;
         electronMark = null;
@@ -2821,6 +3136,7 @@ final class Editor {
         textId == _hoveredTextId &&
         arrowId == _hoveredArrowId &&
         bracketId == _hoveredBracketId &&
+        frameId == _hoveredFrameId &&
         arrowEnd == _hoveredArrowEnd &&
         chargeAtomId == _hoveredChargeAtomId &&
         electronMark == _hoveredElectronMark &&
@@ -2835,6 +3151,7 @@ final class Editor {
     _hoveredTextId = textId;
     _hoveredArrowId = arrowId;
     _hoveredBracketId = bracketId;
+    _hoveredFrameId = frameId;
     _hoveredArrowEnd = arrowEnd;
     _hoveredChargeAtomId = chargeAtomId;
     _hoveredElectronMark = electronMark;
@@ -3276,6 +3593,7 @@ final class Editor {
   /// wins over its atom, but the room around it, which makes the small mark
   /// easy to grab, only counts where there's no atom. Texts win over bonds,
   /// which they may be written across, and so do arrows and brackets.
+  /// Frames come last, as everything is drawn over them.
   _Item _itemAt(Point2 pagePosition) {
     if (_markAt(pagePosition, HighlightLayout.padding) case final mark?) {
       return mark;
@@ -3292,7 +3610,8 @@ final class Editor {
     if (_markAt(pagePosition, _chargeGrabMargin) case final mark?) {
       return mark;
     }
-    return _Item(bondId: _bondAt(position));
+    if (_bondAt(position) case final id?) return _Item(bondId: id);
+    return _Item(frameId: frameUnder(_document, pagePosition));
   }
 
   static const _chargeGrabMargin =
@@ -3360,6 +3679,8 @@ final class Editor {
       deleteBracket(bracketId);
     } else if (item.bondId case final bondId?) {
       deleteBond(bondId);
+    } else if (item.frameId case final frameId?) {
+      deleteFrame(frameId);
     } else {
       return false;
     }
@@ -3383,6 +3704,10 @@ final class Editor {
     }
     if (_hoveredBracketId case final bracketId?) {
       deleteBracket(bracketId);
+      return true;
+    }
+    if (_hoveredFrameId case final frameId?) {
+      deleteFrame(frameId);
       return true;
     }
     if (_hoveredChargeAtomId case final atomId?) {
@@ -4524,6 +4849,7 @@ final class Editor {
       arrowId: arrowId,
       arrowEnd: item.arrowEnd,
       bracketId: item.bracketId,
+      frameId: item.frameId,
       clearedSelection: clearedSelection,
       extending: extending,
       dragMoves: lightParts ?? _dragMovesFrom(item, position, extending),
@@ -4556,6 +4882,7 @@ final class Editor {
           bondId,
           textId: textId,
           arrowId: arrowId,
+          frameId: item.frameId,
           kind: _PressKind.selection,
           extending: extendsSelection,
         );
@@ -4714,9 +5041,10 @@ final class Editor {
     Point2 pagePosition, {
     bool keepsSelection = false,
     bool carriesDefinition = false,
+    Set<int> frames = const {},
   }) {
     _clearHover();
-    _select(parts);
+    _select(parts, frames: frames);
     _lightSelection = keepsSelection;
     _gesture = _Gesture(
       pageToModel(pagePosition),
@@ -4735,6 +5063,20 @@ final class Editor {
     final position = pageToModel(pagePosition);
     if (!gesture.isDragging &&
         position.distanceTo(gesture.pressedAt) < _dragThreshold) {
+      return;
+    }
+    // A frame moves alone, as a page laid over the drawing; Select takes
+    // what it holds along.
+    if (gesture.frameId case final frameId?
+        when gesture.kind == _PressKind.item) {
+      _startMoving(
+        _nothing,
+        modelToPage(gesture.pressedAt),
+        frames: {frameId},
+      );
+      _gesture!
+        ..lastPosition = pagePosition
+        ..current = position;
       return;
     }
     if (gesture.dragMoves case final parts?
@@ -4842,9 +5184,16 @@ final class Editor {
       }
       return;
     }
-    // A bracket's popup opens on a click, and a drag from it moves what it
-    // encloses, as the selection.
+    // A bracket's or frame's popup opens on a click, and a drag from it
+    // moves what it encloses, as the selection; Shift+click on a frame
+    // adds it to the selection, as it's an item of its own.
     if (gesture.bracketId != null) return;
+    if (gesture.frameId != null) {
+      if (!gesture.isDragging && gesture.extending) {
+        _toggleSelected(gesture.item);
+      }
+      return;
+    }
     if (gesture.textId != null || gesture.arrowId != null) {
       if (current != null) {
         _document = gesture.textId != null
@@ -4857,7 +5206,10 @@ final class Editor {
       return;
     }
     if (current != null) {
-      _select(_enclosed(_document, gesture, current));
+      _select(
+        _enclosed(_document, gesture, current),
+        frames: _framesEnclosed(_document, gesture, current),
+      );
       return;
     }
     if (!gesture.isDragging && gesture.extending) {
@@ -5173,7 +5525,7 @@ final class Editor {
       final bounds = _boundsOf(template, _allOf(template))!;
       final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
       final before = _document;
-      final (:document, :parts) = _withPart(
+      final (:document, :parts, frames: _) = _withPart(
         before,
         template,
         _modelShift(pagePosition - middle),
@@ -5347,7 +5699,14 @@ final class Editor {
   /// The selected arrows that are still in the drawing.
   Set<int> get selectedArrowIds => _selectedArrowsIn(_document);
 
-  bool get hasSelection => !_isEmpty(_selectedParts);
+  /// The selected frames that are still in the drawing. Frames are
+  /// selected beside the other items, by Select in their popup, a
+  /// rectangle around them or Shift+click, and move with the selection,
+  /// but stay put when it's turned or mirrored.
+  Set<int> get selectedFrameIds => _selectedFramesIn(_document);
+
+  bool get hasSelection =>
+      !_isEmpty(_selectedParts) || selectedFrameIds.isNotEmpty;
 
   static bool _isEmpty(_Parts parts) =>
       parts.atoms.isEmpty && parts.texts.isEmpty && parts.arrows.isEmpty;
@@ -5375,10 +5734,16 @@ final class Editor {
       if (document.arrows.containsKey(id)) id,
   };
 
-  void _select(_Parts parts) {
+  Set<int> _selectedFramesIn(Document document) => {
+    for (final id in _selectedFrames)
+      if (document.frames.containsKey(id)) id,
+  };
+
+  void _select(_Parts parts, {Set<int> frames = const {}}) {
     _selection = parts.atoms;
     _selectedTexts = parts.texts;
     _selectedArrows = parts.arrows;
+    _selectedFrames = frames;
     _lightSelection = false;
   }
 
@@ -5394,6 +5759,7 @@ final class Editor {
           _hoveredTextId != null ||
           _hoveredArrowId != null ||
           _hoveredBracketId != null ||
+          _hoveredFrameId != null ||
           _hoveredRing != null);
 
   /// Clears a light selection, for a key that acts on what's under the
@@ -5876,7 +6242,8 @@ final class Editor {
 
   Document? get selectedPart {
     final parts = _selectedParts;
-    if (_isEmpty(parts)) return null;
+    final frames = selectedFrameIds;
+    if (_isEmpty(parts) && frames.isEmpty) return null;
     final ids = parts.atoms;
     int? copiedAtom(int? atomId) {
       if (atomId == null || ids.contains(atomId)) return atomId;
@@ -5977,6 +6344,7 @@ final class Editor {
             ),
         ],
         brackets: brackets,
+        frames: {for (final id in frames) id: _document.frames[id]!},
       ),
     );
   }
@@ -6006,7 +6374,7 @@ final class Editor {
   /// Returns whether anything was added.
   bool paste(Document part, {Point2? at}) {
     if (part.isEmpty || _gesture != null) return false;
-    final bounds = _boundsOf(part, _allOf(part))!;
+    final bounds = _boundsWithFrames(part, _allOf(part), part.frames.keys)!;
     final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
     final halfSize = (bounds.bottomRight - bounds.topLeft) * 0.5;
     final placed = at ?? _hoverPosition;
@@ -6026,7 +6394,7 @@ final class Editor {
     final before = _document;
     final added = _withPart(_document, part, _modelShift(shift));
     _document = added.document;
-    _select(added.parts);
+    _select(added.parts, frames: added.frames);
     _clearHoverIds();
     _recordChangeFrom(before);
     return true;
@@ -6074,7 +6442,7 @@ final class Editor {
 
   /// [document] with [part] added, shifted by [delta] in model coordinates,
   /// with new ids, and what it became.
-  ({Document document, _Parts parts}) _withPart(
+  ({Document document, _Parts parts, Set<int> frames}) _withPart(
     Document document,
     Document part,
     Point2 delta,
@@ -6212,6 +6580,14 @@ final class Editor {
         ),
       );
     }
+    final frameIds = <int>{};
+    for (final frame in part.frames.values) {
+      final int newId;
+      (document, newId) = document.addFrame(
+        frame.copyWith(topLeft: frame.topLeft + delta),
+      );
+      frameIds.add(newId);
+    }
     return (
       document: document.withGroups([
         ...document.groups,
@@ -6227,24 +6603,37 @@ final class Editor {
         texts: textIds.values.toSet(),
         arrows: arrowIds.values.toSet(),
       ),
+      frames: frameIds,
     );
   }
 
   /// Selects everything. Returns whether there's anything.
   bool selectAll() {
-    _select(_allOf(_document));
+    _select(_allOf(_document), frames: _document.frames.keys.toSet());
     _clearHoverIds();
     return hasSelection;
   }
 
-  /// Selects just these, as Select in an atom's, bond's, ring's, arrow's or
-  /// text's popup does, leaving out any that are gone.
+  /// Selects just these, as Select in an atom's, bond's, ring's, arrow's,
+  /// text's or frame's popup does, leaving out any that are gone.
   void select({
     Set<int> atoms = const {},
     Set<int> texts = const {},
     Set<int> arrows = const {},
+    Set<int> frames = const {},
   }) {
-    _select((atoms: {...atoms}, texts: {...texts}, arrows: {...arrows}));
+    _select(
+      (atoms: {...atoms}, texts: {...texts}, arrows: {...arrows}),
+      frames: {...frames},
+    );
+    _clearHoverIds();
+  }
+
+  /// Selects frame [frameId] with what it holds, as Select in its popup
+  /// does, so Align lines the content up on the frame.
+  void selectFrameWithContents(int frameId) {
+    if (!_document.frames.containsKey(frameId)) return;
+    _select(_frameContents(_document, frameId), frames: {frameId});
     _clearHoverIds();
   }
 
@@ -6263,7 +6652,8 @@ final class Editor {
   /// anything was selected.
   bool deleteSelection() {
     final parts = _selectedParts;
-    if (_isEmpty(parts)) return false;
+    final frames = selectedFrameIds;
+    if (_isEmpty(parts) && frames.isEmpty) return false;
     if (_placedRingSelected case final ring?) {
       _select(_nothing);
       deleteRing(ring);
@@ -6279,6 +6669,9 @@ final class Editor {
     for (final id in parts.arrows) {
       _document = _document.removeArrow(id);
     }
+    for (final id in frames) {
+      _document = _document.removeFrame(id);
+    }
     _select(_nothing);
     _clearHover();
     _recordChangeFrom(before);
@@ -6286,10 +6679,36 @@ final class Editor {
   }
 
   /// The box around the selection on the page, with the atoms' labels and
-  /// charges and the brackets around what it holds, or null when nothing
-  /// is selected.
+  /// charges, the brackets around what it holds and the pages of its
+  /// frames, or null when nothing is selected.
   ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
-      _boundsOf(_document, _selectedParts);
+      _boundsWithFrames(_document, _selectedParts, selectedFrameIds);
+
+  /// [parts]' box on the page with the pages of [frameIds], or null when
+  /// there's nothing.
+  PageBox? _boundsWithFrames(
+    Document document,
+    _Parts parts,
+    Iterable<int> frameIds,
+  ) {
+    var bounds = _boundsOf(document, parts);
+    for (final id in frameIds) {
+      final page = framePageBox(document.frames[id]!);
+      bounds = bounds == null
+          ? page
+          : (
+              topLeft: Point2(
+                math.min(bounds.topLeft.x, page.topLeft.x),
+                math.min(bounds.topLeft.y, page.topLeft.y),
+              ),
+              bottomRight: Point2(
+                math.max(bounds.bottomRight.x, page.bottomRight.x),
+                math.max(bounds.bottomRight.y, page.bottomRight.y),
+              ),
+            );
+    }
+    return bounds;
+  }
 
   /// [parts]' box on the page, with charges unless [withCharges] is false,
   /// and the highlight's padding. Without charges, it also leaves out
@@ -6428,6 +6847,8 @@ final class Editor {
       onSelection = parts.texts.contains(textId);
     } else if (item.arrowId case final arrowId?) {
       onSelection = parts.arrows.contains(arrowId);
+    } else if (item.frameId case final frameId?) {
+      onSelection = selectedFrameIds.contains(frameId);
     } else {
       onSelection =
           pagePosition.x >= bounds.topLeft.x &&
@@ -6481,6 +6902,31 @@ final class Editor {
     );
   }
 
+  /// The frames whose pages lie inside the rectangle being dragged, with
+  /// the selected ones kept when the drag extends the selection.
+  Set<int> _framesEnclosed(
+    Document document,
+    _Gesture gesture,
+    Point2 current,
+  ) {
+    final a = modelToPage(gesture.pressedAt);
+    final b = modelToPage(current);
+    final left = math.min(a.x, b.x);
+    final top = math.min(a.y, b.y);
+    final right = math.max(a.x, b.x);
+    final bottom = math.max(a.y, b.y);
+    return {
+      if (gesture.extending) ..._selectedFramesIn(document),
+      for (final MapEntry(key: id, value: frame) in document.frames.entries)
+        if (framePageBox(frame) case (:final topLeft, :final bottomRight)
+            when topLeft.x >= left &&
+                topLeft.y >= top &&
+                bottomRight.x <= right &&
+                bottomRight.y <= bottom)
+          id,
+    };
+  }
+
   /// Adds what [item] is, both atoms of a bond, to the selection, or takes
   /// it out when it's all selected. While the selection holds a whole
   /// structure, an atom or bond of a structure with nothing selected yet
@@ -6499,6 +6945,10 @@ final class Editor {
     }
     if (item.arrowId case final id? when _document.arrows.containsKey(id)) {
       _selectedArrows = toggled(parts.arrows, {id});
+      return;
+    }
+    if (item.frameId case final id? when _document.frames.containsKey(id)) {
+      _selectedFrames = toggled(selectedFrameIds, {id});
       return;
     }
     final atomId = item.atomLikeId;
@@ -6541,6 +6991,12 @@ final class Editor {
     final box => _enclosed(document, _gesture!, box.$2),
   };
 
+  /// The frames shown as selected, as [_shownSelection].
+  Set<int> _shownFrames(Document document) => switch (_selectionBox) {
+    null => _selectedFramesIn(document),
+    final box => _framesEnclosed(document, _gesture!, box.$2),
+  };
+
   List<DrawOp> _selectionOps(Document document) {
     final molecule = document.molecule;
     final gesture = _gesture;
@@ -6548,7 +7004,17 @@ final class Editor {
     final box = _selectionBox;
     final parts = _shownSelection(document);
     final selected = parts.atoms;
+    final frames = _shownFrames(document);
     final ops = <DrawOp>[
+      // A selected frame shows a band along the edge exports cut at, and
+      // handles at its page's corners and edges, which resize it.
+      for (final id in frames) ...[
+        for (final (from, to) in boxSides(frameCutBox(document.frames[id]!)))
+          SelectedBondOp(from, to, FrameLayout.bandWidth),
+        if (gesture == null)
+          for (final handle in FrameHandle.values)
+            FrameHandleOp(handle.on(framePageBox(document.frames[id]!))),
+      ],
       for (final id in selected)
         SelectedAtomOp(atomHighlight(molecule, id).frame),
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
@@ -6694,6 +7160,7 @@ final class Editor {
     final parts = _selectedPartsIn(document);
     var moved = _transformed(document, parts, move, turn);
     if (gesture.kind == _PressKind.rotationHandle) return moved;
+    moved = _withFramesMoved(moved, _selectedFramesIn(document), move);
     if (gesture.carriesDefinition && snaps) {
       if (_carriedDefinition(document) case final textId?) {
         moved = withDefinitionLaidOut(moved, textId, parts.atoms, spanWidth);
@@ -8320,11 +8787,10 @@ final class Editor {
       _selection = last.unmergedSelection;
     }
     final placement = _keptInView((move: move, turn: 0));
-    final moved = _transformed(
-      _document,
-      _selectedParts,
+    final moved = _withFramesMoved(
+      _transformed(_document, _selectedParts, placement.move, placement.turn),
+      selectedFrameIds,
       placement.move,
-      placement.turn,
     );
     final selected = _selectedIn(moved.molecule);
     final landings = _landings(moved.molecule, selected);
@@ -8875,6 +9341,7 @@ final class _Item {
     this.arrowId,
     this.arrowEnd,
     this.bracketId,
+    this.frameId,
     this.chargeAtomId,
     this.electronMark,
   });
@@ -8885,6 +9352,7 @@ final class _Item {
   final int? arrowId;
   final ArrowEnd? arrowEnd;
   final int? bracketId;
+  final int? frameId;
   final int? chargeAtomId;
   final ElectronMarkRef? electronMark;
 
@@ -8898,6 +9366,7 @@ final class _Item {
       textId == null &&
       arrowId == null &&
       bracketId == null &&
+      frameId == null &&
       chargeAtomId == null &&
       electronMark == null;
 }
@@ -8927,6 +9396,7 @@ final class _Gesture {
     this.arrowId,
     this.arrowEnd,
     this.bracketId,
+    this.frameId,
     this.chargeAtomId,
     this.electronMark,
     this.kind = _PressKind.item,
@@ -8951,6 +9421,9 @@ final class _Gesture {
 
   /// The bracket pressed, whose popup a click opens.
   final int? bracketId;
+
+  /// The frame pressed, whose popup a click opens and a drag moves alone.
+  final int? frameId;
   final _PressKind kind;
 
   /// Whether the press cleared a selection, so a click does nothing else.
@@ -8995,6 +9468,7 @@ final class _Gesture {
       textId == null &&
       arrowId == null &&
       bracketId == null &&
+      frameId == null &&
       chargeAtomId == null &&
       electronMark == null;
 
@@ -9005,6 +9479,7 @@ final class _Gesture {
     textId: textId,
     arrowId: arrowId,
     bracketId: bracketId,
+    frameId: frameId,
     chargeAtomId: chargeAtomId,
     electronMark: electronMark,
   );

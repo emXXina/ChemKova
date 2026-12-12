@@ -236,6 +236,48 @@ void main() {
     );
   });
 
+  test('round-trips frames, leaving them out when there are none', () {
+    final document = Document(
+      frames: {
+        2: Frame(
+          topLeft: const Point2(-3, 4.5),
+          width: 595.28,
+          height: 841.89,
+          margins: const FrameMargins.all(72),
+          cutAtTextArea: true,
+          name: 'A4 in Word',
+          unit: FrameUnit.inch,
+        ),
+        5: Frame(topLeft: const Point2(70, 4.5), width: 200, height: 100),
+      },
+    );
+
+    final read = readChemKovaFile(writeChemKovaFile(document));
+
+    expect(read.frames.keys, [2, 5]);
+    final page = read.frames[2]!;
+    expect((page.topLeft.x, page.topLeft.y), (-3, 4.5));
+    expect(page.width, 595.28);
+    expect(page.height, 841.89);
+    expect(page.margins, const FrameMargins.all(72));
+    expect(page.cutAtTextArea, isTrue);
+    expect(page.name, 'A4 in Word');
+    expect(page.unit, FrameUnit.inch);
+    final plain = read.frames[5]!;
+    expect(plain.margins, FrameMargins.none);
+    expect(plain.cutAtTextArea, isFalse);
+    expect(plain.name, isNull);
+    expect(plain.unit, FrameUnit.mm);
+    expect(read.addFrame(plain).$2, 6);
+    final written = jsonDecode(writeChemKovaFile(document)) as Map;
+    final frames = written['frames'] as List;
+    expect((frames[1] as Map).keys, ['id', 'x', 'y', 'width', 'height']);
+    expect(
+      (jsonDecode(writeChemKovaFile(Document())) as Map).containsKey('frames'),
+      isFalse,
+    );
+  });
+
   test('round-trips what a text belongs to', () {
     final document = Document(
       texts: {
@@ -973,6 +1015,21 @@ void main() {
         }),
         'arrow 0: unknown kind "curly"',
       );
+    });
+
+    test('frames whose margins leave no room', () {
+      final file = writeChemKovaFile(
+        Document(
+          frames: {
+            0: Frame(topLeft: const Point2(0, 0), width: 100, height: 100),
+          },
+        ),
+      ).replaceFirst(
+        '"width": 100',
+        '"width": 100, '
+            '"margins": {"left": 60, "top": 0, "right": 60, "bottom": 0}',
+      );
+      expect(() => readChemKovaFile(file), throwsFormatException);
     });
 
     test('unknown bond orders', () {

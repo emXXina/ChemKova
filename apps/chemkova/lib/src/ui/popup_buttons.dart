@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova_core/chemkova_core.dart'
-    show ArrowKind, BondOrder, BondStereo, BracketKind;
+    show ArrowKind, BondOrder, BondStereo, BracketKind, FrameMargins;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/frames.dart';
 import '../editor/ring_template.dart';
 import 'arrow_picture.dart';
 import 'arrow_shape_picture.dart';
@@ -12,6 +13,7 @@ import 'bond_picture.dart';
 import 'bracket_picture.dart';
 import 'cycle_picture.dart';
 import 'electron_mark_picture.dart';
+import 'frame_picture.dart';
 import 'popup_pictures.dart';
 import 'template_panel.dart';
 import 'text_style_picture.dart';
@@ -405,6 +407,40 @@ abstract final class PopupButtons {
         'Transition state: puts ‡ at the top corner (click again to take '
         'it away)',
   );
+
+  // Frames
+
+  /// Material's ruler, the icon for measuring.
+  static const frameSize = (
+    picture: Icon(Icons.straighten, size: 20, color: Colors.black),
+    tooltip: 'Size and margins…: exact width, height and margins',
+  );
+
+  static const cutAtPageEdge = (
+    picture: FramePicture(
+      width: 595.28,
+      height: 841.89,
+      margins: FrameMargins.all(PageSizes.wordMargin),
+    ),
+    tooltip: 'Cut at the page edge: exports take the whole page',
+  );
+
+  static const cutAtTextArea = (
+    picture: FramePicture(
+      width: 595.28,
+      height: 841.89,
+      margins: FrameMargins.all(PageSizes.wordMargin),
+      cutAtTextArea: true,
+    ),
+    tooltip: 'Cut at the text area: exports take what\'s inside the margins',
+  );
+
+  /// Material's icon for turning by a right angle, as every program
+  /// shows it.
+  static const turnFrame = (
+    picture: Icon(Icons.rotate_90_degrees_cw, size: 20, color: Colors.black),
+    tooltip: 'Turn: portrait to landscape or back',
+  );
 }
 
 /// What Help → Popup Buttons lists: Select and the trash can once, as most
@@ -501,6 +537,15 @@ List<PopupButtonSection> popupButtonSections() => [
       PopupButtons.group,
       PopupButtons.ungroup,
       for (final shown in ArrangePicture.values) PopupButtons.arrange(shown),
+    ],
+  ),
+  (
+    title: 'Frame',
+    buttons: [
+      PopupButtons.frameSize,
+      PopupButtons.cutAtPageEdge,
+      PopupButtons.cutAtTextArea,
+      PopupButtons.turnFrame,
     ],
   ),
   (
