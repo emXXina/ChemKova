@@ -1159,7 +1159,6 @@ final class Editor {
     _document = document;
     _clearHoverIds();
     _recordChangeFrom(before);
-    _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
     return id;
   }
 
@@ -1372,8 +1371,8 @@ final class Editor {
   }
 
   /// Adds an arrow of [kind] centred on [at], as from the popup of empty
-  /// canvas, in one undo step, selected as a light selection. Returns its
-  /// id. It joins and turns to what's around [at] as a dragged one does
+  /// canvas, in one undo step, left unselected as a placed plus is. Returns
+  /// its id. It joins and turns to what's around [at] as a dragged one does
   /// ([_arrowAround]), everything selected as one beside a selected item,
   /// and points right where nothing is near, or with Shift.
   int addArrow(ArrowKind kind, {required Point2 at}) {
@@ -1383,7 +1382,6 @@ final class Editor {
     clearSelection();
     _clearHoverIds();
     _recordChangeFrom(before);
-    _selectPlaced((atoms: const {}, texts: const {}, arrows: {id}));
     return id;
   }
 

@@ -353,18 +353,10 @@ void main() {
       expect(editor.document.arrows, isEmpty);
     });
 
-    test('a placed arrow is selected, and a click on it clears that', () {
-      final editor = Editor();
-      final id = editor.addArrow(ArrowKind.reaction, at: page);
-      expect(editor.selectedArrowIds, {id});
-      final placed = editor.document;
-
-      editor
-        ..press(page)
-        ..release(page);
-
+    test('a placed arrow isn\'t selected, as a placed plus isn\'t', () {
+      final editor = Editor()..addArrow(ArrowKind.reaction, at: page);
+      expect(editor.document.arrows, hasLength(1));
       expect(editor.hasSelection, isFalse);
-      expect(identical(editor.document, placed), isTrue);
     });
 
     test('stays on the page in view', () {

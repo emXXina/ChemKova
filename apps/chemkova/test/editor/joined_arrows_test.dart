@@ -969,9 +969,11 @@ void main() {
   });
 
   group('a selected arrow joining two structures', () {
-    Editor selectedArrow() =>
-        editorWith(twoEthanes)
-          ..addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+    Editor selectedArrow() {
+      final editor = editorWith(twoEthanes);
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(57, 0));
+      return editor..select(arrows: {id});
+    }
 
     void turnByHandle(Editor editor, double quarterTurns) {
       final handle = editor.drawing.whereType<RotationHandleOp>().single;
