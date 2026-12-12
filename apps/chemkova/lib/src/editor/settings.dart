@@ -23,7 +23,7 @@ final class Settings {
     this.showWarnings = true,
     this.exportWarningsOnCanvas = true,
     this.askAboutUnsavedChangesWhenClosing = false,
-    this.whiteExportBackground = false,
+    this.whiteExportBackground = true,
     this.circledCharges = false,
     this.dashedDelocalisation = false,
     this.electronPairLines = false,
@@ -57,9 +57,9 @@ final class Settings {
   /// profile at logout.
   final bool askAboutUnsavedChangesWhenClosing;
 
-  /// Image exports are transparent by default, which suits white pages. On
-  /// dark slides, in chats in dark mode, or for uploads that expect an opaque
-  /// picture, black bonds need a white background behind them.
+  /// Image exports are on white by default, as black bonds on dark slides,
+  /// in chats in dark mode, or in uploads that expect an opaque picture need
+  /// a background behind them. Transparent suits pictures laid over a page.
   final bool whiteExportBackground;
 
   /// Draws charges in circles, as ⊕ and ⊖, which many German textbooks do.

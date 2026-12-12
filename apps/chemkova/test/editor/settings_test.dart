@@ -11,7 +11,7 @@ void main() {
   test('round-trips every setting', () {
     for (final settings in const [
       Settings(askAboutUnsavedChangesWhenClosing: true),
-      Settings(whiteExportBackground: true),
+      Settings(whiteExportBackground: false),
       Settings(circledCharges: true),
       Settings(dashedDelocalisation: true),
       Settings(bondEnds: BondEnds.hydrogens),
@@ -91,9 +91,9 @@ void main() {
     expect(settings.atomKeys, defaultAtomKeys);
   });
 
-  test('the defaults close without asking and export transparently', () {
+  test('the defaults close without asking and export on white', () {
     expect(const Settings().askAboutUnsavedChangesWhenClosing, isFalse);
-    expect(const Settings().whiteExportBackground, isFalse);
+    expect(const Settings().whiteExportBackground, isTrue);
     expect(const Settings().circledCharges, isFalse);
     expect(const Settings().dashedDelocalisation, isFalse);
     expect(const Settings().electronPairLines, isFalse);

@@ -274,23 +274,23 @@ void main() {
         .single;
 
     await openExportAs();
-    expect(white(), isFalse);
-    await tester.tap(find.text('White background'));
-    await tester.pumpAndSettle();
     expect(white(), isTrue);
-    expect(settings.settings.whiteExportBackground, isTrue);
+    await tester.tap(find.text('Transparent background'));
+    await tester.pumpAndSettle();
+    expect(white(), isFalse);
+    expect(settings.settings.whiteExportBackground, isFalse);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
     await openExportAs();
-    expect(white(), isTrue);
+    expect(white(), isFalse);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
-    // Another window switched back to transparent.
+    // Another window switched back to white.
     settings.settings = const Settings();
     await openExportAs();
-    expect(white(), isFalse);
+    expect(white(), isTrue);
   });
 
   group('the label font warning', () {
@@ -518,7 +518,10 @@ void main() {
 
     testWidgets('Export As copies the drawing as an EMF, an SVG, a PNG and a '
         'bitmap', (tester) async {
-      await drawEthane(tester);
+      await drawEthane(
+        tester,
+        settings: const Settings(whiteExportBackground: false),
+      );
 
       final image = await copyImage(tester);
 
@@ -534,13 +537,10 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
-    testWidgets('the image gets a white background when that is set', (
+    testWidgets('the image gets a white background by default', (
       tester,
     ) async {
-      await drawEthane(
-        tester,
-        settings: const Settings(whiteExportBackground: true),
-      );
+      await drawEthane(tester);
 
       final image = await copyImage(tester);
 

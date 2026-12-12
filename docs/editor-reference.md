@@ -1156,7 +1156,7 @@ Settings → Presentation Mode, under View, is for lectures and recorded clips, 
 - Each option's ⓘ button shows a line below it that says exactly what it makes, such as EMF and a 300 dpi PNG, for technical users. It opens on click, not hover, so it works with touch.
 - The popup is anchored at the top, so opening details doesn't move the ⓘ buttons.
 - When the options don't fit, the bottom edge fades out with a raised ⌄ button on it that scrolls down, until the end, so it's clear there's more. The scrollbar shows only while scrolling or hovering, as usual.
-- Below the options, always in view, a centred toggle between Transparent background and White background, whose segments name the choice themselves, chooses the background (a setting, `whiteExportBackground`) for Copy image, PDF, SVG and PNG. JPG is always on white, as it has no transparency.
+- Below the options, always in view, a centred toggle between Transparent background and White background, whose segments name the choice themselves, chooses the background (a setting, `whiteExportBackground`) for Copy image, PDF, SVG and PNG. White is the default since 2026-12-12, as pasted and uploaded pictures mostly land on dark slides, in chats in dark mode or in places that expect an opaque picture; images were transparent by default before. JPG is always on white, as it has no transparency.
 - New exports follow the same pattern.
 
 ### Image formats
