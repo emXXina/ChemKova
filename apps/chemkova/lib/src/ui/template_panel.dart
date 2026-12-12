@@ -86,11 +86,47 @@ class TemplatePanel extends StatelessWidget {
     null => name,
   };
 
-  /// The narrowest and lowest the panel can be dragged: room for the rings
-  /// side by side and the heading when it stands upright, and for a title
-  /// and two rows of rings when it lies along the top or bottom.
-  static const minWidth = 100.0;
+  /// The lowest the panel can be dragged along the top or bottom: room for
+  /// a title and two rows of rings.
   static const minHeight = _titleHeight + 2 * _buttonSize;
+
+  /// Room for the rings side by side, with their section's margins.
+  static const _ringsWidth = 100.0;
+
+  static const _headingPadding = EdgeInsets.fromLTRB(4, 0, 8, 0);
+  static const _gripWidth = 16.0;
+  static const _gripGap = 2.0;
+  static const _tabPadding = 6.0;
+  static const _tabStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+  );
+  static const _tabTitles = ['Templates', 'Groups'];
+
+  /// The narrowest the panel can be dragged when it stands upright: room
+  /// for the rings side by side, or for the heading with its grip and both
+  /// tabs if that's wider. The tabs are measured at the window's text
+  /// scale, as a fixed width cut the Groups tab off once it was there, and
+  /// in the style the heading's texts inherit from the Scaffold's Material,
+  /// the theme's body style, whose letter spacing made them wider than the
+  /// bare style. The theme is asked rather than `DefaultTextStyle`, as
+  /// [context] may be above the Scaffold, where that's still plain.
+  static double minWidthOf(BuildContext context) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    final body = Theme.of(context).textTheme.bodyMedium;
+    final style = body?.merge(_tabStyle) ?? _tabStyle;
+    var width = _headingPadding.horizontal + _gripWidth + _gripGap;
+    for (final title in _tabTitles) {
+      final painter = TextPainter(
+        text: TextSpan(text: title, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: textScaler,
+      )..layout();
+      width += painter.width + 2 * _tabPadding;
+      painter.dispose();
+    }
+    return math.max(_ringsWidth, width.ceilToDouble());
+  }
 
   /// The ids of the sections shown closed, such as [ringsSection].
   final Set<String> closedSections;
@@ -587,7 +623,7 @@ class TemplatePanel extends StatelessWidget {
           cursor: SystemMouseCursors.click,
           child: Container(
             height: _titleHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: _tabPadding),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               border: Border(
@@ -599,9 +635,7 @@ class TemplatePanel extends StatelessWidget {
             ),
             child: Text(
               title,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+              style: _tabStyle.copyWith(
                 color: shown ? _headingColor : _subheadingColor,
               ),
             ),
@@ -615,18 +649,18 @@ class TemplatePanel extends StatelessWidget {
     final label = SizedBox(
       height: _titleHeight,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 0, 8, 0),
+        padding: _headingPadding,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(
               Icons.drag_indicator,
-              size: 16,
+              size: _gripWidth,
               color: _subheadingColor,
             ),
-            const SizedBox(width: 2),
-            _tab('Templates', shown: !showsGroups, show: false),
-            _tab('Groups', shown: showsGroups, show: true),
+            const SizedBox(width: _gripGap),
+            _tab(_tabTitles[0], shown: !showsGroups, show: false),
+            _tab(_tabTitles[1], shown: showsGroups, show: true),
           ],
         ),
       ),

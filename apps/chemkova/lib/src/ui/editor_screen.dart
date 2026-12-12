@@ -2248,12 +2248,12 @@ class _EditorScreenState extends State<EditorScreen> {
   double get _templatesMaxExtent {
     final window = MediaQuery.sizeOf(context);
     return _templatesUpright
-        ? math.max(TemplatePanel.minWidth, window.width / 2)
+        ? math.max(TemplatePanel.minWidthOf(context), window.width / 2)
         : math.max(TemplatePanel.minHeight, window.height / 2);
   }
 
   double get _templatesMinExtent => _templatesUpright
-      ? TemplatePanel.minWidth
+      ? TemplatePanel.minWidthOf(context)
       : TemplatePanel.minHeight;
 
   /// The width or height the Templates panel is shown at, or null while it
