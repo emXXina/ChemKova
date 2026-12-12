@@ -432,7 +432,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         '- in a text',
-        'A hyphen, as in n-BuLi, which becomes a minus in a charge (Cl⁻), '
+        'A hyphen, as in n-BuLi or Ein- und Ausgang, never a charge: type '
+            'Cl^- or SO4^{2-} for one. It becomes a minus sign '
             'before a number (−78 °C) or at the start of a line (− NAD⁺), '
             'an en dash between numbers or '
             'spaces (0–5 °C) or names (Diels–Alder), and an em dash between '
@@ -449,11 +450,11 @@ const List<HelpSection> helpSections = [
         '^ or _ in a text, such as c^2 or H_2O',
         'Raises or lowers what comes after it once the word ends, as LaTeX '
             'writes them, as c² or H₂O, and the ^ or _ goes. Braces take '
-            'more, punctuation included, as in e-_{solv.}',
+            'more, punctuation included, as in e^-_{solv.}',
       ),
       (
         'A subscript right after a superscript',
-        'Goes under it, as the solv. of e⁻ in e-_{solv.}',
+        'Goes under it, as the solv. of e⁻ in e^-_{solv.}',
       ),
       (
         'Left and Right arrow keys in a text',

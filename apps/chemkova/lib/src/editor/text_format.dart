@@ -172,17 +172,16 @@ final class StyledText {
 
   /// [char] inserted at [at], formatted as chemists write formulas: digits
   /// after a letter or bracket are subscripts, as in K₂CO₃ or Pd(PPh₃)₄,
-  /// and a sign after one is a superscript, which takes the digits before
-  /// it along, as in Cu²⁺. A letter right after such a minus makes it a
-  /// hyphen again, as in n-BuLi or H₂O-THF, and so does a digit, as in C-1
-  /// or E-2-butene, as a charge's count comes before its sign, as in O²⁻.
-  /// It takes the minuses right before it along, so two hyphens between
-  /// words stay on the line, for [withDashesBefore] to join into an em
-  /// dash. Bold, italic and small capitals carry on from the character
-  /// before, as in word processors, and so do subscripts and superscripts set by hand on
-  /// letters, as in S_N. Digits after an R on its own are superscripts, as
-  /// in R¹ = Me, since R groups come up far more often in texts than
-  /// formulas such as R₂NH.
+  /// and a plus after one is a superscript, which takes the digits before
+  /// it along, as in Cu²⁺. A minus is never raised, as it's a hyphen as
+  /// often as a charge, as in Ein- und Ausgang, Right-click or n-BuLi, and
+  /// a hyphen raised by mistake disrupts more than ^- costs, which raises a
+  /// charge on purpose, as in Cl^- or SO4^{2-} ([withScriptMarkersBefore]).
+  /// Bold, italic and small capitals carry on from the character before,
+  /// as in word processors, and so do subscripts and superscripts set by
+  /// hand on letters, as in S_N. Digits after an R on its own are
+  /// superscripts, as in R¹ = Me, since R groups come up far more often in
+  /// texts than formulas such as R₂NH.
   StyledText autoStyled(int at, String char) {
     final previous = at > 0 ? text[at - 1] : null;
     final before = at > 0 ? styles[at - 1] : null;
@@ -192,31 +191,12 @@ final class StyledText {
     final script = _isDigit(char) && _afterLoneR(at)
         ? TextScript.superscript
         : _scriptAfter(previous, before, char);
-    var result = _inserted(at, char, face.copyWith(script: script));
-    if (script == TextScript.superscript && _isSign(char)) {
-      result = result._restyled({
-        for (final i in result._digitsBefore(at, TextScript.subscript))
-          i: result.styles[i].copyWith(script: TextScript.superscript),
-      });
-    }
-    if ((_isLetter(char) || _isDigit(char)) &&
-        previous != null &&
-        _isMinus(previous) &&
-        before!.script == TextScript.superscript) {
-      var first = at - 1;
-      while (first > 0 &&
-          _isMinus(text[first - 1]) &&
-          styles[first - 1].script == TextScript.superscript) {
-        first--;
-      }
-      result = result._restyled({
-        for (var i = first; i < at; i++)
-          i: result.styles[i].copyWith(script: TextScript.normal),
-        for (final i in result._digitsBefore(first, TextScript.superscript))
-          i: result.styles[i].copyWith(script: TextScript.subscript),
-      });
-    }
-    return result;
+    final result = _inserted(at, char, face.copyWith(script: script));
+    if (script != TextScript.superscript || char != '+') return result;
+    return result._restyled({
+      for (final i in result._digitsBefore(at, TextScript.subscript))
+        i: result.styles[i].copyWith(script: TextScript.superscript),
+    });
   }
 
   static TextScript _scriptAfter(
@@ -232,9 +212,9 @@ final class StyledText {
     if (_isDigit(char)) {
       return afterFormula ? TextScript.subscript : TextScript.normal;
     }
-    if (_isSign(char)) {
+    if (char == '+') {
       return afterFormula ||
-              (_isSign(previous) && before.script == TextScript.superscript)
+              (previous == '+' && before.script == TextScript.superscript)
           ? TextScript.superscript
           : TextScript.normal;
     }
@@ -577,7 +557,8 @@ final class StyledText {
   /// the dashes they stand for, or null when they all stay hyphens:
   ///
   /// - a minus sign for a raised one, a charge or an exponent's sign, as
-  ///   in Cl⁻ or 10⁻³, as IUPAC asks; before a number, as in −78 °C; and
+  ///   in Cl⁻ or 10⁻³ from Cl^- or 10^-3, as IUPAC asks; before a number,
+  ///   as in −78 °C; and
   ///   on its own at the start of a line, as in − NAD⁺ on an arrow, where
   ///   it says what comes out, as + says what goes in;
   /// - an en dash between numbers, for ranges, as in 0–5 °C, between

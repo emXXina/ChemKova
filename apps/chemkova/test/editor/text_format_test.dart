@@ -71,24 +71,28 @@ void main() {
     expect(marked(typed('−78 °C')), '−78 °C');
   });
 
-  test('writes charges as superscripts, with their digits', () {
+  test('writes plus charges as superscripts, with their digits', () {
     expect(marked(typed('Na+')), 'Na^+');
     expect(marked(typed('Cu2+')), 'Cu^2^+');
-    expect(marked(typed('O--')), 'O^-^-');
-    expect(marked(typed('[Fe(CN)6]3−')), '[Fe(CN)_6]^3^−');
+    expect(marked(typed('Cu++')), 'Cu^+^+');
+    expect(marked(typed('[Fe(CN)6]3+')), '[Fe(CN)_6]^3^+');
   });
 
-  test('turns a minus followed by a letter back into a hyphen', () {
-    expect(marked(typed('n-BuLi')), 'n-BuLi');
+  test('never raises a typed minus', () {
+    for (final text in [
+      'Cl-', 'O--', 'e-', 'Na+ + Cl-', 'n-BuLi', 'H2O-THF', 'C-1', //
+      'E-2-butene', 'Ein- und Ausgang', 'pre- and post-', 'Right-click',
+    ]) {
+      final styled = typed(text);
+      for (final (i, char) in styled.text.split('').indexed) {
+        if (char != '-') continue;
+        expect(styled.styles[i].script, TextScript.normal, reason: text);
+      }
+    }
     expect(marked(typed('H2O-THF')), 'H_2O-THF');
-    expect(marked(typed('CH2-CH2')), 'CH_2-CH_2');
-    expect(marked(typed('Na+ + Cl-')), 'Na^+ + Cl^-');
-  });
-
-  test('turns a minus followed by a digit back into a hyphen', () {
-    expect(marked(typed('C-1')), 'C-1');
-    expect(marked(typed('E-2-butene')), 'E-2-butene');
-    expect(marked(typed('O2-')), 'O^2^-');
+    expect(marked(typed('O2-')), 'O_2-');
+    expect(marked(typed('[Fe(CN)6]3-')), '[Fe(CN)_6]_3-');
+    expect(marked(typed('Right click').edited('Right-click')), 'Right-click');
   });
 
   test('keeps the style of text that stays when typing in the middle', () {
@@ -228,11 +232,12 @@ void main() {
       return (styled.withWordFinishedBefore(end) ?? styled).text;
     }
 
-    test('become minus signs in charges, as IUPAC asks', () {
-      expect(finished('Na+ + Cl- '), 'Na+ + Cl− ');
-      expect(finished('e-'), 'e−');
-      expect(finished('SO4 2-'), 'SO4 2-');
-      expect(finished('O2-'), 'O2−');
+    test('become minus signs in charges raised with ^, as IUPAC asks', () {
+      expect(finished('Na+ + Cl^- '), 'Na+ + Cl− ');
+      expect(finished('e^-'), 'e−');
+      expect(finished('SO4^{2-}'), 'SO42−');
+      expect(finished('Cl- '), 'Cl- ');
+      expect(finished('O2-'), 'O2-');
     });
 
     test('become minus signs before numbers', () {
@@ -282,8 +287,8 @@ void main() {
       }
     });
 
-    test('raised ones stay raised', () {
-      expect(marked(typed('O-- ').withDashesBefore(3)!), 'O^−^− ');
+    test('raised ones become minus signs', () {
+      expect(marked(typed('Cl^- ').withWordFinishedBefore(4)!), 'Cl^− ');
     });
 
     test('stay in words put back as typed', () {
@@ -353,7 +358,7 @@ void main() {
 
     test('keep punctuation in open braces in the word', () {
       var styled = StyledText.empty;
-      for (final char in 'e-_{solv.} + Na^{+}, x'.split('')) {
+      for (final char in 'e^-_{solv.} + Na^{+}, x'.split('')) {
         styled = styled.edited(styled.text + char);
         final end = styled.text.length - 1;
         if (styled.endsWordAt(end)) {
