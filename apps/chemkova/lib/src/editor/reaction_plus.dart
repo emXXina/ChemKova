@@ -224,7 +224,9 @@ Document withPlusesCarried(
 /// beside them is gone or can no longer stand there, such as one that
 /// became a reagent on an arrow. A reagent's sign goes with its reagent:
 /// deleted with it, as a text's number is with its text, and freed once
-/// it's no longer on an arrow.
+/// it's no longer on an arrow. A sign is one that stands before a reagent
+/// now, such as a + just dragged there, or that stood before its reagent
+/// until it went, so one dropped elsewhere joins as a plus.
 Document withLivePluses(Document before, Document document) {
   var result = document;
   ItemRef? live(ItemRef? ref) => liveItem(before, document, ref);
@@ -232,9 +234,12 @@ Document withLivePluses(Document before, Document document) {
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
     if (text.plusAfter == null && text.plusBefore == null) continue;
     final was = before.texts[id];
-    if (was == null
-        ? isReagentSign(document, text)
-        : isReagentSign(before, was)) {
+    final stoodBefore =
+        was != null &&
+        isReagentSign(before, was) &&
+        was.plusBefore == text.plusBefore &&
+        text.plusAfter == null;
+    if (stoodBefore || isReagentSign(document, text)) {
       final (still, gone) = _liveReagent(before, document, text.plusBefore!);
       if (gone) {
         result = result.removeText(id);

@@ -101,6 +101,28 @@ void main() {
     );
   });
 
+  test('a reagent keeps its number as close under it as a text on the '
+      'arrow keeps its own', () {
+    final editor = editorWithArrow();
+    dragEthane(editor, const Point2(24, 10));
+
+    final id = editor.setText(
+      null,
+      const Point2(21.6, aboveArrow + bareAtomHalfSize + 4),
+      const [TextRun('1', bold: true)],
+    )!;
+
+    final text = editor.document.texts[id]!;
+    expect(text.captionOf, anyOf(0, 1));
+    expectPage(atomAt(editor, 0), const Point2(21.6 - 7.2, aboveArrow));
+    final (topLeft, bottomRight) = LabelMetrics(widthOf).textBox(id, text);
+    expect((topLeft.x + bottomRight.x) / 2, closeTo(21.6, 1e-6));
+    expect(
+      topLeft.y,
+      closeTo(aboveArrow + bareAtomHalfSize + ArrowTextLayout.spacing, 1e-6),
+    );
+  });
+
   test('the arrow grows to fit a wide reagent', () {
     final editor = editorWithArrow(
       molecule: chain(const [
@@ -183,6 +205,34 @@ void main() {
     final withSign = editor.drawing.whereType<TextHighlightOp>().length;
     editor.hover(editor.pageAnchorOf(water));
     expect(withSign, editor.drawing.whereType<TextHighlightOp>().length + 1);
+  });
+
+  test('a plus dragged before a reagent becomes its sign and stands level '
+      'with it', () {
+    final editor = editorWithArrow();
+    dragEthane(editor, const Point2(24, -10));
+    editor.placePlus(const Point2(21.6, 45));
+    final signId = editor.document.texts.keys.single;
+    expect(
+      isReagentSign(editor.document, editor.document.texts[signId]!),
+      isFalse,
+    );
+
+    final from = editor.pageAnchorOf(signId);
+    editor
+      ..press(from)
+      ..move(const Point2(6, -6))
+      ..release(const Point2(6, -6));
+
+    final sign = editor.document.texts[signId]!;
+    expect(isReagentSign(editor.document, sign), isTrue);
+    expect(sign.plusBefore, const ItemRef.atom(0));
+    expect(editor.pageAnchorOf(signId).y, closeTo(atomAt(editor, 0).y, 1e-6));
+    final (_, signRight) = LabelMetrics(widthOf).textBox(signId, sign);
+    expect(
+      signRight.x + ReagentLayout.signGap,
+      closeTo(atomAt(editor, 0).x - bareAtomHalfSize, 1e-6),
+    );
   });
 
   test('a minus away from any reagent stays free and joins nothing', () {

@@ -331,13 +331,16 @@ bool _joinsPlus(Document document) => document.arrows.values.any(
 /// [document] with every caption centred under its structure, stacked in
 /// the order they're in from top to bottom. The first captions of
 /// structures side by side share a line below the lowest of them, so
-/// compound numbers line up under structures of different heights.
+/// compound numbers line up under structures of different heights. A
+/// reagent's stand [ArrowTextLayout.spacing] below it, as a text's number
+/// does, so NH₃ drawn on an arrow and NH₃ typed on one look alike.
 Document _laidOutCaptions(Document document, LabelMetrics metrics) {
   final structures = _captioned(document, metrics);
   if (structures.isEmpty) return document;
 
   // A reagent on an arrow keeps its captions right under itself, as it
-  // stands beside the arrow rather than in the row of what's level with it.
+  // stands beside the arrow rather than in the row of what's level with it,
+  // and as close as a text on the arrow keeps its number.
   final reagents = reagentAtoms(document);
   bool onArrow(int i) => structures[i].atoms.any(reagents.contains);
   final row = List.generate(structures.length, (i) => i);
@@ -382,7 +385,9 @@ Document _laidOutCaptions(Document document, LabelMetrics metrics) {
         return byHeight != 0 ? -byHeight : a.compareTo(b);
       });
     final middle = structure.middle;
-    var top = rowBottom[rowOf(i)]! + CaptionLayout.gap;
+    var top =
+        rowBottom[rowOf(i)]! +
+        (onArrow(i) ? ArrowTextLayout.spacing : CaptionLayout.gap);
     for (final id in captions) {
       final text = withFormulas.texts[id]!;
       final anchor = Point2(middle, top + AcsStyle.fontSize / 2);
