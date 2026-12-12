@@ -66,6 +66,37 @@ Point2 bondMiddle(Editor editor, int bondId) {
 Point2 tailOf(Editor editor) => modelToPage(editor.document.arrows[0]!.tail);
 Point2 headOf(Editor editor) => modelToPage(editor.document.arrows[0]!.head);
 
+/// The way the arrow leaves its tail on the page, along its tangent.
+Point2 leavingOf(Editor editor) {
+  final controls = arrowControls(editor.document.arrows[0]!);
+  return (modelToPage(controls[1]) - modelToPage(controls[0])).unit;
+}
+
+/// The way the arrow arrives at its head on the page, along its tangent.
+Point2 arrivingOf(Editor editor) {
+  final controls = arrowControls(editor.document.arrows[0]!);
+  final last = controls.length - 1;
+  return (modelToPage(controls[last]) - modelToPage(controls[last - 1])).unit;
+}
+
+/// The shaping handles of the arrow's tail and head, with its popup open.
+Point2 tailHandleOf(Editor editor) => editor
+    .highlighting(arrowId: 0, shapesArrow: true)
+    .whereType<ArrowShapeHandleOp>()
+    .first
+    .centre;
+Point2 headHandleOf(Editor editor) => editor
+    .highlighting(arrowId: 0, shapesArrow: true)
+    .whereType<ArrowShapeHandleOp>()
+    .toList()[1]
+    .centre;
+
+/// [d] turned [angle] radians clockwise on the page.
+Point2 turnedOnPage(Point2 d, double angle) => unitAt(d.angle + angle);
+
+const tailHandle = (part: ArrowShapePart.tail, index: 0);
+const headHandle = (part: ArrowShapePart.head, index: 0);
+
 void drag(Editor editor, Point2 from, Point2 to) {
   editor
     ..press(from)
@@ -1068,5 +1099,286 @@ void main() {
 
     expect(arriving().x.abs(), lessThan(1e-9));
     expect(editor.document.arrows[0]!.headTurn, isNot(0));
+  });
+
+  test('a head turned round a labelled atom turns about the atom, its '
+      'handle under the pointer', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = false;
+    relayOut(editor);
+    // The methane is drawn as CH₄, a wide label the head moves far round.
+    const centre = Point2(60, 0);
+    final before = headOf(editor);
+    // Up and to the left of the CH₄, where the arrow is to come in from.
+    final target = centre + unitAt(-140 * math.pi / 180) * 22;
+
+    editor
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+
+    expect(headOf(editor).distanceTo(before), greaterThan(1));
+    final way = (centre - target).unit;
+    expect(arrivingOf(editor).distanceTo(way), lessThan(1e-6));
+    expect((centre - headOf(editor)).unit.distanceTo(way), lessThan(1e-6));
+    expect(headHandleOf(editor).distanceTo(target), lessThan(1e-4));
+  });
+
+  test('a head snaps upright onto the atom it points at, judged from the '
+      'atom, and otherwise follows the pointer exactly', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = true;
+    relayOut(editor);
+    const centre = Point2(60, 0);
+    Point2 above(double degreesOff) {
+      final off = degreesOff * math.pi / 180;
+      return centre + Point2(math.sin(off), -math.cos(off)) * 22;
+    }
+
+    editor
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(above(4))
+      ..finishShapingArrow();
+    expect(arrivingOf(editor).x.abs(), lessThan(1e-9));
+    expect(headOf(editor).x, closeTo(60, 1e-6));
+    expect(headOf(editor).y, lessThan(-3));
+
+    editor
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(above(6))
+      ..finishShapingArrow();
+    final way = (centre - above(6)).unit;
+    expect(arrivingOf(editor).distanceTo(way), lessThan(1e-6));
+    expect(headHandleOf(editor).distanceTo(above(6)), lessThan(1e-4));
+  });
+
+  test('an arrow leaves a lone pair exactly along it, and its tail handle '
+      'snaps along the pair', () {
+    final parts = formaldehyde();
+    final molecule = parts.molecule.replaceAtom(
+      parts.o,
+      Atom(
+        oxygen,
+        position: pageToModel(const Point2(14.4, 0)),
+        electronPairs: const [ElectronPair(angle: 60)],
+      ),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.electron(parts.o, 0),
+        ArrowPart.atom(parts.methane),
+      ),
+    );
+    relayOut(editor);
+    final out = unitAt(-60 * math.pi / 180);
+    expect(leavingOf(editor).distanceTo(out), lessThan(1e-9));
+    final end = tailOf(editor);
+    // 7° off the pair's direction.
+    final target = end + turnedOnPage(out, 7 * math.pi / 180) * 12;
+
+    editor
+      ..startShapingArrow(0, tailHandle, tailHandleOf(editor))
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+    expect(editor.document.arrows[0]!.tailTurn, 0);
+    expect(leavingOf(editor).distanceTo(out), lessThan(1e-9));
+    expect(tailOf(editor).distanceTo(end), lessThan(1e-9));
+    expect(tailHandleOf(editor).distanceTo(end), closeTo(12, 1e-6));
+
+    editor
+      ..snaps = false
+      ..startShapingArrow(0, tailHandle, tailHandleOf(editor))
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+    final leaving = leavingOf(editor);
+    expect(
+      math.atan2(out.cross(leaving), out.dot(leaving)),
+      closeTo(7 * math.pi / 180, 1e-6),
+    );
+    expect(tailHandleOf(editor).distanceTo(target), lessThan(1e-6));
+  });
+
+  test('dragged behind its end after turning round the front, a handle '
+      'stays at the limit it came from', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = false;
+    relayOut(editor);
+    const centre = Point2(60, 0);
+    Point2 chord() => (headOf(editor) - tailOf(editor)).unit;
+    final side = chord().cross(arrivingOf(editor)).sign;
+
+    editor.startShapingArrow(0, headHandle, headHandleOf(editor));
+    // Round the front to the other side, then on nearly straight back
+    // behind the head, further than an anchored end can turn.
+    for (final degrees in [90, 150, 170, 178]) {
+      final arriving = turnedOnPage(chord(), -side * degrees * math.pi / 180);
+      editor.shapeArrow(centre - arriving * 20);
+    }
+    editor.finishShapingArrow();
+
+    final arriving = arrivingOf(editor);
+    expect(chord().cross(arriving).sign, -side);
+    expect(
+      math.acos(chord().dot(arriving).clamp(-1.0, 1.0)),
+      closeTo(maxAnchoredArrowAngle, 1e-6),
+    );
+  });
+
+  test('a tangent at a slanted bond snaps square to the bond and never '
+      'level or upright', () {
+    final parts = formaldehyde();
+    // The C=O rising at 60°, so square to it is 30° off upright.
+    final molecule = parts.molecule.replaceAtom(
+      parts.o,
+      Atom(
+        oxygen,
+        position: pageToModel(Point2(7.2, -7.2 * math.sqrt(3))),
+        electronPairs: const [ElectronPair(angle: 150)],
+      ),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    )..snaps = true;
+    relayOut(editor);
+    final along = Point2(0.5, -math.sqrt(3) / 2);
+    final normal = along.perpendicular;
+    final middle = bondMiddle(editor, parts.bond);
+
+    // 8° off straight down, below the bond, where the tail beside the bond
+    // stands about 2 pt right of its middle: not snapped upright, the
+    // tangent through the pointer from the tail.
+    const off8 = 8 * math.pi / 180;
+    final target = middle + Point2(math.sin(off8), math.cos(off8)) * 30;
+    editor
+      ..startShapingArrow(0, tailHandle, tailHandleOf(editor))
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+    final towards = (target - tailOf(editor)).unit;
+    expect(leavingOf(editor).distanceTo(towards), lessThan(1e-6));
+    expect(leavingOf(editor).x, greaterThan(0.04));
+
+    // 8° off square: snapped square.
+    final off = turnedOnPage(normal, 8 * math.pi / 180);
+    editor
+      ..startShapingArrow(0, tailHandle, tailHandleOf(editor))
+      ..shapeArrow(middle + off * 12)
+      ..finishShapingArrow();
+    final leaving = leavingOf(editor);
+    expect(leaving.dot(along).abs(), lessThan(1e-9));
+    expect(leaving.dot(normal), greaterThan(0));
+  });
+
+  test('a head where a new bond forms snaps square to the line between its '
+      'atoms, the bond\'s direction to be, and never level or upright', () {
+    final parts = formaldehyde();
+    // The methane up and to the right of the O, so the line between them
+    // slants, and square to it is well off upright.
+    const methaneAt = Point2(50, -20);
+    final molecule = parts.molecule.replaceAtom(
+      parts.methane,
+      Atom(carbon, position: pageToModel(methaneAt)),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.newBond(parts.o, parts.methane),
+      ),
+    )..snaps = true;
+    relayOut(editor);
+    final along = (methaneAt - const Point2(14.4, 0)).unit;
+    final normal = along.perpendicular;
+    final middle = (methaneAt + const Point2(14.4, 0)) * 0.5;
+
+    // 4° off straight up into the line from below: not snapped upright,
+    // the tangent through the pointer from the head beside the line.
+    const off4 = 4 * math.pi / 180;
+    final below = middle + Point2(math.sin(off4), math.cos(off4)) * 30;
+    editor
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(below)
+      ..finishShapingArrow();
+    final towards = (headOf(editor) - below).unit;
+    expect(arrivingOf(editor).distanceTo(towards), lessThan(1e-6));
+    expect(arrivingOf(editor).x.abs(), greaterThan(0.02));
+
+    // 8° off square: snapped square.
+    final off = turnedOnPage(normal, 8 * math.pi / 180);
+    editor
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(middle + off * 12)
+      ..finishShapingArrow();
+    final arriving = arrivingOf(editor);
+    expect(arriving.dot(along).abs(), lessThan(1e-9));
+    expect(arriving.dot(normal), lessThan(0));
+  });
+
+  test('turning one end leaves the other\'s way as it is, so a tail square '
+      'to its bond stays square while the head is turned upright', () {
+    final parts = formaldehyde();
+    // The C=O rising at 60° and the arrow from it onto its own oxygen, a
+    // short one, so turning the head swings the line between the ends.
+    final o = Point2(7.2, -7.2 * math.sqrt(3));
+    final molecule = parts.molecule.replaceAtom(
+      parts.o,
+      Atom(oxygen, position: pageToModel(o)),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.o),
+      ),
+    )..snaps = true;
+    relayOut(editor);
+    final along = Point2(0.5, -math.sqrt(3) / 2);
+    final leaving = leavingOf(editor);
+    expect(leaving.dot(along).abs(), lessThan(1e-9));
+    final tail = tailOf(editor);
+    final tailHandleBefore = tailHandleOf(editor);
+
+    editor
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(o + const Point2(0, 24))
+      ..finishShapingArrow();
+
+    expect(editor.document.arrows[0]!.headTurn, isNot(0));
+    expect(arrivingOf(editor).distanceTo(const Point2(0, -1)), lessThan(1e-9));
+    expect(leavingOf(editor).distanceTo(leaving), lessThan(1e-9));
+    expect(tailOf(editor).distanceTo(tail), lessThan(1e-9));
+    expect(tailHandleOf(editor).distanceTo(tailHandleBefore), lessThan(1e-6));
+
+    // Snapped square again from 5° off, the tail is where it was.
+    final target = tail + turnedOnPage(leaving, 5 * math.pi / 180) * 11.52;
+    editor
+      ..startShapingArrow(0, tailHandle, tailHandleOf(editor))
+      ..shapeArrow(target)
+      ..finishShapingArrow();
+    expect(editor.document.arrows[0]!.tailTurn, 0);
+    expect(leavingOf(editor).distanceTo(leaving), lessThan(1e-9));
+    expect(tailHandleOf(editor).distanceTo(tailHandleBefore), lessThan(1e-6));
   });
 }

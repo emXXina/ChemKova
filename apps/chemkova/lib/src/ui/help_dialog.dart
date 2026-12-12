@@ -691,13 +691,17 @@ const List<HelpSection> helpSections = [
         'Curves it: the line is the tangent the arrow leaves its tail or '
             'arrives at its head along, and the further out the handle, the '
             'further the curve keeps that way before it bends. Both ends '
-            'stay. At an end anchored to a bond, it snaps square to the '
-            'bond near that. Near level or upright on the page, it snaps '
-            'there; back '
-            'near the line between the ends, that end is '
-            'straight again, near the other end\'s angle, mirrored, the '
-            'curve is an even arc, and near the length that makes one, the '
-            'tangent goes back to it; Shift turns snapping off.',
+            'stay. An end anchored to a part of a structure turns about '
+            'it, moving round it to where the tangent now leaves or '
+            'arrives, and snaps square to its bond, or to the bond it '
+            'forms, along its electron pair or radical electron, at an '
+            'atom or charge level or upright, or back to the curve '
+            'ChemKova gives it. Elsewhere, '
+            'near level or upright on the page, it snaps there; back near '
+            'the line between the ends, that end is straight again, near '
+            'the other end\'s angle, mirrored, the curve is an even arc, '
+            'and near the length that makes one, the tangent goes back to '
+            'it; Shift turns snapping off.',
       ),
       (
         'Drag the small + beside an arrow\'s end handle, with its popup '

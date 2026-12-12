@@ -1556,6 +1556,7 @@ final class Editor {
         shaping.handle,
         pagePosition + shaping.grabbed,
         track: shaping.track,
+        lastShaped: shaping.shaped,
       ),
     );
   }
@@ -1922,26 +1923,28 @@ final class Editor {
   /// [arrow] with its shaping [handle] dragged to [target] on the page, its
   /// ends staying. An end's handle sets the way the curve leaves or
   /// arrives there, within [maxArrowAngle] of the line between the ends,
-  /// and how far its tangent reaches. Unless snapping is off, any tangent
-  /// near level or upright on the page snaps to it ([_onAxis]), within
-  /// [_straightSnap] of that line the end is straight on it, an angle near
-  /// the other end's, mirrored, makes the curve an arc ([_arcSnap]), and a
-  /// reach near the one that makes an arc goes back to it. A point's handle
-  /// slides the point along [track], the curve as it was when the drag
-  /// started, while it's near it, unless snapping is off ([_slidAlong]),
-  /// and elsewhere moves it, reshaping the curve. Its tangent's handles
-  /// turn its tangent and set how far it reaches on that side, snapping to
-  /// the other side's reach near it. An arrow anchored to parts of
-  /// structures keeps its ends' turns and stretches from ChemKova's own
-  /// curve ([anchoredShape]) instead, back to none near it, so it goes on
-  /// following its parts, and an end at a bond snaps square to the bond
-  /// ([_squareToBond]) before anything else.
+  /// and how far its tangent reaches; dragged round behind the end, beyond
+  /// that, it stays at the limit it came from, as [lastShaped], the shape
+  /// the drag's last event gave, was turned. Unless snapping is off, any
+  /// tangent near level or upright on the page snaps to it ([_onAxis]),
+  /// within [ArrowSnapping.straight] of that line the end is straight on
+  /// it, an angle near the other end's, mirrored, makes the curve an arc
+  /// ([ArrowSnapping.arc]), and a reach near the one that makes an arc goes
+  /// back to it. A point's handle slides the point along [track], the curve
+  /// as it was when the drag started, while it's near it, unless snapping
+  /// is off ([_slidAlong]), and elsewhere moves it, reshaping the curve.
+  /// Its tangent's handles turn its tangent and set how far it reaches on
+  /// that side, snapping to the other side's reach near it. An arrow
+  /// anchored to parts of structures turns and stretches its ends from
+  /// ChemKova's own curve instead, so it goes on following its parts
+  /// ([anchoredEndShaped]).
   Arrow _withArrowShaped(
     Document document,
     Arrow arrow,
     ArrowShapeHandle handle,
     Point2 target, {
     ArrowPath? track,
+    Arrow? lastShaped,
   }) {
     final chord = arrow.head - arrow.tail;
     final length = chord.length;
@@ -1998,7 +2001,9 @@ final class Editor {
         final other = forward ? point.backReach : point.forwardReach;
         final dragged = v.length / length;
         final reach =
-            snaps && other > 0 && (dragged / other - 1).abs() < _reachSnap
+            snaps &&
+                other > 0 &&
+                (dragged / other - 1).abs() < ArrowSnapping.reach
             ? other
             : dragged;
         return arrow.copyWith(
@@ -2039,9 +2044,9 @@ final class Editor {
             math.atan2(from.cross(to), from.dot(to));
         var angle = pageAngle(branchChord, v);
         final atJunction = pageAngle(branchChord, frame.direction);
-        if (snaps && angle.abs() < _straightSnap) {
+        if (snaps && angle.abs() < ArrowSnapping.straight) {
           angle = 0;
-        } else if (snaps && (angle + atJunction).abs() < _arcSnap) {
+        } else if (snaps && (angle + atJunction).abs() < ArrowSnapping.arc) {
           angle = -atJunction;
         }
         angle = angle.clamp(-maxArrowAngle, maxArrowAngle);
@@ -2051,103 +2056,47 @@ final class Editor {
         final shaped = branch.copyWith(
           angle: -pageAngle(frame.direction, runs),
           reach: () =>
-              snaps && (reach / arc - 1).abs() < _reachSnap ? null : reach,
+              snaps && (reach / arc - 1).abs() < ArrowSnapping.reach
+              ? null
+              : reach,
         );
         return out
             ? arrow.copyWith(branchOut: () => shaped)
             : arrow.copyWith(branchIn: () => shaped);
       case ArrowShapePart.tail || ArrowShapePart.head:
         final tail = handle.part == ArrowShapePart.tail;
+        if (arrow.isAnchored) {
+          return anchoredEndShaped(
+                document,
+                arrow,
+                metrics,
+                tail: tail,
+                target: target,
+                snaps: snaps,
+                lastShaped: lastShaped,
+              ) ??
+              arrow;
+        }
         final v = _onAxis(tail ? to - arrow.tail : arrow.head - to);
         if (v.length == 0) return arrow;
-        // Dragged round behind its end, beyond what an end can turn, it
-        // stays at the limit it came from instead of flipping to the other.
-        final current = tail ? arrow.tailAngle : arrow.headAngle;
+        final current = tail
+            ? (lastShaped ?? arrow).tailAngle
+            : (lastShaped ?? arrow).headAngle;
         var angle = angleOf(v);
         if (angle.abs() > maxArrowAngle) {
           angle = current < 0 ? -maxArrowAngle : maxArrowAngle;
         }
-        var reach = v.length / length;
-        if (arrow.isAnchored) {
-          final own = anchoredShape(document, arrow, metrics, turned: false);
-          if (own == null) return arrow;
-          final ownAngle = tail ? own.tailAngle : own.headAngle;
-          final ownReach =
-              (tail ? own.tailReach : own.headReach) ??
-              defaultArrowReach(ownAngle);
-          // Measured against ChemKova's tangent, as long as it is, as its
-          // ends may sit elsewhere round their parts.
-          final ownLength = ownReach * (own.head - own.tail).length;
-          // A turned end moves round its part, which moves the handle with
-          // it, so a few rounds look for the turn that puts it nearest the
-          // pointer, settled once a round repeats the one before, which
-          // keeps a snapped tangent exact. An end that jumps, such as to a
-          // bond's other side, can send them back and forth, so then the
-          // nearest is kept.
-          ({Arrow shaped, double off})? best;
-          (double, double)? last;
-          var placed = arrow;
-          for (var round = 0; round < 4; round++) {
-            final chord = placed.head - placed.tail;
-            final dragged = tail ? to - placed.tail : placed.head - to;
-            final square = _squareToBond(
-              document,
-              tail ? arrow.tailPart : arrow.headPart,
-              dragged,
-            );
-            final v = square ?? _onAxis(dragged);
-            // Snapped level or upright, it stays so rather than going back
-            // to ChemKova's direction a few degrees off it.
-            final onAxis = square == null && !identical(v, dragged);
-            if (chord.length == 0 || v.length == 0) break;
-            var angle = math.atan2(chord.cross(v), chord.dot(v));
-            if (angle.abs() > maxAnchoredArrowAngle) {
-              angle = current < 0
-                  ? -maxAnchoredArrowAngle
-                  : maxAnchoredArrowAngle;
-            }
-            // Files keep turns under half a turn either way, and the layout
-            // takes the way round that leaves the end within its limit.
-            var turn = math.atan2(
-              math.sin(angle - ownAngle),
-              math.cos(angle - ownAngle),
-            );
-            if (turn >= math.pi) turn -= 2 * math.pi;
-            var stretch = ownLength == 0 ? 1.0 : v.length / ownLength;
-            if (snaps &&
-                square == null &&
-                turn.abs() < (onAxis ? 1e-9 : _arcSnap)) {
-              turn = 0;
-            }
-            if (snaps && (stretch - 1).abs() < _reachSnap) stretch = 1;
-            final shaped = tail
-                ? arrow.copyWith(tailTurn: turn, tailStretch: stretch)
-                : arrow.copyWith(headTurn: turn, headStretch: stretch);
-            if (last case (final lastTurn, final lastStretch)
-                when (turn - lastTurn).abs() < 1e-9 &&
-                    (stretch - lastStretch).abs() < 1e-9) {
-              return shaped;
-            }
-            last = (turn, stretch);
-            placed = anchoredShape(document, shaped, metrics) ?? shaped;
-            final controls = arrowControls(placed);
-            final off = to.distanceTo(
-              tail ? controls[1] : controls[controls.length - 2],
-            );
-            if (best == null || off < best.off) {
-              best = (shaped: shaped, off: off);
-            }
-          }
-          return best?.shaped ?? arrow;
-        }
+        final reach = v.length / length;
         final other = tail ? arrow.headAngle : arrow.tailAngle;
-        if (snaps && angle.abs() < _straightSnap) {
+        if (snaps && angle.abs() < ArrowSnapping.straight) {
           angle = 0;
-        } else if (snaps && other != 0 && (angle + other).abs() < _arcSnap) {
+        } else if (snaps &&
+            other != 0 &&
+            (angle + other).abs() < ArrowSnapping.arc) {
           angle = -other;
         }
         final arc = defaultArrowReach(angle);
-        final kept = snaps && (reach / arc - 1).abs() < _reachSnap
+        final kept = snaps && (reach / arc - 1).abs() < ArrowSnapping.reach
             ? null
             : reach;
         return tail
@@ -2156,57 +2105,17 @@ final class Editor {
     }
   }
 
-  /// How near a shaping handle's angle has to come to the other end's,
-  /// mirrored, to snap into an arc, or to ChemKova's own on an anchored
-  /// arrow.
-  static const _arcSnap = math.pi / 30;
-
-  /// How near the line between its ends a shaping handle turns an end for
-  /// it to snap straight onto that line.
-  static const _straightSnap = math.pi / 18;
-
-  /// How near, as a fraction, a tangent's reach has to come to the one
-  /// that makes an arc, or ChemKova's own, or the other side's of a point,
-  /// to snap to it.
-  static const _reachSnap = 0.1;
-
   /// [v] turned onto the nearest of level and upright, if it's within
-  /// [_axisSnap] of it and snapping is on, so a tangent can be drawn level
-  /// or upright on the page.
+  /// [ArrowSnapping.axis] of it and snapping is on, so a tangent can be
+  /// drawn level or upright on the page.
   Point2 _onAxis(Point2 v) {
     if (!snaps || v.length == 0) return v;
     const quarter = math.pi / 2;
     final axis = (v.angle / quarter).round() * quarter;
-    return (v.angle - axis).abs() < _axisSnap ? unitAt(axis) * v.length : v;
+    return (v.angle - axis).abs() < ArrowSnapping.axis
+        ? unitAt(axis) * v.length
+        : v;
   }
-
-  /// How near level or upright a tangent has to come to snap to it.
-  static const _axisSnap = math.pi / 36;
-
-  /// [v], a tangent at an end anchored to [part], turned square to the
-  /// bond, either way, if [part] is a bond, [v] is within [_squareSnap] of
-  /// square to it and snapping is on, as electrons leave or arrive at a
-  /// bond's middle; otherwise null.
-  Point2? _squareToBond(Document document, ArrowPart? part, Point2 v) {
-    if (!snaps || v.length == 0 || part?.kind != ArrowPartKind.bond) {
-      return null;
-    }
-    final molecule = document.molecule;
-    final bond = molecule.bonds[part!.bondId];
-    if (bond == null) return null;
-    final along =
-        molecule.atoms[bond.end]!.position -
-        molecule.atoms[bond.begin]!.position;
-    if (along.length == 0) return null;
-    var normal = along.unit.perpendicular;
-    if (normal.dot(v) < 0) normal = normal * -1;
-    final off = math.acos((normal.dot(v) / v.length).clamp(-1.0, 1.0));
-    return off < _squareSnap ? normal * v.length : null;
-  }
-
-  /// How near square to its bond a tangent at an end anchored to one has
-  /// to come to snap square to it.
-  static const _squareSnap = math.pi / 18;
 
   /// How near the middle of the curve a branch's junction has to come,
   /// along it, to snap there.
@@ -2298,7 +2207,7 @@ final class Editor {
     final other =
         (forward ? point - controls[c - 1] : controls[c + 1] - point).length;
     final reach =
-        snaps && other > 0 && (v.length / other - 1).abs() < _reachSnap
+        snaps && other > 0 && (v.length / other - 1).abs() < ArrowSnapping.reach
         ? other
         : v.length;
     final d = v.unit;

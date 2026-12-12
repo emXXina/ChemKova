@@ -460,8 +460,9 @@ Arrow? anchoredShape(
     var head = headSpot?.at ?? joinedHead?.middle ?? oldHead;
     var (tailAngle, headAngle) = (0.0, 0.0);
     // The ends depend on the way the curve leaves and arrives, which
-    // depends on the line between them, so a few rounds settle both.
-    for (var i = 0; i < 3; i++) {
+    // depends on the line between them, so rounds go on until the ends
+    // stay put, and the angles match the line between them as placed.
+    for (var i = 0; i < _settleRounds; i++) {
       final chord = head - tail;
       if (chord.length < 1e-9) return null;
       final d = chord.unit;
@@ -515,8 +516,13 @@ Arrow? anchoredShape(
       if (placedHead?.way case final way?) {
         headAngle = _clamped(_signedAngle(d, way * -1));
       }
-      tail = placedTail?.at ?? tailBeside(_turned(d, tailAngle)) ?? oldTail;
-      head = placedHead?.at ?? headBeside(_turned(d, headAngle)) ?? oldHead;
+      final tailAt =
+          placedTail?.at ?? tailBeside(_turned(d, tailAngle)) ?? oldTail;
+      final headAt =
+          placedHead?.at ?? headBeside(_turned(d, headAngle)) ?? oldHead;
+      final settled = _settledAt(tail, tailAt) && _settledAt(head, headAt);
+      (tail, head) = (tailAt, headAt);
+      if (settled) break;
     }
     return (
       tail: tail,
@@ -561,56 +567,70 @@ Arrow? anchoredShape(
           other: arrow.otherSide,
         );
   if (shaped == null) return null;
-  // Angles on the page are clockwise, the arrow's anticlockwise. A turn
-  // can take an end more than half a turn round, which is the same as
-  // the other way round, within its limit.
-  double turnedBy(double angle, double turn) => _clamped(
-    turn == 0
-        ? angle
-        : math.atan2(math.sin(angle + turn), math.cos(angle + turn)),
+  final ownChordDirection = (shaped.head - shaped.tail).unit;
+  // The ways the curve leaves the tail and arrives at the head on the page,
+  // ChemKova's own turned by the arrow's turns, which are kept as ways on
+  // the page rather than angles from the line between the ends, so turning
+  // one end leaves the other's way as it is. Angles on the page are
+  // clockwise, the arrow's anticlockwise.
+  final tailTurned = turned && arrow.tailTurn != 0;
+  final headTurned = turned && arrow.headTurn != 0;
+  var leaving = _turned(
+    ownChordDirection,
+    shaped.tailAngle - (tailTurned ? arrow.tailTurn : 0),
   );
-  final tailAngle = turnedBy(
-    -shaped.tailAngle,
-    turned ? arrow.tailTurn : 0,
-  );
-  final headAngle = turnedBy(
-    -shaped.headAngle,
-    turned ? arrow.headTurn : 0,
+  var arriving = _turned(
+    ownChordDirection,
+    shaped.headAngle - (headTurned ? arrow.headTurn : 0),
   );
   var (tail, head) = (shaped.tail, shaped.head);
-  final tailTurned = tailAngle != -shaped.tailAngle;
-  final headTurned = headAngle != -shaped.headAngle;
+  var (tailAngle, headAngle) = (-shaped.tailAngle, -shaped.headAngle);
   if (tailTurned || headTurned) {
     // A turned end moves round its part to where it now leaves or arrives,
-    // so it still points at it.
-    for (var i = 0; i < 3; i++) {
-      final chord = head - tail;
-      if (chord.length < 1e-9) break;
-      final d = chord.unit;
+    // so it still points at it. The angles are measured from the line
+    // between the ends as placed, and kept within an end's limit, which
+    // turns a way nearly back along that line onto the limit, so the ends
+    // are placed again until the ways stay as they are.
+    for (var i = 0; i < _settleRounds; i++) {
+      var (tailAt, headAt) = (tail, head);
       if (tailSpot != null) {
-        tail = _tailAt(
+        tailAt = _tailAt(
           document,
           tailPart!,
           tailSpot,
-          _turned(d, -tailAngle),
+          leaving,
           metrics,
           round: !tailTurned,
         ).at;
-      } else if (tailBeside(_turned(d, -tailAngle)) case final beside?) {
-        tail = beside;
+      } else if (tailBeside(leaving) case final beside?) {
+        tailAt = beside;
       }
       if (headSpot != null) {
-        head = _headAt(
+        headAt = _headAt(
           document,
           headPart!,
           headSpot,
-          _turned(d, -headAngle),
+          arriving,
           metrics,
           round: !headTurned,
         ).at;
-      } else if (headBeside(_turned(d, -headAngle)) case final beside?) {
-        head = beside;
+      } else if (headBeside(arriving) case final beside?) {
+        headAt = beside;
       }
+      (tail, head) = (tailAt, headAt);
+      final chord = head - tail;
+      if (chord.length < 1e-9) break;
+      final d = chord.unit;
+      tailAngle = _clamped(-_signedAngle(d, leaving));
+      headAngle = _clamped(-_signedAngle(d, arriving));
+      final (leavingNow, arrivingNow) = (
+        _turned(d, -tailAngle),
+        _turned(d, -headAngle),
+      );
+      final settled =
+          _settledAt(leaving, leavingNow) && _settledAt(arriving, arrivingNow);
+      (leaving, arriving) = (leavingNow, arrivingNow);
+      if (settled) break;
     }
   }
   final ownChord = shaped.tail.distanceTo(shaped.head);
@@ -651,6 +671,214 @@ Arrow? anchoredShape(
       turned ? arrow.headStretch : 1,
     ),
   );
+}
+
+/// How many rounds at most place an arrow's ends, each from the line
+/// between them as the round before left them, and how little an end, or
+/// the unit vector of a way, may move for the rounds to stop. Each round of
+/// ChemKova's own curve brings the ends closer by about the ratio of how
+/// far an end moves round its part to the length of the arrow, so a short
+/// arrow takes the most; a turned end is placed once from its way, unless
+/// its limit turns the way.
+const _settleRounds = 20;
+const _settledWithin = 1e-9;
+
+bool _settledAt(Point2 before, Point2 after) =>
+    before.distanceTo(after) < _settledWithin;
+
+/// [arrow], anchored to parts of [document]'s structures, with the tangent
+/// at its [tail] or else its head turned and stretched from ChemKova's own
+/// curve ([Arrow.tailTurn] and [Arrow.tailStretch], or the head's) so the
+/// shaping handle at the far end of that tangent follows [target] on the
+/// page, both ends staying at their parts. The handle turns about what the
+/// end sits on ([_focusOf]), as the end moves round it to where the
+/// tangent now leaves or arrives, so the way from there to [target], or
+/// back from [target] for a head, is the way the tangent points, and the
+/// end lands on it. With [snaps], that way snaps at a bond, a new bond or
+/// an electron mark to the part's own way ([_alongPart]), the one that
+/// matters there, and elsewhere level or upright ([_onAxis]), and otherwise
+/// back to ChemKova's own within [ArrowSnapping.arc] of it, where the turn
+/// is none again, and the stretch back to none within
+/// [ArrowSnapping.reach]. The turn is how far the way is turned from
+/// ChemKova's own way, so the other end's way stays as it is. Turned beyond
+/// [maxAnchoredArrowAngle] from the line between the ends as placed, the
+/// way stays at the limit it came from, as [lastShaped], the shape the
+/// drag's last event gave, was turned. Null when the parts are gone.
+Arrow? anchoredEndShaped(
+  Document document,
+  Arrow arrow,
+  LabelMetrics metrics, {
+  required bool tail,
+  required Point2 target,
+  required bool snaps,
+  Arrow? lastShaped,
+}) {
+  final own = anchoredShape(document, arrow, metrics, turned: false);
+  if (own == null) return null;
+  final ownChord = modelToPage(own.head) - modelToPage(own.tail);
+  if (ownChord.length < 1e-9) return null;
+  final part = tail ? arrow.tailPart : arrow.headPart;
+  final spot = part == null ? null : _spotOf(document, part, metrics);
+  final focus = part != null && spot != null
+      ? _focusOf(document, part, spot, target)
+      : joinedItems(
+              document,
+              tail ? arrow.fromItems : arrow.toItems,
+              metrics,
+            )?.middle ??
+            modelToPage(tail ? arrow.tail : arrow.head);
+  final towards = tail ? target - focus : focus - target;
+  if (towards.length < 1e-9) return arrow;
+  var way = towards.unit;
+  // Angles on the page are clockwise, the arrow's anticlockwise.
+  final ownAngle = tail ? own.tailAngle : own.headAngle;
+  final ownWay = _turned(ownChord.unit, -ownAngle);
+  // Snapped square, along a mark, level or upright, it goes back to
+  // ChemKova's own way only where that lies exactly there.
+  var ownSnap = 1e-9;
+  if (snaps) {
+    final hasOwnWay = switch (part?.kind) {
+      ArrowPartKind.bond ||
+      ArrowPartKind.newBond ||
+      ArrowPartKind.electron => true,
+      _ => false,
+    };
+    final snapped = hasOwnWay
+        ? _alongPart(document, part!, spot, way, tail: tail)
+        : _onAxis(way);
+    if (snapped != null) {
+      way = snapped;
+    } else {
+      ownSnap = ArrowSnapping.arc;
+    }
+  }
+  final toOwn = _signedAngle(way, ownWay).abs() < ownSnap;
+  if (toOwn) way = ownWay;
+  var placed = anchoredShape(document, lastShaped ?? arrow, metrics) ?? arrow;
+  final current = tail ? placed.tailAngle : placed.headAngle;
+  var shaped = arrow;
+  double? lastTurn;
+  // The end is placed by its way, so a round settles the line between the
+  // ends, unless the way lies beyond the limit from that line and is turned
+  // onto the limit, which moves the end and the line a little, so the rounds
+  // go on until the limit stays where it is.
+  final wanted = way;
+  for (var round = 0; round < _settleRounds; round++) {
+    final chord = modelToPage(placed.head) - modelToPage(placed.tail);
+    if (chord.length < 1e-9) break;
+    final angle = -_signedAngle(chord.unit, wanted);
+    way = angle.abs() > maxAnchoredArrowAngle
+        ? _turned(
+            chord.unit,
+            current < 0 ? maxAnchoredArrowAngle : -maxAnchoredArrowAngle,
+          )
+        : wanted;
+    final turn = toOwn ? 0.0 : -_signedAngle(ownWay, way);
+    shaped = tail
+        ? arrow.copyWith(tailTurn: turn)
+        : arrow.copyWith(headTurn: turn);
+    if (lastTurn != null && (turn - lastTurn).abs() < 1e-9) break;
+    lastTurn = turn;
+    placed = anchoredShape(document, shaped, metrics) ?? shaped;
+  }
+  final end = modelToPage(tail ? placed.tail : placed.head);
+  // Measured against ChemKova's tangent, as long as it is, as the end may
+  // sit elsewhere round its part.
+  final ownLength =
+      ((tail ? own.tailReach : own.headReach) ?? defaultArrowReach(ownAngle)) *
+      ownChord.length;
+  var stretch = ownLength < 1e-9 ? 1.0 : target.distanceTo(end) / ownLength;
+  if (snaps && (stretch - 1).abs() < ArrowSnapping.reach) stretch = 1;
+  return tail
+      ? shaped.copyWith(tailStretch: stretch)
+      : shaped.copyWith(headStretch: stretch);
+}
+
+/// What the shaping handle of an end anchored to [part], at [spot], turns
+/// about, which the end lies on the way out from, wherever its tangent
+/// points, so the way from there to [target] on the page, where the handle
+/// is dragged, is the tangent's: an atom's middle ([_beyondAtom]) or a
+/// charge's ([_beyondCharge]); the end itself at an electron pair or
+/// radical electron, which never moves; beside a bond's middle on the side
+/// [target] lies, where the end sits whichever way it leaves or arrives to
+/// that side ([_besideBond]); or off the middle of a new bond's line on
+/// that side ([_besideNewBond]).
+Point2 _focusOf(
+  Document document,
+  ArrowPart part,
+  ({Point2 at, Point2? out}) spot,
+  Point2 target,
+) => switch (part.kind) {
+  ArrowPartKind.electron =>
+    spot.at + (spot.out ?? const Point2(0, -1)) * AnchoredArrowLayout.markGap,
+  ArrowPartKind.bond => _besideBond(document, part, spot.at, target - spot.at),
+  ArrowPartKind.newBond => _besideNewBond(
+    document,
+    part,
+    spot.at,
+    spot.at - target,
+  ),
+  _ => spot.at,
+};
+
+/// [way], the way a tangent at an end anchored to [part], at [spot], points
+/// on the page, snapped to the part's own way when within
+/// [ArrowSnapping.part] of it, or else null: square to a bond, either way,
+/// as electrons leave and arrive at a bond's middle, square to the line
+/// between the two atoms a new bond forms between, which is the bond's
+/// direction once it's there, or along an electron pair or radical
+/// electron, out from the atom for a [tail] and into the mark for a head,
+/// as the electrons leave the atom that way. Level or upright means nothing
+/// beside a slanted bond, so these ends snap to nothing else.
+Point2? _alongPart(
+  Document document,
+  ArrowPart part,
+  ({Point2 at, Point2? out})? spot,
+  Point2 way, {
+  required bool tail,
+}) {
+  final molecule = document.molecule;
+  Point2? atom(int? id) => switch (molecule.atoms[id]) {
+    final atom? => modelToPage(atom.position),
+    null => null,
+  };
+  List<Point2>? squareTo(Point2? from, Point2? to) {
+    if (from == null || to == null || from.distanceTo(to) < 1e-9) return null;
+    final normal = (to - from).unit.perpendicular;
+    return [normal, normal * -1];
+  }
+
+  final List<Point2> ways;
+  switch (part.kind) {
+    case ArrowPartKind.bond:
+      final bond = molecule.bonds[part.bondId];
+      if (bond == null) return null;
+      final square = squareTo(atom(bond.begin), atom(bond.end));
+      if (square == null) return null;
+      ways = square;
+    case ArrowPartKind.newBond:
+      final square = squareTo(atom(part.atomId), atom(part.otherAtomId));
+      if (square == null) return null;
+      ways = square;
+    case ArrowPartKind.electron:
+      final out = spot?.out;
+      if (out == null) return null;
+      ways = [tail ? out : out * -1];
+    default:
+      return null;
+  }
+  for (final own in ways) {
+    if (_signedAngle(way, own).abs() < ArrowSnapping.part) return own;
+  }
+  return null;
+}
+
+/// [way] turned onto the nearest of level and upright on the page, if it's
+/// within [ArrowSnapping.axis] of it, or else null.
+Point2? _onAxis(Point2 way) {
+  const quarter = math.pi / 2;
+  final axis = (way.angle / quarter).round() * quarter;
+  return (way.angle - axis).abs() < ArrowSnapping.axis ? unitAt(axis) : null;
 }
 
 /// The curve from beside a bond's [middle] onto its atom [atomId], on the

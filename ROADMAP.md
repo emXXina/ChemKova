@@ -163,6 +163,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Saturday, 12 December 2026
+
+- [x] A mechanism arrow's tangent handle turns about what its end sits on, the atom's or charge's middle, the electron mark or the bond's middle, so the end follows round a wide label such as CH₄ with the handle staying under the pointer, and its snaps, square to the bond, or to the bond a head forms, or along an electron pair or radical electron, which are the only snaps there, level or upright onto an atom or charge, or back to ChemKova's curve, are judged from there once and hold; a tangent at a slanted bond no longer snaps upright 30° off square. A turn is kept as how far the end's way is turned from ChemKova's, so turning one end leaves the other's tangent as it is, where before the other tangent swung with the line between the ends, taking a tail snapped square to its bond off square. Before, the way was measured from where the end had been before the drag and tried a few times over, so the handle drifted and the snaps flickered wherever the end moved far, and a handle dragged behind its end after turning round the front jumped to the far limit. Anchored arrows' ends are placed until they stay put, so one from a lone pair leaves exactly along it
+
 ### Friday, 11 December 2026
 
 - [x] A new notice no longer pops up on a card over the canvas: the bell turns green, and the notices show when it's clicked. The link in the bell's popup wraps instead of running past its edge

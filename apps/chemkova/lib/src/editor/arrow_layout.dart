@@ -73,6 +73,30 @@ const maxArrowAngle = 0.875 * math.pi;
 /// a bond length, where a free arrow's would loop far out.
 const maxAnchoredArrowAngle = 0.97 * math.pi;
 
+/// How near a shaping handle has to bring a tangent to a direction or a
+/// length for it to snap there, unless snapping is off, as with Shift.
+abstract final class ArrowSnapping {
+  /// To level or upright on the page.
+  static const axis = math.pi / 36;
+
+  /// An end's tangent to the line between the ends, so the end is straight
+  /// on it.
+  static const straight = math.pi / 18;
+
+  /// An end's tangent to the other end's angle mirrored, making the curve
+  /// an arc, and an anchored end's to ChemKova's own direction, so its turn
+  /// is none again.
+  static const arc = math.pi / 30;
+
+  /// An anchored end's tangent to its part's own direction: square to a
+  /// bond, or along an electron pair or radical electron.
+  static const part = math.pi / 18;
+
+  /// A tangent's reach to the default, to ChemKova's own or to the other
+  /// side's of a point, as a fraction of it.
+  static const reach = 0.1;
+}
+
 /// How large [arrow]'s head is beside a reaction arrow's: smaller for a
 /// mechanism arrow, one anchored to parts of structures at either end.
 double arrowHeadScale(Arrow arrow) =>
