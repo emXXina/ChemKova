@@ -163,9 +163,10 @@ abstract final class FramePresets {
   static const builtIn = [a4InWord, a4Page, custom];
 
   /// [frame]'s size, margins, cutting edge and unit as a preset, to add
-  /// the next custom frame as the last one was made.
-  static FramePreset of(Frame frame) => (
-    name: custom.name,
+  /// the next custom frame as the last one was made, or called [name] to
+  /// save it.
+  static FramePreset of(Frame frame, {String? name}) => (
+    name: name ?? custom.name,
     width: frame.width,
     height: frame.height,
     margins: frame.margins,
@@ -190,6 +191,31 @@ abstract final class FramePresets {
     name: preset.name,
     unit: preset.unit,
   );
+}
+
+/// [preset] in words, for the Library's Frames tab, such as "A4 · 210 ×
+/// 297 mm · margins 25.4 mm · cut at the text area": its named size, if
+/// any, its width and height in its unit, its margins, one number when
+/// they're the same all round, and which edge exports cut at, when the
+/// margins make two.
+String frameDescription(FramePreset preset) {
+  final unit = preset.unit;
+  String length(double points) => unit.format(points);
+  final margins = preset.margins;
+  return [
+    ?PageSizes.nameOf(preset.width, preset.height),
+    '${length(preset.width)} × ${length(preset.height)} ${unit.symbol}',
+    if (margins.isNone)
+      'no margins'
+    else if (margins == FrameMargins.all(margins.left))
+      'margins ${length(margins.left)} ${unit.symbol}'
+    else
+      'margins ${length(margins.left)} / ${length(margins.top)} / '
+          '${length(margins.right)} / ${length(margins.bottom)} '
+          '${unit.symbol} (left / top / right / bottom)',
+    if (!margins.isNone)
+      preset.cutAtTextArea ? 'cut at the text area' : 'cut at the page edge',
+  ].join(' · ');
 }
 
 /// A side of a frame, for its margins.

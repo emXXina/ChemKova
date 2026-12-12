@@ -278,11 +278,12 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Settings → Library…',
-        'Shows where templates and groups are read from, or picks another '
-            'folder, such as one a team shares. Renames custom templates, '
-            'moves them to another section or deletes them, and changes '
-            'custom groups\' labels or deletes them, without a file manager; '
-            'number keys follow them.',
+        'Shows where templates, groups and saved frames are read from, or '
+            'picks another folder, such as one a team shares. Renames custom '
+            'templates, moves them to another section or deletes them, '
+            'changes custom groups\' labels or deletes them, and renames or '
+            'deletes saved frames, without a file manager; number keys '
+            'follow them.',
       ),
       (
         'Drag the edge between the Templates panel and the canvas',
@@ -912,10 +913,11 @@ const List<HelpSection> helpSections = [
         'Puts a page around the selection, or else around the drawing, '
             'its text area\'s top left corner at theirs, and brings it '
             'into view: A4 in Word, an A4 page with Word\'s margins of '
-            '2.54 cm, a bare A4 page, or a custom one, which opens the '
-            'Frame Size dialog. What reaches past the right or bottom edge '
-            'is what wouldn\'t fit beside the text. The solid edge is '
-            'where exports cut, the dashed one a guide.',
+            '2.54 cm, a bare A4 page, or one of your saved frames, by '
+            'name. Custom Frame…, below the line, opens the Frame Size '
+            'dialog on a new frame instead. What reaches past the right or '
+            'bottom edge is what wouldn\'t fit beside the text. The solid '
+            'edge is where exports cut, the dashed one a guide.',
       ),
       (
         'Only frames in Export As',
@@ -931,13 +933,20 @@ const List<HelpSection> helpSections = [
             'and the trash can.',
       ),
       (
-        'Ruler in a frame\'s popup, or File → Add Frame → Custom Frame',
+        'Ruler in a frame\'s popup, or File → Add Frame → Custom Frame…',
         'Opens the Frame Size dialog for exact numbers: width and height '
             'in mm, cm, inches or points, the named sizes, portrait or '
             'landscape, the margins with Word\'s presets, and where '
             'exports cut. Every change shows on the canvas at once; the '
             'dialog can be dragged aside by its title, and Cancel puts the '
             'frame back.',
+      ),
+      (
+        'Save as Preset… in the Frame Size dialog',
+        'Keeps the frame\'s size, margins, cutting edge and unit in the '
+            'library under a name, so File → Add Frame offers it in every '
+            'window, as it offers A4 in Word. The Library\'s Frames tab '
+            'renames and deletes saved frames.',
       ),
       (
         'Drag a frame\'s dashed margin line',

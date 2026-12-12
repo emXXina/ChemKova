@@ -10,18 +10,25 @@ import 'copyable_area.dart';
 
 /// Shows the Frame Size dialog for [frame], calling [onChanged] with every
 /// change so the canvas shows it at once, and returns the frame as it was
-/// when OK was pressed, or null for Cancel. It opens at the window's right
-/// edge, over as little of the fitted frame as possible, with only a faint
-/// veil over the canvas, so the drawing stays legible, and can be dragged
-/// anywhere by its title.
+/// when OK was pressed, or null for Cancel. Save as Preset… calls
+/// [onSaveAsPreset] with the frame as it is then, and the dialog stays
+/// open; without it the button is greyed out. It opens at the window's
+/// right edge, over as little of the fitted frame as possible, with only a
+/// faint veil over the canvas, so the drawing stays legible, and can be
+/// dragged anywhere by its title.
 Future<Frame?> showFrameSizeDialog(
   BuildContext context, {
   required Frame frame,
   required ValueChanged<Frame> onChanged,
+  ValueChanged<Frame>? onSaveAsPreset,
 }) => showDialog<Frame>(
   context: context,
   barrierColor: Colors.black.withValues(alpha: 0.15),
-  builder: (context) => FrameSizeDialog(frame: frame, onChanged: onChanged),
+  builder: (context) => FrameSizeDialog(
+    frame: frame,
+    onChanged: onChanged,
+    onSaveAsPreset: onSaveAsPreset,
+  ),
 );
 
 class FrameSizeDialog extends StatefulWidget {
@@ -29,10 +36,14 @@ class FrameSizeDialog extends StatefulWidget {
     super.key,
     required this.frame,
     required this.onChanged,
+    this.onSaveAsPreset,
   });
 
   final Frame frame;
   final ValueChanged<Frame> onChanged;
+  final ValueChanged<Frame>? onSaveAsPreset;
+
+  static const saveAsPreset = 'Save as Preset…';
 
   static const title = 'Frame Size';
 
@@ -437,15 +448,24 @@ class _FrameSizeDialogState extends State<FrameSizeDialog> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(24, 16, 16, 12),
-                child: OverflowBar(
-                  alignment: MainAxisAlignment.end,
-                  spacing: 8,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                child: Row(
                   children: [
+                    // Apart on the left, as it changes the library, not
+                    // the drawing.
+                    TextButton(
+                      onPressed: switch (widget.onSaveAsPreset) {
+                        final save? => () => save(_frame),
+                        null => null,
+                      },
+                      child: const Text(FrameSizeDialog.saveAsPreset),
+                    ),
+                    const Spacer(),
                     TextButton(
                       onPressed: () => Navigator.pop(context),
                       child: const Text('Cancel'),
                     ),
+                    const SizedBox(width: 8),
                     FilledButton(
                       onPressed: () => Navigator.pop(context, _frame),
                       child: const Text('OK'),

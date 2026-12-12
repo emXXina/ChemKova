@@ -7,8 +7,11 @@ import 'package:chemkova_core/chemkova_core.dart'
     show Document, GroupSpelling, drawnGroupProblem;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/frames.dart' show frameDescription;
 import '../editor/number_keys.dart' show shownLabel;
 import 'copyable_area.dart';
+import 'frame_library.dart';
+import 'frame_picture.dart';
 import 'group_library.dart';
 import 'save_group_dialog.dart';
 import 'template_library.dart';
@@ -17,19 +20,21 @@ import 'template_place_dialog.dart';
 import 'theme.dart';
 
 /// What Settings → Library… shows: the [library] folder, null when
-/// ChemKova keeps no library on this system, its templates and its groups.
+/// ChemKova keeps no library on this system, its templates, its groups and
+/// its saved frames.
 typedef LibraryView = ({
   Directory? library,
   bool usesDefault,
   bool readable,
   List<TemplateSection> sections,
   List<CustomGroup> groups,
+  List<SavedFrame> frames,
 });
 
 /// Settings → Library…: the library folder, with a way to choose another,
 /// and a tab each for the custom templates, to rename, move to another
-/// section and delete, and the custom groups, to edit and delete, without
-/// a file manager.
+/// section and delete, the custom groups, to edit and delete, and the
+/// saved frames, to rename and delete, without a file manager.
 class LibraryDialog extends StatefulWidget {
   const LibraryDialog({
     super.key,
@@ -41,6 +46,7 @@ class LibraryDialog extends StatefulWidget {
     required this.onUseDefaultFolder,
     required this.onTemplateMoved,
     required this.onGroupChanged,
+    required this.onFrameChanged,
     required this.onOpenFolder,
     required this.libraryRead,
     required this.shownLibrary,
@@ -74,7 +80,10 @@ class LibraryDialog extends StatefulWidget {
   )
   onGroupChanged;
 
-  /// Opens the Templates or Groups folder, made if it's missing.
+  /// After a saved frame was renamed or deleted.
+  final Future<LibraryView> Function() onFrameChanged;
+
+  /// Opens the Templates, Groups or Frames folder, made if it's missing.
   final void Function(Directory folder) onOpenFolder;
 
   /// Notifies whenever the window reads the library, whatever made it,
@@ -91,7 +100,7 @@ class LibraryDialog extends StatefulWidget {
 class _LibraryDialogState extends State<LibraryDialog>
     with SingleTickerProviderStateMixin {
   late var _view = widget.view;
-  late final _tabs = TabController(length: 2, vsync: this)
+  late final _tabs = TabController(length: 3, vsync: this)
     ..addListener(() => setState(() {}));
   @override
   void initState() {
@@ -219,6 +228,42 @@ class _LibraryDialogState extends State<LibraryDialog>
     ),
   );
 
+  Future<void> _renameFrame(SavedFrame frame) async {
+    final place = (name: frame.name, subfolder: null);
+    final chosen = await showDialog<TemplatePlace>(
+      context: context,
+      builder: (context) => TemplatePlaceDialog(
+        title: 'Rename ${frame.name}',
+        action: 'Rename',
+        place: place,
+        unchanged: place,
+      ),
+    );
+    if (chosen == null) return;
+    try {
+      await FrameLibrary.rename(frame, chosen.name);
+    } on FileSystemException catch (error) {
+      await _showFileProblem('Couldn\'t rename ${frame.name}', error);
+      return;
+    }
+    await _show(widget.onFrameChanged());
+  }
+
+  Future<void> _deleteFrame(SavedFrame frame) async {
+    final delete = await _confirmDelete(frame.name, [
+      'Its file is deleted for good: ${frame.path}',
+      'Frames already in drawings stay as they are.',
+    ]);
+    if (!delete) return;
+    try {
+      await FrameLibrary.delete(frame);
+    } on FileSystemException catch (error) {
+      await _showFileProblem('Couldn\'t delete ${frame.name}', error);
+      return;
+    }
+    await _show(widget.onFrameChanged());
+  }
+
   static String? _subfolderOf(CustomTemplate template) {
     final path = template.pathInTemplates;
     final slash = path.indexOf('/');
@@ -309,12 +354,14 @@ class _LibraryDialogState extends State<LibraryDialog>
                         tabs: const [
                           Tab(text: 'Templates'),
                           Tab(text: 'Groups'),
+                          Tab(text: 'Frames'),
                         ],
                       ),
                       const SizedBox(height: 12),
                       ...switch (_tabs.index) {
                         0 => _templates(library),
-                        _ => _groups(library),
+                        1 => _groups(library),
+                        _ => _frames(library),
                       },
                     ],
                   ],
@@ -340,8 +387,8 @@ class _LibraryDialogState extends State<LibraryDialog>
     const SizedBox(height: 2),
     const CopyableArea(
       child: Text(
-        'The library holds your templates in its Templates folder and '
-        'your groups in its Groups folder.',
+        'The library holds your templates in its Templates folder, your '
+        'groups in its Groups folder and your frames in its Frames folder.',
         style: TextStyle(color: _subtle),
       ),
     ),
@@ -358,7 +405,7 @@ class _LibraryDialogState extends State<LibraryDialog>
                   const SizedBox(height: 4),
                   const Text(
                     'ChemKova can\'t read this folder, so there are no '
-                    'custom templates or groups.',
+                    'custom templates, groups or frames.',
                     style: TextStyle(color: warningText),
                   ),
                 ],
@@ -440,6 +487,19 @@ class _LibraryDialogState extends State<LibraryDialog>
     for (final group in _view.groups) _groupRow(group),
   ];
 
+  List<Widget> _frames(Directory library) => [
+    _about(
+      _view.frames.isEmpty
+          ? 'No saved frames yet. Frames saved with Save as Preset… in the '
+                'Frame Size dialog, or .chemkova files holding one frame put '
+                'in the Frames folder, show up here.'
+          : 'Your own frames, offered under File → Add Frame.',
+      FrameLibrary.framesFolder(library),
+    ),
+    const SizedBox(height: 8),
+    for (final frame in _view.frames) _frameRow(frame),
+  ];
+
   /// Only asked for while there is one, as templates are only listed then.
   Directory get _library => _view.library!;
 
@@ -449,10 +509,15 @@ class _LibraryDialogState extends State<LibraryDialog>
     minimumSize: Size.zero,
   );
 
+  static Widget? _templatePicture(Document? document) => switch (document) {
+    final document? => TemplatePicture(document),
+    null => null,
+  };
+
   /// A picture, a name with a grey or orange line below it, the number key
   /// that places it, if any, and [buttons].
   static Widget _itemRow({
-    required Document? document,
+    required Widget? picture,
     required String name,
     required String? note,
     required bool problem,
@@ -468,10 +533,10 @@ class _LibraryDialogState extends State<LibraryDialog>
           SizedBox(
             width: 80,
             height: 40,
-            child: switch (document) {
-              final document? => Padding(
+            child: switch (picture) {
+              final picture? => Padding(
                 padding: const EdgeInsets.all(4),
-                child: TemplatePicture(document),
+                child: picture,
               ),
               null => const Icon(
                 Icons.broken_image_outlined,
@@ -521,7 +586,7 @@ class _LibraryDialogState extends State<LibraryDialog>
       faded ? Opacity(opacity: 0.5, child: child) : child;
 
   Widget _row(CustomTemplate template) => _itemRow(
-    document: template.document,
+    picture: _templatePicture(template.document),
     name: template.name,
     note:
         template.error ??
@@ -563,7 +628,7 @@ class _LibraryDialogState extends State<LibraryDialog>
     ];
     return _itemRow(
       faded: group.group == null,
-      document: group.document,
+      picture: _templatePicture(group.document),
       name: shownLabel(group.label),
       note: group.problem ?? (notes.isEmpty ? null : notes.join(' · ')),
       problem: group.problem != null,
@@ -576,6 +641,46 @@ class _LibraryDialogState extends State<LibraryDialog>
         ),
         TextButton(
           onPressed: () => _deleteGroup(group),
+          style: _rowButton,
+          child: const Text('Delete'),
+        ),
+      ],
+    );
+  }
+
+  /// Its page with the text area inside, as the frame popup's pictures
+  /// show it, and what it is in words; one that can't be used is faded,
+  /// with why in orange.
+  Widget _frameRow(SavedFrame frame) {
+    final preset = frame.preset;
+    return _itemRow(
+      faded: preset == null,
+      picture: switch (preset) {
+        final preset? => FramePicture(
+          width: preset.width,
+          height: preset.height,
+          margins: preset.margins,
+          cutAtTextArea: preset.cutAtTextArea,
+        ),
+        null => null,
+      },
+      name: frame.name,
+      note:
+          frame.problem ??
+          [
+            frameDescription(preset!),
+            if (frame.pathInFrames.contains('/')) frame.pathInFrames,
+          ].join(' · '),
+      problem: frame.problem != null,
+      key: null,
+      buttons: [
+        TextButton(
+          onPressed: () => _renameFrame(frame),
+          style: _rowButton,
+          child: const Text('Rename…'),
+        ),
+        TextButton(
+          onPressed: () => _deleteFrame(frame),
           style: _rowButton,
           child: const Text('Delete'),
         ),

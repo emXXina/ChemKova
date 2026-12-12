@@ -10,6 +10,7 @@ import 'dart:ui' show AppExitResponse;
 import 'package:chemkova_core/chemkova_core.dart'
     show
         Document,
+        Frame,
         GroupDefinition,
         GroupSpelling,
         Point2,
@@ -55,6 +56,7 @@ import 'file_names.dart';
 import 'frame_size_dialog.dart';
 import 'help_dialog.dart';
 import 'group_choice_dialog.dart';
+import 'frame_library.dart';
 import 'group_library.dart';
 import 'label_font.dart';
 import 'library_dialog.dart';
@@ -153,6 +155,7 @@ class _EditorScreenState extends State<EditorScreen> {
   final _ringDragOverCanvas = ValueNotifier(false);
   final _templateLibrary = TemplateLibrary(DrawingPainter.spanWidth);
   final _groupLibrary = GroupLibrary();
+  final _frameLibrary = FrameLibrary();
 
   /// Counts the times the library was read, whatever made it: the window
   /// getting the focus back, a save, or a change in the Library dialog, so
@@ -160,6 +163,7 @@ class _EditorScreenState extends State<EditorScreen> {
   final _libraryRead = ValueNotifier(0);
   var _customGroups = <CustomGroup>[];
   var _customSections = <TemplateSection>[];
+  var _savedFrames = <SavedFrame>[];
 
   /// While the Templates panel is dragged by its heading, the edge it would
   /// dock to, or null over the middle of the window.
@@ -553,7 +557,8 @@ class _EditorScreenState extends State<EditorScreen> {
     null => null,
   };
 
-  Future<void> _scanLibrary() => Future.wait([_scanTemplates(), _scanGroups()]);
+  Future<void> _scanLibrary() =>
+      Future.wait([_scanTemplates(), _scanGroups(), _scanFrames()]);
 
   /// Every window reads the same groups, so a label means one thing in all
   /// of them; a folder that can't be read gives none.
@@ -747,6 +752,21 @@ class _EditorScreenState extends State<EditorScreen> {
     _libraryRead.value++;
   }
 
+  /// The saved frames File → Add Frame offers; a folder that can't be read
+  /// gives none.
+  Future<void> _scanFrames() async {
+    final library = _libraryFolder;
+    List<SavedFrame> frames;
+    try {
+      frames = library == null ? const [] : await _frameLibrary.scan(library);
+    } on FileSystemException {
+      frames = const [];
+    }
+    if (!mounted) return;
+    setState(() => _savedFrames = frames);
+    _libraryRead.value++;
+  }
+
   void _addCustomTemplate(CustomTemplate template) {
     final document = template.document;
     if (document == null) {
@@ -876,18 +896,56 @@ class _EditorScreenState extends State<EditorScreen> {
     await _scanTemplates();
   }
 
-  Future<bool> _confirmReplacingTemplate(TemplatePlace place) async {
+  Future<bool> _confirmReplacingTemplate(TemplatePlace place) {
     final section = switch (place.subfolder) {
       final subfolder? => '$subfolder – Custom',
       null => 'Custom',
     };
+    return _confirmReplacing(
+      place.name,
+      '$section already has a template called ${place.name}.',
+    );
+  }
+
+  /// Saves [frame]'s size, margins, cutting edge and unit in the library's
+  /// Frames folder under a name it asks for, so File → Add Frame offers it
+  /// in every window, asking before replacing a saved frame of that name.
+  Future<void> _saveAsPreset(Frame frame) async {
+    final library = _libraryFolder;
+    if (library == null) return;
+    final place = await showDialog<TemplatePlace>(
+      context: context,
+      builder: (context) => TemplatePlaceDialog(
+        title: 'Save as Preset',
+        action: 'Save',
+        place: (name: frame.name ?? '', subfolder: null),
+      ),
+    );
+    if (place == null) return;
+    final file = FrameLibrary.fileFor(library, place.name);
+    try {
+      if (await file.exists() &&
+          !await _confirmReplacing(
+            place.name,
+            'The library already has a frame called ${place.name}.',
+          )) {
+        return;
+      }
+      await FrameLibrary.save(file, FramePresets.of(frame, name: place.name));
+    } on FileSystemException catch (error) {
+      final reason = (error.osError?.message ?? error.message).trim();
+      _showMessage('Couldn\'t save the frame: $reason');
+      return;
+    }
+    await _scanFrames();
+  }
+
+  Future<bool> _confirmReplacing(String name, String reason) async {
     final replace = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: CopyableArea(child: Text('Replace ${place.name}?')),
-        content: CopyableArea(
-          child: Text('$section already has a template called ${place.name}.'),
-        ),
+        title: CopyableArea(child: Text('Replace $name?')),
+        content: CopyableArea(child: Text(reason)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -930,6 +988,7 @@ class _EditorScreenState extends State<EditorScreen> {
           await _groupChanged(group, spelling);
           return _libraryView();
         },
+        onFrameChanged: _libraryView,
         onOpenFolder: _openFolder,
         libraryRead: _libraryRead,
         shownLibrary: _shownLibrary,
@@ -957,6 +1016,7 @@ class _EditorScreenState extends State<EditorScreen> {
       readable: await _libraryReadable(),
       sections: _customSections,
       groups: _customGroups,
+      frames: _savedFrames,
     );
   }
 
@@ -2173,7 +2233,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!opened) _showMessage("Couldn't open ${link.url} in the browser.");
   }
 
-  /// The last custom frame's size, margins and unit, which Custom Frame
+  /// The last custom frame's size, margins and unit, which Custom Frame…
   /// starts from again, for this window.
   FramePreset _lastCustomFrame = FramePresets.custom;
 
@@ -2182,7 +2242,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _addFrame(FramePreset preset) {
     final canvas = _canvasKey.currentState;
     if (canvas == null) return;
-    if (preset.name != FramePresets.custom.name) {
+    if (!identical(preset, FramePresets.custom)) {
       canvas.addFrame(preset);
       return;
     }
@@ -2203,6 +2263,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context,
       frame: frame,
       onChanged: (frame) => setState(() => _editor.previewFrame(frame)),
+      onSaveAsPreset: _libraryFolder == null ? null : _saveAsPreset,
     );
     if (!mounted) return;
     setState(() {
@@ -2256,6 +2317,7 @@ class _EditorScreenState extends State<EditorScreen> {
             : () => _saveAsTemplate(selection: false),
         onExportAs: _exportAs,
         onAddFrame: _addFrame,
+        savedFrames: _savedFrames,
         askAboutUnsavedChangesWhenClosing:
             _settings.askAboutUnsavedChangesWhenClosing,
         onAskAboutUnsavedChangesWhenClosingChanged:
@@ -3154,6 +3216,7 @@ class _AppMenuBar extends StatelessWidget {
     required this.onSaveAsTemplate,
     required this.onExportAs,
     required this.onAddFrame,
+    required this.savedFrames,
     required this.askAboutUnsavedChangesWhenClosing,
     required this.presenting,
     required this.onPresentingChanged,
@@ -3198,6 +3261,10 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback? onSaveAsTemplate;
   final VoidCallback onExportAs;
   final ValueChanged<FramePreset> onAddFrame;
+
+  /// The library's frames, listed after the built-in ones; one that can't
+  /// be used is greyed out.
+  final List<SavedFrame> savedFrames;
   final bool askAboutUnsavedChangesWhenClosing;
   final bool presenting;
   final ValueChanged<bool> onPresentingChanged;
@@ -3294,15 +3361,29 @@ class _AppMenuBar extends StatelessWidget {
                   // Below Export As, as frames are about what's exported.
                   SubmenuButton(
                     menuChildren: [
+                      // The presets add a frame at once; Custom Frame…
+                      // opens a dialog, so it stands apart below a line.
                       for (final (preset, name) in [
                         (FramePresets.a4InWord, 'A4 in Word'),
                         (FramePresets.a4Page, 'A4 Page'),
-                        (FramePresets.custom, 'Custom Frame'),
                       ])
                         MenuItemButton(
                           onPressed: () => onAddFrame(preset),
                           child: Text(name),
                         ),
+                      for (final frame in savedFrames)
+                        MenuItemButton(
+                          onPressed: switch (frame.preset) {
+                            final preset? => () => onAddFrame(preset),
+                            null => null,
+                          },
+                          child: Text(frame.name),
+                        ),
+                      const Divider(height: 1),
+                      MenuItemButton(
+                        onPressed: () => onAddFrame(FramePresets.custom),
+                        child: const Text('Custom Frame…'),
+                      ),
                     ],
                     child: const Text('Add Frame'),
                   ),

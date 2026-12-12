@@ -36,7 +36,6 @@ Guide lines that appear while dragging, as in presentation software, were tried 
   - Marks stay when atoms are dragged, but a marked projection that no longer fits, such as a Fischer centre whose bonds aren't at right angles any more, or a wedge inside a Haworth ring, gets a warning with the reason.
   - Perhaps a quiet hint for structures that look like an unmarked projection, offering to mark them, if it turns out to help.
   - Molfile exports turn marked projections into wedges, as molfiles can't say that a ring is a Haworth projection and other programs would read it as flat.
-- [ ] **Saved frames** in the library and under File → Add Frame.
 
 ### Stereochemistry
 
@@ -165,6 +164,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Saturday, 12 December 2026
 
+- [x] Saved frames: Save as Preset… in the Frame Size dialog keeps a frame's size, margins, cutting edge and unit in the library's Frames folder under a name, File → Add Frame lists them after the built-in frames, with Custom Frame… set apart below a line as the one entry that opens a dialog, and the Library dialog's Frames tab shows each with its picture and a description, to rename and delete
 - [x] Align and Distribute against a selected frame: with a frame in the selection, the items line up with its text area, one item being enough, and each row is spread across it, two being enough, the gaps at the margins equal to the rest, or nothing where arrows share the row's length, so a reaction reaches from margin to margin
 - [x] Image exports are on a white background by default, as most pasted and uploaded pictures land on dark slides, in chats in dark mode or where an opaque picture is expected; Transparent background stays a click away in Export As
 - [x] A mechanism arrow's tangent handle turns about what its end sits on, the atom's or charge's middle, the electron mark or the bond's middle, so the end follows round a wide label such as CH₄ with the handle staying under the pointer, and its snaps, square to the bond, or to the bond a head forms, or along an electron pair or radical electron, which are the only snaps there, level or upright onto an atom or charge, or back to ChemKova's curve, are judged from there once and hold; a tangent at a slanted bond no longer snaps upright 30° off square. A turn is kept as how far the end's way is turned from ChemKova's, so turning one end leaves the other's tangent as it is, where before the other tangent swung with the line between the ends, taking a tail snapped square to its bond off square. Before, the way was measured from where the end had been before the drag and tried a few times over, so the handle drifted and the snaps flickered wherever the end moved far, and a handle dragged behind its end after turning round the front jumped to the far limit. Anchored arrows' ends are placed until they stay put, so one from a lone pair leaves exactly along it
