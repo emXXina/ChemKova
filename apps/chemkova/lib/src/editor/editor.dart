@@ -6692,18 +6692,7 @@ final class Editor {
     var bounds = _boundsOf(document, parts);
     for (final id in frameIds) {
       final page = framePageBox(document.frames[id]!);
-      bounds = bounds == null
-          ? page
-          : (
-              topLeft: Point2(
-                math.min(bounds.topLeft.x, page.topLeft.x),
-                math.min(bounds.topLeft.y, page.topLeft.y),
-              ),
-              bottomRight: Point2(
-                math.max(bounds.bottomRight.x, page.bottomRight.x),
-                math.max(bounds.bottomRight.y, page.bottomRight.y),
-              ),
-            );
+      bounds = bounds == null ? page : boxAround(bounds, page);
     }
     return bounds;
   }
@@ -8391,22 +8380,40 @@ final class Editor {
       enclosed.texts.containsAll(parts.texts) &&
       enclosed.arrows.containsAll(parts.arrows);
 
+  /// The box around the selected frames' text areas, inside their margins,
+  /// which Align and Distribute work against instead of the box around the
+  /// items, as a page is what the items are to be laid out on; null when no
+  /// frame is selected. The frames themselves stay where they are.
+  PageBox? get _selectedFrameBox {
+    PageBox? box;
+    for (final id in selectedFrameIds) {
+      final area = frameTextBox(_document.frames[id]!);
+      box = box == null ? area : boxAround(box, area);
+    }
+    return box;
+  }
+
   /// Whether Align in the selection's popup applies: the selection has a
-  /// share in two items or more, as [_selectionItems] counts them.
+  /// share in two items or more, as [_selectionItems] counts them, or in
+  /// one item with a frame to line it up against.
   bool get canAlignSelection =>
-      _gesture == null && _selectionItems().length >= 2;
+      _gesture == null &&
+      _selectionItems().length >= (selectedFrameIds.isEmpty ? 2 : 1);
 
   /// Whether Distribute applies, which needs three items or more, as the
-  /// outermost two stay where they are.
+  /// outermost two stay where they are, or two with a frame, whose margins
+  /// stay instead.
   bool get canDistributeSelection =>
-      _gesture == null && _selectionItems().length >= 3;
+      _gesture == null &&
+      _selectionItems().length >= (selectedFrameIds.isEmpty ? 3 : 2);
 
   /// Lines up the items the selection has a share in, by their boxes, a
   /// structure's with its labels and charges but without its captions,
-  /// along an edge or the middle of the box around them all, in one undo
-  /// step. Middles leave charges and subscripts out, as joined arrows and
-  /// pluses do, so Na, Na⁺ and CH₄ stand level. What belongs to an item
-  /// follows it. Returns whether anything moved.
+  /// along an edge or the middle of the box around them all, or of the
+  /// selected frames' text areas ([_selectedFrameBox]), in one undo step.
+  /// Middles leave charges and subscripts out, as joined arrows and pluses
+  /// do, so Na, Na⁺ and CH₄ stand level. What belongs to an item follows
+  /// it. Returns whether anything moved.
   bool alignSelection(ItemAlignment alignment) {
     if (!canAlignSelection) return false;
     final centred =
@@ -8415,14 +8422,19 @@ final class Editor {
       for (final parts in _selectionItems())
         (parts, _boundsOf(_document, parts, withCharges: !centred)!),
     ];
-    final left = items.map((item) => item.$2.topLeft.x).reduce(math.min);
-    final top = items.map((item) => item.$2.topLeft.y).reduce(math.min);
-    final right = items
-        .map((item) => item.$2.bottomRight.x)
-        .reduce(math.max);
-    final bottom = items
-        .map((item) => item.$2.bottomRight.y)
-        .reduce(math.max);
+    final frame = _selectedFrameBox;
+    final left =
+        frame?.topLeft.x ??
+        items.map((item) => item.$2.topLeft.x).reduce(math.min);
+    final top =
+        frame?.topLeft.y ??
+        items.map((item) => item.$2.topLeft.y).reduce(math.min);
+    final right =
+        frame?.bottomRight.x ??
+        items.map((item) => item.$2.bottomRight.x).reduce(math.max);
+    final bottom =
+        frame?.bottomRight.y ??
+        items.map((item) => item.$2.bottomRight.y).reduce(math.max);
     return _moveItems([
       for (final (parts, (:topLeft, :bottomRight)) in items)
         (
@@ -8455,11 +8467,19 @@ final class Editor {
   /// gap is equal, with the pluses and arrows joining the row's items, and
   /// arrows joined at one end, counted as blocks of their own width and
   /// length between them, so both sides of a plus count as gaps. Those
-  /// follow what they join, and arrows across the row are left out. Items
-  /// an arrow's end joins as one are one item ([_joinedAsOne]).
+  /// follow what they join, and arrows across the row, or between the
+  /// items of a staircase, are left out. Items an arrow's end joins as one
+  /// are one item ([_joinedAsOne]). Pressing it again changes nothing, as
+  /// rows and what counts in them depend only on where the items lie
+  /// across the axis, which it doesn't move. With a
+  /// frame selected, each row is spread across its text area instead
+  /// ([_selectedFrameBox]): the margins stay and the gaps at them are
+  /// equal to the rest, or nothing where arrows share the row's length, so
+  /// a reaction reaches from margin to margin.
   /// Returns whether anything moved.
   bool distributeSelection({required bool horizontally}) {
     if (!canDistributeSelection) return false;
+    final frame = _selectedFrameBox;
     double start(PageBox box) =>
         horizontally ? box.topLeft.x : box.topLeft.y;
     double end(PageBox box) =>
@@ -8507,11 +8527,15 @@ final class Editor {
     }
 
     // The row the pluses and arrows joining [refs] belong to, if all they
-    // join is in one.
+    // join is level, in one row by overlap: never the staircase's one row,
+    // so an arrow across the axis is left out whichever way it points
+    // once its items are spread. Judged by the arrow's direction, a level
+    // reaction spread down the page came out as a V, whose arrows then
+    // counted as down the column, so a second click spread it again.
     int? rowJoining(List<ItemRef> refs) {
       final rows = {
         for (final ref in refs)
-          if (itemOf(ref) case final i?) rowOfItem(i) else -1,
+          if (itemOf(ref) case final i?) rowOf(i) else -1,
       };
       return rows.length == 1 && !rows.contains(-1) ? rows.single : null;
     }
@@ -8544,11 +8568,6 @@ final class Editor {
     }
     for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
       if (arrow.fromItems.isEmpty && arrow.toItems.isEmpty) continue;
-      final pointing = modelToPage(arrow.head) - modelToPage(arrow.tail);
-      final (forward, sideways) = horizontally
-          ? (pointing.x.abs(), pointing.y.abs())
-          : (pointing.y.abs(), pointing.x.abs());
-      if (forward < sideways) continue;
       final row = rowJoining([...arrow.fromItems, ...arrow.toItems]);
       if (row == null) continue;
       final (topLeft, bottomRight) = arrowBounds(arrow);
@@ -8618,8 +8637,32 @@ final class Editor {
               after: follower.after,
             ),
       ]..sort((a, b) => middle(a.box).compareTo(middle(b.box)));
-      final first = blocks.indexWhere((block) => block.parts != null);
-      final last = blocks.lastIndexWhere((block) => block.parts != null);
+      final int first;
+      final int last;
+      if (frame == null) {
+        first = blocks.indexWhere((block) => block.parts != null);
+        last = blocks.lastIndexWhere((block) => block.parts != null);
+      } else {
+        // The frame's margins stand in for the outermost items, at either
+        // end whatever lies outside them, so that's pulled in.
+        _DistributedBlock edge(double at) {
+          final point = horizontally ? Point2(at, 0) : Point2(0, at);
+          return (
+            parts: null,
+            box: (topLeft: point, bottomRight: point),
+            min: null,
+            gap: null,
+            before: null,
+            after: null,
+          );
+        }
+
+        blocks
+          ..insert(0, edge(start(frame)))
+          ..add(edge(end(frame)));
+        first = 0;
+        last = blocks.length - 1;
+      }
       if (last - first < 2) continue;
       final spaced = blocks.sublist(first, last + 1);
       double sizeOf(_DistributedBlock block) =>
@@ -8646,7 +8689,12 @@ final class Editor {
       } else {
         // Every other gap is the reaction's, and the arrows share the
         // rest: equally, or each at least what its texts need. Where even
-        // that doesn't fit, they get that and every gap shrinks alike.
+        // that doesn't fit, they get that and every gap shrinks alike. A
+        // frame's margins get no gap, so the reaction reaches them.
+        if (frame != null) {
+          gaps[0] = 0;
+          gaps[joints - 1] = 0;
+        }
         free = spaced[flexible.first].gap!;
         final available =
             span - fixed - gaps.fold(0.0, (sum, gap) => sum + (gap ?? free));
@@ -8655,8 +8703,11 @@ final class Editor {
           for (final k in flexible) {
             lengths[k] = spaced[k].min!;
           }
-          gaps = List.filled(joints, null);
-          free = (span - fixed - least) / joints;
+          gaps = [
+            for (var k = 0; k < joints; k++)
+              if (frame != null && (k == 0 || k == joints - 1)) 0 else null,
+          ];
+          free = (span - fixed - least) / (frame == null ? joints : joints - 2);
         } else {
           var remaining = available;
           var rest = flexible;

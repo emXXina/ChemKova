@@ -130,9 +130,11 @@ abstract final class PopupButtons {
       ArrangePicture.middle => 'Align middles',
       ArrangePicture.bottom => 'Align bottom edges',
       ArrangePicture.across =>
-        'Distribute horizontally: equal gaps, the outermost stay',
+        'Distribute horizontally: equal gaps between the outermost, or '
+            'across a selected frame',
       ArrangePicture.down =>
-        'Distribute vertically: equal gaps, the outermost stay',
+        'Distribute vertically: equal gaps between the outermost, or down '
+            'a selected frame',
     },
   );
 

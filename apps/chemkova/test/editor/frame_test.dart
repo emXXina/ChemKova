@@ -557,4 +557,186 @@ void main() {
       expect(frameOf(editor).height, closeTo(841.89, 1e-6));
     });
   });
+
+  group('aligning and distributing', () {
+    // The A4 in Word frame's text area.
+    const left = 2.36 + 72;
+    const right = 597.64 - 72;
+    const top = topEdgeY + 72;
+    const bottom = topEdgeY + 841.89 - 72;
+    const inset = bareAtomHalfSize + HighlightLayout.padding;
+
+    /// Ethanes with their first atoms at [ats], ids 2i and 2i + 1, inside
+    /// the frame of [framedEthane], with the frame and all of them selected.
+    Editor framedEthanes(
+      List<Point2> ats, {
+      Map<int, Arrow> arrows = const {},
+    }) {
+      var molecule = Molecule();
+      for (final at in ats) {
+        final ids = <int>[];
+        for (final x in [0.0, 14.4]) {
+          final int id;
+          (molecule, id) = molecule.addAtom(
+            Atom(carbon, position: pageToModel(at + Point2(x, 0))),
+          );
+          ids.add(id);
+        }
+        (molecule, _) = molecule.addBond(Bond(ids[0], ids[1]));
+      }
+      return Editor()
+        ..load(
+          Document(
+            molecule: molecule,
+            arrows: arrows,
+            frames: {
+              0: FramePresets.placed(
+                FramePresets.a4InWord,
+                const Point2(300, 400),
+              ),
+            },
+          ),
+        )
+        ..select(atoms: molecule.atoms.keys.toSet(), frames: {0});
+    }
+
+    test('Align needs one item with a frame, and lines it up with the text '
+        'area, the frame staying', () {
+      final editor = framedEthane()..selectFrameWithContents(0);
+      expect(editor.canAlignSelection, isTrue);
+      expect(editor.canDistributeSelection, isFalse);
+      final before = editor.document;
+
+      expect(editor.alignSelection(ItemAlignment.left), isTrue);
+      expectPage(atomAt(editor, 0), const Point2(left + inset, 300));
+      editor.alignSelection(ItemAlignment.right);
+      expectPage(atomAt(editor, 1), const Point2(right - inset, 300));
+      editor.alignSelection(ItemAlignment.centre);
+      expect(
+        (atomAt(editor, 0).x + atomAt(editor, 1).x) / 2,
+        closeTo(300, 1e-6),
+      );
+      editor.alignSelection(ItemAlignment.top);
+      expectPage(atomAt(editor, 0), const Point2(300 - 7.2, top + inset));
+      editor.alignSelection(ItemAlignment.bottom);
+      expectPage(atomAt(editor, 0), const Point2(300 - 7.2, bottom - inset));
+      editor.alignSelection(ItemAlignment.middle);
+      expectPage(atomAt(editor, 0), const Point2(300 - 7.2, 400));
+      expectPage(
+        framePageBox(frameOf(editor)).topLeft,
+        const Point2(2.36, topEdgeY),
+      );
+
+      for (var i = 0; i < 6; i++) {
+        editor.undo();
+      }
+      expect(editor.document, same(before));
+    });
+
+    test('a frame alone gives Align nothing to line up', () {
+      final editor = framedEthane()..select(frames: {0});
+      expect(editor.canAlignSelection, isFalse);
+      expect(editor.alignSelection(ItemAlignment.left), isFalse);
+    });
+
+    test('Distribute spreads a row across the text area, the gaps at the '
+        'margins equal to the rest', () {
+      final editor = framedEthanes(const [Point2(100, 300), Point2(400, 300)]);
+      expect(editor.canDistributeSelection, isTrue);
+
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+      const width = 14.4 + 2 * bareAtomHalfSize;
+      const gap = (right - left - 2 * width) / 3;
+      expectPage(
+        atomAt(editor, 0),
+        const Point2(left + gap + bareAtomHalfSize, 300),
+      );
+      expectPage(
+        atomAt(editor, 2),
+        const Point2(left + 2 * gap + width + bareAtomHalfSize, 300),
+      );
+      expect(
+        atomAt(editor, 3).x + bareAtomHalfSize + gap,
+        closeTo(right, 1e-6),
+      );
+    });
+
+    test('and down a column', () {
+      final editor = framedEthanes(const [Point2(200, 100), Point2(200, 500)]);
+
+      expect(editor.distributeSelection(horizontally: false), isTrue);
+      const height = 2 * bareAtomHalfSize;
+      const gap = (bottom - top - 2 * height) / 3;
+      expectPage(
+        atomAt(editor, 0),
+        const Point2(200, top + gap + bareAtomHalfSize),
+      );
+      expectPage(
+        atomAt(editor, 2),
+        const Point2(200, top + 2 * gap + height + bareAtomHalfSize),
+      );
+    });
+
+    test('a reaction reaches from margin to margin, its arrow taking the '
+        'rest', () {
+      final editor = framedEthanes(
+        const [Point2(100, 300), Point2(300, 300)],
+        arrows: {
+          0: Arrow(
+            pageToModel(const Point2(130, 300)),
+            pageToModel(const Point2(280, 300)),
+            fromItems: const [ItemRef.atom(0)],
+            toItems: const [ItemRef.atom(2)],
+          ),
+        },
+      );
+
+      expect(editor.distributeSelection(horizontally: true), isTrue);
+      expect(editor.distributeSelection(horizontally: true), isFalse);
+      expectPage(atomAt(editor, 0), const Point2(left + bareAtomHalfSize, 300));
+      expectPage(
+        atomAt(editor, 3),
+        const Point2(right - bareAtomHalfSize, 300),
+      );
+      final arrow = editor.document.arrows[0]!;
+      expect(modelToPage(arrow.tail).x, greaterThan(left + 14.4));
+      expect(modelToPage(arrow.head).x, lessThan(right - 14.4));
+      expect(
+        modelToPage(arrow.head).x - modelToPage(arrow.tail).x,
+        greaterThan(300),
+      );
+    });
+
+    test('a level reaction spread down leaves its arrows out, so pressing '
+        'again changes nothing', () {
+      Arrow between(int from, int to, double tail, double head) => Arrow(
+        pageToModel(Point2(tail, 300)),
+        pageToModel(Point2(head, 300)),
+        fromItems: [ItemRef.atom(from)],
+        toItems: [ItemRef.atom(to)],
+      );
+      final editor = framedEthanes(
+        const [Point2(100, 300), Point2(250, 301), Point2(400, 302)],
+        arrows: {0: between(0, 2, 130, 230), 1: between(2, 4, 280, 380)},
+      );
+
+      expect(editor.distributeSelection(horizontally: false), isTrue);
+      const height = 2 * bareAtomHalfSize;
+      const gap = (bottom - top - 3 * height) / 4;
+      expect(atomAt(editor, 0).y, closeTo(top + gap + bareAtomHalfSize, 1e-6));
+      expect(
+        atomAt(editor, 2).y,
+        closeTo(top + 2 * gap + height + bareAtomHalfSize, 1e-6),
+      );
+      expect(
+        atomAt(editor, 4).y,
+        closeTo(bottom - gap - bareAtomHalfSize, 1e-6),
+      );
+      expect(atomAt(editor, 0).x, closeTo(100, 1e-6));
+      final after = editor.document;
+
+      expect(editor.distributeSelection(horizontally: false), isFalse);
+      expect(editor.document, same(after));
+    });
+  });
 }

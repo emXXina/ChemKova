@@ -24,6 +24,7 @@ import 'package:chemkova/src/ui/drawing_painter.dart';
 import 'package:chemkova/src/ui/label_font.dart';
 import 'package:chemkova/src/ui/popup_buttons.dart';
 import 'package:chemkova/src/ui/popup_buttons_dialog.dart';
+import 'package:chemkova/src/ui/popup_pictures.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/text_editing.dart';
 import 'package:chemkova/src/ui/text_style_picture.dart';
@@ -2978,9 +2979,7 @@ void main() {
       expect(pictureEnabled(PopupButtons.ungroup.tooltip), isFalse);
       expect(pictureEnabled('Align left edges'), isFalse);
       expect(
-        pictureEnabled(
-          'Distribute horizontally: equal gaps, the outermost stay',
-        ),
+        pictureEnabled(PopupButtons.arrange(ArrangePicture.across).tooltip),
         isFalse,
       );
       final addFormula = PopupButtons.addFormula.tooltip;
@@ -3024,7 +3023,7 @@ void main() {
             .widget<IconButton>(
               find.ancestor(
                 of: find.byTooltip(
-                  'Distribute vertically: equal gaps, the outermost stay',
+                  PopupButtons.arrange(ArrangePicture.down).tooltip,
                 ),
                 matching: find.byType(IconButton),
               ),

@@ -9,6 +9,18 @@ import 'geometry.dart';
 
 typedef PageBox = ({Point2 topLeft, Point2 bottomRight});
 
+/// The smallest box holding both [a] and [b].
+PageBox boxAround(PageBox a, PageBox b) => (
+  topLeft: Point2(
+    math.min(a.topLeft.x, b.topLeft.x),
+    math.min(a.topLeft.y, b.topLeft.y),
+  ),
+  bottomRight: Point2(
+    math.max(a.bottomRight.x, b.bottomRight.x),
+    math.max(a.bottomRight.y, b.bottomRight.y),
+  ),
+);
+
 /// Which part of the page the canvas shows, and how large. Not part of the
 /// drawing, so undo leaves it alone, but the session keeps it.
 final class CanvasView {

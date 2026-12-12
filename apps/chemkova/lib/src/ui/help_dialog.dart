@@ -356,7 +356,8 @@ const List<HelpSection> helpSections = [
         'Line up what it touches by left edges, centres, right edges, tops, '
             'middles or bottoms. A group, a definition with its fragments, or '
             'brackets with what they enclose when it reaches beyond them, '
-            'counts as one.',
+            'counts as one. With a frame selected, they line up with its '
+            'text area instead, so one item is enough.',
       ),
       (
         'Distribute pictures in its popup',
@@ -365,7 +366,10 @@ const List<HelpSection> helpSections = [
             'arrows between them count: the gaps either side of a plus '
             'match the rest, and arrows between the items come out equal, '
             'except that one with a wide text or reagent on it keeps the '
-            'length it needs.',
+            'length it needs. With a frame selected, each row is spread '
+            'across its text area, two items being enough: the gaps at the '
+            'margins match the rest, and a reaction reaches from margin to '
+            'margin.',
       ),
       (
         'Delocalised picture in its popup',
@@ -959,7 +963,9 @@ const List<HelpSection> helpSections = [
         'Select in a frame\'s popup',
         'Selects the frame with what it holds; a rectangle around a frame '
             'or Shift+click on its edge selects it too. It moves with the '
-            'selection and stays put when the selection is turned.',
+            'selection and stays put when the selection is turned, and '
+            'Align and Distribute in the selection\'s popup work against '
+            'its text area.',
       ),
       (
         'Delete over a frame\'s edge',
