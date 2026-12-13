@@ -64,6 +64,7 @@ final class TextOp extends DrawOp {
     this.anchor,
     this.lines, {
     this.circledCharges = false,
+    this.chargeOnLine = false,
   });
 
   /// Null for a text that isn't in the drawing yet, such as a new one being
@@ -75,6 +76,11 @@ final class TextOp extends DrawOp {
   /// Draws superscript signs, as in H⁺ or Cu²⁺, in circles like atoms'
   /// charges.
   final bool circledCharges;
+
+  /// Draws the sign its line ends with as an atom's charge too, for the
+  /// charge at a bracket's corner, as in − or 2+, which stands on the
+  /// line.
+  final bool chargeOnLine;
 }
 
 /// Line spacing of text objects, as a multiple of the font size.
@@ -418,8 +424,50 @@ int _groupEnd(List<LabelSpan> spans, int at) {
 /// characters.
 List<DrawOp> textOps(TextOp text, SpanWidth widthOf) => [
   for (final line in textLines(text, widthOf))
-    ..._withSigns(line, withSignRoom(widthOf), circled: text.circledCharges),
+    if (text.chargeOnLine)
+      ..._chargeOnLine(line, widthOf, circled: text.circledCharges)
+    else
+      ..._withSigns(line, withSignRoom(widthOf), circled: text.circledCharges),
 ];
+
+/// [line], a charge at a bracket's corner such as − or 2+, with its sign
+/// drawn as an atom's charge is, in the middle of its character's room
+/// and of the capitals' height, so the text's box stays as its characters
+/// make it; or [line] itself when it doesn't end with a sign.
+List<DrawOp> _chargeOnLine(
+  LabelOp line,
+  SpanWidth widthOf, {
+  required bool circled,
+}) {
+  final span = line.spans.last;
+  if (line.spans.length != 1 ||
+      span.text.isEmpty ||
+      !textSigns.contains(span.text[span.text.length - 1])) {
+    return [line];
+  }
+  final count = span.withText(span.text.substring(0, span.text.length - 1));
+  final left = line.anchor.x - widthOf(span) / 2;
+  final countWidth = count.text.isEmpty ? 0.0 : widthOf(count);
+  final extent = circled
+      ? ChargeLayout.circleRadius
+      : ChargeLayout.signHalfSize;
+  return [
+    if (count.text.isNotEmpty)
+      LabelOp(Point2(left + countWidth / 2, line.anchor.y), [count]),
+    ...signOps(
+      Point2(
+        // After a count, the gap an atom's charge keeps from its count,
+        // which reaches a little past the character's room when circled.
+        count.text.isEmpty
+            ? left + widthOf(span) / 2
+            : left + countWidth + ChargeLayout.countGap + extent,
+        line.anchor.y,
+      ),
+      positive: span.text.endsWith('+'),
+      circled: circled,
+    ),
+  ];
+}
 
 List<DrawOp> _withSigns(
   LabelOp line,

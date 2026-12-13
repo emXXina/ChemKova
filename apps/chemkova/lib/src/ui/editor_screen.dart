@@ -1471,7 +1471,8 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (_onElementKey(event)) return true;
     if (_chargeChange(event) case final change?) {
-      if (_editor.changeHoveredCharge(change) ||
+      if ((_canvasKey.currentState?.changeEditedCharge(change) ?? false) ||
+          _editor.changeHoveredCharge(change) ||
           (change > 0
               ? _editor.placePlusAtPointer()
               : _editor.placeMinusAtPointer())) {
@@ -1656,7 +1657,8 @@ class _EditorScreenState extends State<EditorScreen> {
     LogicalKeyboardKey.arrowDown: const Point2(0, 1),
   };
 
-  /// + and − change the charge of the atom under the pointer, whichever key
+  /// + and − change the charge of the atom or bracket under the pointer, or
+  /// of the bracket whose popup is open, whichever key
   /// types them on the keyboard's layout, and on the number pad.
   static int? _chargeChange(KeyEvent event) {
     if (event.logicalKey == LogicalKeyboardKey.numpadAdd) return 1;

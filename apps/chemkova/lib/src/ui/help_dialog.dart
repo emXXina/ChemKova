@@ -439,7 +439,8 @@ const List<HelpSection> helpSections = [
         '- in a text',
         'A hyphen, as in n-BuLi or Ein- und Ausgang, never a charge: type '
             'Cl^- or SO4^{2-} for one. It becomes a minus sign '
-            'before a number (−78 °C) or at the start of a line (− NAD⁺), '
+            'before a number (−78 °C), at the start of a line (− NAD⁺) or '
+            'as the whole text, '
             'an en dash between numbers or '
             'spaces (0–5 °C) or names (Diels–Alder), and an em dash between '
             'formulas, for a bond (C—H, CH₃—OH), or for two hyphens, once '
@@ -914,14 +915,21 @@ const List<HelpSection> helpSections = [
       (
         'Click or right-click a bracket, or hold and let go',
         'Opens its popup, to make the brackets round, square or curly, mark '
-            'what they enclose as a transition state with ‡, or delete them, '
-            'leaving what they enclose.',
+            'what they enclose as a transition state with ‡, give it a '
+            'charge, or delete them, leaving what they enclose.',
+      ),
+      (
+        '+ or − over a bracket, or with its popup open',
+        'Adds a positive or negative charge at its top right corner, after '
+            'a ‡ there: −, then 2−, and back to none.',
       ),
       ('Drag a bracket, held first or not', 'Moves what it encloses.'),
       (
         'Type or drop text beside a bracket\'s top or bottom right corner',
-        'Puts it there, such as a charge or the n of a repeating unit; '
-            'Shift turns snapping off, so it stays free.',
+        'Puts it there, such as a charge or the n of a repeating unit, '
+            'after what stands there already, such as a ‡; a + or − there '
+            'is drawn as an atom\'s charge is. Shift turns snapping off, so '
+            'it stays free.',
       ),
     ],
   ),

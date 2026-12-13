@@ -252,6 +252,11 @@ void main() {
       expect(finished('+ NADH\n- NAD+'), '+ NADH\n− NAD+');
     });
 
+    test('become a minus sign as the whole text, as a lone + is a plus', () {
+      expect(finished('-'), '−');
+      expect(finished('a\n-'), 'a\n-');
+    });
+
     test('become en dashes between numbers and between spaces', () {
       expect(finished('0-5'), '0–5');
       expect(finished('rt, 2-3'), 'rt, 2–3');
@@ -281,7 +286,7 @@ void main() {
       for (final text in [
         'n-BuLi', 'H2O-THF', '2H2O-THF', '2-methyl', '(S)-2-butanol', //
         'N-Boc', 'Boc-Gly-OH', 'C-Ph', 'C-1', 'E-2-butene', 'tert-butyl', //
-        '-', 'x -',
+        'x -',
       ]) {
         expect(finished(text), text, reason: text);
       }

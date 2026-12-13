@@ -194,7 +194,8 @@ List<DrawOp> renderDocument(
 /// [text]'s runs split into lines at their line breaks, as [TextOp] spans,
 /// and small capitals into [smallCapParts].
 /// Windows line breaks count as one, as text fields show them.
-/// [circledCharges] draws superscript signs in circles.
+/// [circledCharges] draws superscript signs in circles, and the sign of a
+/// charge at a bracket's corner ([isChargeAtBracket]).
 TextOp renderText(int? id, TextItem text, {bool circledCharges = false}) {
   final lines = <List<LabelSpan>>[[]];
   for (final run in text.runs) {
@@ -221,6 +222,7 @@ TextOp renderText(int? id, TextItem text, {bool circledCharges = false}) {
     modelToPage(text.position),
     lines,
     circledCharges: circledCharges,
+    chargeOnLine: isChargeAtBracket(text),
   );
 }
 

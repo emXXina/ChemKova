@@ -1419,6 +1419,23 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// The popup stays open, so a second click makes 2+.
+  void _changeBracketCharge(int bracketId, int change) {
+    _editor.changeBracketCharge(bracketId, change);
+    setState(() {});
+    widget.onChanged();
+  }
+
+  /// For + and −: adds [change] to the charge at the corner of the bracket
+  /// whose popup is open, as its charge pictures do. Returns whether one
+  /// was open.
+  bool changeEditedCharge(int change) {
+    final bracketId = _editedBracketId;
+    if (bracketId == null) return false;
+    _changeBracketCharge(bracketId, change);
+    return true;
+  }
+
   void _deleteBracket(int bracketId) {
     _editor.deleteBracket(bracketId);
     _stopEditing();
@@ -3216,7 +3233,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Below the bracket, laid out like the arrow's: a picture of each shape,
   /// with the one it is marked and tooltips naming them, then ‡ for a
-  /// transition state, marked while it has one, and the trash can, which
+  /// transition state, marked while it has one, with + and − for the
+  /// charge at the top corner, and the trash can, which
   /// deletes the bracket and leaves what it encloses.
   Widget _bracketActions(int bracketId) {
     final bounds = _editor.bracketBoundsOf(bracketId);
@@ -3252,6 +3270,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           () => _toggleTransitionState(bracketId),
           selected: _editor.isTransitionState(bracketId),
         ),
+        for (final change in const [1, -1])
+          _button(
+            PopupButtons.bracketCharge(positive: change > 0),
+            () => _changeBracketCharge(bracketId, change),
+          ),
         _actionDivider,
         _deleteAction(() => _deleteBracket(bracketId)),
       ],

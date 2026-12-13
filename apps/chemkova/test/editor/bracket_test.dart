@@ -363,6 +363,107 @@ void main() {
       expect(editor.document.texts, isEmpty);
     });
 
+    test('texts at one corner stand in a row, in the order dropped', () {
+      final editor = bracketedEthane();
+      final bracketId = editor.document.brackets.keys.single;
+      editor.toggleTransitionState(bracketId);
+      final dagger = editor.document.texts.keys.single;
+      final (_, daggerEnd) = boundsOf(editor, dagger);
+
+      final charge = editor.setText(
+        null,
+        Point2(daggerEnd.x + 6, top - 4),
+        const [TextRun('−')],
+      )!;
+
+      expect(editor.document.texts[charge]!.onBracket, bracketId);
+      final (daggerStart, _) = boundsOf(editor, dagger);
+      expect(daggerStart.x, closeTo(right + BracketLayout.textGap, 1e-9));
+      final (topLeft, bottomRight) = boundsOf(editor, charge);
+      expect(topLeft.x, closeTo(daggerEnd.x + BracketLayout.textGap, 1e-9));
+      expect((topLeft.y + bottomRight.y) / 2, closeTo(top, 1e-9));
+    });
+
+    test('+ and − step the charge at the top corner, after a ‡', () {
+      final editor = bracketedEthane();
+      final bracketId = editor.document.brackets.keys.single;
+      editor.toggleTransitionState(bracketId);
+      final dagger = editor.document.texts.keys.single;
+
+      editor.changeBracketCharge(bracketId, -1);
+
+      final charge = editor.document.texts.keys.firstWhere(
+        (id) => id != dagger,
+      );
+      expect(editor.document.texts[charge]!.text, '−');
+      expect(editor.document.texts[charge]!.onBracket, bracketId);
+      final (_, daggerEnd) = boundsOf(editor, dagger);
+      final (topLeft, bottomRight) = boundsOf(editor, charge);
+      expect(topLeft.x, closeTo(daggerEnd.x + BracketLayout.textGap, 1e-9));
+      expect((topLeft.y + bottomRight.y) / 2, closeTo(top, 1e-9));
+
+      editor.changeBracketCharge(bracketId, -1);
+      expect(editor.document.texts[charge]!.text, '2−');
+      editor.changeBracketCharge(bracketId, 1);
+      expect(editor.document.texts[charge]!.text, '−');
+      editor.changeBracketCharge(bracketId, 1);
+      expect(editor.document.texts.keys, [dagger]);
+      editor.changeBracketCharge(bracketId, 1);
+      expect(
+        editor.document.texts.values.map((text) => text.text),
+        containsAll(['‡', '+']),
+      );
+      editor.undo();
+      expect(editor.document.texts.keys, [dagger]);
+      expect(editor.isTransitionState(bracketId), isTrue);
+    });
+
+    test('the keys change the charge of the bracket under the pointer', () {
+      final editor = bracketedEthane()..clearSelection();
+      editor.hover(const Point2(right, 0));
+
+      expect(editor.changeHoveredCharge(1), isTrue);
+      expect(editor.changeHoveredCharge(1), isTrue);
+
+      expect(editor.document.texts.values.single.text, '2+');
+    });
+
+    test('a sign at a corner is drawn as a charge, circled by the setting', () {
+      final editor = bracketedEthane();
+      final id = editor.setText(null, const Point2(right + 6, top - 3), [
+        const TextRun('−'),
+      ])!;
+      final text = editor.document.texts[id]!;
+      expect(bracketChargeOf(text), -1);
+
+      final plain = textOps(renderText(id, text), editor.spanWidth);
+      expect(plain.whereType<LabelOp>(), isEmpty);
+      expect(plain.whereType<LineOp>(), hasLength(1));
+
+      final circled = textOps(
+        renderText(id, text, circledCharges: true),
+        editor.spanWidth,
+      );
+      expect(circled.whereType<CircleOp>(), hasLength(1));
+      final (topLeft, bottomRight) = boundsOf(editor, id);
+      final centre = circled.whereType<CircleOp>().single.centre;
+      expect(centre.x, closeTo((topLeft.x + bottomRight.x) / 2, 1e-9));
+
+      final twice = textOps(
+        renderText(id, text.withRuns(const [TextRun('2+')])),
+        editor.spanWidth,
+      );
+      expect(twice.whereType<LabelOp>().single.spans.single.text, '2');
+      expect(twice.whereType<LineOp>(), hasLength(2));
+
+      // Away from brackets it's a reaction minus, a character.
+      final free = textOps(
+        renderText(id, text.atBracket(null)),
+        editor.spanWidth,
+      );
+      expect(free.single, isA<LabelOp>());
+    });
+
     test('a text it encloses stands for itself, not at a corner', () {
       final editor = Editor();
       final id = editor.setText(null, const Point2(50, 50), [

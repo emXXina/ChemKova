@@ -13,26 +13,26 @@ import 'bond_picture.dart';
 import 'drawing_painter.dart';
 
 /// A pair of brackets of [kind] drawn as the canvas draws them, the size of
-/// the bond popup's pictures, with a ‡ at the top corner for
-/// [transitionState].
+/// the bond popup's pictures, with [mark] at the top corner, such as the ‡
+/// of a transition state or the sign of a charge.
 class BracketPicture extends StatelessWidget {
-  const BracketPicture(this.kind, {super.key, this.transitionState = false});
+  const BracketPicture(this.kind, {super.key, this.mark});
 
   final BracketKind kind;
-  final bool transitionState;
+  final String? mark;
 
   @override
   Widget build(BuildContext context) => SizedBox.fromSize(
     size: BondPicture.size,
-    child: CustomPaint(painter: _BracketPainter(kind, transitionState)),
+    child: CustomPaint(painter: _BracketPainter(kind, mark)),
   );
 }
 
 class _BracketPainter extends CustomPainter {
-  _BracketPainter(this.kind, this.transitionState);
+  _BracketPainter(this.kind, this.markText);
 
   final BracketKind kind;
-  final bool transitionState;
+  final String? markText;
 
   /// In points, narrow, so the brackets' shapes are large beside it.
   static const _width = 16.0;
@@ -41,16 +41,16 @@ class _BracketPainter extends CustomPainter {
   /// In pixels, thicker than ACS proportions would make lines at this size.
   static const _lineWidth = 1.2;
 
-  /// In pixels, for the ‡.
+  /// In pixels, for the mark.
   static const _fontSize = 11.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final mark = transitionState
+    final mark = markText != null
         ? (TextPainter(
-            text: const TextSpan(
-              text: transitionStateMark,
-              style: TextStyle(
+            text: TextSpan(
+              text: markText,
+              style: const TextStyle(
                 color: Colors.black,
                 fontFamily: AcsStyle.fontFamily,
                 fontFamilyFallback: AcsStyle.fontFamilyFallback,
@@ -88,6 +88,5 @@ class _BracketPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BracketPainter oldDelegate) =>
-      kind != oldDelegate.kind ||
-      transitionState != oldDelegate.transitionState;
+      kind != oldDelegate.kind || markText != oldDelegate.markText;
 }

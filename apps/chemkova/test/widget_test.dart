@@ -3598,6 +3598,30 @@ void main() {
       await tester.tap(find.byTooltip(PopupButtons.transitionState.tooltip));
       await tester.pumpAndSettle();
       expect(editor.isTransitionState(id), isTrue);
+
+      // The charge's pictures leave the popup open, for 2−, and the keys
+      // do the same while it is.
+      String? charge() => editor.document.texts.values
+          .map((text) => text.text)
+          .where((text) => text != '‡')
+          .firstOrNull;
+      await click(tester, origin + Offset(left.x, left.y));
+      await tester.pumpAndSettle();
+      final minus = find.byTooltip(
+        PopupButtons.bracketCharge(positive: false).tooltip,
+      );
+      await tester.tap(minus);
+      await tester.pumpAndSettle();
+      expect(charge(), '−');
+      await tester.tap(minus);
+      await tester.pumpAndSettle();
+      expect(charge(), '2−');
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadAdd);
+      await tester.pumpAndSettle();
+      expect(charge(), '−');
+      expect(minus, findsOneWidget);
+      editor.undo();
+      expect(charge(), '2−');
     });
   });
 

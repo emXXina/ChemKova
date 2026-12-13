@@ -560,7 +560,8 @@ final class StyledText {
   ///   in Cl⁻ or 10⁻³ from Cl^- or 10^-3, as IUPAC asks; before a number,
   ///   as in −78 °C; and
   ///   on its own at the start of a line, as in − NAD⁺ on an arrow, where
-  ///   it says what comes out, as + says what goes in;
+  ///   it says what comes out, as + says what goes in, or as the whole
+  ///   text, as a lone + is a plus;
   /// - an en dash between numbers, for ranges, as in 0–5 °C, between
   ///   spaces, as a dash in a sentence, as Word sets it and German writes
   ///   it, and between two people's names, as in Diels–Alder;
@@ -617,6 +618,9 @@ final class StyledText {
   /// for, if not a hyphen.
   String? _dashFor(int at, int start, int end) {
     if (start == at && end == at + 1) {
+      // The whole text, as a lone + is a plus: a reaction minus, or the
+      // charge at a bracket's corner.
+      if (at == 0 && end == text.length) return minus;
       if (end == text.length || text[end] != ' ') return null;
       if (at == 0 || _isLineBreak(text[at - 1])) return minus;
       return text[at - 1] == ' ' ? enDash : null;

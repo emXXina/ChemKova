@@ -56,6 +56,47 @@ int? transitionStateMarkOf(Document document, int bracketId) {
   return null;
 }
 
+final _charge = RegExp(r'^([0-9]*)([+\-−])$');
+
+/// The charge [text] says at a bracket's corner, as −, 2− or 3+ do, or
+/// null when it's something else. A sign alone is a charge there, where
+/// elsewhere it's a reaction plus or minus.
+int? bracketChargeOf(TextItem text) {
+  if (text.runs.length != 1) return null;
+  final run = text.runs.single;
+  if (run.script == TextScript.subscript) return null;
+  final match = _charge.firstMatch(run.text.trim());
+  if (match == null) return null;
+  final count = match[1]!.isEmpty ? 1 : int.tryParse(match[1]!);
+  if (count == null || count == 0) return null;
+  return match[2] == '+' ? count : -count;
+}
+
+/// The runs of [charge] at a bracket's corner, on the line, as the charge
+/// of a complex ion is written: +, 2+, − or 2−.
+List<TextRun> bracketChargeRuns(int charge) => [
+  TextRun('${charge.abs() == 1 ? '' : charge.abs()}${charge > 0 ? '+' : '−'}'),
+];
+
+/// The text at bracket [bracketId] that says the charge of what it
+/// encloses, with that charge, or null.
+(int, int)? bracketChargeTextOf(Document document, int bracketId) {
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (text.onBracket != bracketId) continue;
+    if (bracketChargeOf(text) case final charge?) return (id, charge);
+  }
+  return null;
+}
+
+/// Whether [text] is a charge on the line at a bracket's corner, whose
+/// sign is drawn as an atom's charge is rather than as a character.
+bool isChargeAtBracket(TextItem text) =>
+    text.onBracket != null &&
+    text.runs.length == 1 &&
+    text.runs.single.script == TextScript.normal &&
+    !text.runs.single.smallCaps &&
+    bracketChargeOf(text) != null;
+
 /// What bracket [bracketId] encloses in [document]: the whole structures of
 /// its atoms, or only those atoms, and its texts and arrows still there,
 /// leaving out texts at its own corners.
@@ -429,8 +470,9 @@ int? bracketTarget(
 /// [document] with every text at a bracket beside the top or bottom end of
 /// its right bracket, whichever it's nearer, [BracketLayout.textGap] from
 /// it and centred on that end's height, as a charge or the n of a
-/// repeating unit is written. Texts at one corner are stacked outwards,
-/// away from the bracket's middle.
+/// repeating unit is written. Texts at one corner stand in a row away
+/// from the bracket, [BracketLayout.textGap] apart, as the ‡ and the
+/// charge of a charged transition state do.
 Document laidOutBracketTexts(Document document, LabelMetrics metrics) {
   final byCorner = <(int, bool), List<int>>{};
   final frames = <int, Box>{};
@@ -453,27 +495,26 @@ Document laidOutBracketTexts(Document document, LabelMetrics metrics) {
   for (final MapEntry(key: (bracketId, atTop), value: ids)
       in byCorner.entries) {
     final frame = frames[bracketId]!;
-    double centreYOf(int id) {
+    double centreXOf(int id) {
       final (topLeft, bottomRight) = metrics.textBox(id, document.texts[id]!);
-      return (topLeft.y + bottomRight.y) / 2;
+      return (topLeft.x + bottomRight.x) / 2;
     }
 
-    // From the corner outwards: down from the top end, up from the bottom.
+    // In the order they stand in, so one dropped after the ‡ stays there.
     ids.sort((a, b) {
-      final order = centreYOf(a).compareTo(centreYOf(b));
-      return order != 0 ? (atTop ? -order : order) : a.compareTo(b);
+      final order = centreXOf(a).compareTo(centreXOf(b));
+      return order != 0 ? order : a.compareTo(b);
     });
-    var y = atTop ? frame.topLeft.y : frame.bottomRight.y;
-    for (final (i, id) in ids.indexed) {
+    final y = atTop ? frame.topLeft.y : frame.bottomRight.y;
+    var x = frame.bottomRight.x + BracketLayout.textGap;
+    for (final id in ids) {
       final text = document.texts[id]!;
       final (topLeft, bottomRight) = metrics.textBox(id, text);
-      final height = bottomRight.y - topLeft.y;
-      final centreY = i == 0 ? y : y + (atTop ? -1 : 1) * height / 2;
       final shift = Point2(
-        frame.bottomRight.x + BracketLayout.textGap - topLeft.x,
-        centreY - (topLeft.y + bottomRight.y) / 2,
+        x - topLeft.x,
+        y - (topLeft.y + bottomRight.y) / 2,
       );
-      y = centreY + (atTop ? -1 : 1) * height / 2;
+      x += bottomRight.x - topLeft.x + BracketLayout.textGap;
       if (shift.length < 1e-6) continue;
       final position = modelToPage(text.position) + shift;
       result = result.replaceText(id, text.movedTo(pageToModel(position)));

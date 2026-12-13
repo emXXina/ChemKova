@@ -5,6 +5,7 @@ import 'package:chemkova_core/chemkova_core.dart'
     show ArrowKind, BondOrder, BondStereo, BracketKind, FrameMargins;
 import 'package:material_ui/material_ui.dart';
 
+import '../editor/brackets.dart' show transitionStateMark;
 import '../editor/frames.dart';
 import '../editor/ring_template.dart';
 import 'arrow_picture.dart';
@@ -410,11 +411,21 @@ abstract final class PopupButtons {
   );
 
   static const transitionState = (
-    picture: BracketPicture(BracketKind.square, transitionState: true),
+    picture: BracketPicture(BracketKind.square, mark: transitionStateMark),
     tooltip:
         'Transition state: puts ‡ at the top corner (click again to take '
         'it away)',
   );
+
+  /// Square brackets with the sign at their top corner, where the charge
+  /// of what they enclose goes.
+  static PopupButton bracketCharge({required bool positive}) {
+    final sign = positive ? '+' : '−';
+    return (
+      picture: BracketPicture(BracketKind.square, mark: sign),
+      tooltip: 'Charge $sign at the top corner (key $sign)',
+    );
+  }
 
   // Frames
 
@@ -527,6 +538,8 @@ List<PopupButtonSection> popupButtonSections() => [
     buttons: [
       for (final kind in BracketKind.values) PopupButtons.bracket(kind),
       PopupButtons.transitionState,
+      PopupButtons.bracketCharge(positive: true),
+      PopupButtons.bracketCharge(positive: false),
     ],
   ),
   (

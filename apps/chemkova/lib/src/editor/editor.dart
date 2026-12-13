@@ -3134,6 +3134,48 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
+  /// Adds [change] to the charge of what bracket [bracketId] encloses, in
+  /// one undo step: the text at its corner that says it, such as − or 2+,
+  /// is retyped, taken away at no charge, or added at the top corner after
+  /// what stands there, such as a ‡. It's an ordinary text, as the ‡ is.
+  void changeBracketCharge(int bracketId, int change) {
+    final frame = bracketFrame(_document, bracketId, metrics);
+    if (frame == null || change == 0) return;
+    final before = _document;
+    if (bracketChargeTextOf(_document, bracketId) case (
+      final id,
+      final charge,
+    )?) {
+      _document = charge + change == 0
+          ? _document.removeText(id)
+          : _document.replaceText(
+              id,
+              _document.texts[id]!.withRuns(
+                bracketChargeRuns(charge + change),
+              ),
+            );
+    } else {
+      // Right of the others, as the row keeps the order they stand in.
+      var right = frame.bottomRight.x;
+      for (final MapEntry(key: id, value: text) in _document.texts.entries) {
+        if (text.onBracket != bracketId) continue;
+        right = math.max(right, metrics.textBox(id, text).$2.x);
+      }
+      final (document, _) = _document.addText(
+        TextItem(
+          bracketChargeRuns(change),
+          position: pageToModel(
+            Point2(right + AcsStyle.fontSize, frame.topLeft.y),
+          ),
+          onBracket: bracketId,
+        ),
+      );
+      _document = document;
+    }
+    if (!_document.texts.containsKey(_hoveredTextId)) _hoveredTextId = null;
+    _recordChangeFrom(before);
+  }
+
   /// Deletes bracket [bracketId] with the texts at its corners, leaving
   /// what it enclosed.
   void deleteBracket(int bracketId) {
@@ -4036,10 +4078,20 @@ final class Editor {
   ({Set<int> atomIds, Document before, Document after})? _elementStep;
 
   /// Adds [change] to the charge of the atom under the pointer, or of the
-  /// charge under it. Returns whether there was one.
+  /// charge under it, or else to the charge at the corner of the bracket
+  /// under it, or whose charge is under it. Returns whether there was one.
   bool changeHoveredCharge(int change) {
     final atomId = _hoveredAtomLikeId;
-    if (atomId == null) return false;
+    if (atomId == null) {
+      final text = _document.texts[_hoveredTextId];
+      final bracketId = text != null && bracketChargeOf(text) != null
+          ? text.onBracket
+          : _hoveredBracketId;
+      if (bracketId == null || _gesture != null) return false;
+      _dropLightSelection();
+      changeBracketCharge(bracketId, change);
+      return true;
+    }
     _dropLightSelection();
     setCharge(atomId, _molecule.atoms[atomId]!.charge + change);
     if (_molecule.atoms[atomId]!.charge == 0) _hoveredChargeAtomId = null;
