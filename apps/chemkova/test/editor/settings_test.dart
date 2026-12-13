@@ -19,6 +19,8 @@ void main() {
       Settings(bondEnds: BondEnds.methyl),
       Settings(templatesSide: PanelSide.left),
       Settings(templatesSide: PanelSide.bottom),
+      Settings(presentationKeysPlace: PresentationKeysPlace.middleLeft),
+      Settings(presentationKeysPlace: PresentationKeysPlace.topRight),
       Settings(groupsShown: true),
       Settings(addGroupsFromDrawings: false),
       Settings(closedTemplateSections: {'rings'}),
@@ -101,6 +103,10 @@ void main() {
     expect(const Settings().electronPairLines, isFalse);
     expect(const Settings().bondEnds, BondEnds.nothing);
     expect(const Settings().templatesSide, PanelSide.right);
+    expect(
+      const Settings().presentationKeysPlace,
+      PresentationKeysPlace.bottomLeft,
+    );
     expect(const Settings().closedTemplateSections, isEmpty);
     expect(const Settings().closedFontWarning, isNull);
     expect(const Settings().libraryFolder, isNull);
@@ -121,6 +127,7 @@ void main() {
         'electronPairLines': ?value,
         'bondEnds': ?value,
         'templatesSide': ?value,
+        'presentationKeysPlace': ?value,
         'closedTemplateSections': ?value,
         'closedFontWarning': ?(value == 1 ? value : null),
       });

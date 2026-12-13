@@ -12,6 +12,16 @@ const settingsFormatVersion = 1;
 /// The edge of the window a panel is docked to.
 enum PanelSide { left, right, top, bottom }
 
+/// Where presentation mode shows the keys pressed, on the canvas.
+enum PresentationKeysPlace {
+  topLeft,
+  middleLeft,
+  bottomLeft,
+  topRight,
+  middleRight,
+  bottomRight,
+}
+
 /// What the free end of a carbon chain shows: nothing, as skeletal
 /// formulas draw it, its hydrogens, as CH₃, CH₂ or CH, or Me for a methyl.
 enum BondEnds { nothing, hydrogens, methyl }
@@ -30,6 +40,7 @@ final class Settings {
     this.electronPairLines = false,
     this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
+    this.presentationKeysPlace = PresentationKeysPlace.bottomLeft,
     this.groupsShown = false,
     this.addGroupsFromDrawings = true,
     this.closedTemplateSections = const {},
@@ -89,6 +100,10 @@ final class Settings {
   /// canvas more than above it, so it starts on the right.
   final PanelSide templatesSide;
 
+  /// Where presentation mode shows the keys pressed, kept so every
+  /// recording shows them in the same place.
+  final PresentationKeysPlace presentationKeysPlace;
+
   /// Whether the panel shows its Groups tab rather than its Templates.
   final bool groupsShown;
 
@@ -141,6 +156,7 @@ final class Settings {
     bool? electronPairLines,
     BondEnds? bondEnds,
     PanelSide? templatesSide,
+    PresentationKeysPlace? presentationKeysPlace,
     bool? groupsShown,
     bool? addGroupsFromDrawings,
     Set<String>? closedTemplateSections,
@@ -163,6 +179,7 @@ final class Settings {
     electronPairLines: electronPairLines ?? this.electronPairLines,
     bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
+    presentationKeysPlace: presentationKeysPlace ?? this.presentationKeysPlace,
     groupsShown: groupsShown ?? this.groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings ?? this.addGroupsFromDrawings,
     closedTemplateSections:
@@ -190,6 +207,7 @@ final class Settings {
     electronPairLines: electronPairLines,
     bondEnds: bondEnds,
     templatesSide: templatesSide,
+    presentationKeysPlace: presentationKeysPlace,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -216,6 +234,7 @@ final class Settings {
     electronPairLines: electronPairLines,
     bondEnds: bondEnds,
     templatesSide: templatesSide,
+    presentationKeysPlace: presentationKeysPlace,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -243,6 +262,7 @@ final class Settings {
       other.electronPairLines == electronPairLines &&
       other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
+      other.presentationKeysPlace == presentationKeysPlace &&
       other.groupsShown == groupsShown &&
       other.addGroupsFromDrawings == addGroupsFromDrawings &&
       _sameIds(other.closedTemplateSections, closedTemplateSections) &&
@@ -274,6 +294,7 @@ final class Settings {
     electronPairLines,
     bondEnds,
     templatesSide,
+    presentationKeysPlace,
     groupsShown,
     addGroupsFromDrawings,
     Object.hashAllUnordered(closedTemplateSections),
@@ -304,6 +325,7 @@ final class Settings {
     'electronPairLines': electronPairLines,
     'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
+    'presentationKeysPlace': presentationKeysPlace.name,
     'groupsShown': groupsShown,
     'addGroupsFromDrawings': addGroupsFromDrawings,
     'closedTemplateSections': closedTemplateSections.toList(),
@@ -387,6 +409,10 @@ final class Settings {
       templatesSide:
           PanelSide.values.asNameMap()[document['templatesSide']] ??
           defaults.templatesSide,
+      presentationKeysPlace:
+          PresentationKeysPlace.values
+              .asNameMap()[document['presentationKeysPlace']] ??
+          defaults.presentationKeysPlace,
       groupsShown: switch (document['groupsShown']) {
         final bool value => value,
         _ => defaults.groupsShown,

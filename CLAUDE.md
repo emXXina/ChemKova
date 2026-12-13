@@ -29,7 +29,6 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,
   - the selection's rotation handle, and the small + beside an arrow's end handles, which joins one more item to that end,
-  - the × that closes the presentation mode's version,
   - the ⌄ button that scrolls a list down,
   - templates, such as the ring pictures in the Templates panel, which show what they place, under a text heading.
 - **Links to websites:** every button or link that opens a website shows the outgoing-link icon (↗ in a box) after its name, so it's clear before the click that the browser opens: Report a Problem, Privacy Notice, Impressum, the links in notices and in warnings. Use `OutgoingLinkIcon` or `OutgoingLinkLabel` (`lib/src/ui/outgoing_link.dart`), as a menu's `trailingIcon` or after a button's label. Opening a folder isn't a website and gets none.

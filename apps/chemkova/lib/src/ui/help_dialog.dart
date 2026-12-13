@@ -1036,20 +1036,28 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Settings → Presentation Mode',
-        'For lectures and clips: shows the version, and the keys as they\'re '
-            'pressed, such as Ctrl+Z, letters typed together, such as Br, and '
-            'keys held during a click or drag, such as Shift + drag. A green '
-            'halo follows the pointer and a ring marks each click. Notices '
-            'wait until it\'s off, and exports never show any of it.',
+        'For lectures and clips: shows the keys as they\'re pressed, such '
+            'as Ctrl+Z, letters typed together, such as Br, drags, and keys '
+            'held during a click or drag, such as Shift + drag, but not '
+            'what\'s typed into a text field. A green halo follows the '
+            'pointer and a ring marks each click. Notices wait until it\'s '
+            'off, and exports never show any of it.',
       ),
       (
-        'Drag the version in presentation mode',
-        'Moves it, with the keys shown beside it, out of the way.',
+        'Settings → Presentation Keys',
+        'Where presentation mode shows the keys: in a corner of the canvas '
+            'or halfway down its left or right side.',
       ),
       (
-        'The × on the version in presentation mode',
-        'Closes it, leaving the keys showing where it was. Turning '
-            'Presentation Mode off and on shows it again.',
+        'Settings → Presentation Caption…',
+        'In presentation mode, a title above the canvas for clips, with an '
+            'optional grey line above it, such as Aspirin scheme · 4/10. '
+            'Shift+Enter starts a new line in the title. Set it before '
+            'zooming, as it makes the canvas smaller.',
+      ),
+      (
+        'Click the caption in presentation mode',
+        'Changes it, or clears it.',
       ),
     ],
   ),

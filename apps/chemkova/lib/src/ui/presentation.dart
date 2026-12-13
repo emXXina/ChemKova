@@ -10,9 +10,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../editor/build_info.dart';
+import '../editor/acs_style.dart';
 import '../editor/key_log.dart';
-import '../editor/notices.dart';
+import '../editor/settings.dart' show PresentationKeysPlace;
 import 'theme.dart';
 
 /// Listens to every key and pointer event of the window, without taking
@@ -119,6 +119,13 @@ class PresentationController extends ChangeNotifier {
       if (!_modifierKeys.contains(key)) _keyName(key),
   };
 
+  /// Whether a text field has the keys, such as a label being typed or a
+  /// dialog's field, whose letters viewers read in the field itself.
+  static bool get _typingInField =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorWidgetOfExactType<EditableText>() !=
+      null;
+
   static bool _isPrintable(String? character) =>
       character != null &&
       character.isNotEmpty &&
@@ -150,7 +157,15 @@ class PresentationController extends ChangeNotifier {
         keyboard.isMetaPressed ||
         keyboard.isControlPressed != keyboard.isAltPressed;
     final held = _held;
-    if (_isPrintable(event.character) && !command) {
+    final printable = _isPrintable(event.character) && !command;
+    if (_typingInField &&
+        (printable ||
+            (held.isEmpty &&
+                (key == LogicalKeyboardKey.backspace ||
+                    key == LogicalKeyboardKey.delete)))) {
+      return false;
+    }
+    if (printable) {
       log.typed(event.character!, now);
     } else if (key == LogicalKeyboardKey.backspace && held.isEmpty) {
       log.backspace(now);
@@ -233,11 +248,8 @@ class PresentationController extends ChangeNotifier {
       'middle-click' => 'middle-drag',
       _ => 'drag',
     };
-    final held = _held;
-    if (held.isNotEmpty || word != 'drag') {
-      log.pointer(word, held, now);
-      _strokesChanged();
-    }
+    log.pointer(word, _held, now);
+    _strokesChanged();
   }
 
   void _tick(Duration elapsed) {
@@ -381,190 +393,58 @@ class _HighlightPainter extends CustomPainter {
   bool shouldRepaint(_HighlightPainter old) => old.controller != controller;
 }
 
-/// The version, which the presenter can drag anywhere on the canvas, with
-/// the keys pressed shown beside it: above it in the canvas's lower half,
-/// below it in the upper half, so they stay in view.
-class PresentationPanel extends StatefulWidget {
+/// The keys pressed, as key caps at [place] on the canvas, the newest
+/// nearest its edge. It takes no clicks, so the drawing goes on below it.
+class PresentationPanel extends StatelessWidget {
   const PresentationPanel({
     super.key,
     required this.controller,
-    required this.offset,
-    required this.onMoved,
-    required this.versionShown,
-    required this.onVersionClosed,
+    required this.place,
   });
 
   final PresentationController controller;
+  final PresentationKeysPlace place;
 
-  /// Where the version sits on the canvas, or null for the bottom left.
-  final Offset? offset;
-  final ValueChanged<Offset> onMoved;
-
-  /// False once the version's × closed it, which leaves the keys showing
-  /// where it was, until presentation mode is turned off and on.
-  final bool versionShown;
-  final VoidCallback onVersionClosed;
-
-  @override
-  State<PresentationPanel> createState() => _PresentationPanelState();
-}
-
-class _PresentationPanelState extends State<PresentationPanel> {
-  static const _badgeHeight = 44.0;
   static const _margin = 16.0;
-  static const _gap = 8.0;
-
-  /// How much of the version stays on the canvas, to grab it again.
-  static const _keptInView = 120.0;
-
-  /// Where a drag of the version started, and how far it has gone, as
-  /// several moves can come before the panel is built again.
-  Offset _dragStart = Offset.zero;
-  Offset _dragged = Offset.zero;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      final size = constraints.biggest;
-      final wanted =
-          widget.offset ??
-          Offset(_margin, size.height - _badgeHeight - _margin);
-      final at = Offset(
-        wanted.dx.clamp(0.0, math.max(0.0, size.width - _keptInView)),
-        wanted.dy.clamp(0.0, math.max(0.0, size.height - _badgeHeight)),
-      );
-      final above = at.dy + _badgeHeight / 2 > size.height / 2;
-      return Stack(
-        children: [
-          ListenableBuilder(
-            listenable: widget.controller,
-            builder: (context, _) {
-              final strokes = [
-                for (final stroke in widget.controller.log.strokes)
-                  _StrokeChip(stroke, key: ValueKey(stroke.id)),
-              ];
-              final column = IgnorePointer(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final chip in above ? strokes : strokes.reversed)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: chip,
-                      ),
-                  ],
-                ),
-              );
-              return above
-                  ? Positioned(
-                      left: at.dx,
-                      bottom: size.height - at.dy + _gap,
-                      child: column,
-                    )
-                  : Positioned(
-                      left: at.dx,
-                      top: at.dy + _badgeHeight + _gap,
-                      child: column,
-                    );
-            },
-          ),
-          if (widget.versionShown)
-            Positioned(
-              left: at.dx,
-              top: at.dy,
-              height: _badgeHeight,
-              child: MouseRegion(
-                cursor: SystemMouseCursors.move,
-                child: GestureDetector(
-                  onPanStart: (_) {
-                    _dragStart = at;
-                    _dragged = Offset.zero;
-                  },
-                  onPanUpdate: (details) {
-                    _dragged += details.delta;
-                    widget.onMoved(_dragStart + _dragged);
-                  },
-                  child: _VersionBadge(onClosed: widget.onVersionClosed),
-                ),
-              ),
-            ),
-        ],
-      );
-    },
-  );
-}
-
-class _VersionBadge extends StatelessWidget {
-  const _VersionBadge({required this.onClosed});
-
-  static const closeTooltip =
-      'Close (Presentation Mode off and on shows it again)';
-
-  final VoidCallback onClosed;
 
   @override
   Widget build(BuildContext context) {
-    final note = buildNote(debug: kDebugMode);
-    return Container(
-      padding: const EdgeInsets.only(left: 12, right: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: floatingShadows,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: const BoxDecoration(
-              color: chemKovaGreen,
-              shape: BoxShape.circle,
-            ),
+    final (alignment, right, top) = switch (place) {
+      PresentationKeysPlace.topLeft => (Alignment.topLeft, false, true),
+      PresentationKeysPlace.middleLeft => (Alignment.centerLeft, false, false),
+      PresentationKeysPlace.bottomLeft => (Alignment.bottomLeft, false, false),
+      PresentationKeysPlace.topRight => (Alignment.topRight, true, true),
+      PresentationKeysPlace.middleRight => (Alignment.centerRight, true, false),
+      PresentationKeysPlace.bottomRight => (Alignment.bottomRight, true, false),
+    };
+    return IgnorePointer(
+      child: Padding(
+        padding: const EdgeInsets.all(_margin),
+        child: Align(
+          alignment: alignment,
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) {
+              final strokes = [
+                for (final stroke in controller.log.strokes)
+                  _StrokeChip(stroke, key: ValueKey(stroke.id)),
+              ];
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: right
+                    ? CrossAxisAlignment.end
+                    : CrossAxisAlignment.start,
+                children: [
+                  for (final chip in top ? strokes.reversed : strokes)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: chip,
+                    ),
+                ],
+              );
+            },
           ),
-          const SizedBox(width: 10),
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'ChemKova $appVersion',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF222222),
-                ),
-              ),
-              if (note != null)
-                Text(
-                  note[0].toUpperCase() + note.substring(1),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF666666),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(width: 6),
-          // Its own ink layer, as the canvas's lies below the card.
-          Material(
-            type: MaterialType.transparency,
-            child: Tooltip(
-              message: closeTooltip,
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onClosed,
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.close, size: 14, color: Color(0xFF666666)),
-                ),
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -662,4 +542,103 @@ class _KeyCap extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// What presentation mode's caption strip shows: a title, with an optional
+/// line above it, such as a series and its part.
+@immutable
+class PresentationCaption {
+  const PresentationCaption({this.line = '', this.title = ''});
+
+  final String line;
+  final String title;
+
+  bool get isEmpty => title.trim().isEmpty;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PresentationCaption &&
+      other.line == line &&
+      other.title == title;
+
+  @override
+  int get hashCode => Object.hash(line, title);
+}
+
+/// The strip between the menu bar and the canvas in presentation mode, for
+/// clips. It keeps one height and one text size whatever it holds, so every
+/// clip shows it alike; at 150% scaling its sizes match the hook pictures
+/// made for the 1080-pixel-wide Shorts. Menus and dialogs draw above it.
+class PresentationCaptionStrip extends StatelessWidget {
+  const PresentationCaptionStrip({
+    super.key,
+    required this.caption,
+    required this.onPressed,
+  });
+
+  final PresentationCaption caption;
+  final VoidCallback onPressed;
+
+  /// Room for the line above and two lines of title; a third line grows it
+  /// rather than being cut off.
+  static const height = 200.0;
+  static const titleSize = 40.0;
+  static const titleLineHeight = 48.0;
+  static const lineSize = 21.0;
+  static const lineGap = 14.0;
+  static const sideMargin = 48.0;
+  static const titleColor = Color(0xFF16222C);
+  static const lineColor = Color(0xFF6B7680);
+
+  @override
+  Widget build(BuildContext context) {
+    final line = caption.line.trim();
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPressed,
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: height),
+          color: Colors.white,
+          padding: const EdgeInsets.symmetric(
+            horizontal: sideMargin,
+            vertical: 12,
+          ),
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (line.isNotEmpty) ...[
+                Text(
+                  line,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: AcsStyle.fontFamily,
+                    fontFamilyFallback: AcsStyle.fontFamilyFallback,
+                    fontSize: lineSize,
+                    color: lineColor,
+                  ),
+                ),
+                const SizedBox(height: lineGap),
+              ],
+              Text(
+                caption.title.trim(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: AcsStyle.fontFamily,
+                  fontFamilyFallback: AcsStyle.fontFamilyFallback,
+                  fontSize: titleSize,
+                  fontWeight: FontWeight.bold,
+                  height: titleLineHeight / titleSize,
+                  color: titleColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

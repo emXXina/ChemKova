@@ -69,6 +69,7 @@ import 'outgoing_link.dart';
 import 'png_export.dart';
 import 'popup_buttons_dialog.dart';
 import 'presentation.dart';
+import 'presentation_caption_dialog.dart';
 import 'save_group_dialog.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
@@ -218,11 +219,8 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Set while Settings → Presentation Mode is on, for this window only.
   PresentationController? _presentation;
 
-  /// Where the presenter dragged the version, kept while the window is open.
-  Offset? _presentationPanelOffset;
-
-  /// Until presentation mode is next turned on.
-  var _presentationVersionClosed = false;
+  /// Presentation mode's caption, kept while the window is open.
+  var _presentationCaption = const PresentationCaption();
 
   late final Map<ShortcutActivator, VoidCallback> _shortcuts = {
     _newShortcut: _new,
@@ -1255,16 +1253,22 @@ class _EditorScreenState extends State<EditorScreen> {
   void _setPresenting(bool on) {
     if (on == (_presentation != null)) return;
     if (on) {
-      setState(() {
-        _presentation = PresentationController();
-        _presentationVersionClosed = false;
-      });
+      setState(() => _presentation = PresentationController());
       return;
     }
     // Once the frame without it is built, so nothing listens any more.
     final presentation = _presentation!;
     setState(() => _presentation = null);
     WidgetsBinding.instance.addPostFrameCallback((_) => presentation.dispose());
+  }
+
+  Future<void> _editPresentationCaption() async {
+    final caption = await showDialog<PresentationCaption>(
+      context: context,
+      builder: (_) => PresentationCaptionDialog(caption: _presentationCaption),
+    );
+    if (caption == null || !mounted) return;
+    setState(() => _presentationCaption = caption);
   }
 
   /// Not in tests, nor where there's no app folder to keep what was read.
@@ -2417,6 +2421,13 @@ class _EditorScreenState extends State<EditorScreen> {
             _setAskAboutUnsavedChangesWhenClosing,
         presenting: _presentation != null,
         onPresentingChanged: _setPresenting,
+        onEditPresentationCaption: _presentation == null
+            ? null
+            : _editPresentationCaption,
+        presentationKeysPlace: _settings.presentationKeysPlace,
+        onPresentationKeysPlaceChanged: (place) => _changeSettings(
+          _settings.copyWith(presentationKeysPlace: place),
+        ),
         addGroupsFromDrawings: _settings.addGroupsFromDrawings,
         onAddGroupsFromDrawingsChanged: (add) =>
             _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
@@ -2450,6 +2461,11 @@ class _EditorScreenState extends State<EditorScreen> {
         onOpenChanged: (open) => _menuOpen = open,
       ),
       const Divider(height: 1),
+      if (_presentation != null && !_presentationCaption.isEmpty)
+        PresentationCaptionStrip(
+          caption: _presentationCaption,
+          onPressed: _editPresentationCaption,
+        ),
       Expanded(child: _canvasWithTemplates()),
       // A very short window has no room for it next to the menu.
       if (_sessionError case final error?) _SessionErrorBar(error),
@@ -2639,12 +2655,7 @@ class _EditorScreenState extends State<EditorScreen> {
             Positioned.fill(
               child: PresentationPanel(
                 controller: presentation,
-                offset: _presentationPanelOffset,
-                onMoved: (offset) =>
-                    setState(() => _presentationPanelOffset = offset),
-                versionShown: !_presentationVersionClosed,
-                onVersionClosed: () =>
-                    setState(() => _presentationVersionClosed = true),
+                place: _settings.presentationKeysPlace,
               ),
             ),
         ],
@@ -3313,6 +3324,9 @@ class _AppMenuBar extends StatelessWidget {
     required this.askAboutUnsavedChangesWhenClosing,
     required this.presenting,
     required this.onPresentingChanged,
+    required this.onEditPresentationCaption,
+    required this.presentationKeysPlace,
+    required this.onPresentationKeysPlaceChanged,
     required this.addGroupsFromDrawings,
     required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
@@ -3361,6 +3375,11 @@ class _AppMenuBar extends StatelessWidget {
   final bool askAboutUnsavedChangesWhenClosing;
   final bool presenting;
   final ValueChanged<bool> onPresentingChanged;
+
+  /// Null, greying the item out, while presentation mode is off.
+  final VoidCallback? onEditPresentationCaption;
+  final PresentationKeysPlace presentationKeysPlace;
+  final ValueChanged<PresentationKeysPlace> onPresentationKeysPlaceChanged;
   final bool addGroupsFromDrawings;
   final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
@@ -3529,6 +3548,36 @@ class _AppMenuBar extends StatelessWidget {
                     value: presenting,
                     onChanged: (on) => onPresentingChanged(on ?? false),
                     child: const Text('Presentation Mode'),
+                  ),
+                  MenuItemButton(
+                    leadingIcon: const SizedBox(width: Checkbox.width),
+                    onPressed: onEditPresentationCaption,
+                    child: const Text('Presentation Caption…'),
+                  ),
+                  SubmenuButton(
+                    // Lines its name up with the checkboxes' labels.
+                    leadingIcon: const SizedBox(width: Checkbox.width),
+                    menuChildren: [
+                      for (final (place, name) in const [
+                        (PresentationKeysPlace.topLeft, 'Top Left'),
+                        (PresentationKeysPlace.middleLeft, 'Middle Left'),
+                        (PresentationKeysPlace.bottomLeft, 'Bottom Left'),
+                        (PresentationKeysPlace.topRight, 'Top Right'),
+                        (PresentationKeysPlace.middleRight, 'Middle Right'),
+                        (PresentationKeysPlace.bottomRight, 'Bottom Right'),
+                      ])
+                        RadioMenuButton(
+                          value: place,
+                          groupValue: presentationKeysPlace,
+                          onChanged: (place) {
+                            if (place != null) {
+                              onPresentationKeysPlaceChanged(place);
+                            }
+                          },
+                          child: Text(name),
+                        ),
+                    ],
+                    child: const Text('Presentation Keys'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Style'),
