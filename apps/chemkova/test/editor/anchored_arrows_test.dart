@@ -104,8 +104,14 @@ void drag(Editor editor, Point2 from, Point2 to) {
     ..release(to);
 }
 
-/// Lays the drawing out again, as any change does.
-void relayOut(Editor editor) => editor.setArrowKind(0, ArrowKind.fishhook);
+/// Lays the drawing out again, as any change does: by changing the
+/// arrow's kind, as choosing the kind it has would reverse it.
+void relayOut(Editor editor) => editor.setArrowKind(
+  0,
+  editor.document.arrows[0]!.kind == ArrowKind.fishhook
+      ? ArrowKind.reaction
+      : ArrowKind.fishhook,
+);
 
 void main() {
   test('an end dropped on an atom anchors to it, short of its label', () {
@@ -316,12 +322,12 @@ void main() {
         .whereType<ArrowShapeHandleOp>()
         .toList();
     expect(handles, hasLength(2));
-    for (final handle in handles) {
-      final end = [path.tail, path.head].reduce(
-        (a, b) =>
-            a.distanceTo(handle.centre) < b.distanceTo(handle.centre) ? a : b,
-      );
-      expect(handle.centre.distanceTo(end), closeTo(14.4, 1e-6));
+    for (final (handle, end) in [
+      (handles[0], path.tail),
+      (handles[1], path.head),
+    ]) {
+      expect(handle.centre.distanceTo(end), lessThan(14.4 + 1e-6));
+      expect(handle.centre.distanceTo(end), greaterThan(6));
     }
   });
 
@@ -975,15 +981,103 @@ void main() {
     expect(editor.document.arrows, isEmpty);
   });
 
-  test('A over empty canvas or an atom starts no mechanism arrow', () {
+  test('A over empty canvas starts no mechanism arrow, over an atom one '
+      'anchored to it, curving away from its bonds', () {
     final parts = formaldehyde();
     final editor = Editor()..load(Document(molecule: parts.molecule));
 
     editor.hover(const Point2(30, 40));
     expect(editor.addMechanismArrowAtPointer(), isFalse);
-    editor.hover(const Point2(60, 0));
-    expect(editor.addMechanismArrowAtPointer(), isFalse);
     expect(editor.document.arrows, isEmpty);
+
+    editor.hover(const Point2(0, 0));
+    expect(editor.addMechanismArrowAtPointer(), isTrue);
+    final arrow = editor.document.arrows.values.single;
+    expect(arrow.tailPart, ArrowPart.atom(parts.c));
+    expect(arrow.headPart, isNull);
+    expect(arrow.isStraight, isFalse);
+    // Away from the C=O, which runs right from the carbon.
+    expect(modelToPage(arrow.head).x, lessThan(0));
+  });
+
+  test('a head dropped on a lone pair anchors to the pair and arrives along '
+      'it', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(ArrowPart.bond(parts.bond), null),
+    );
+    relayOut(editor);
+    final pair = electronMarkShapes(
+      marksOf(editor.molecule, parts.o, editor.metrics).marks!,
+      editor.metrics.widthOf,
+    ).single.centre;
+
+    drag(editor, headOf(editor), pair);
+
+    expect(
+      editor.document.arrows[0]!.headPart,
+      ArrowPart.electron(parts.o, 0),
+    );
+    expect(
+      headOf(editor).distanceTo(pair),
+      closeTo(AnchoredArrowLayout.markGap, 1e-6),
+    );
+    expect(headOf(editor).y, lessThan(pair.y));
+    expect(arrivingOf(editor).distanceTo(const Point2(0, 1)), lessThan(1e-9));
+  });
+
+  test('a head dropped on a charge anchors to the charge, as a tail does', () {
+    final parts = formaldehyde();
+    final molecule = parts.molecule.replaceAtom(
+      parts.methane,
+      Atom(carbon, position: pageToModel(const Point2(60, 0)), charge: 1),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(ArrowPart.bond(parts.bond), null),
+    );
+    relayOut(editor);
+    final marks = marksOf(editor.molecule, parts.methane, editor.metrics);
+    final centre = chargeShape(marks.charge!, editor.metrics.widthOf).centre;
+
+    drag(editor, headOf(editor), centre);
+
+    expect(
+      editor.document.arrows[0]!.headPart,
+      ArrowPart.charge(parts.methane),
+    );
+    expect(headOf(editor).distanceTo(centre), lessThan(10));
+    expect(headOf(editor).distanceTo(centre), greaterThan(2));
+  });
+
+  test('reversing an arrow from a C=O onto its oxygen keeps its curve, now '
+      'from the oxygen into the bond', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.o),
+      ),
+    );
+    relayOut(editor);
+    final shaped = ArrowPath(editor.document.arrows[0]!);
+
+    editor.reverseArrow(0);
+
+    final arrow = editor.document.arrows[0]!;
+    expect(arrow.tailPart, ArrowPart.atom(parts.o));
+    expect(arrow.headPart, ArrowPart.bond(parts.bond));
+    final reversed = ArrowPath(arrow);
+    expect(reversed.length, closeTo(shaped.length, 1e-6));
+    for (var i = 0; i <= 10; i++) {
+      final s = shaped.length * i / 10;
+      expect(
+        reversed.at(shaped.length - s).distanceTo(shaped.at(s)),
+        lessThan(1e-6),
+      );
+    }
   });
 
   test('a mechanism arrow from a radical electron is a fishhook, from a lone '
@@ -1022,18 +1116,22 @@ void main() {
   test('a head onto a radical\'s atom from the side of its dot lands beyond '
       'the dot, pointing into it, rather than on it', () {
     final parts = formaldehyde();
-    Atom methylRadical(Point2 at) => Atom(
+    Atom methylRadical(Point2 at, double angle) => Atom(
       carbon,
       position: pageToModel(at),
       radical: Radical.doublet,
-      radicalAngles: const [180],
+      radicalAngles: [angle],
     );
+    // The lower radical's electron points left, the upper one's down, at
+    // the arrow coming straight up from below.
     var molecule = parts.molecule.replaceAtom(
       parts.methane,
-      methylRadical(const Point2(60, 0)),
+      methylRadical(const Point2(60, 0), 180),
     );
     final int top;
-    (molecule, top) = molecule.addAtom(methylRadical(const Point2(60, -40)));
+    (molecule, top) = molecule.addAtom(
+      methylRadical(const Point2(60, -40), 270),
+    );
     final editor = editorWith(
       molecule,
       freeArrow().anchoring(
@@ -1048,24 +1146,24 @@ void main() {
       editor.metrics.widthOf,
     ).single.centre;
     final path = ArrowPath(editor.document.arrows[0]!);
-    expect(path.head.x, lessThan(dot.x));
+    expect(path.head.y, greaterThan(dot.y));
     expect(
       path.head.distanceTo(dot),
       closeTo(AnchoredArrowLayout.markGap, 1e-6),
     );
-    // It arrives along the dot's direction. The arrowhead, drawn along the
-    // last head length, leans a little, as the curve is still bending there.
-    expect(path.directionAt(path.length).x, greaterThan(0.999));
+    // It arrives along the dot's direction, straight up.
+    expect(path.directionAt(path.length).y, lessThan(-0.999));
     final (_, arriving) = path.endAt(path.length);
-    expect(arriving.x, greaterThan(0.95));
+    expect(arriving.y, lessThan(-0.95));
   });
 
-  test('a head turned upright by hand snaps upright, not back to ChemKova\'s '
-      'nearly upright direction', () {
+  test('a head onto an atom arrives level when the line between the ends '
+      'is nearly so, and turned upright by hand arrives upright', () {
     final parts = formaldehyde();
+    const centre = Point2(100, 0);
     final molecule = parts.molecule.replaceAtom(
       parts.methane,
-      Atom(carbon, position: pageToModel(const Point2(100, 0))),
+      Atom(carbon, position: pageToModel(centre)),
     );
     final editor = editorWith(
       molecule,
@@ -1075,30 +1173,147 @@ void main() {
       ),
     )..snaps = true;
     relayOut(editor);
-    Point2 arriving() {
-      final controls = arrowControls(editor.document.arrows[0]!);
-      return (controls[controls.length - 1] - controls[controls.length - 2])
-          .unit;
-    }
 
-    // Leaving the pair straight up, the arc arrives nearly straight down,
-    // a few degrees off, as its ends sit at different heights.
-    final own = arriving();
-    expect(own.x.abs(), greaterThan(1e-3));
-    expect(own.x.abs(), lessThan(math.sin(math.pi / 30)));
-    final op = editor
-        .highlighting(arrowId: 0, shapesArrow: true)
-        .whereType<ArrowShapeHandleOp>()
-        .toList()[1];
-    const head = (part: ArrowShapePart.head, index: 0);
+    // Leaving the pair straight up, it comes in along the line between its
+    // ends, a few degrees off level as they sit at different heights, put
+    // exactly level.
+    final own = arrivingOf(editor);
+    expect(own.y.abs(), lessThan(1e-9));
+    expect(own.x, greaterThan(0));
+    expect(headOf(editor).y, closeTo(0, 1e-9));
 
     editor
-      ..startShapingArrow(0, head, op.centre)
-      ..shapeArrow(op.end + Point2(0, -(op.centre - op.end).length))
+      ..startShapingArrow(0, headHandle, headHandleOf(editor))
+      ..shapeArrow(centre + const Point2(0, -22))
       ..finishShapingArrow();
 
-    expect(arriving().x.abs(), lessThan(1e-9));
+    expect(arrivingOf(editor).x.abs(), lessThan(1e-9));
     expect(editor.document.arrows[0]!.headTurn, isNot(0));
+  });
+
+  test('from a lone pair facing away from the atom its head is at, it '
+      'leaves along the pair with a short tangent and arrives straight at '
+      'the atom, upright, rather than mirroring the tail', () {
+    // A hemiaminal's carbon at the origin, its OH up to the right with a
+    // pair facing up and to the left, away from the carbon, an NH₂ up to
+    // the left and two methyls below.
+    var molecule = Molecule();
+    final int c;
+    final int o;
+    (molecule, c) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(0, 0))),
+    );
+    (molecule, o) = molecule.addAtom(
+      Atom(
+        oxygen,
+        position: pageToModel(const Point2(7.2, -12.47)),
+        electronPairs: const [ElectronPair(angle: 125)],
+      ),
+    );
+    (molecule, _) = molecule.addBond(Bond(c, o));
+    final int n;
+    (molecule, n) = molecule.addAtom(
+      Atom(
+        ChemicalElement.parse('N'),
+        position: pageToModel(const Point2(-7.2, -12.47)),
+      ),
+    );
+    (molecule, _) = molecule.addBond(Bond(c, n));
+    for (final x in [-12.47, 12.47]) {
+      final int methyl;
+      (molecule, methyl) = molecule.addAtom(
+        Atom(carbon, position: pageToModel(Point2(x, 7.2))),
+      );
+      (molecule, _) = molecule.addBond(Bond(c, methyl));
+    }
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(ArrowPart.electron(o, 0), ArrowPart.atom(c)),
+    );
+    relayOut(editor);
+
+    final arrow = editor.document.arrows[0]!;
+    final out = unitAt(-125 * math.pi / 180);
+    expect(leavingOf(editor).distanceTo(out), lessThan(1e-9));
+    expect(arrivingOf(editor).distanceTo(const Point2(0, 1)), lessThan(1e-9));
+    expect(headOf(editor).x, closeTo(0, 1e-9));
+    expect(headOf(editor).y, lessThan(0));
+    expect(arrow.headAngle.abs(), lessThan(arrow.tailAngle.abs() - 1));
+    // The tail's tangent is the short one, the head's the long one.
+    final tail = tailOf(editor);
+    expect(
+      tailHandleOf(editor).distanceTo(tail),
+      lessThan(headHandleOf(editor).distanceTo(headOf(editor))),
+    );
+    expect(tailHandleOf(editor).distanceTo(tail), lessThan(10));
+    // It stays between the NH₂ and the C–O bond, over neither.
+    final path = ArrowPath(arrow);
+    for (final point in path.points(0, path.length)) {
+      expect(point.x, greaterThan(-3));
+      expect(point.x, lessThan(5));
+    }
+    expect(editor.canTurnArrowOver(0), isFalse);
+  });
+
+  test('from a bond onto an atom it leaves square to the bond and arrives '
+      'straight at the atom, and Other Side takes the bond\'s other side', () {
+    final parts = formaldehyde();
+    final editor = editorWith(
+      parts.molecule,
+      freeArrow().anchoring(
+        ArrowPart.bond(parts.bond),
+        ArrowPart.atom(parts.methane),
+      ),
+    );
+    relayOut(editor);
+
+    expect(leavingOf(editor).x.abs(), lessThan(1e-9));
+    expect(arrivingOf(editor).distanceTo(const Point2(1, 0)), lessThan(1e-9));
+    final side = tailOf(editor).y.sign;
+    expect(editor.canTurnArrowOver(0), isTrue);
+
+    editor.turnArrowOver(0);
+
+    expect(tailOf(editor).y.sign, -side);
+    expect(arrivingOf(editor).distanceTo(const Point2(1, 0)), lessThan(1e-9));
+  });
+
+  test('from a lone pair onto a bond it leaves along the pair and arrives '
+      'square to the bond, from the side Other Side switches', () {
+    final parts = formaldehyde();
+    // An ethane up to the right, its bond level, so the arrow from the
+    // pair rises to it and square to it from below is the way on.
+    var molecule = parts.molecule;
+    final int a;
+    final int b;
+    final int bond;
+    (molecule, a) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(60, -30))),
+    );
+    (molecule, b) = molecule.addAtom(
+      Atom(carbon, position: pageToModel(const Point2(74.4, -30))),
+    );
+    (molecule, bond) = molecule.addBond(Bond(a, b));
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(
+        ArrowPart.electron(parts.o, 0),
+        ArrowPart.bond(bond),
+      ),
+    );
+    relayOut(editor);
+
+    expect(leavingOf(editor).y, lessThan(-0.999));
+    expect(arrivingOf(editor).x.abs(), lessThan(1e-9));
+    expect(arrivingOf(editor).y, lessThan(0));
+    expect(headOf(editor).y, greaterThan(-30));
+    expect(editor.canTurnArrowOver(0), isTrue);
+
+    editor.turnArrowOver(0);
+
+    expect(leavingOf(editor).y, lessThan(-0.999));
+    expect(arrivingOf(editor).y, greaterThan(0));
+    expect(headOf(editor).y, lessThan(-30));
   });
 
   test('a head turned round a labelled atom turns about the atom, its '

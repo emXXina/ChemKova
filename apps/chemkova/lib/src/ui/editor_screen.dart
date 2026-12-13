@@ -9,6 +9,7 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:chemkova_core/chemkova_core.dart'
     show
+        ArrowPart,
         Document,
         Frame,
         GroupDefinition,
@@ -1312,6 +1313,12 @@ class _EditorScreenState extends State<EditorScreen> {
   /// canvas and closed menus or text fields can leave nothing focused, and
   /// shortcut widgets only see keys while something below them has focus.
   bool _handleKey(KeyEvent event) {
+    // A click on an atom or bond waiting out the double-click window takes
+    // effect before any key, so a letter typed right after it labels the
+    // atom the click added.
+    if (event is KeyDownEvent && !_modifierKeys.contains(event.logicalKey)) {
+      _canvasKey.currentState?.flushPendingClick();
+    }
     if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
         event.logicalKey == LogicalKeyboardKey.shiftRight) {
       // Shows a dragged selection with or without snapping at once, without
@@ -1385,14 +1392,32 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (!_isDrawingKey) return false;
-    // A over a bond, electron pair, radical or charge starts a mechanism
-    // arrow there, unless it's the second letter of a label, as in Na.
+    // A over a bond, electron pair, radical, charge or atom starts a
+    // mechanism arrow there, unless it's the second letter of a label, as
+    // in Na. Over an atom it may still be the first letter of Al or Ar, so
+    // the arrow waits for the second letter as long as letters wait for
+    // each other, and comes once none has made the A a label.
     if (event.logicalKey == LogicalKeyboardKey.keyA &&
-        _combinedLabel(_elementLabel, _typedLetter, event) == null &&
-        _editor.addMechanismArrowAtPointer()) {
-      _forgetElementKey();
-      setState(() {});
-      return true;
+        _combinedLabel(_elementLabel, _typedLetter, event) == null) {
+      if (_editor.hoveredAtomId case final atomId?) {
+        _forgetElementKey();
+        _typedLetter = _letter(event);
+        _arrowAtomId = atomId;
+        _elementKeyTimer = Timer(_elementKeyPause, () {
+          final atomId = _arrowAtomId;
+          _forgetElementKey();
+          if (atomId != null &&
+              _editor.addMechanismArrowFrom(ArrowPart.atom(atomId))) {
+            setState(() {});
+          }
+        });
+        return true;
+      }
+      if (_editor.addMechanismArrowAtPointer()) {
+        _forgetElementKey();
+        setState(() {});
+        return true;
+      }
     }
     if (_onElementKey(event)) return true;
     if (_chargeChange(event) case final change?) {
@@ -1449,21 +1474,29 @@ class _EditorScreenState extends State<EditorScreen> {
   /// element of the event's key. A letter typed right after another on the
   /// same atoms makes one label of both instead, as the label field reads
   /// them, such as Br from B and R or Na from N and A, in the same undo
-  /// step ([keyedLabel]). Other letters, such as the A of Al, change
-  /// nothing until the second. T and A, which start a text and place an
-  /// arrow, wait only over an atom, as in Ti or Al.
+  /// step ([keyedLabel]). Other letters, such as the T of Ti, change
+  /// nothing until the second; T, which starts a text, waits only over an
+  /// atom, and so does A, which starts a mechanism arrow at the atom once
+  /// the pause has passed without a second letter making a label, as in Al.
   bool _onElementKey(KeyEvent event) {
     final previous = _elementLabel;
     final typed = _typedLetter;
+    final arrowAtomId = _arrowAtomId;
     _forgetElementKey();
-    if (_combinedLabel(previous, typed, event) case final label?
-        when previous != null
-            ? _editor.combineElement(label)
-            : _editor.setSelectedElement(label) ||
-                  _editor.setHoveredElement(label)) {
-      _rememberElementKey(label, null);
-      setState(() {});
-      return true;
+    if (_combinedLabel(previous, typed, event) case final label?) {
+      // The A of Al was waiting to start an arrow at the atom; the label
+      // was meant, so it starts none.
+      final applied = previous != null
+          ? _editor.combineElement(label)
+          : _editor.setSelectedElement(label) ||
+                _editor.setHoveredElement(label) ||
+                (arrowAtomId != null &&
+                    _editor.setElementOf(arrowAtomId, label));
+      if (applied) {
+        _rememberElementKey(label, null);
+        setState(() {});
+        return true;
+      }
     }
     final letter = _letter(event);
     final symbol = _elementKeys[event.logicalKey];
@@ -1498,6 +1531,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void _forgetElementKey() {
     _elementLabel = null;
     _typedLetter = null;
+    _arrowAtomId = null;
     _elementKeyTimer?.cancel();
   }
 
@@ -1542,10 +1576,26 @@ class _EditorScreenState extends State<EditorScreen> {
   /// The letter the key pressed last typed, until [_elementKeyPause] has
   /// passed, or null after a combined label, which doesn't combine again.
   String? _typedLetter;
+
+  /// The atom A was pressed over, where a mechanism arrow starts once
+  /// [_elementKeyPause] has passed without a second letter making the A a
+  /// label such as Al.
+  int? _arrowAtomId;
   Timer? _elementKeyTimer;
 
   /// How long after a letter key a second one still joins it.
   static const _elementKeyPause = Duration(milliseconds: 500);
+
+  static final _modifierKeys = {
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+  };
 
   /// The arrow keys move the selection by a point on the page, or the view
   /// while nothing is selected, and repeat while held.

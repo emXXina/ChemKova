@@ -59,9 +59,10 @@ abstract final class AnchoredArrowLayout {
   /// bond between them sits.
   static const newBondOffset = 0.15 * AcsStyle.bondLength;
 
-  /// How far a curve shaped by ChemKova turns from tail to head, as
-  /// mechanism arrows are drawn, unless an end leaves an electron pair or
-  /// radical electron along its direction.
+  /// Twice how far an end without a way of its own, at an atom, a charge
+  /// or nothing, turns from the line between the ends when it doesn't come
+  /// in straight, so two such ends make a curve turning by this, as
+  /// mechanism arrows are drawn.
   static const bend = 2 * math.pi / 3;
 
   /// How far the tangents at the tail and head of an arrow from a bond onto
@@ -76,14 +77,44 @@ abstract final class AnchoredArrowLayout {
   /// of looping out wide, and its handles stay near its ends.
   static const maxReach = AcsStyle.bondLength;
 
-  /// How far at least a curve shaped by ChemKova bulges out from the line
-  /// between its ends, so a short one loops out far enough to be seen and
-  /// to leave room for its handles.
-  static const minBulge = 0.45 * AcsStyle.bondLength;
-
   /// Atoms and bonds' middles closer than this to a curve crowd it, so
   /// ChemKova curves it the other way where that's clearer.
   static const crowding = 0.5 * AcsStyle.bondLength;
+
+  /// How far an end's tangent reaches when it leaves or arrives turned back
+  /// behind itself, so an arrow from a lone pair facing away from where it
+  /// goes hooks round close to the pair. The reach shrinks to this from
+  /// [maxReach] as an end turns from square to the line between the ends
+  /// to [hookTurn] from it, and grows back to [maxReach] as it turns on to
+  /// a half turn, where the curve doubles back past the mark and needs the
+  /// room.
+  static const hookReach = 0.35 * AcsStyle.bondLength;
+  static const hookTurn = 3 * math.pi / 4;
+
+  /// An end turned back further than this makes the curve a U-turn, whose
+  /// width is the other end's tangent, so that one grows to [uTurnReach],
+  /// beyond [maxReach], as this end turns on to a half turn: an arrow from
+  /// a lone pair below an O to the bond above it then swings clear of the
+  /// O and the pair rather than folding back along them.
+  static const uTurn = 5 * math.pi / 6;
+  static const uTurnReach = 1.25 * AcsStyle.bondLength;
+
+  /// How far an end may turn from the line between the ends before it
+  /// counts as turned back behind itself, which ChemKova avoids where it
+  /// can: a little beyond square, so an end square to a bond nearly across
+  /// that line isn't counted on one side and not the other.
+  static const hookedBeyond = math.pi / 2 + math.pi / 18;
+
+  /// How far at least the tangent of a straight end reaches, one arriving
+  /// at an atom along the line between the ends, so the arrow runs straight
+  /// into the atom for a stretch and its head points into it; a third of
+  /// that line when that's longer.
+  static const straightReach = 0.8 * AcsStyle.bondLength;
+
+  /// How far off level or upright a straight end's way may be for ChemKova
+  /// to put it there, so a head onto an atom nearly straight below the pair
+  /// it leaves arrives exactly upright.
+  static const axisSnap = math.pi / 12;
 
   /// How far from the part it starts at a mechanism arrow placed with A
   /// puts its free head.
@@ -94,44 +125,34 @@ abstract final class AnchoredArrowLayout {
   static const newArrowTurn = math.pi / 3;
 }
 
-/// A mechanism arrow from [tail], a bond, electron pair, radical electron
-/// or charge, for the A key: a fishhook from a radical's electron, which
-/// moves alone, or else a full-headed arrow, its head free
-/// [AnchoredArrowLayout.newArrowReach] from the part, out from a mark
-/// turned by [AnchoredArrowLayout.newArrowTurn] or square to a bond, to
-/// the side where atoms and bonds leave it more room, so it can be dragged
-/// on to where the electrons go. Null when the part is gone.
+/// A mechanism arrow from [tail], a bond, electron pair, radical electron,
+/// charge or atom, for the A key: a fishhook from a radical's electron,
+/// which moves alone, or else a full-headed arrow, its head free
+/// [AnchoredArrowLayout.newArrowReach] from the part, out from a mark, or
+/// from an atom along [atomOut], the way a bond added there would go,
+/// turned by [AnchoredArrowLayout.newArrowTurn], or square to a bond, to
+/// the side where atoms and bonds leave it more room, so it curves there
+/// and can be dragged on to where the electrons go. Null when the part is
+/// gone.
 Arrow? mechanismArrowFrom(
   Document document,
   ArrowPart tail,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  Point2? atomOut,
+}) {
   final spot = _spotOf(document, tail, metrics);
   if (spot == null) return null;
   final molecule = document.molecule;
   final List<Point2> ways;
-  if (tail.kind == ArrowPartKind.bond) {
-    final bond = molecule.bonds[tail.bondId]!;
-    final along =
-        modelToPage(molecule.atoms[bond.end]!.position) -
-        modelToPage(molecule.atoms[bond.begin]!.position);
-    if (along.length == 0) return null;
-    final normal = along.unit.perpendicular;
-    ways = [normal, normal * -1];
+  if (_partWays(document, tail, spot, tail: true) case final square?
+      when tail.kind == ArrowPartKind.bond) {
+    ways = square;
   } else {
-    final out = spot.out ?? const Point2(1, -1).unit;
+    final out = spot.out ?? atomOut ?? const Point2(1, -1).unit;
     const turn = AnchoredArrowLayout.newArrowTurn;
     ways = [_turned(out, turn), _turned(out, -turn)];
   }
-  final obstacles = [
-    for (final atom in molecule.atoms.values) modelToPage(atom.position),
-    for (final bond in molecule.bonds.values)
-      modelToPage(
-        (molecule.atoms[bond.begin]!.position +
-                molecule.atoms[bond.end]!.position) *
-            0.5,
-      ),
-  ];
+  final obstacles = _crowders(molecule, const {});
   double room(Point2 head) => obstacles.fold(
     double.infinity,
     (nearest, obstacle) => math.min(nearest, head.distanceTo(obstacle)),
@@ -154,10 +175,29 @@ Arrow? mechanismArrowFrom(
   return anchoredShape(document, arrow, metrics) ?? arrow;
 }
 
+/// The atoms and bonds' middles of [molecule] on the page that crowd a
+/// curve near them, leaving out the atoms in [own] and the bonds between
+/// them.
+List<Point2> _crowders(Molecule molecule, Set<int> own) => [
+  for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+    if (!own.contains(id)) modelToPage(atom.position),
+  for (final bond in molecule.bonds.values)
+    if (!own.contains(bond.begin) || !own.contains(bond.end))
+      modelToPage(
+        (molecule.atoms[bond.begin]!.position +
+                molecule.atoms[bond.end]!.position) *
+            0.5,
+      ),
+];
+
+/// Where a part is on the page, and for an electron pair, radical electron
+/// or charge the way out from its atom to it.
+typedef _Spot = ({Point2 at, Point2? out});
+
 /// Where [part] is in [document] on the page, and for an electron pair,
 /// radical electron or charge the way out from its atom to it, or null
 /// when it's gone.
-({Point2 at, Point2? out})? _spotOf(
+_Spot? _spotOf(
   Document document,
   ArrowPart part,
   LabelMetrics metrics,
@@ -255,8 +295,9 @@ Set<int> anchoredAtoms(Molecule molecule, Arrow arrow) => {
 /// their labels, the bonds, measured from their lines, the electron pairs,
 /// radical electrons and charges, measured from their marks, and for a
 /// [head], the middle of the line from an atom of [tailPart] to another
-/// atom, where a bond would form. Electrons arrive at an atom, so a head
-/// dropped on a mark or a charge anchors to its atom. Atoms in [skipped],
+/// atom, where a bond would form. Either end dropped on a charge, an
+/// electron pair or a radical electron anchors to that mark, a head as a
+/// tail does, as a bond's electrons become that pair. Atoms in [skipped],
 /// such as the legend's fragments, and their bonds anchor nothing.
 ArrowPart? arrowPartAt(
   Document document,
@@ -326,16 +367,13 @@ ArrowPart? arrowPartAt(
     final (:charge, :marks) = marksOf(molecule, id, metrics);
     if (charge != null) {
       final shape = chargeShape(charge, metrics.widthOf);
-      consider(
-        head ? ArrowPart.atom(id) : ArrowPart.charge(id),
-        toBox(shape.topLeft, shape.bottomRight),
-      );
+      consider(ArrowPart.charge(id), toBox(shape.topLeft, shape.bottomRight));
     }
     if (marks == null) continue;
     for (final (index, shape)
         in electronMarkShapes(marks, metrics.widthOf).indexed) {
       consider(
-        head ? ArrowPart.atom(id) : ArrowPart.electron(id, index),
+        ArrowPart.electron(id, index),
         toBox(shape.topLeft, shape.bottomRight),
       );
     }
@@ -397,16 +435,23 @@ Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
 /// hydrogens are in the way, pointing into it (see [_beyondAtom]); just off
 /// a bond's middle on that side; near the middle of the line between two
 /// atoms, a little off it towards where it comes from; just beyond an
-/// electron pair or radical electron, arriving along its direction, as a
-/// reversed arrow from one does; or just clear of a charge. A curve
-/// leaving or arriving at an electron pair or radical electron is the arc
-/// that mark's direction gives, as the electrons leave the atom that way;
-/// a charge has no such direction, as it only sits where there's room.
-/// Otherwise it turns by [AnchoredArrowLayout.bend], or
-/// more to bulge out at least [AnchoredArrowLayout.minBulge], the way
-/// [Arrow.otherSide] doesn't pick if it's set, or else the
-/// way that keeps it clearer of other atoms and bonds, or else bulges away
-/// from the middle of its structures.
+/// electron pair or radical electron, arriving along its direction; or
+/// just clear of a charge.
+///
+/// Each end goes the way its own part gives, whatever the other end does
+/// ([_EndWay]): along an electron pair or radical electron, as the
+/// electrons leave the atom that way, or square to a bond or to the line a
+/// new bond forms along, either way. An end at an atom, which has no way
+/// of its own, comes in straight, along the line between the ends, level
+/// or upright when it's nearly so, or where that runs through a label or
+/// across a bond, turned half [AnchoredArrowLayout.bend] from that line;
+/// one at a charge or at nothing is turned so, as arrows at charges curve
+/// in mechanisms. With no way of its own at either end, as from a charge
+/// onto an atom, both take these ways, but never both come in straight, as
+/// a mechanism arrow is never a straight line, and the tail bends rather
+/// than the head, so the arrowhead sits on a straight run. Of the curves
+/// that gives, ChemKova takes the clearest ([_clearest]), or with
+/// [Arrow.otherSide] the clearest of the other side.
 Arrow? anchoredShape(
   Document document,
   Arrow arrow,
@@ -444,54 +489,24 @@ Arrow? anchoredShape(
   Point2? headBeside(Point2 arriving) => joinedHead == null
       ? null
       : joinedEndAt(document, arrow.toItems, arriving * -1, metrics, gap);
-  final fixedOut = switch (tailPart?.kind) {
-    ArrowPartKind.electron => tailSpot?.out,
-    _ => null,
-  };
-  // A head at an electron mark, as a reversed arrow from one has, arrives
-  // along the mark's direction, as a tail leaves it.
-  final fixedIn = switch (headPart?.kind) {
-    ArrowPartKind.electron => headSpot?.out,
-    _ => null,
-  };
+  final tailOwn = _partWays(document, tailPart, tailSpot, tail: true);
+  final headOwn = _partWays(document, headPart, headSpot, tail: false);
 
-  _Shape? shape(double side) {
+  // The ends depend on the ways the curve leaves and arrives, which depend
+  // on the line between them, so rounds go on until the ends stay put, and
+  // the angles match the line between them as placed.
+  _Shape? settled((double, double) Function(Point2 d, double length) anglesOn) {
     var tail = tailSpot?.at ?? joinedTail?.middle ?? oldTail;
     var head = headSpot?.at ?? joinedHead?.middle ?? oldHead;
     var (tailAngle, headAngle) = (0.0, 0.0);
-    // The ends depend on the way the curve leaves and arrives, which
-    // depends on the line between them, so rounds go on until the ends
-    // stay put, and the angles match the line between them as placed.
     for (var i = 0; i < _settleRounds; i++) {
       final chord = head - tail;
       if (chord.length < 1e-9) return null;
       final d = chord.unit;
-      if (fixedOut != null || fixedIn != null) {
-        tailAngle = fixedOut == null
-            ? -_clamped(_signedAngle(d, fixedIn! * -1))
-            : _clamped(_signedAngle(d, fixedOut));
-        headAngle = fixedIn == null
-            ? -tailAngle
-            : _clamped(_signedAngle(d, fixedIn * -1));
-      } else {
-        // Short ones, such as a C=O breaking onto its oxygen, loop out far
-        // enough to be seen and shaped, round the atom.
-        final bend = math.min(
-          2 * maxArrowAngle,
-          math.max(
-            AnchoredArrowLayout.bend,
-            4 *
-                math.atan(
-                  2 * AnchoredArrowLayout.minBulge / chord.length,
-                ),
-          ),
-        );
-        tailAngle = -side * bend / 2;
-        headAngle = side * bend / 2;
-      }
+      (tailAngle, headAngle) = anglesOn(d, chord.length);
       final placedTail = tailSpot == null
           ? null
-          : _tailAt(
+          : _endAt(
               document,
               tailPart!,
               tailSpot,
@@ -500,11 +515,11 @@ Arrow? anchoredShape(
             );
       final placedHead = headSpot == null
           ? null
-          : _headAt(
+          : _endAt(
               document,
               headPart!,
               headSpot,
-              _turned(d, headAngle),
+              _turned(d, headAngle) * -1,
               metrics,
             );
       // An end moved round its atom's symbol, clear of the hydrogens
@@ -520,9 +535,9 @@ Arrow? anchoredShape(
           placedTail?.at ?? tailBeside(_turned(d, tailAngle)) ?? oldTail;
       final headAt =
           placedHead?.at ?? headBeside(_turned(d, headAngle)) ?? oldHead;
-      final settled = _settledAt(tail, tailAt) && _settledAt(head, headAt);
+      final stays = _settledAt(tail, tailAt) && _settledAt(head, headAt);
       (tail, head) = (tailAt, headAt);
-      if (settled) break;
+      if (stays) break;
     }
     return (
       tail: tail,
@@ -534,38 +549,169 @@ Arrow? anchoredShape(
     );
   }
 
-  final own = {
-    if (tailPart != null) ..._atomsOf(molecule, tailPart),
-    if (headPart != null) ..._atomsOf(molecule, headPart),
-  };
+  // Each end its own way, an end without one found from the other's. How
+  // far an end turns back is judged against the line between the parts,
+  // the same for every candidate, as the ends sit differently round their
+  // parts from one candidate to the next, which turns the line between
+  // them. Without a [group], Other Side switches between the sides of that
+  // line the curve bulges to.
+  final between =
+      (headSpot?.at ?? joinedHead?.middle ?? oldHead) -
+      (tailSpot?.at ?? joinedTail?.middle ?? oldTail);
+  _Candidate along(_EndWay tailWay, _EndWay headWay, int? group) {
+    final shape = settled((d, _) {
+      if (tailWay.fixed != null) {
+        final tailAngle = tailWay.angleOn(d, 0);
+        return (tailAngle, headWay.angleOn(d, tailAngle));
+      }
+      final headAngle = headWay.angleOn(d, 0);
+      return (tailWay.angleOn(d, headAngle), headAngle);
+    });
+    if (shape == null) return (shape: null, group: group ?? 0, turning: 0);
+    final length = shape.tail.distanceTo(shape.head);
+    final d = (shape.head - shape.tail).unit;
+    int hooked(double angle) {
+      if (between.length < 1e-9) return 0;
+      final turn = _signedAngle(between.unit, _turned(d, angle)).abs();
+      return turn > AnchoredArrowLayout.hookedBeyond ? 4 : 0;
+    }
+
+    // A C with the other end's way before an S, before the arc that
+    // mirrors it, so an S or an arc comes only where the C runs through
+    // something, and a bend at the tail before the same bend at the head,
+    // so the arrowhead sits on a straight run where one end can. With the
+    // other end straight, or its way along the line between the ends, a C
+    // and an S are the same shape mirrored, so both count as the C and the
+    // clearer side wins.
+    int bent(
+      _EndWay way,
+      _EndWay otherWay,
+      double other, {
+      required bool head,
+    }) {
+      if (way.fixed != null || way.straight) return 0;
+      final sameEitherWay =
+          otherWay.straight || other.abs() < ArrowSnapping.straight;
+      final bend = way.mirrored
+          ? 6
+          : way.bendSign > 0 || sameEitherWay
+          ? 2
+          : 4;
+      return bend + (head ? 1 : 0);
+    }
+
+    final tailReach = _uTurnReach(
+      _reachOf(tailWay, shape.tailAngle, length),
+      shape.headAngle,
+    );
+    final headReach = _uTurnReach(
+      _reachOf(headWay, shape.headAngle, length),
+      shape.tailAngle,
+    );
+    final path = ArrowPath.between(
+      shape.tail,
+      shape.head,
+      tailAngle: shape.tailAngle,
+      headAngle: shape.headAngle,
+      tailReach: tailReach / length,
+      headReach: headReach / length,
+    );
+    return (
+      shape: (
+        tail: shape.tail,
+        head: shape.head,
+        tailAngle: shape.tailAngle,
+        headAngle: shape.headAngle,
+        tailReach: tailReach / length,
+        headReach: headReach / length,
+      ),
+      group: group ?? (d.cross(path.middle - shape.tail) < 0 ? 0 : 1),
+      turning:
+          hooked(shape.tailAngle) +
+          hooked(shape.headAngle) +
+          bent(tailWay, headWay, shape.headAngle, head: false) +
+          bent(headWay, tailWay, shape.tailAngle, head: true),
+    );
+  }
+
   // A bond breaking onto one of its own atoms, such as a C=O onto its
   // oxygen, is drawn leaving the bond's side and arriving at the atom from
-  // that side.
-  final ontoOwnAtom =
-      tailPart?.kind == ArrowPartKind.bond &&
-      headPart?.kind == ArrowPartKind.atom &&
-      tailSpot != null &&
-      headSpot != null &&
-      _atomsOf(molecule, tailPart!).contains(headPart!.atomId);
-  _Shape? onto(double side) => _ontoOwnAtom(
+  // that side, and the same arrow reversed, from the atom into its own
+  // bond, as Reverse makes of it, keeps that curve run the other way.
+  final ownAtom = switch ((tailPart, headPart)) {
+    (
+      ArrowPart(kind: ArrowPartKind.bond) && final bond,
+      ArrowPart(kind: ArrowPartKind.atom, :final atomId?),
+    )
+        when tailSpot != null &&
+            headSpot != null &&
+            _atomsOf(molecule, bond).contains(atomId) =>
+      (bond: bond, atomId: atomId, middle: tailSpot.at, reversed: false),
+    (
+      ArrowPart(kind: ArrowPartKind.atom, :final atomId?),
+      ArrowPart(kind: ArrowPartKind.bond) && final bond,
+    )
+        when tailSpot != null &&
+            headSpot != null &&
+            _atomsOf(molecule, bond).contains(atomId) =>
+      (bond: bond, atomId: atomId, middle: headSpot.at, reversed: true),
+    _ => null,
+  };
+  _Shape? ownAtomShape(double side) {
+    final own = ownAtom!;
+    final shape = _ontoOwnAtom(
+      document,
+      own.bond,
+      own.atomId,
+      own.middle,
+      side,
+      metrics,
+    );
+    return shape != null && own.reversed ? _reversed(shape) : shape;
+  }
+
+  final List<_Candidate> candidates;
+  if (ownAtom != null) {
+    candidates = [
+      (shape: ownAtomShape(1), group: 0, turning: 0),
+      (shape: ownAtomShape(-1), group: 1, turning: 0),
+    ];
+  } else {
+    final tailWays =
+        tailOwn?.map(_EndWay.fixed).toList() ?? _freeWays(tailPart);
+    final headWays =
+        headOwn?.map(_EndWay.fixed).toList() ?? _freeWays(headPart);
+    // Other Side takes the other way of the first end with two of its own,
+    // or with none at either end the other side the curve bulges to. A
+    // mechanism arrow is never a straight line, so with no way of its own
+    // at either end they don't both come in straight.
+    final byTail = (tailOwn?.length ?? 0) > 1;
+    final byHead = !byTail && (headOwn?.length ?? 0) > 1;
+    final bothFree = tailOwn == null && headOwn == null;
+    candidates = [
+      for (final (i, tailWay) in tailWays.indexed)
+        for (final (j, headWay) in headWays.indexed)
+          if (!(bothFree && tailWay.straight && headWay.straight))
+            along(
+              tailWay,
+              headWay,
+              byTail
+                  ? i
+                  : byHead
+                  ? j
+                  : bothFree
+                  ? null
+                  : 0,
+            ),
+    ];
+  }
+  final shaped = _clearest(
     document,
-    tailPart!,
-    headPart!.atomId!,
-    tailSpot!.at,
-    side,
+    arrow,
+    candidates,
     metrics,
+    other: arrow.otherSide,
   );
-  final shaped = ontoOwnAtom
-      ? _clearer(molecule, own, onto(1), onto(-1), other: arrow.otherSide)
-      : fixedOut != null || fixedIn != null
-      ? shape(1)
-      : _clearer(
-          molecule,
-          own,
-          shape(1),
-          shape(-1),
-          other: arrow.otherSide,
-        );
   if (shaped == null) return null;
   final ownChordDirection = (shaped.head - shaped.tail).unit;
   // The ways the curve leaves the tail and arrives at the head on the page,
@@ -594,7 +740,7 @@ Arrow? anchoredShape(
     for (var i = 0; i < _settleRounds; i++) {
       var (tailAt, headAt) = (tail, head);
       if (tailSpot != null) {
-        tailAt = _tailAt(
+        tailAt = _endAt(
           document,
           tailPart!,
           tailSpot,
@@ -606,11 +752,11 @@ Arrow? anchoredShape(
         tailAt = beside;
       }
       if (headSpot != null) {
-        headAt = _headAt(
+        headAt = _endAt(
           document,
           headPart!,
           headSpot,
-          arriving,
+          arriving * -1,
           metrics,
           round: !headTurned,
         ).at;
@@ -639,18 +785,14 @@ Arrow? anchoredShape(
   // ChemKova's tangent, so it's only left to the default when that's the
   // same for the angle and ends it has.
   double? reach(double? own, double ownAngle, double angle, double stretch) {
-    final whole = defaultArrowReach(ownAngle) * ownChord;
-    if (own == null &&
-        whole <= AnchoredArrowLayout.maxReach &&
-        stretch == 1 &&
-        ownAngle.abs() == angle.abs() &&
-        chord == ownChord) {
-      return null;
-    }
     final length = own != null
         ? own * ownChord
-        : math.min(whole, AnchoredArrowLayout.maxReach);
-    return length * stretch / chord;
+        : math.min(
+            defaultArrowReach(ownAngle) * ownChord,
+            AnchoredArrowLayout.maxReach,
+          );
+    final share = length * stretch / chord;
+    return (share - defaultArrowReach(angle)).abs() < 1e-9 ? null : share;
   }
 
   return arrow.copyWith(
@@ -686,6 +828,38 @@ const _settledWithin = 1e-9;
 bool _settledAt(Point2 before, Point2 after) =>
     before.distanceTo(after) < _settledWithin;
 
+/// Whether Other Side changes [arrow], anchored to parts of [document]'s
+/// structures: whether the clearest curve of the other side
+/// ([anchoredShape] with [Arrow.otherSide] the other way) is another curve.
+/// It isn't for an arrow from an electron pair or radical electron to an
+/// atom, a charge or nothing, which always leaves along its mark and comes
+/// in straight or bent to the clearer side.
+bool hasOtherSide(Document document, Arrow arrow, LabelMetrics metrics) {
+  final own = anchoredShape(document, arrow, metrics);
+  final other = anchoredShape(
+    document,
+    arrow.copyWith(otherSide: !arrow.otherSide),
+    metrics,
+  );
+  if (own == null || other == null) return false;
+  return !_settledAt(modelToPage(own.tail), modelToPage(other.tail)) ||
+      !_settledAt(modelToPage(own.head), modelToPage(other.head)) ||
+      (own.tailAngle - other.tailAngle).abs() > _settledWithin ||
+      (own.headAngle - other.headAngle).abs() > _settledWithin;
+}
+
+/// [shape] run the other way, its head where its tail was: the angles
+/// from the line between the ends, which turns round with the curve, stay
+/// and swap ends, as do the reaches.
+_Shape _reversed(_Shape shape) => (
+  tail: shape.head,
+  head: shape.tail,
+  tailAngle: shape.headAngle,
+  headAngle: shape.tailAngle,
+  tailReach: shape.headReach,
+  headReach: shape.tailReach,
+);
+
 /// [arrow], anchored to parts of [document]'s structures, with the tangent
 /// at its [tail] or else its head turned and stretched from ChemKova's own
 /// curve ([Arrow.tailTurn] and [Arrow.tailStretch], or the head's) so the
@@ -695,7 +869,7 @@ bool _settledAt(Point2 before, Point2 after) =>
 /// tangent now leaves or arrives, so the way from there to [target], or
 /// back from [target] for a head, is the way the tangent points, and the
 /// end lands on it. With [snaps], that way snaps at a bond, a new bond or
-/// an electron mark to the part's own way ([_alongPart]), the one that
+/// an electron mark to the part's own way ([_alongWays]), the one that
 /// matters there, and elsewhere level or upright ([_onAxis]), and otherwise
 /// back to ChemKova's own within [ArrowSnapping.arc] of it, where the turn
 /// is none again, and the stretch back to none within
@@ -737,15 +911,10 @@ Arrow? anchoredEndShaped(
   // ChemKova's own way only where that lies exactly there.
   var ownSnap = 1e-9;
   if (snaps) {
-    final hasOwnWay = switch (part?.kind) {
-      ArrowPartKind.bond ||
-      ArrowPartKind.newBond ||
-      ArrowPartKind.electron => true,
-      _ => false,
+    final snapped = switch (_partWays(document, part, spot, tail: tail)) {
+      final ways? => _alongWays(ways, way),
+      null => _onAxis(way),
     };
-    final snapped = hasOwnWay
-        ? _alongPart(document, part!, spot, way, tail: tail)
-        : _onAxis(way);
     if (snapped != null) {
       way = snapped;
     } else {
@@ -806,7 +975,7 @@ Arrow? anchoredEndShaped(
 Point2 _focusOf(
   Document document,
   ArrowPart part,
-  ({Point2 at, Point2? out}) spot,
+  _Spot spot,
   Point2 target,
 ) => switch (part.kind) {
   ArrowPartKind.electron =>
@@ -821,22 +990,32 @@ Point2 _focusOf(
   _ => spot.at,
 };
 
-/// [way], the way a tangent at an end anchored to [part], at [spot], points
-/// on the page, snapped to the part's own way when within
-/// [ArrowSnapping.part] of it, or else null: square to a bond, either way,
-/// as electrons leave and arrive at a bond's middle, square to the line
-/// between the two atoms a new bond forms between, which is the bond's
-/// direction once it's there, or along an electron pair or radical
-/// electron, out from the atom for a [tail] and into the mark for a head,
-/// as the electrons leave the atom that way. Level or upright means nothing
-/// beside a slanted bond, so these ends snap to nothing else.
-Point2? _alongPart(
+/// [way], the way a tangent at an end points on the page, snapped to the
+/// one of its part's own [ways] ([_partWays]) within [ArrowSnapping.part]
+/// of it, or else null. Level or upright means nothing beside a slanted
+/// bond, so these ends snap to nothing else.
+Point2? _alongWays(List<Point2> ways, Point2 way) {
+  for (final own in ways) {
+    if (_signedAngle(way, own).abs() < ArrowSnapping.part) return own;
+  }
+  return null;
+}
+
+/// The ways of its own an end anchored to [part], at [spot], goes, as the
+/// directions a [tail] leaves or a head arrives along on the page: square
+/// to a bond, either way, as electrons leave and arrive at a bond's middle,
+/// square to the line between the two atoms a new bond forms between,
+/// which is the bond's direction once it's there, or along an electron
+/// pair or radical electron, out from the atom for a tail and into the
+/// mark for a head, as the electrons leave the atom that way. Null for an
+/// atom, a charge or nothing, which have none, and for a part that's gone.
+List<Point2>? _partWays(
   Document document,
-  ArrowPart part,
-  ({Point2 at, Point2? out})? spot,
-  Point2 way, {
+  ArrowPart? part,
+  _Spot? spot, {
   required bool tail,
 }) {
+  if (part == null) return null;
   final molecule = document.molecule;
   Point2? atom(int? id) => switch (molecule.atoms[id]) {
     final atom? => modelToPage(atom.position),
@@ -848,37 +1027,27 @@ Point2? _alongPart(
     return [normal, normal * -1];
   }
 
-  final List<Point2> ways;
   switch (part.kind) {
     case ArrowPartKind.bond:
       final bond = molecule.bonds[part.bondId];
       if (bond == null) return null;
-      final square = squareTo(atom(bond.begin), atom(bond.end));
-      if (square == null) return null;
-      ways = square;
+      return squareTo(atom(bond.begin), atom(bond.end));
     case ArrowPartKind.newBond:
-      final square = squareTo(atom(part.atomId), atom(part.otherAtomId));
-      if (square == null) return null;
-      ways = square;
+      return squareTo(atom(part.atomId), atom(part.otherAtomId));
     case ArrowPartKind.electron:
       final out = spot?.out;
-      if (out == null) return null;
-      ways = [tail ? out : out * -1];
+      return out == null ? null : [tail ? out : out * -1];
     default:
       return null;
   }
-  for (final own in ways) {
-    if (_signedAngle(way, own).abs() < ArrowSnapping.part) return own;
-  }
-  return null;
 }
 
 /// [way] turned onto the nearest of level and upright on the page, if it's
-/// within [ArrowSnapping.axis] of it, or else null.
-Point2? _onAxis(Point2 way) {
+/// [within] that of it, or else null.
+Point2? _onAxis(Point2 way, {double within = ArrowSnapping.axis}) {
   const quarter = math.pi / 2;
   final axis = (way.angle / quarter).round() * quarter;
-  return (way.angle - axis).abs() < ArrowSnapping.axis ? unitAt(axis) : null;
+  return (way.angle - axis).abs() < within ? unitAt(axis) : null;
 }
 
 /// The curve from beside a bond's [middle] onto its atom [atomId], on the
@@ -919,64 +1088,34 @@ _Shape? _ontoOwnAtom(
 /// it, which the arrow leaves or arrives along instead (see [_beyondAtom]).
 typedef _End = ({Point2 at, Point2? way});
 
-/// Where an arrow anchored at [part], at [spot], starts, leaving along
-/// [leaving].
-_End _tailAt(
+/// Where an end anchored at [part], at [spot], sits, with the arrow going
+/// [out] from the part there: the way a tail leaves, or the way a head
+/// arrives turned round, so both ends sit the same way round their parts.
+_End _endAt(
   Document document,
   ArrowPart part,
-  ({Point2 at, Point2? out}) spot,
-  Point2 leaving,
+  _Spot spot,
+  Point2 out,
   LabelMetrics metrics, {
   bool round = true,
 }) => switch (part.kind) {
   ArrowPartKind.electron => (
-    at: spot.at + (spot.out ?? leaving) * AnchoredArrowLayout.markGap,
+    at: spot.at + (spot.out ?? out) * AnchoredArrowLayout.markGap,
     way: null,
   ),
   ArrowPartKind.charge => (
-    at: _beyondCharge(document, part.atomId!, spot.at, leaving, metrics),
+    at: _beyondCharge(document, part.atomId!, spot.at, out, metrics),
     way: null,
   ),
   ArrowPartKind.bond => (
-    at: _besideBond(document, part, spot.at, leaving),
-    way: null,
-  ),
-  _ => _beyondAtom(document, part.atomId!, leaving, metrics, round: round),
-};
-
-/// Where an arrow anchored at [part], at [spot], ends, arriving along
-/// [arriving].
-_End _headAt(
-  Document document,
-  ArrowPart part,
-  ({Point2 at, Point2? out}) spot,
-  Point2 arriving,
-  LabelMetrics metrics, {
-  bool round = true,
-}) => switch (part.kind) {
-  ArrowPartKind.electron => (
-    at: spot.at + (spot.out ?? arriving * -1) * AnchoredArrowLayout.markGap,
-    way: null,
-  ),
-  ArrowPartKind.charge => (
-    at: _beyondCharge(document, part.atomId!, spot.at, arriving * -1, metrics),
-    way: null,
-  ),
-  ArrowPartKind.bond => (
-    at: _besideBond(document, part, spot.at, arriving * -1),
+    at: _besideBond(document, part, spot.at, out),
     way: null,
   ),
   ArrowPartKind.newBond => (
-    at: _besideNewBond(document, part, spot.at, arriving),
+    at: _besideNewBond(document, part, spot.at, out * -1),
     way: null,
   ),
-  _ => _beyondAtom(
-    document,
-    part.atomId!,
-    arriving * -1,
-    metrics,
-    round: round,
-  ),
+  _ => _beyondAtom(document, part.atomId!, out, metrics, round: round),
 };
 
 /// [centre], the sign of [atomId]'s charge, moved [way] to
@@ -1183,29 +1322,66 @@ _End _beyondAtom(
   return (at: best + way * AnchoredArrowLayout.atomGap, way: way);
 }
 
-/// Of the curves from [first] and [second], the one fewer atoms and bonds
-/// crowd, leaving out the atoms the arrow is anchored at, [own], or with
-/// both as clear, the one whose middle lies further from the middle of
-/// its structures, or with [other], the one that isn't.
-_Shape? _clearer(
-  Molecule molecule,
-  Set<int> own,
-  _Shape? first,
-  _Shape? second, {
-  bool other = false,
+/// A curve ChemKova might give an arrow: its [shape], the [group] of
+/// curves Other Side switches between, such as the two ways square to a
+/// bond, and how much its ends turn beyond what their parts ask,
+/// [turning]: 4 for each end turned back behind itself, beyond
+/// [AnchoredArrowLayout.hookedBeyond] from the line between its parts, and
+/// for each end without a way of its own that doesn't come in straight 2
+/// for a C with the other end, 4 for an S and 6 for an arc, and 1 more at
+/// the head, so the arrowhead gets the straight run where one end can.
+typedef _Candidate = ({_Shape? shape, int group, int turning});
+
+/// How close to a label's box or a bond's line a curve counts as running
+/// through it, in points, how far into the box of an atom the arrow is
+/// anchored at it must run to count, as a curve leaving a lone pair runs
+/// close by its atom's letters, how far from the curve's ends that's
+/// judged, as the ends sit by their parts, and how far apart the curve is
+/// sampled.
+const _crossingMargin = 0.5;
+const _ownMargin = -1.0;
+const _endClearance = 2.0;
+const _sampleStep = 1.0;
+
+/// Of the [candidates] for [arrow]'s curve, the clearest: the one running
+/// through the fewest labels and bonds, then turning the least
+/// ([_Candidate.turning]), then the one fewer atoms and bonds crowd,
+/// leaving out the atoms the arrow is anchored at, or with both as clear,
+/// the one whose middle lies further from the middle of its structures;
+/// with [other], the clearest of the other groups. Candidates as clear as
+/// each other keep the first, as round a symmetric structure, rather than
+/// rounding errors picking one, which change as the structure is dragged.
+_Shape? _clearest(
+  Document document,
+  Arrow arrow,
+  List<_Candidate> candidates,
+  LabelMetrics metrics, {
+  required bool other,
 }) {
-  if (first == null || second == null) return first ?? second;
-  final obstacles = [
-    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
-      if (!own.contains(id)) modelToPage(atom.position),
-    for (final bond in molecule.bonds.values)
-      if (!own.contains(bond.begin) || !own.contains(bond.end))
-        modelToPage(
-          (molecule.atoms[bond.begin]!.position +
-                  molecule.atoms[bond.end]!.position) *
-              0.5,
+  final molecule = document.molecule;
+  final parts = [?arrow.tailPart, ?arrow.headPart];
+  final own = {for (final part in parts) ..._atomsOf(molecule, part)};
+  final atAtoms = {
+    for (final part in parts)
+      if (part.kind == ArrowPartKind.atom) part.atomId!,
+  };
+  Box grown(Box box, double by) => (
+    topLeft: box.topLeft - Point2(by, by),
+    bottomRight: box.bottomRight + Point2(by, by),
+  );
+  final boxes = [
+    for (final id in molecule.atoms.keys)
+      if (!atAtoms.contains(id))
+        grown(
+          atomBox(molecule, id, metrics, withCharges: false),
+          own.contains(id) ? _ownMargin : _crossingMargin,
         ),
   ];
+  final lines = [
+    for (final id in molecule.bonds.keys)
+      visibleBondEnds(molecule, id, metrics.widthOf),
+  ];
+  final crowders = _crowders(molecule, own);
   final structure = <int>{};
   for (final id in own) {
     if (molecule.atoms.containsKey(id)) {
@@ -1218,7 +1394,26 @@ _Shape? _clearer(
                 .map((id) => modelToPage(molecule.atoms[id]!.position))
                 .reduce((a, b) => a + b) *
             (1 / structure.length);
-  double crowding(_Shape shape) {
+
+  bool through(Point2 point) {
+    for (final (:topLeft, :bottomRight) in boxes) {
+      if (point.x >= topLeft.x &&
+          point.x <= bottomRight.x &&
+          point.y >= topLeft.y &&
+          point.y <= bottomRight.y) {
+        return true;
+      }
+    }
+    const halfLine = AcsStyle.lineWidth / 2;
+    for (final (from, to) in lines) {
+      if (distanceToSegment(point, from, to) < halfLine + _crossingMargin) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  (int, double) scored(_Shape shape) {
     final path = ArrowPath.between(
       shape.tail,
       shape.head,
@@ -1227,24 +1422,174 @@ _Shape? _clearer(
       tailReach: shape.tailReach,
       headReach: shape.headReach,
     );
-    var sum = 0.0;
-    for (final point in path.points(0, path.length)) {
-      for (final obstacle in obstacles) {
-        final near = AnchoredArrowLayout.crowding - point.distanceTo(obstacle);
-        if (near > 0) sum += near * near;
+    var crossings = 0;
+    var crowding = 0.0;
+    // Sampled the same from either end, so an arrow and its reverse score
+    // the same.
+    final steps = math.max(1, (path.length / _sampleStep).ceil());
+    for (var i = 0; i <= steps; i++) {
+      final s = path.length * i / steps;
+      final point = path.at(s);
+      if (s >= _endClearance &&
+          path.length - s >= _endClearance &&
+          through(point)) {
+        crossings++;
+      }
+      for (final crowder in crowders) {
+        final near = AnchoredArrowLayout.crowding - point.distanceTo(crowder);
+        if (near > 0) crowding += near * near;
       }
     }
     // A little for bulging towards the middle of the structures, so with
     // nothing in the way it bulges away from them.
-    if (centre != null) sum -= 1e-3 * path.middle.distanceTo(centre);
-    return sum;
+    if (centre != null) crowding -= 1e-3 * path.middle.distanceTo(centre);
+    return (crossings, crowding);
   }
 
-  // Both sides as clear, as round a symmetric structure, it keeps the first,
-  // rather than rounding errors picking a side, which change as the
-  // structure is dragged.
-  final secondIsClearer = crowding(second) < crowding(first) - 1e-9;
-  return secondIsClearer != other ? second : first;
+  final scores = <_Scored>[
+    for (final candidate in candidates)
+      if (candidate.shape case final shape?)
+        (candidate: candidate, score: scored(shape)),
+  ];
+  bool clearer(_Scored a, _Scored b) {
+    final (aCrossings, aCrowding) = a.score;
+    final (bCrossings, bCrowding) = b.score;
+    if (aCrossings != bCrossings) return aCrossings < bCrossings;
+    if (a.candidate.turning != b.candidate.turning) {
+      return a.candidate.turning < b.candidate.turning;
+    }
+    return aCrowding < bCrowding - 1e-9;
+  }
+
+  _Scored? best;
+  for (final entry in scores) {
+    if (best == null || clearer(entry, best)) best = entry;
+  }
+  if (best == null) return null;
+  if (other) {
+    _Scored? bestOther;
+    for (final entry in scores) {
+      if (entry.candidate.group == best.candidate.group) continue;
+      if (bestOther == null || clearer(entry, bestOther)) bestOther = entry;
+    }
+    best = bestOther ?? best;
+  }
+  return best.candidate.shape;
+}
+
+/// A candidate with its crossings of labels and bonds and its crowding.
+typedef _Scored = ({_Candidate candidate, (int, double) score});
+
+/// A way an end may leave or arrive, as the direction it travels on the
+/// page there.
+final class _EndWay {
+  /// Its part's own way: along an electron pair or radical electron, or
+  /// square to a bond or to the line a new bond forms along, either way.
+  const _EndWay.fixed(Point2 this.fixed)
+    : straight = false,
+      bendSign = 0,
+      mirrored = false;
+
+  /// Straight along the line between the ends, put level or upright when
+  /// within [AnchoredArrowLayout.axisSnap] of it, for an end at an atom,
+  /// so the head points right into it.
+  const _EndWay.straight()
+    : fixed = null,
+      straight = true,
+      bendSign = 0,
+      mirrored = false;
+
+  /// Turned half [AnchoredArrowLayout.bend] from that line, to make a C
+  /// with the other end's way ([bendSign] 1) or an S (−1).
+  const _EndWay.bent(this.bendSign)
+    : fixed = null,
+      straight = false,
+      mirrored = false;
+
+  /// Mirroring the other end's angle, which makes the curve an arc.
+  const _EndWay.mirrored()
+    : fixed = null,
+      straight = false,
+      bendSign = 0,
+      mirrored = true;
+
+  final Point2? fixed;
+  final bool straight;
+  final int bendSign;
+  final bool mirrored;
+
+  /// The angle from [d], the line between the ends, clockwise on the page,
+  /// given the [other] end's angle where this one follows from it.
+  double angleOn(Point2 d, double other) {
+    if (fixed case final way?) return _clamped(_signedAngle(d, way));
+    if (straight) {
+      final way = _onAxis(d, within: AnchoredArrowLayout.axisSnap) ?? d;
+      return _signedAngle(d, way);
+    }
+    if (mirrored) return -other;
+    final otherSign = other < 0 ? -1 : 1;
+    return -otherSign * bendSign * AnchoredArrowLayout.bend / 2;
+  }
+}
+
+/// The ways an end without one of its own may go, at an atom or a charge
+/// ([part]) or at nothing: straight into an atom, else bent into a C with
+/// the other end, an S, or an arc.
+List<_EndWay> _freeWays(ArrowPart? part) => [
+  if (part?.kind == ArrowPartKind.atom) const _EndWay.straight(),
+  const _EndWay.bent(1),
+  const _EndWay.bent(-1),
+  const _EndWay.mirrored(),
+];
+
+/// How far the tangent of an end going [way], at [angle] from the line
+/// between the ends, [length] long, reaches, in points. A straight end
+/// reaches [AnchoredArrowLayout.straightReach], or the third of the line
+/// that keeps a straight arrow straight when that's longer, within
+/// [AnchoredArrowLayout.maxReach] and well short of the other end. Any
+/// other reaches as far as makes an arc, within [maxReach], shrinking from
+/// there to [AnchoredArrowLayout.hookReach] as it turns from square to the
+/// line to [AnchoredArrowLayout.hookTurn] from it, so it hooks round close
+/// to its end, and growing back to [maxReach] as it turns on to a half
+/// turn, where the curve doubles back and needs the room.
+double _reachOf(_EndWay way, double angle, double length) {
+  if (way.straight) {
+    return math.min(
+      math.max(length / 3, AnchoredArrowLayout.straightReach),
+      math.min(AnchoredArrowLayout.maxReach, 0.6 * length),
+    );
+  }
+  const square = math.pi / 2;
+  final turn = angle.abs();
+  final arc = math.min(
+    defaultArrowReach(math.min(turn, square)) * length,
+    AnchoredArrowLayout.maxReach,
+  );
+  if (turn <= square) return arc;
+  const hookTurn = AnchoredArrowLayout.hookTurn;
+  final hook = math.min(AnchoredArrowLayout.hookReach, arc);
+  if (turn <= hookTurn) {
+    return arc + (hook - arc) * ((turn - square) / (hookTurn - square));
+  }
+  final back = (turn - hookTurn) / (math.pi - hookTurn);
+  return hook + (AnchoredArrowLayout.maxReach - hook) * back;
+}
+
+/// [reach], an end's tangent in points, lengthened towards
+/// [AnchoredArrowLayout.uTurnReach] as the other end, at [otherAngle] from
+/// the line between the ends, turns back beyond [AnchoredArrowLayout.uTurn]
+/// towards a half turn, which makes the curve a U-turn as wide as this
+/// tangent reaches.
+double _uTurnReach(double reach, double otherAngle) {
+  const uTurn = AnchoredArrowLayout.uTurn;
+  final back = ((otherAngle.abs() - uTurn) / (math.pi - uTurn)).clamp(
+    0.0,
+    1.0,
+  );
+  return math.max(
+    reach,
+    reach + (AnchoredArrowLayout.uTurnReach - reach) * back,
+  );
 }
 
 /// Where an end leaving or arriving at [atomId], at [centre], along [out]

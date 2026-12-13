@@ -1290,12 +1290,33 @@ final class Editor {
       part = ArrowPart.electron(atomId, index);
     } else if (_hoveredChargeAtomId case final atomId?) {
       part = ArrowPart.charge(atomId);
-    } else if (_hoveredBondId case final bondId? when _hoveredAtomId == null) {
+    } else if (_hoveredAtomId case final atomId?) {
+      part = ArrowPart.atom(atomId);
+    } else if (_hoveredBondId case final bondId?) {
       part = ArrowPart.bond(bondId);
     } else {
       return false;
     }
-    final arrow = mechanismArrowFrom(_document, part, metrics);
+    return addMechanismArrowFrom(part);
+  }
+
+  /// Adds a mechanism arrow anchored at [part] ([mechanismArrowFrom]), in
+  /// one undo step, such as from the atom A was pressed over once no second
+  /// letter has made the A a label. Returns whether it did.
+  bool addMechanismArrowFrom(ArrowPart part) {
+    if (_gesture != null) return false;
+    // From an atom, the head goes where a bond added there would, as the
+    // click does.
+    final free = part.kind == ArrowPartKind.atom &&
+            _molecule.atoms.containsKey(part.atomId)
+        ? _freeDirection(part.atomId!)
+        : null;
+    final arrow = mechanismArrowFrom(
+      _document,
+      part,
+      metrics,
+      atomOut: free == null ? null : Point2(free.x, -free.y),
+    );
     if (arrow == null) return false;
     _dropLightSelection();
     clearSelection();
@@ -1929,16 +1950,12 @@ final class Editor {
   }
 
   /// Whether arrow [arrowId] can go round the other side: it's curved or
-  /// branched, or anchored to parts of structures, which ChemKova curves,
-  /// but not from or to an electron pair or radical electron, which it
-  /// always leaves or arrives at along that mark.
+  /// branched, or anchored to parts of structures and ChemKova's curve of
+  /// the other side is another curve ([hasOtherSide]).
   bool canTurnArrowOver(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return false;
-    if (arrow.isAnchored) {
-      bool atMark(ArrowPart? part) => part?.kind == ArrowPartKind.electron;
-      return !atMark(arrow.tailPart) && !atMark(arrow.headPart);
-    }
+    if (arrow.isAnchored) return hasOtherSide(_document, arrow, metrics);
     return !arrow.isStraight || arrow.isBranched;
   }
 
@@ -1961,11 +1978,14 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  /// Whether reversing arrow [arrowId] changes it: not for a resonance
-  /// arrow, whose heads are at both ends.
+  /// Whether arrow [arrowId] can be reversed: not a resonance arrow, whose
+  /// heads are at both ends, and not one whose head sits where a bond
+  /// forms, as electrons go to a new bond and never come from one.
   bool canReverseArrow(int arrowId) {
-    final kind = _document.arrows[arrowId]?.kind;
-    return kind != null && kind != ArrowKind.resonance;
+    final arrow = _document.arrows[arrowId];
+    return arrow != null &&
+        arrow.kind != ArrowKind.resonance &&
+        arrow.headPart?.kind != ArrowPartKind.newBond;
   }
 
   /// Arrow [arrowId] pointing the other way ([reversedArrow]), in one undo
@@ -2566,30 +2586,44 @@ final class Editor {
   }
 
   /// Arrow [arrowId] turned into one of [kind], in one undo step. Only
-  /// reaction arrows have branches, so another kind loses them.
-  /// Choosing a fishhook again puts its barb on the other side
-  /// ([Arrow.otherBarb]), as choosing a double bond again moves its second
-  /// line; any other kind chosen again changes nothing.
+  /// reaction arrows have branches, so another kind loses them. Its own
+  /// kind chosen again points it the other way ([reverseArrow]), as
+  /// choosing a double bond again moves its second line, where it can.
   void setArrowKind(int arrowId, ArrowKind kind) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return;
-    final Arrow changed;
-    if (arrow.kind != kind) {
-      changed = kind == ArrowKind.reaction
-          ? arrow.copyWith(kind: kind, otherBarb: false)
-          : arrow.copyWith(
-              kind: kind,
-              otherBarb: false,
-              branchOut: () => null,
-              branchIn: () => null,
-            );
-    } else if (kind == ArrowKind.fishhook) {
-      changed = arrow.copyWith(otherBarb: !arrow.otherBarb);
-    } else {
+    if (arrow.kind == kind) {
+      reverseArrow(arrowId);
       return;
     }
+    final changed = kind == ArrowKind.reaction
+        ? arrow.copyWith(kind: kind, otherBarb: false)
+        : arrow.copyWith(
+            kind: kind,
+            otherBarb: false,
+            branchOut: () => null,
+            branchIn: () => null,
+          );
     final before = _document;
     _document = _document.replaceArrow(arrowId, changed);
+    _recordChangeFrom(before);
+  }
+
+  /// Whether arrow [arrowId] has a barb to put on the other side: only a
+  /// fishhook has.
+  bool canTurnArrowBarb(int arrowId) =>
+      _document.arrows[arrowId]?.kind == ArrowKind.fishhook;
+
+  /// Fishhook [arrowId]'s barb put on the other side ([Arrow.otherBarb]),
+  /// in one undo step.
+  void turnArrowBarb(int arrowId) {
+    final arrow = _document.arrows[arrowId];
+    if (arrow == null || !canTurnArrowBarb(arrowId)) return;
+    final before = _document;
+    _document = _document.replaceArrow(
+      arrowId,
+      arrow.copyWith(otherBarb: !arrow.otherBarb),
+    );
     _recordChangeFrom(before);
   }
 
@@ -3875,6 +3909,18 @@ final class Editor {
   /// Whether the pointer is over an atom, its charge or one of its
   /// electron pairs or radical electrons.
   bool get isOverAtom => _hoveredAtomLikeId != null;
+
+  /// The atom under the pointer itself, not counting its marks.
+  int? get hoveredAtomId => _hoveredAtomId;
+
+  /// Changes atom [atomId] to the element [symbol], as typing it as its
+  /// label would, in one undo step. Returns whether the atom exists.
+  bool setElementOf(int atomId, String symbol) {
+    if (!_molecule.atoms.containsKey(atomId)) return false;
+    _dropLightSelection();
+    _setElement({atomId}, symbol);
+    return true;
+  }
 
   /// The atom under the pointer, or the one whose charge, electron pair or
   /// radical electron is, which count as it for keys and popups.

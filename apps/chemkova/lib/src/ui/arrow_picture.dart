@@ -21,12 +21,16 @@ String arrowName(ArrowKind kind) => switch (kind) {
 };
 
 /// An arrow drawn as it will be placed, straight, with lines thick enough
-/// to see at this size.
+/// to see at this size; a fishhook with its barb on the [otherBarb] side.
 class ArrowPicture extends StatelessWidget {
-  const ArrowPicture(this.kind, {super.key, required this.width})
-    : out = false,
-      into = false,
-      branches = false;
+  const ArrowPicture(
+    this.kind, {
+    super.key,
+    required this.width,
+    this.otherBarb = false,
+  }) : out = false,
+       into = false,
+       branches = false;
 
   /// A reaction arrow with a branch going [out] or coming [into] it, or
   /// both, or none, all four drawn alike as the choices they are.
@@ -36,10 +40,12 @@ class ArrowPicture extends StatelessWidget {
     required this.out,
     required this.into,
   }) : kind = ArrowKind.reaction,
+       otherBarb = false,
        branches = true;
 
   final ArrowKind kind;
   final double width;
+  final bool otherBarb;
   final bool out;
   final bool into;
   final bool branches;
@@ -51,7 +57,13 @@ class ArrowPicture extends StatelessWidget {
     // the arrow's own head.
     height: branches ? 20 : width / 2,
     child: CustomPaint(
-      painter: _ArrowPainter(kind, out: out, into: into, branches: branches),
+      painter: _ArrowPainter(
+        kind,
+        otherBarb: otherBarb,
+        out: out,
+        into: into,
+        branches: branches,
+      ),
     ),
   );
 }
@@ -59,12 +71,14 @@ class ArrowPicture extends StatelessWidget {
 class _ArrowPainter extends CustomPainter {
   _ArrowPainter(
     this.kind, {
+    required this.otherBarb,
     required this.out,
     required this.into,
     required this.branches,
   });
 
   final ArrowKind kind;
+  final bool otherBarb;
   final bool out;
   final bool into;
   final bool branches;
@@ -90,6 +104,7 @@ class _ArrowPainter extends CustomPainter {
         pageToModel(const Point2(0, 0)),
         pageToModel(Point2(length, 0)),
         kind: kind,
+        otherBarb: otherBarb,
         branchOut: out ? _branch(out: true) : null,
         branchIn: into ? _branch(out: false, short: out) : null,
       ),

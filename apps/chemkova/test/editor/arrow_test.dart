@@ -218,23 +218,26 @@ void main() {
       expect(hook.points[1].x, greaterThan(hook.points[2].x));
     });
 
-    test('a fishhook chosen again puts its barb on the other side', () {
+    test('Other Barb puts a fishhook\'s barb on the other side, and only '
+        'a fishhook has one', () {
       final editor = Editor();
       final id = editor.addArrow(ArrowKind.fishhook, at: page);
       Point2 barbTip() => arrowOps(
         editor.document.arrows[id]!,
       ).whereType<PolygonOp>().single.points[1];
       expect(barbTip().y, lessThan(page.y));
+      expect(editor.canTurnArrowBarb(id), isTrue);
 
-      editor.setArrowKind(id, ArrowKind.fishhook);
+      editor.turnArrowBarb(id);
       expect(editor.document.arrows[id]!.otherBarb, isTrue);
       expect(barbTip().y, greaterThan(page.y));
 
       editor.setArrowKind(id, ArrowKind.reaction);
+      expect(editor.canTurnArrowBarb(id), isFalse);
       editor.setArrowKind(id, ArrowKind.fishhook);
       expect(editor.document.arrows[id]!.otherBarb, isFalse);
 
-      editor.setArrowKind(id, ArrowKind.fishhook);
+      editor.turnArrowBarb(id);
       editor.undo();
       expect(editor.document.arrows[id]!.otherBarb, isFalse);
     });
@@ -464,8 +467,12 @@ void main() {
 
       editor.setArrowKind(id, ArrowKind.retrosynthesis);
       expect(editor.document.arrows[id]!.kind, ArrowKind.retrosynthesis);
+      // The kind it has chosen again points it the other way, one step.
       final before = editor.document;
+      final tail = tailOf(editor, id);
       editor.setArrowKind(id, ArrowKind.retrosynthesis);
+      expectPage(headOf(editor, id), tail);
+      editor.undo();
       expect(editor.document, same(before));
 
       editor.hover(page);
@@ -1239,6 +1246,28 @@ void main() {
       final resonance = editor.addArrow(ArrowKind.resonance, at: page * 2);
       expect(editor.canReverseArrow(resonance), isFalse);
       expect(editor.canReverseArrow(id), isTrue);
+
+      // Its own kind chosen again reverses it, as the popup has no other
+      // button for that; a resonance arrow stays.
+      editor.setArrowKind(id, ArrowKind.reaction);
+      expectPage(tailOf(editor, id), head);
+      editor.undo();
+      final resonanceTail = tailOf(editor, resonance);
+      editor.setArrowKind(resonance, ArrowKind.resonance);
+      expectPage(tailOf(editor, resonance), resonanceTail);
+
+      // Nor one whose head sits where a bond forms, as no tail leaves there.
+      final forming = editor.addArrow(ArrowKind.reaction, at: page * 3);
+      editor.load(
+        editor.document.replaceArrow(
+          forming,
+          editor.document.arrows[forming]!.anchoring(
+            null,
+            const ArrowPart.newBond(0, 1),
+          ),
+        ),
+      );
+      expect(editor.canReverseArrow(forming), isFalse);
     });
   });
 }

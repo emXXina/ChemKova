@@ -3559,7 +3559,10 @@ void main() {
 
       await click(tester, centre);
       await tester.pumpAndSettle();
-      final equilibrium = find.byTooltip('Equilibrium arrow');
+      // In the arrow's own popup the kinds say what choosing them again does.
+      final equilibrium = find.byTooltip(
+        PopupButtons.arrow(ArrowKind.equilibrium).tooltip,
+      );
       await tester.tap(equilibrium);
       await tester.pumpAndSettle();
 
@@ -3589,7 +3592,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(arrow().isBranched, isFalse);
 
-      await tester.tap(find.byTooltip('Equilibrium arrow'));
+      await tester.tap(
+        find.byTooltip(PopupButtons.arrow(ArrowKind.equilibrium).tooltip),
+      );
       await tester.pumpAndSettle();
       await click(tester, centre);
       await tester.pumpAndSettle();

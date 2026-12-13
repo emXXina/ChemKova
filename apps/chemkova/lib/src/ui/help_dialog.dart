@@ -632,10 +632,12 @@ const List<HelpSection> helpSections = [
             'goes.',
       ),
       (
-        'A over a bond, electron pair, radical electron or charge',
+        'A over a bond, electron pair, radical electron, charge or atom',
         'Starts a mechanism arrow there, anchored to it, with its head free '
             'beside it to drag where the electrons go: a fishhook from a '
-            'radical electron, otherwise a full-headed arrow.',
+            'radical electron, otherwise a full-headed arrow. Over an atom '
+            'it comes after a moment, unless a second letter, as the L of '
+            'Al, makes that label instead.',
       ),
       (
         'Type a text of just ->, <-, <->, <=>, => or <=',
@@ -729,11 +731,13 @@ const List<HelpSection> helpSections = [
             'curves an arrow anchored to parts of structures included.',
       ),
       (
-        'Reverse in an arrow\'s popup (⇄)',
-        'Points it the other way along the same curve, swapping what its '
-            'ends join or are anchored to, so an arrow from a lone pair '
-            'arrives at it instead; a branch going out comes in instead. '
-            'Greyed out for a resonance arrow, the same either way.',
+        'The arrow\'s own kind again in its popup',
+        'Points it the other way along the same curve, as choosing a double '
+            'bond again moves its second line: its ends swap what they join '
+            'or are anchored to, so an arrow from a lone pair arrives at it '
+            'instead, and a branch going out comes in instead. A resonance '
+            'arrow, the same either way, and an arrow whose head sits where '
+            'a bond forms stay as they are.',
       ),
       (
         'Add Point in an arrow\'s popup (the curve with a square and a +)',
@@ -796,7 +800,7 @@ const List<HelpSection> helpSections = [
             'handles at its ends with its popup open.',
       ),
       (
-        'Fishhook arrow again in a fishhook\'s popup',
+        'Other Barb in a fishhook\'s popup (a fishhook with its barb below)',
         'Puts its barb on the other side.',
       ),
       (

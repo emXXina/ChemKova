@@ -163,6 +163,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// The last click, while a second one would still make it a double click.
   _Click? _lastClick;
+
+  /// A click on an atom or bond waiting out the double-click window before
+  /// it adds its bond or changes the order, so a double-click, which opens
+  /// the label or the popup instead, never shows that. Anything else
+  /// happening first, a key, a press or the pointer moving off, lets it
+  /// take effect at once ([flushPendingClick]).
+  ({Point2 position, Offset at, int? atomId, int? bondId, Document before})?
+  _pendingClick;
   Timer? _doubleClickWindow;
 
   /// How far apart, in logical pixels, the two clicks of a double click may
@@ -449,6 +457,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedChargeAtomId != null || _editedElectronMark != null;
 
   void _onHover(PointerHoverEvent event) {
+    if (_pendingClick case final pending?
+        when (event.localPosition - pending.at).distance >
+            _doubleClickSlop) {
+      flushPendingClick();
+    }
     _hoverPosition = event.localPosition;
     _readModifiers();
     final arrowId = _editedArrowId;
@@ -515,6 +528,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onDown(PointerDownEvent event) {
     _trackPointer(event);
+    // A click still waiting takes effect first; this press may be its
+    // second click, which then takes it back again, unseen.
+    flushPendingClick(remember: true);
     // The middle button moves the view, as in most drawing programs.
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons == kMiddleMouseButton &&
@@ -1014,6 +1030,24 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             !_editor.pressActsOnSelection
         ? _editor.cycleBandAt(position)
         : null;
+    if (wasClick &&
+        (clickedAtomId != null || clickedBondId != null) &&
+        clickedTextId == null &&
+        clickedArrowId == null &&
+        clickedBracketId == null &&
+        clickedFrameId == null &&
+        clickedChargeAtomId == null &&
+        clickedElectronMark == null) {
+      _deferClick(
+        position,
+        event.localPosition,
+        clickedAtomId,
+        clickedBondId,
+        before,
+      );
+      widget.onChanged();
+      return;
+    }
     _editor.release(position);
     if (clickedTextId != null) {
       _startEditingText(clickedTextId);
@@ -1096,6 +1130,45 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _setView(view);
   }
 
+  void _deferClick(
+    Point2 position,
+    Offset at,
+    int? atomId,
+    int? bondId,
+    Document before,
+  ) {
+    _pendingClick = (
+      position: position,
+      at: at,
+      atomId: atomId,
+      bondId: bondId,
+      before: before,
+    );
+    _doubleClickWindow?.cancel();
+    _doubleClickWindow = Timer(kDoubleTapTimeout, flushPendingClick);
+  }
+
+  /// Lets a click on an atom or bond that's waiting out the double-click
+  /// window take effect now. With [remember], as for a press right after
+  /// it, that press may still be its second click, which takes the change
+  /// back and opens the label or popup instead.
+  void flushPendingClick({bool remember = false}) {
+    final pending = _pendingClick;
+    if (pending == null) return;
+    _pendingClick = null;
+    _doubleClickWindow?.cancel();
+    _editor.release(pending.position);
+    if (remember) {
+      _rememberClick(
+        pending.at,
+        pending.atomId,
+        pending.bondId,
+        pending.before,
+      );
+    }
+    widget.onChanged();
+  }
+
   void _rememberOpeningClick(Offset position) {
     _openingClick = position;
     _doubleClickWindow?.cancel();
@@ -1114,6 +1187,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onCancel(PointerCancelEvent event) {
+    flushPendingClick();
     if (event.pointer == _resizingPointer) {
       _editor.cancelResizingCycle();
       setState(() => _resizingPointer = null);
@@ -1761,6 +1835,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _lifecycle.dispose();
     _longPress?.cancel();
     _doubleClickWindow?.cancel();
+    if (_pendingClick case final pending?) _editor.release(pending.position);
     _labelController.dispose();
     _labelFocus.dispose();
     _textController.dispose();
@@ -3005,7 +3080,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Below the arrow, laid out like the bond's: a picture of each kind,
   /// straight whatever its shape, as they're about the kinds, with
   /// the one it is marked and tooltips naming them, then its branches,
-  /// Other Side and Reverse, Add Point and the trash can.
+  /// Other Side and Other Barb, Add Point and the trash can.
   /// Delete and Backspace delete it too, as for bonds.
   Widget _arrowActions(int arrowId) {
     final bounds = _editor.arrowBoundsOf(arrowId);
@@ -3055,15 +3130,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 }
               : null,
         ),
-        // Greyed out for a resonance arrow, the same either way round.
+        // Greyed out on every kind but a fishhook.
         _button(
-          PopupButtons.reverse,
-          _editor.canReverseArrow(arrowId)
+          PopupButtons.otherBarb,
+          _editor.canTurnArrowBarb(arrowId)
               ? () {
-                  _editor.reverseArrow(arrowId);
+                  _editor.turnArrowBarb(arrowId);
                   widget.onChanged();
                 }
               : null,
+          selected: arrow.otherBarb,
         ),
         _actionDivider,
         _button(PopupButtons.addPoint, () => _addArrowPoint(arrowId)),

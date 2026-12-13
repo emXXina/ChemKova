@@ -163,15 +163,15 @@ abstract final class PopupButtons {
 
   /// With the key that places a reaction arrow, as the empty canvas's
   /// popup places them; the arrow's own popup changes its kind, which no
-  /// key does, so [withKey] is false there, and there a fishhook chosen
-  /// again puts its barb on the other side.
+  /// key does, so [withKey] is false there, and there the arrow's own kind
+  /// chosen again points it the other way, as a double bond chosen again
+  /// moves its second line, except a resonance arrow, the same either way.
   static PopupButton arrow(ArrowKind kind, {bool withKey = false}) => (
     picture: ArrowPicture(kind, width: BondPicture.size.width),
     tooltip: switch (kind) {
       ArrowKind.reaction when withKey => '${arrowName(kind)} (A)',
-      ArrowKind.fishhook when !withKey =>
-        '${arrowName(kind)} (click again to put the barb on the other side)',
-      _ => arrowName(kind),
+      _ when withKey || kind == ArrowKind.resonance => arrowName(kind),
+      _ => '${arrowName(kind)} (again: points it the other way)',
     },
   );
 
@@ -352,9 +352,15 @@ abstract final class PopupButtons {
     tooltip: 'Other Side',
   );
 
-  static const reverse = (
-    picture: Icon(Icons.swap_horiz, size: 18, color: Colors.black),
-    tooltip: 'Reverse: points it the other way, swapping what its ends join',
+  /// A fishhook with its barb below, as choosing it puts a fishhook's barb
+  /// on the other side.
+  static final otherBarb = (
+    picture: ArrowPicture(
+      ArrowKind.fishhook,
+      width: BondPicture.size.width,
+      otherBarb: true,
+    ),
+    tooltip: 'Other Barb: puts a fishhook\'s barb on the other side',
   );
 
   static const addPoint = (picture: AddPointPicture(), tooltip: 'Add Point');
@@ -511,7 +517,7 @@ List<PopupButtonSection> popupButtonSections() => [
       for (final (:out, :into) in PopupButtons.branchChoices)
         PopupButtons.branches(out: out, into: into),
       PopupButtons.otherSide,
-      PopupButtons.reverse,
+      PopupButtons.otherBarb,
       PopupButtons.addPoint,
     ],
   ),
