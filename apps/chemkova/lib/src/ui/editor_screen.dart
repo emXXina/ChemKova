@@ -70,6 +70,9 @@ import 'png_export.dart';
 import 'popup_buttons_dialog.dart';
 import 'presentation.dart';
 import 'presentation_caption_dialog.dart';
+import 'recording/recorder.dart';
+import 'recording/recording_scope.dart';
+import 'recording/save_recording.dart';
 import 'save_group_dialog.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
@@ -222,6 +225,10 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Presentation mode's caption, kept while the window is open.
   var _presentationCaption = const PresentationCaption();
 
+  /// The window's recorder, from the `RecordingScope` above the navigator.
+  RecordingController? _recorder;
+  var _savingRecording = false;
+
   late final Map<ShortcutActivator, VoidCallback> _shortcuts = {
     _newShortcut: _new,
     _newWindowShortcut: _newWindow,
@@ -296,7 +303,33 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final recorder = RecordingScope.maybeOf(context);
+    if (recorder == _recorder) return;
+    _recorder?.removeListener(_onRecorderChanged);
+    _recorder = recorder?..addListener(_onRecorderChanged);
+  }
+
+  /// Asks where to save a recording as soon as it's stopped.
+  void _onRecorderChanged() {
+    final recorder = _recorder;
+    if (recorder == null ||
+        recorder.phase != RecordingPhase.stopped ||
+        _savingRecording ||
+        !mounted) {
+      return;
+    }
+    _savingRecording = true;
+    saveRecording(
+      context,
+      recorder,
+    ).whenComplete(() => _savingRecording = false);
+  }
+
+  @override
   void dispose() {
+    _recorder?.removeListener(_onRecorderChanged);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _lifecycle.dispose();
     _sessionTimer?.cancel();
@@ -1351,6 +1384,11 @@ class _EditorScreenState extends State<EditorScreen> {
       _editor.stopRubbing();
     }
     if (event is! KeyDownEvent) return false;
+    // Also over a dialog, as recordings show dialogs too.
+    if (_recordShortcut.accepts(event, HardwareKeyboard.instance)) {
+      _recorder?.toggle();
+      return true;
+    }
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     if (!_isTyping && !_menuOpen) _canvasKey.currentState?.refreshHover();
@@ -2828,6 +2866,7 @@ final _selectAllShortcut = primaryShortcut(LogicalKeyboardKey.keyA);
 final _copyShortcut = primaryShortcut(LogicalKeyboardKey.keyC);
 final _cutShortcut = primaryShortcut(LogicalKeyboardKey.keyX);
 final _pasteShortcut = primaryShortcut(LogicalKeyboardKey.keyV);
+final _recordShortcut = primaryShortcut(LogicalKeyboardKey.keyR, shift: true);
 const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
 
 /// Ctrl and one of these zooms in; = shares its key with + on US keyboards.
@@ -3706,8 +3745,9 @@ class _AppMenuBar extends StatelessWidget {
             ],
           ),
         ),
-        // The arrows and the bell alone, as exceptions to always naming
-        // commands in text: everyone knows them and looks for them.
+        // The arrows, the record button and the bell alone, as exceptions
+        // to always naming commands in text: everyone knows them and looks
+        // for them.
         IconButton(
           onPressed: onUndo,
           tooltip: keyNames('Undo (Ctrl+Z)'),
@@ -3721,6 +3761,7 @@ class _AppMenuBar extends StatelessWidget {
           icon: const Icon(Icons.redo),
         ),
         ?noticeBell,
+        const RecordButtonSlot(),
         const SizedBox(width: 8),
       ],
     );

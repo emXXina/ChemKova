@@ -14,6 +14,7 @@ import 'src/ui/export_font_files.dart';
 import 'src/ui/label_font.dart';
 import 'src/ui/licenses.dart';
 import 'src/ui/notice_check.dart';
+import 'src/ui/recording/recording_scope.dart';
 import 'src/ui/session_store.dart';
 import 'src/ui/settings_store.dart';
 import 'src/ui/theme.dart';
@@ -104,6 +105,7 @@ class ChemKovaApp extends StatelessWidget {
             in WidgetsApp.defaultShortcuts.entries)
           if (intent is! DirectionalFocusIntent) activator: intent,
       },
+      builder: (context, child) => RecordingScope(child: child!),
       home: EditorScreen(
         session: session,
         sessionStore: sessionStore,

@@ -1049,6 +1049,15 @@ const List<HelpSection> helpSections = [
             'or halfway down its left or right side.',
       ),
       (
+        'Ctrl+Shift+R, or the red dot after the bell',
+        'Records the window as a video: after a countdown of 3 seconds, '
+            'until Ctrl+Shift+R or the stop button. Then asks where to '
+            'save it; cancelling that asks whether to discard it. The '
+            'button and the countdown aren\'t in the video, and pauses '
+            'longer than 1.5 seconds are shortened. For now it\'s saved '
+            'as a folder of numbered PNG pictures.',
+      ),
+      (
         'Settings → Presentation Caption…',
         'In presentation mode, a title above the canvas for clips, with an '
             'optional grey line above it, such as Aspirin scheme · 4/10. '
