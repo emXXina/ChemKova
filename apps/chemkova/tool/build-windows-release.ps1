@@ -3,8 +3,7 @@
 
 <#
 Builds the Windows release and writes dist\chemkova-<version>-windows-x64.zip
-at the repository root, holding one folder of the same name with
-chemkova.exe and everything it needs, the Visual C++ runtime included,
+at the repository root, holding chemkova.exe and everything it needs at its root, the Visual C++ runtime included,
 with ChemKova's LICENSE, the third-party notices Flutter collects, Material
 Icons' license, and the Visual C++ runtime's terms from windows\visual-cpp-runtime-license.txt.
 Output also goes to build\windows-release.log.
@@ -81,7 +80,9 @@ try {
     $noticesIn.Dispose()
 }
 
-Compress-Archive -Path $staging -DestinationPath $zip
+# The files go at the zip's root, as Explorer's Extract All makes a folder
+# named after the zip itself; a folder inside would be a second one.
+Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip
 Remove-Item -Recurse -Force $staging
 
 Write-Host "Wrote $zip"
