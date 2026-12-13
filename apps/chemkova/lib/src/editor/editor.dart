@@ -8802,13 +8802,21 @@ final class Editor {
             ? (arrow.fromItems, arrow.toItems)
             : (arrow.toItems, arrow.fromItems);
         final gap = gapOf(arrow.from!);
-        final leftEnd = joinedEndAt(_document, leftRefs, axis, metrics, gap);
+        final leftEnd = joinedEndAt(
+          _document,
+          leftRefs,
+          axis,
+          metrics,
+          gap,
+          apart: rightRefs,
+        );
         final rightEnd = joinedEndAt(
           _document,
           rightRefs,
           axis * -1,
           metrics,
           gap,
+          apart: leftRefs,
         );
         if (leftEnd != null && rightEnd != null) {
           followers.add((

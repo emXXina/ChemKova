@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/attached_texts.dart';
+import 'package:chemkova/src/editor/brackets.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
@@ -84,6 +85,164 @@ void main() {
     expect(arrow.toAtom, 2);
     expectPage(tailOf(editor, id), joinedTail);
     expectPage(headOf(editor, id), joinedHead);
+  });
+
+  group('brackets around several structures', () {
+    // Three ethanes in a row, the second and third in a brace, as
+    // resonance forms are, with an arrow into the brace and one between the
+    // forms inside it.
+    final molecule = chain(
+      const [Point2(200, 0), Point2(214.4, 0)],
+      onto: twoEthanes,
+    );
+    final brace = {0: Bracket(kind: BracketKind.curly, atoms: const {2, 4})};
+
+    // The right edge of the brace around the second and third ethanes.
+    const braceRight =
+        214.4 + bareAtomHalfSize + BracketLayout.gap + BracketLayout.depth;
+
+    Editor laidOut(Document document) {
+      final editor = Editor()..load(document);
+      return editor
+        ..load(laidOutAttachedTexts(editor.document, editor.metrics));
+    }
+
+    Editor loaded() => laidOut(
+      Document(
+        molecule: molecule,
+        arrows: {
+          0: Arrow(
+            pageToModel(const Point2(30, 0)),
+            pageToModel(const Point2(80, 0)),
+            fromItems: const [ItemRef.atom(0)],
+            toItems: const [ItemRef.atom(2)],
+          ),
+          1: Arrow(
+            pageToModel(const Point2(130, 0)),
+            pageToModel(const Point2(180, 0)),
+            kind: ArrowKind.resonance,
+            fromItems: const [ItemRef.atom(2)],
+            toItems: const [ItemRef.atom(4)],
+          ),
+        },
+        brackets: brace,
+      ),
+    );
+
+    test('keep an arrow from outside a gap from the bracket', () {
+      final editor = loaded();
+
+      expectPage(
+        headOf(editor, 0),
+        const Point2(
+          100 -
+              bareAtomHalfSize -
+              BracketLayout.gap -
+              BracketLayout.depth -
+              JoinedArrowLayout.gap,
+          0,
+        ),
+      );
+      expectPage(tailOf(editor, 0), joinedTail);
+    });
+
+    test('keep an arrow joined at one end only a gap from the bracket when '
+        'it leaves them', () {
+      final editor = laidOut(
+        Document(
+          molecule: molecule,
+          arrows: {
+            0: Arrow(
+              pageToModel(const Point2(230, 0)),
+              pageToModel(const Point2(280, 0)),
+              fromItems: const [ItemRef.atom(4)],
+            ),
+            1: Arrow(
+              pageToModel(const Point2(130, 0)),
+              pageToModel(const Point2(160, 0)),
+              kind: ArrowKind.resonance,
+              fromItems: const [ItemRef.atom(2)],
+            ),
+          },
+          brackets: brace,
+        ),
+      );
+
+      expectPage(
+        tailOf(editor, 0),
+        const Point2(braceRight + JoinedArrowLayout.gap, 0),
+      );
+      // Towards the third ethane, inside the brace.
+      expectPage(
+        tailOf(editor, 1),
+        const Point2(114.4 + bareAtomHalfSize + JoinedArrowLayout.gap, 0),
+      );
+    });
+
+    test('keep a plus beside them a gap from the bracket', () {
+      final editor = laidOut(
+        Document(
+          molecule: molecule,
+          texts: {
+            0: TextItem(
+              plusRuns,
+              position: pageToModel(const Point2(240, 0)),
+              plusAfter: const ItemRef.atom(4),
+            ),
+          },
+          brackets: brace,
+        ),
+      );
+
+      final (topLeft, _) = editor.metrics.textBox(
+        0,
+        editor.document.texts[0]!,
+      );
+      expect(topLeft.x, closeTo(braceRight + ReactionPlusLayout.gap, 1e-9));
+    });
+
+    test('put a plus after them halfway between the bracket and the next '
+        'item', () {
+      final editor = laidOut(
+        Document(
+          molecule: chain(
+            const [Point2(300, 0), Point2(314.4, 0)],
+            onto: molecule,
+          ),
+          texts: {
+            0: TextItem(
+              plusRuns,
+              position: pageToModel(const Point2(250, 0)),
+              plusAfter: const ItemRef.atom(4),
+              plusBefore: const ItemRef.atom(6),
+            ),
+          },
+          brackets: brace,
+        ),
+      );
+
+      final (topLeft, bottomRight) = editor.metrics.textBox(
+        0,
+        editor.document.texts[0]!,
+      );
+      expect(
+        topLeft.x - braceRight,
+        closeTo(300 - bareAtomHalfSize - bottomRight.x, 1e-9),
+      );
+    });
+
+    test('leave an arrow between structures inside them a gap from each', () {
+      final editor = loaded();
+
+      expectPage(
+        tailOf(editor, 1),
+        const Point2(114.4 + bareAtomHalfSize + JoinedArrowLayout.gap, 0),
+      );
+      expectPage(
+        headOf(editor, 1),
+        const Point2(200 - bareAtomHalfSize - JoinedArrowLayout.gap, 0),
+      );
+    });
   });
 
   group('an arrow end joining several items as one', () {

@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'arrow_layout.dart';
 import 'attached_texts.dart';
+import 'brackets.dart';
 import 'coefficients.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
@@ -114,12 +115,18 @@ Arrow branchJoining(Arrow arrow, ItemRef? item, {required bool out}) => out
 typedef _End = ({
   JoinedItem item,
   Set<int> atoms,
+  Set<int> texts,
   List<Box> captions,
+  List<Box> around,
+  Set<int> apartAtoms,
+  Set<int> apartTexts,
 });
 
 /// What an end joining [refs] stands at in [document]: the items as one
-/// ([joinedItems]), with their structures' atoms and the boxes of their
-/// captions and their texts' numbers, or null when they're all gone.
+/// ([joinedItems]), with their structures' atoms, their texts, the boxes of
+/// their captions and their texts' numbers, and the boxes drawn around
+/// their structures ([boxesAround]), or null when they're all gone. What
+/// the other end joins ([_apartFrom]) is unknown yet.
 _End? _end(Document document, List<ItemRef> refs, LabelMetrics metrics) {
   final item = joinedItems(document, refs, metrics);
   if (item == null) return null;
@@ -138,24 +145,52 @@ _End? _end(Document document, List<ItemRef> refs, LabelMetrics metrics) {
   return (
     item: item,
     atoms: atoms,
+    texts: texts,
     captions: [
       for (final MapEntry(key: id, value: text) in document.texts.entries)
         if (atoms.contains(text.captionOf) || texts.contains(text.numberOf))
           _boxOf(metrics.textBox(id, text)),
     ],
+    around: boxesAround(document, atoms, metrics),
+    apartAtoms: const {},
+    apartTexts: const {},
   );
 }
 
 Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
 
+/// [end] knowing what [other], the arrow's other end, joins, so brackets
+/// around both count for neither ([bracketBoxesApart]).
+_End _apartFrom(_End end, _End other) => (
+  item: end.item,
+  atoms: end.atoms,
+  texts: end.texts,
+  captions: end.captions,
+  around: end.around,
+  apartAtoms: other.atoms,
+  apartTexts: other.texts,
+);
+
+Box _around(Box a, Box b) => (
+  topLeft: Point2(
+    math.min(a.topLeft.x, b.topLeft.x),
+    math.min(a.topLeft.y, b.topLeft.y),
+  ),
+  bottomRight: Point2(
+    math.max(a.bottomRight.x, b.bottomRight.x),
+    math.max(a.bottomRight.y, b.bottomRight.y),
+  ),
+);
+
 /// The middle of [end]'s item, and how far from there in direction
 /// [d], a unit vector, an arrow's end goes: [gap] clear of a structure's
 /// atoms, labels, charges and bonds, the brackets around it with their
-/// corner texts, or of a text's box, or past every caption or number its
-/// line crosses if that's further, so an arrow down from a structure
-/// starts below its captions, while one beside it isn't kept off by
-/// captions underneath.
+/// corner texts, or of a text's box, and of brackets around it and more
+/// that the way leaves ([bracketBoxesApart]), or past every caption or
+/// number its line crosses if that's further, so an arrow down from a
+/// structure starts below its captions, while one beside it isn't kept off
+/// by captions underneath.
 (Point2, double) _middleAndEnd(
   Document document,
   _End end,
@@ -163,8 +198,18 @@ Box _boxOf((Point2, Point2) bounds) =>
   LabelMetrics metrics,
   double gap,
 ) {
-  final box = end.item.box;
   final from = end.item.middle;
+  final frames = bracketBoxesApart(
+    document,
+    end.atoms,
+    end.texts,
+    from,
+    d,
+    metrics,
+    apartAtoms: end.apartAtoms,
+    apartTexts: end.apartTexts,
+  );
+  final box = frames.fold(end.item.box, _around);
   var distance =
       clearDistance(
         document.molecule,
@@ -173,7 +218,7 @@ Box _boxOf((Point2, Point2) bounds) =>
         d,
         metrics,
         gap,
-        around: boxesAround(document, end.atoms, metrics),
+        around: [...end.around, ...frames],
       ) ??
       (boxExit(box, from, d) ?? 0) + gap;
   for (final caption in end.captions) {
@@ -186,17 +231,22 @@ Box _boxOf((Point2, Point2) bounds) =>
 
 /// Where the end of an arrow that joins [refs] there sits: [gap] clear of
 /// them along [away], a unit vector out from their middle, as
-/// [laidOutJoinedArrows] places an arrow joining an item at one end only.
-/// Null when they're gone.
+/// [laidOutJoinedArrows] places an arrow joining an item at one end only,
+/// with [apart] what its other end joins, if anything. Null when they're
+/// gone.
 Point2? joinedEndAt(
   Document document,
   List<ItemRef> refs,
   Point2 away,
   LabelMetrics metrics,
-  double gap,
-) {
-  final end = _end(document, refs, metrics);
+  double gap, {
+  List<ItemRef> apart = const [],
+}) {
+  var end = _end(document, refs, metrics);
   if (end == null) return null;
+  if (_end(document, apart, metrics) case final other?) {
+    end = _apartFrom(end, other);
+  }
   return _endBeside(document, end, away, metrics, gap);
 }
 
@@ -455,10 +505,13 @@ Document laidOutJoinedArrows(Document document, LabelMetrics metrics) {
   for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
     // Arrows anchored to parts follow them instead.
     if (arrow.isAnchored) continue;
-    final from = _end(document, arrow.fromItems, metrics);
+    var from = _end(document, arrow.fromItems, metrics);
     var to = _end(document, arrow.toItems, metrics);
     if (_shareItem(document, arrow)) to = null;
     if (from == null && to == null) continue;
+    if (from != null && to != null) {
+      (from, to) = (_apartFrom(from, to), _apartFrom(to, from));
+    }
     final gap = gapOf((from ?? to)!.item.ref);
     final tail = modelToPage(arrow.tail);
     final head = modelToPage(arrow.head);
@@ -732,7 +785,14 @@ Arrow? arcJoining(
   final to = _end(document, arrow.toItems, metrics);
   if (from == null || to == null || _shareItem(document, arrow)) return null;
   final gap = reactionGap(document, metrics)(from.item.ref);
-  final arc = _onArc(document, from, to, sweep, metrics, gap);
+  final arc = _onArc(
+    document,
+    _apartFrom(from, to),
+    _apartFrom(to, from),
+    sweep,
+    metrics,
+    gap,
+  );
   if (arc == null) return null;
   return arrow.copyWith(
     tail: pageToModel(arc.tail),

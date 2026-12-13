@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 
 import 'acs_style.dart';
 import 'attached_texts.dart';
+import 'brackets.dart';
 import 'coefficients.dart';
 import 'coordinates.dart';
 import 'geometry.dart';
@@ -105,11 +106,7 @@ double? plusGap(
   final after = joinedItem(document, text.plusAfter, metrics);
   final before = joinedItem(document, text.plusBefore, metrics);
   if (after == null || before == null) return null;
-  final between = before.middle - after.middle;
-  final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
-  final start = after.middle + d * exitDistance(after.box, after.middle, d);
-  final end =
-      before.middle - d * exitDistance(before.box, before.middle, d * -1);
+  final (start, end, d) = _between(document, after, before, metrics);
   final (topLeft, bottomRight) = metrics.textBox(id, text);
   final half = (bottomRight - topLeft) * 0.5;
   final extent = d.x.abs() * half.x + d.y.abs() * half.y;
@@ -119,6 +116,81 @@ double? plusGap(
     ReactionPlusLayout.reach,
   );
 }
+
+/// Where the line from [after]'s middle to [before]'s leaves their boxes,
+/// and its direction, a unit vector. Each box takes in the brackets around
+/// its item and more that the line leaves, but not ones around both, so a
+/// plus after a brace around resonance forms stands clear of the brace,
+/// and one between forms inside it clear of each form.
+(Point2, Point2, Point2) _between(
+  Document document,
+  JoinedItem after,
+  JoinedItem before,
+  LabelMetrics metrics,
+) {
+  final between = before.middle - after.middle;
+  final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
+  Box boxOf(JoinedItem item, JoinedItem other, Point2 way) => _bracketsApart(
+    document,
+    item,
+    item.middle,
+    way,
+    metrics,
+    other: other,
+  ).fold(item.box, _around);
+  return (
+    after.middle +
+        d * exitDistance(boxOf(after, before, d), after.middle, d),
+    before.middle -
+        d * exitDistance(boxOf(before, after, d * -1), before.middle, d * -1),
+    d,
+  );
+}
+
+/// The frames of the brackets around [item] and more that a plus going
+/// from [from] along [d], a unit vector, leaves ([bracketBoxesApart]),
+/// leaving out ones around [other] too, the item on its other side.
+List<Box> _bracketsApart(
+  Document document,
+  JoinedItem item,
+  Point2 from,
+  Point2 d,
+  LabelMetrics metrics, {
+  JoinedItem? other,
+}) {
+  final (atoms, texts) = _partsOf(document, item.ref);
+  final (apartAtoms, apartTexts) = other == null
+      ? (const <int>{}, const <int>{})
+      : _partsOf(document, other.ref);
+  return bracketBoxesApart(
+    document,
+    atoms,
+    texts,
+    from,
+    d,
+    metrics,
+    apartAtoms: apartAtoms,
+    apartTexts: apartTexts,
+  );
+}
+
+/// The atoms of the structure [ref] stands for, or the text it is.
+(Set<int>, Set<int>) _partsOf(Document document, ItemRef ref) =>
+    switch (ref.atomId) {
+      final atomId? => (structureOf(document.molecule, atomId), const {}),
+      null => (const {}, {ref.textId!}),
+    };
+
+Box _around(Box a, Box b) => (
+  topLeft: Point2(
+    math.min(a.topLeft.x, b.topLeft.x),
+    math.min(a.topLeft.y, b.topLeft.y),
+  ),
+  bottomRight: Point2(
+    math.max(a.bottomRight.x, b.bottomRight.x),
+    math.max(a.bottomRight.y, b.bottomRight.y),
+  ),
+);
 
 /// [document] with every reaction plus that stands between two items put
 /// on the line between their middles, halfway between where it leaves
@@ -137,11 +209,7 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
     final before = joinedItem(document, text.plusBefore, metrics);
     final Point2 at;
     if (after != null && before != null) {
-      final between = before.middle - after.middle;
-      final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
-      final start = after.middle + d * exitDistance(after.box, after.middle, d);
-      final end =
-          before.middle - d * exitDistance(before.box, before.middle, d * -1);
+      final (start, end, _) = _between(document, after, before, metrics);
       at = (start + end) * 0.5;
     } else if (after ?? before case final beside?) {
       final ref = (text.plusAfter ?? text.plusBefore)!;
@@ -157,6 +225,7 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
       final d = line?.direction ?? Point2(after != null ? 1 : -1, 0);
       gapOf ??= reactionGap(document, metrics);
       final gap = gapOf(ref);
+      final frames = _bracketsApart(document, beside, anchor, d, metrics);
       final double clear;
       if (ref.atomId case final atomId?) {
         final atoms = structureOf(document.molecule, atomId);
@@ -168,11 +237,12 @@ Document laidOutPluses(Document document, LabelMetrics metrics) {
               d,
               metrics,
               gap,
-              around: boxesAround(document, atoms, metrics),
+              around: [...boxesAround(document, atoms, metrics), ...frames],
             ) ??
             gap;
       } else {
-        clear = exitDistance(beside.box, anchor, d) + gap;
+        clear =
+            exitDistance(frames.fold(beside.box, _around), anchor, d) + gap;
       }
       at = anchor + d * (clear + d.x.abs() * half.x + d.y.abs() * half.y);
     } else {
