@@ -40,6 +40,14 @@ jobs:
         shell: powershell
         working-directory: apps/chemkova
     steps:
+      # GitHub's image turns autocrlf on, so the checkout has Windows line
+      # endings, which Flutter rewrites with Unix ones; git then lists the
+      # generated plugin files as changed and build-windows-release.ps1
+      # refuses to build. Checked out as the repository holds them, they match.
+      - name: Line endings
+        run: git config --global core.autocrlf false
+        working-directory: .
+
       - uses: actions/checkout@v5
 
       - name: Install Flutter
