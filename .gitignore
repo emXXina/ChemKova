@@ -19,44 +19,7 @@ __pycache__/
 
 # Personal Claude Code settings; shared ones go in .claude/settings.json.
 /.claude/settings.local.json
-
-# Placeholders the Claude Code sandbox mounts over these paths while it runs.
-# They exist only inside the sandbox, never for git on Windows. Shell
-# dotfiles never belong in the project, so they're ignored outright.
-/.bash_profile
-/.bashrc
-/.gitconfig
-/.profile
-/.ripgreprc
-/.zprofile
-/.zshrc
-# Files the sandbox puts placeholders over, which can't be told apart from
-# real ones, so a real one added later must be added with git add -f.
-/.gitmodules
-/.mcp.json
-/.claude/launch.json
-/.claude/loop.md
 /.claude/scheduled_tasks.json
-# A rule ending in / matches only directories, so a real folder here is
-# included again, while the sandbox's placeholder file stays ignored.
-/.idea
-!/.idea/
-/.vscode
-!/.vscode/
-/.claude/agents
-!/.claude/agents/
-/.claude/commands
-!/.claude/commands/
-/.claude/hooks
-!/.claude/hooks/
-/.claude/output-styles
-!/.claude/output-styles/
-/.claude/routines
-!/.claude/routines/
-/.claude/skills
-!/.claude/skills/
-/.claude/workflows
-!/.claude/workflows/
 
 # Git worktrees for parallel Claude Code sessions.
 /.claude/worktrees/
