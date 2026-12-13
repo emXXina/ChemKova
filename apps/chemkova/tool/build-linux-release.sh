@@ -21,8 +21,13 @@ mkdir -p "$app_dir/build" "$repo_dir/dist"
 exec 2> >(tee "$app_dir/build/linux-release.log" >&2)
 
 # Same Flutter as this clone's, so upgrading it upgrades the release build too.
-flutter_version="$(flutter --version --machine 2>/dev/null \
-    | sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p' || true)"
+# GitHub's workflow (.github/workflows/linux.yml) has no Flutter of its own and
+# passes FLUTTER_VERSION instead.
+flutter_version="${FLUTTER_VERSION:-}"
+if [ -z "$flutter_version" ]; then
+    flutter_version="$(flutter --version --machine 2>/dev/null \
+        | sed -n 's/.*"frameworkVersion": *"\([^"]*\)".*/\1/p' || true)"
+fi
 flutter_version="${flutter_version:-3.50.0}"
 image="chemkova-linux-build:$flutter_version"
 
