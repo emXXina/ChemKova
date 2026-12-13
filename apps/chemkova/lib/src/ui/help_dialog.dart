@@ -640,6 +640,15 @@ const List<HelpSection> helpSections = [
             'Al, makes that label instead.',
       ),
       (
+        'A again over where the electrons go',
+        'Anchors the head of the arrow A just started there, as dropping it '
+            'would: on a bond, an atom, an electron pair, a radical '
+            'electron, a charge, or between two atoms where a bond would '
+            'form. Until then its head is free; anything else changing the '
+            'drawing first leaves it so, while Ctrl+Z after the wrong part '
+            'frees it again for the right one.',
+      ),
+      (
         'Type a text of just ->, <-, <->, <=>, => or <=',
         'Makes it that arrow, placed the same way: → or ←, ↔ for '
             'resonance, ⇌ for equilibrium, ⇒ or ⇐ for retrosynthesis, as a '

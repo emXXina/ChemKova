@@ -1285,19 +1285,23 @@ final class Editor {
   /// whether the pointer was over one.
   bool addMechanismArrowAtPointer() {
     if (_gesture != null) return false;
-    final ArrowPart part;
+    final part = _hoveredPart;
+    return part != null && addMechanismArrowFrom(part);
+  }
+
+  /// The part under the pointer an arrow's end anchors to, as the hover
+  /// shows it: an electron pair or radical electron, a charge, an atom or a
+  /// bond, in that order, so a bare atom wins over the bonds meeting at it.
+  ArrowPart? get _hoveredPart {
     if (_hoveredElectronMark case (:final atomId, :final index)) {
-      part = ArrowPart.electron(atomId, index);
-    } else if (_hoveredChargeAtomId case final atomId?) {
-      part = ArrowPart.charge(atomId);
-    } else if (_hoveredAtomId case final atomId?) {
-      part = ArrowPart.atom(atomId);
-    } else if (_hoveredBondId case final bondId?) {
-      part = ArrowPart.bond(bondId);
-    } else {
-      return false;
+      return ArrowPart.electron(atomId, index);
     }
-    return addMechanismArrowFrom(part);
+    if (_hoveredChargeAtomId case final atomId?) {
+      return ArrowPart.charge(atomId);
+    }
+    if (_hoveredAtomId case final atomId?) return ArrowPart.atom(atomId);
+    if (_hoveredBondId case final bondId?) return ArrowPart.bond(bondId);
+    return null;
   }
 
   /// Adds a mechanism arrow anchored at [part] ([mechanismArrowFrom]), in
@@ -1321,9 +1325,56 @@ final class Editor {
     _dropLightSelection();
     clearSelection();
     final before = _document;
-    final (document, _) = _document.addArrow(arrow);
+    final (document, id) = _document.addArrow(arrow);
     _document = document;
     _clearHoverIds();
+    _recordChangeFrom(before);
+    _openArrow = (arrowId: id, after: _document);
+    return true;
+  }
+
+  /// The mechanism arrow A started last, open for a second A to anchor its
+  /// head ([anchorOpenArrowAtPointer]) while the drawing is still the one
+  /// it was added to, [after]: so anything else changing the drawing closes
+  /// it, and undoing back to that drawing, such as after anchoring the head
+  /// to the wrong part, opens it again.
+  ({int arrowId, Document after})? _openArrow;
+
+  /// Anchors the head of the arrow A started last to the part under the
+  /// pointer: the one the hover shows ([_hoveredPart]), as A starts an
+  /// arrow from it, or else, between two atoms, where a bond would form, as
+  /// dropping the head there finds it ([arrowPartAt]); in one undo step.
+  /// Returns whether it did: not without an open arrow, nor once anything
+  /// else has changed the drawing, nor with nothing under the pointer that
+  /// a head anchors to. Over the arrow's own part nothing happens.
+  bool anchorOpenArrowAtPointer() {
+    final open = _openArrow;
+    final position = _hoverPosition;
+    if (open == null ||
+        position == null ||
+        _gesture != null ||
+        !identical(open.after, _document)) {
+      return false;
+    }
+    final arrow = _document.arrows[open.arrowId];
+    if (arrow == null || arrow.headPart != null) return false;
+    final part =
+        _hoveredPart ??
+        arrowPartAt(
+          _document,
+          position,
+          metrics,
+          head: true,
+          tailPart: arrow.tailPart,
+          skipped: readLegend(_document, spanWidth).fragmentAtomIds,
+        );
+    if (part == null) return false;
+    if (part == arrow.tailPart) return true;
+    final before = _document;
+    _document = _document.replaceArrow(
+      open.arrowId,
+      arrow.anchoring(arrow.tailPart, part),
+    );
     _recordChangeFrom(before);
     return true;
   }

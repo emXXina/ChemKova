@@ -1399,6 +1399,14 @@ class _EditorScreenState extends State<EditorScreen> {
     // each other, and comes once none has made the A a label.
     if (event.logicalKey == LogicalKeyboardKey.keyA &&
         _combinedLabel(_elementLabel, _typedLetter, event) == null) {
+      // A second A over where the electrons go anchors the open arrow's
+      // head there, at once even over an atom, as the arrow is what's
+      // meant.
+      if (_editor.anchorOpenArrowAtPointer()) {
+        _forgetElementKey();
+        setState(() {});
+        return true;
+      }
       if (_editor.hoveredAtomId case final atomId?) {
         _forgetElementKey();
         _typedLetter = _letter(event);

@@ -162,6 +162,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Sunday, 13 December 2026
+
+- [x] A again over a bond, atom, electron pair, radical electron, charge or the spot where a bond would form anchors the head of the mechanism arrow A just started there, as dropping it would, so an arrow takes two key presses and a mouse move, and Ctrl+Z after the wrong part leaves it open for the right one; anything else changing the drawing first leaves the head free
+
 ### Saturday, 12 December 2026
 
 - [x] Warnings that wait: a warning drawing on could fix, such as a wedge at an atom with only two bonds, a wedge beside two groups still the same, or CH₂ at a chain end, waits while that structure is drawn on, so it doesn't flash up and vanish with every bond, and shows once the drawing goes on elsewhere, on Esc, before saving, copying and Export As, or after a 3-second pause; mistakes drawing on can't fix, such as too many bonds or wedges that contradict each other, show at once; the bond being dragged shows only the problems its drop would cause; the stereo warnings are drawing warnings now, worded about the drawing first ("The hash at C doesn't mark a stereocentre: … SMILES leaves it out."), still listed in Export As, so turning export warnings off no longer hides contradictory wedges

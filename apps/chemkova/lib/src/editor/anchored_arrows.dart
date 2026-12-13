@@ -579,10 +579,13 @@ Arrow? anchoredShape(
     // A C with the other end's way before an S, before the arc that
     // mirrors it, so an S or an arc comes only where the C runs through
     // something, and a bend at the tail before the same bend at the head,
-    // so the arrowhead sits on a straight run where one end can. With the
-    // other end straight, or its way along the line between the ends, a C
-    // and an S are the same shape mirrored, so both count as the C and the
-    // clearer side wins.
+    // so the arrowhead sits on a straight run where one end can. A bend at
+    // the head after a straight tail costs more than bending both, as a
+    // straight leg kinking into the arrowhead, such as from an atom onto a
+    // charge, reads worse than an even curve. With the other end straight,
+    // or its way along the line between the ends, a C and an S are the
+    // same shape mirrored, so both count as the C and the clearer side
+    // wins.
     int bent(
       _EndWay way,
       _EndWay otherWay,
@@ -597,7 +600,7 @@ Arrow? anchoredShape(
           : way.bendSign > 0 || sameEitherWay
           ? 2
           : 4;
-      return bend + (head ? 1 : 0);
+      return bend + (head ? (otherWay.straight ? 5 : 1) : 0);
     }
 
     final tailReach = _uTurnReach(
@@ -1329,7 +1332,9 @@ _End _beyondAtom(
 /// [AnchoredArrowLayout.hookedBeyond] from the line between its parts, and
 /// for each end without a way of its own that doesn't come in straight 2
 /// for a C with the other end, 4 for an S and 6 for an arc, and 1 more at
-/// the head, so the arrowhead gets the straight run where one end can.
+/// the head, so the arrowhead gets the straight run where one end can, or
+/// 5 more at the head after a straight tail, so the tail bends too rather
+/// than a straight leg kinking into the arrowhead.
 typedef _Candidate = ({_Shape? shape, int group, int turning});
 
 /// How close to a label's box or a bond's line a curve counts as running

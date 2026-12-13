@@ -1080,6 +1080,52 @@ void main() {
     }
   });
 
+  test('A again over a part anchors the head of the arrow A just started '
+      'there, once, and not after another change', () {
+    final parts = formaldehyde();
+    final editor = Editor()..load(Document(molecule: parts.molecule));
+    editor.hover(const Point2(7.2, 0));
+    expect(editor.addMechanismArrowAtPointer(), isTrue);
+
+    // Over nothing a head anchors to, nothing happens.
+    editor.hover(const Point2(30, 40));
+    expect(editor.anchorOpenArrowAtPointer(), isFalse);
+
+    editor.hover(const Point2(60, 0));
+    expect(editor.anchorOpenArrowAtPointer(), isTrue);
+    final arrow = editor.document.arrows.values.single;
+    expect(arrow.tailPart, ArrowPart.bond(parts.bond));
+    expect(arrow.headPart, ArrowPart.atom(parts.methane));
+    expect(headOf(editor).distanceTo(const Point2(60, 0)), lessThan(20));
+
+    // Anchored, it's open no longer.
+    editor.hover(const Point2(14.4, 0));
+    expect(editor.anchorOpenArrowAtPointer(), isFalse);
+    expect(editor.document.arrows.values.single.headPart, arrow.headPart);
+
+    // One undo step, back to the free head, open again for the right part,
+    // under the pointer once it has moved, as undoing clears the hover.
+    editor.undo();
+    expect(editor.document.arrows.values.single.headPart, isNull);
+    expect(editor.document.arrows, hasLength(1));
+    editor.hover(const Point2(14.4, 0));
+    expect(editor.anchorOpenArrowAtPointer(), isTrue);
+    expect(
+      editor.document.arrows.values.single.headPart,
+      ArrowPart.atom(parts.o),
+    );
+
+    // Another change in between leaves the head free.
+    final again = Editor()..load(Document(molecule: parts.molecule));
+    again.hover(const Point2(7.2, 0));
+    expect(again.addMechanismArrowAtPointer(), isTrue);
+    final id = again.document.arrows.keys.single;
+    again.setArrowKind(id, ArrowKind.fishhook);
+    again.hover(const Point2(60, 0));
+    expect(again.anchorOpenArrowAtPointer(), isFalse);
+    expect(again.document.arrows[id]!.headPart, isNull);
+  });
+
   test('a mechanism arrow from a radical electron is a fishhook, from a lone '
       'pair a full-headed arrow', () {
     final parts = formaldehyde();
