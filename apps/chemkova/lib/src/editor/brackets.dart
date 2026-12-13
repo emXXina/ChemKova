@@ -12,6 +12,7 @@ import 'coefficients.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'joined_items.dart';
 import 'label_metrics.dart';
 
 /// ACS settings don't size brackets, so these follow ChemDraw's look.
@@ -254,11 +255,52 @@ Box? bracketFrame(Document document, int bracketId, LabelMetrics metrics) {
   );
 }
 
+/// How far down the page the points of bracket [bracketId]'s braces
+/// are: the middle of what it encloses by its letters, without charges
+/// and subscripts' drop and with a text as its first line, which is where
+/// arrows and pluses run ([structureItem]), so an arrow to or from a brace
+/// around a row of resonance forms meets its point even when a charge
+/// above one form makes the brace reach higher. Null when it encloses
+/// nothing.
+double? bracePoint(Document document, int bracketId, LabelMetrics metrics) {
+  final items = bracketItems(document, bracketId);
+  final boxes = [
+    if (items.atoms.isNotEmpty)
+      structureBox(
+        document.molecule,
+        items.atoms,
+        metrics,
+        withCharges: false,
+        withSubscripts: false,
+      ),
+    for (final id in items.texts)
+      _boxOf(textRowBox(id, document.texts[id]!, metrics)),
+    for (final id in items.arrows) _boxOf(arrowBounds(document.arrows[id]!)),
+  ];
+  if (boxes.isEmpty) return null;
+  final box = boxes.reduce(_boxUnion);
+  return (box.topLeft.y + box.bottomRight.y) / 2;
+}
+
+/// The lines of bracket [bracketId] in [document], or nothing when it
+/// encloses nothing.
+List<LineOp> _opsOf(Document document, int bracketId, LabelMetrics metrics) {
+  final frame = bracketFrame(document, bracketId, metrics);
+  if (frame == null) return const [];
+  return bracketOps(
+    document.brackets[bracketId]!.kind,
+    frame,
+    point: bracePoint(document, bracketId, metrics),
+  );
+}
+
 /// The lines of a pair of brackets of [kind] whose outsides are [frame]'s
-/// left and right edges. Curves are drawn as short straight pieces, which
-/// round caps join smoothly, as for wavy bonds.
-List<LineOp> bracketOps(BracketKind kind, Box frame) {
-  final left = _leftBracket(kind, frame);
+/// left and right edges. Braces point outwards at [point] down the page,
+/// kept far enough from their ends for their curls, or at their middle.
+/// Curves are drawn as short straight pieces, which round caps join
+/// smoothly, as for wavy bonds.
+List<LineOp> bracketOps(BracketKind kind, Box frame, {double? point}) {
+  final left = _leftBracket(kind, frame, point);
   final mirror = frame.topLeft.x + frame.bottomRight.x;
   return [
     for (final points in [
@@ -272,7 +314,7 @@ List<LineOp> bracketOps(BracketKind kind, Box frame) {
 }
 
 /// The left bracket as a line through points, from its top end down.
-List<Point2> _leftBracket(BracketKind kind, Box frame) {
+List<Point2> _leftBracket(BracketKind kind, Box frame, double? point) {
   final x = frame.topLeft.x;
   final top = frame.topLeft.y;
   final bottom = frame.bottomRight.y;
@@ -302,7 +344,10 @@ List<Point2> _leftBracket(BracketKind kind, Box frame) {
       // smaller for a short brace, so they fit its height.
       final r = math.min(depth / 2, height / 4);
       final spine = x + depth / 2;
-      final middle = top + height / 2;
+      final middle = (point ?? top + height / 2).clamp(
+        top + 2 * r,
+        bottom - 2 * r,
+      );
       const pieces = 8;
       List<Point2> quarter(Point2 centre, double from, double to) => [
         for (var i = 0; i <= pieces; i++)
@@ -319,9 +364,7 @@ List<Point2> _leftBracket(BracketKind kind, Box frame) {
 
 /// The lines of every bracket in [document].
 List<LineOp> renderBrackets(Document document, LabelMetrics metrics) => [
-  for (final MapEntry(key: id, value: bracket) in document.brackets.entries)
-    if (bracketFrame(document, id, metrics) case final frame?)
-      ...bracketOps(bracket.kind, frame),
+  for (final id in document.brackets.keys) ..._opsOf(document, id, metrics),
 ];
 
 /// Bands behind bracket [bracketId]'s lines, for highlighting it.
@@ -330,9 +373,8 @@ List<BondHighlightOp> bracketHighlight(
   int bracketId,
   LabelMetrics metrics,
 ) => [
-  if (bracketFrame(document, bracketId, metrics) case final frame?)
-    for (final line in bracketOps(document.brackets[bracketId]!.kind, frame))
-      BondHighlightOp(line.from, line.to, BracketLayout.bandWidth),
+  for (final line in _opsOf(document, bracketId, metrics))
+    BondHighlightOp(line.from, line.to, BracketLayout.bandWidth),
 ];
 
 /// The bracket whose lines are under [pagePosition], or null. The one
@@ -342,11 +384,8 @@ int? bracketUnder(
   Point2 pagePosition,
   LabelMetrics metrics,
 ) {
-  for (final MapEntry(key: id, value: bracket)
-      in document.brackets.entries.toList().reversed) {
-    final frame = bracketFrame(document, id, metrics);
-    if (frame == null) continue;
-    for (final line in bracketOps(bracket.kind, frame)) {
+  for (final id in document.brackets.keys.toList().reversed) {
+    for (final line in _opsOf(document, id, metrics)) {
       if (distanceToSegment(pagePosition, line.from, line.to) <=
           BracketLayout.bandWidth / 2) {
         return id;

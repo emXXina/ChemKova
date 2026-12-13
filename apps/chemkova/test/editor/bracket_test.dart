@@ -93,6 +93,39 @@ void main() {
       expect(editor.document.brackets[id]!.kind, BracketKind.curly);
     });
 
+    test('braces point at the middle of the letters, where arrows run, not '
+        'at the middle of the box with a charge above (issue 8)', () {
+      final (molecule, _) = ethane().addAtom(
+        Atom(
+          ChemicalElement.parse('N'),
+          position: pageToModel(const Point2(40, 0)),
+          charge: 1,
+        ),
+      );
+      final editor = Editor()..load(Document(molecule: molecule));
+      editor
+        ..selectAll()
+        ..addBrackets()
+        ..addBrackets()
+        ..addBrackets();
+      final id = editor.document.brackets.keys.single;
+      expect(editor.document.brackets[id]!.kind, BracketKind.curly);
+
+      final frame = frameOf(editor);
+      final point = bracePoint(editor.document, id, editor.metrics)!;
+      expect(point, closeTo(0, 1e-9));
+      expect(
+        (frame.topLeft.y + frame.bottomRight.y) / 2,
+        lessThan(point - 0.5),
+      );
+      final lines = renderBrackets(editor.document, editor.metrics);
+      final outermost = [
+        for (final line in lines) ...[line.from, line.to],
+      ].reduce((a, b) => a.x < b.x ? a : b);
+      expect(outermost.x, closeTo(frame.topLeft.x, 1e-9));
+      expect(outermost.y, closeTo(point, 1e-9));
+    });
+
     test('around more or less than a pair encloses, it adds another', () {
       final editor = bracketedEthane()..clearSelection();
       drag(editor, const Point2(-10, -20), const Point2(8, 10));
@@ -451,6 +484,80 @@ void main() {
       expect(editor.pagePositionOf(0).y, closeTo(20, 1e-9));
       expect(editor.pagePositionOf(2).y, closeTo(20, 1e-9));
       expect(editor.document.brackets, hasLength(1));
+    });
+
+    test('Middle levels forms side by side within brackets, so the arrows '
+        'joining them come out level (issue 8)', () {
+      // An ethane, an arrow to a brace around two forms at different
+      // heights and a resonance arrow between them.
+      final molecule = ethane(
+        at: const Point2(200, -20),
+        onto: ethane(at: const Point2(100, 10), onto: ethane()),
+      );
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: molecule,
+            arrows: {
+              0: Arrow(
+                pageToModel(const Point2(30, 0)),
+                pageToModel(const Point2(80, 10)),
+                fromItems: const [ItemRef.atom(0)],
+                toItems: const [ItemRef.atom(2)],
+              ),
+              1: Arrow(
+                pageToModel(const Point2(130, 10)),
+                pageToModel(const Point2(190, -20)),
+                kind: ArrowKind.resonance,
+                fromItems: const [ItemRef.atom(2)],
+                toItems: const [ItemRef.atom(4)],
+              ),
+            },
+          ),
+        );
+      editor.clearSelection();
+      drag(editor, const Point2(90, -40), const Point2(230, 30));
+      expect(editor.selectedAtomIds, {2, 3, 4, 5});
+      editor
+        ..addBrackets()
+        ..selectAll();
+
+      expect(editor.alignSelection(ItemAlignment.middle), isTrue);
+
+      final row = editor.pagePositionOf(0).y;
+      for (final id in [1, 2, 3, 4, 5]) {
+        expect(editor.pagePositionOf(id).y, closeTo(row, 1e-9));
+      }
+      for (final arrow in editor.document.arrows.values) {
+        expect(modelToPage(arrow.tail).y, closeTo(row, 1e-6));
+        expect(modelToPage(arrow.head).y, closeTo(row, 1e-6));
+      }
+      expect(editor.document.brackets, hasLength(1));
+    });
+
+    test('Middle keeps forms one above the other within brackets as one '
+        'item, so they are not put onto each other', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: ethane(
+              at: const Point2(100, 60),
+              onto: ethane(at: const Point2(0, 40), onto: ethane()),
+            ),
+          ),
+        );
+      editor.clearSelection();
+      drag(editor, const Point2(-10, -10), const Point2(30, 50));
+      expect(editor.selectedAtomIds, {0, 1, 2, 3});
+      editor
+        ..addBrackets()
+        ..selectAll()
+        ..alignSelection(ItemAlignment.middle);
+
+      expect(
+        editor.pagePositionOf(2).y - editor.pagePositionOf(0).y,
+        closeTo(40, 1e-9),
+      );
     });
 
     test('texts at brackets are no items of their own', () {

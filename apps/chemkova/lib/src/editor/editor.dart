@@ -8412,12 +8412,12 @@ final class Editor {
   /// join anything, even at one end, and arrows anchored to parts of
   /// structures are left out, as they're laid out from what they belong
   /// to and follow it.
-  List<_Parts> _selectionItems() {
-    if (!hasSelection) return const [];
+  List<_Parts> _selectionItems([_Parts? within]) {
+    if (within == null && !hasSelection) return const [];
     final document = _document;
     final molecule = document.molecule;
     final definitions = readLegend(document, spanWidth).definitions;
-    final selected = _selectedParts;
+    final selected = within ?? _selectedParts;
     final bracketed = [
       for (final id in document.brackets.keys)
         if (bracketItems(document, id) case final items)
@@ -8639,7 +8639,14 @@ final class Editor {
         alignment == ItemAlignment.centre || alignment == ItemAlignment.middle;
     final items = [
       for (final parts in _selectionItems())
-        (parts, _boundsOf(_document, parts, withCharges: !centred)!),
+        for (final item
+            in centred
+                ? _levelledWithin(
+                    parts,
+                    vertical: alignment == ItemAlignment.middle,
+                  )
+                : [parts])
+          (item, _boundsOf(_document, item, withCharges: !centred)!),
     ];
     final frame = _selectedFrameBox;
     final left =
@@ -8674,6 +8681,59 @@ final class Editor {
           },
         ),
     ]);
+  }
+
+  /// [parts] as Centre and Middle take it: what a pair of brackets
+  /// encloses, one item from outside, goes as the items inside when those
+  /// stand side by side along the line they're lined up on, so Middle
+  /// levels a row of resonance forms in a brace with what's beside it and
+  /// the arrows joining them all come out level; the brackets follow.
+  /// Inside items that overlap that way, such as forms one above the other
+  /// for Middle, stay one item, as they would be put onto one another.
+  /// The edges keep the brackets' box, as the brackets are the edge seen.
+  List<_Parts> _levelledWithin(_Parts parts, {required bool vertical}) {
+    for (final id in _document.brackets.keys) {
+      final enclosed = bracketItems(_document, id);
+      // Arrows joining what's inside aren't items, so they're left out.
+      if (enclosed.atoms.isEmpty && enclosed.texts.isEmpty ||
+          !parts.atoms.containsAll(enclosed.atoms) ||
+          !parts.texts.containsAll(enclosed.texts)) {
+        continue;
+      }
+      final inside = _selectionItems((
+        atoms: _wholeStructures(_document.molecule, enclosed.atoms),
+        texts: enclosed.texts,
+        arrows: enclosed.arrows,
+      ));
+      if (inside.length < 2) continue;
+      // Only when the item is these brackets' contents and nothing more,
+      // texts at the brackets aside, which follow them.
+      final covered = (
+        atoms: {for (final item in inside) ...item.atoms},
+        texts: {for (final item in inside) ...item.texts},
+        arrows: {for (final item in inside) ...item.arrows},
+      );
+      final rest = parts.texts.difference(covered.texts);
+      if (!covered.atoms.containsAll(parts.atoms) ||
+          !covered.arrows.containsAll(parts.arrows) ||
+          rest.any((text) => _document.texts[text]?.onBracket != id)) {
+        continue;
+      }
+      final spans = [
+        for (final item in inside)
+          if (_boundsOf(_document, item) case (
+            :final topLeft,
+            :final bottomRight,
+          ))
+            vertical ? (topLeft.x, bottomRight.x) : (topLeft.y, bottomRight.y),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      var apart = true;
+      for (var i = 1; i < spans.length; i++) {
+        if (spans[i].$1 < spans[i - 1].$2) apart = false;
+      }
+      if (apart) return inside;
+    }
+    return [parts];
   }
 
   /// Spaces the items the selection has a share in evenly across or down
