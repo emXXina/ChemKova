@@ -53,6 +53,17 @@ class CountLogs(unittest.TestCase):
         ])
         self.assertEqual(days['2026-12-12']['visits'], 2)
 
+    def test_counts_a_phone_changing_its_ipv6_address_once(self):
+        days = update_stats.count_logs([
+            _line('2a02:8109:1:2:aaaa:bbbb:cccc:dddd', 12, '/style.css',
+                  _FIREFOX),
+            _line('2a02:8109:1:2:1111:2222:3333:4444', 12, '/style.css',
+                  _FIREFOX),
+            _line('2a02:8109:1:3:1111:2222:3333:4444', 12, '/style.css',
+                  _FIREFOX),
+        ])
+        self.assertEqual(days['2026-12-12']['visits'], 2)
+
     def test_skips_lines_it_cannot_read(self):
         self.assertEqual(update_stats.count_logs(['\n', 'nonsense']), {})
 
@@ -84,21 +95,26 @@ class MergeDays(unittest.TestCase):
 class Downloads(unittest.TestCase):
     def test_sums_the_files_by_platform(self):
         counts = update_stats.count_downloads([
-            {'assets': [
+            {'tag_name': 'v1.0.0', 'assets': [
                 {'name': 'chemkova-1.0.0-windows-x64.zip',
                  'download_count': 7},
                 {'name': 'chemkova-1.0.0-linux-x64.tar.gz',
                  'download_count': 3},
             ]},
-            {'assets': [
+            {'tag_name': 'v1.1.0', 'assets': [
                 {'name': 'chemkova-1.1.0-macos-universal.zip',
                  'download_count': 2},
                 {'name': 'chemkova-1.1.0-windows-x64.zip',
                  'download_count': 1},
             ]},
         ])
-        self.assertEqual(counts, {'total': 13, 'Windows': 8, 'Linux': 3,
-                                  'macOS': 2})
+        self.assertEqual(counts, {
+            'total': 13, 'Windows': 8, 'Linux': 3, 'macOS': 2,
+            'versions': {
+                '1.0.0': {'Windows': 7, 'Linux': 3},
+                '1.1.0': {'macOS': 2, 'Windows': 1},
+            },
+        })
 
 
 class Page(unittest.TestCase):
@@ -125,7 +141,8 @@ class Page(unittest.TestCase):
         page = update_stats.render_page(stats)
         self.assertIn('12 Dec 2026: 1', page)
         self.assertIn('1 234', page)
-        self.assertIn('<td>1.1.0</td>', page)
+        self.assertIn('<th scope="row">1.1.0</th>', page)
+        self.assertIn('100 %', page)
         self.assertNotIn('9.8.7.6', page)
         self.assertNotIn('9.8.7.6', str(stats))
 
