@@ -10,8 +10,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderObject, RenderView;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Widget;
 
 import '../window_title.dart' show windowChannel;
+import 'end_card.dart';
 import 'recorded_pointer.dart';
 import 'window_capture.dart';
 
@@ -38,7 +40,11 @@ final class Recording {
     required this.height,
     required this.endTick,
     this.scale = 1,
+    this.endCard = false,
   });
+
+  /// Whether the video ends on the end card, as Shorts do.
+  final bool endCard;
 
   final List<RecordedFrame> frames;
   final int width;
@@ -61,7 +67,10 @@ final class Recording {
         RecordingController.longestPause.inMilliseconds * fps ~/ 1000;
     final shown = (until - frames[index].tick).clamp(1, longest);
     if (!last) return shown;
-    return shown + RecordingController.heldAtEnd.inMilliseconds * fps ~/ 1000;
+    final held =
+        RecordingController.heldAtEnd +
+        (endCard ? endCardDelay : Duration.zero);
+    return shown + held.inMilliseconds * fps ~/ 1000;
   }
 
   /// Drops what the window showed from [tick] on, and ends there.
@@ -81,6 +90,7 @@ final class Recording {
       height: height,
       endTick: math.min(tick, endTick),
       scale: scale,
+      endCard: endCard,
     );
   }
 
@@ -100,11 +110,7 @@ int _even(double length) => (length / 2).round() * 2;
 /// a Short, when the window has nearly that shape, as after the runner
 /// fitted it to it. A window a pixel or so off fills the video, cut by as
 /// little. Otherwise, as where the runner can't fit it, the window's own.
-(int, int, double) videoSize(
-  ui.Size window,
-  int shorterSide,
-  double? aspect,
-) {
+(int, int, double) videoSize(ui.Size window, int shorterSide, double? aspect) {
   final own = window.width / window.height;
   if (aspect == null || (own / aspect - 1).abs() > 0.02) {
     final ratio = shorterSide / math.min(window.width, window.height);
@@ -117,9 +123,10 @@ int _even(double length) => (length / 2).round() * 2;
   return (width, height, ratio);
 }
 
-/// When the keys of a shortcut pressed at [stopTick] went down, given when
-/// each modifier still held went down: going back from [stopTick], each one
-/// pressed at most [gap] ticks before the next belongs to it. A modifier held
+/// When the input that stopped a take at [stopTick] began, given when the
+/// keys and buttons that may belong to it went down: going back from
+/// [stopTick], each one pressed at most [gap] ticks before the next belongs
+/// to it, as Ctrl and Shift before the R of Ctrl+Shift+R. A modifier held
 /// longer, such as Shift during a drag, was held for something the video
 /// shows.
 int chordStart(Iterable<int> downTicks, int stopTick, int gap) {
@@ -150,7 +157,8 @@ class RecordingController extends ChangeNotifier {
   static const longestPause = Duration(milliseconds: 1500);
   static const heldAtEnd = Duration(seconds: 1);
 
-  /// The longest wait between keys of one shortcut, for [stop]'s `cutKeys`.
+  /// The longest wait between keys of one shortcut, and between pressing
+  /// the stop button and letting go, for [stop]'s cut.
   static const chordGap = Duration(seconds: 1);
 
   /// Where in the window the editor's menu bar keeps room for the record
@@ -166,6 +174,18 @@ class RecordingController extends ChangeNotifier {
   /// as Settings → Recording Area chooses, or null for the window as it is;
   /// the editor keeps it up to date.
   double? aspect;
+
+  /// Whether Shorts end on the end card, as Settings → End Card on Shorts
+  /// chooses; the editor keeps it up to date. Only a video with a Short's
+  /// shape does.
+  var endCardOnShorts = true;
+
+  /// What's drawn over the record button, clipped to it, as the button lies
+  /// above everything recorded and would hide what's drawn there: presentation
+  /// mode's halo, which the editor puts here while presenting. Videos show
+  /// the halo already, over the slot.
+  final overButton = ValueNotifier<Widget?>(null);
+  var _endCard = false;
 
   RecordingPhase get phase => _phase;
   var _phase = RecordingPhase.idle;
@@ -199,9 +219,8 @@ class RecordingController extends ChangeNotifier {
   bool get isUnderWay =>
       _phase == RecordingPhase.countdown || _phase == RecordingPhase.recording;
 
-  /// Starts the countdown, cancels it, or stops the recording, cut as for
-  /// [stop].
-  void toggle({bool cutKeys = false}) {
+  /// Starts the countdown, cancels it, or stops the recording.
+  void toggle() {
     switch (_phase) {
       case RecordingPhase.idle:
         _startCountdown();
@@ -210,7 +229,7 @@ class RecordingController extends ChangeNotifier {
         _phase = RecordingPhase.idle;
         notifyListeners();
       case RecordingPhase.recording:
-        stop(cutKeys: cutKeys);
+        stop();
       case RecordingPhase.stopped:
         break;
     }
@@ -267,8 +286,10 @@ class RecordingController extends ChangeNotifier {
     _width = width;
     _height = height;
     _ratio = ratio;
+    _endCard = endCardOnShorts && width * 16 == height * 9;
     _frames = [];
     _modifiersDown.clear();
+    _lastDown = null;
     HardwareKeyboard.instance.addHandler(_onKey);
     _phase = RecordingPhase.recording;
     _watch
@@ -305,12 +326,17 @@ class RecordingController extends ChangeNotifier {
     LogicalKeyboardKey.metaRight,
   };
 
+  /// When the last key or mouse button went down while recording: what
+  /// stopped the take, when [stop] comes soon after, as the stop button
+  /// does on letting go.
+  int? _lastDown;
+
   bool _onKey(KeyEvent event) {
     final key = event.logicalKey;
-    if (!_modifierKeys.contains(key)) return false;
     switch (event) {
       case KeyDownEvent():
-        _modifiersDown[key] = _tick;
+        _lastDown = _tick;
+        if (_modifierKeys.contains(key)) _modifiersDown[key] = _tick;
       case KeyUpEvent():
         _modifiersDown.remove(key);
       case KeyRepeatEvent():
@@ -323,6 +349,9 @@ class RecordingController extends ChangeNotifier {
   ui.Offset? _mouse;
 
   void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent && _phase == RecordingPhase.recording) {
+      _lastDown = _tick;
+    }
     if (event.kind != PointerDeviceKind.mouse) return;
     final mouse = switch (event) {
       PointerRemovedEvent() => null,
@@ -382,10 +411,11 @@ class RecordingController extends ChangeNotifier {
     _frames.add(RecordedFrame(tick, scene, pointer));
   }
 
-  /// Ends the take. With [cutKeys], as when stopped by a shortcut, it ends
-  /// before the shortcut's modifiers went down, so the video doesn't close
-  /// on their key caps.
-  void stop({bool cutKeys = false}) {
+  /// Ends the take before the input that stopped it began, however it was
+  /// stopped, so the video doesn't close on what presentation mode shows of
+  /// it, held through the end card: Ctrl + Shift key caps, Esc's, or the
+  /// halo pressed on the stop button with its ripple cut short.
+  void stop() {
     if (_phase != RecordingPhase.recording) return;
     _watch.stop();
     _timer?.cancel();
@@ -398,12 +428,15 @@ class RecordingController extends ChangeNotifier {
       height: _height,
       endTick: endTick,
       scale: _ratio,
+      endCard: _endCard,
     );
-    if (cutKeys) {
-      final gap = chordGap.inMilliseconds * fps ~/ 1000;
-      final start = chordStart(_modifiersDown.values, endTick, gap);
-      if (start < endTick) take = take.cutAt(start);
-    }
+    final start = chordStart(
+      [..._modifiersDown.values, ?_lastDown],
+      endTick,
+      chordGap.inMilliseconds * fps ~/ 1000,
+    );
+    if (start < endTick) take = take.cutAt(start);
+    _lastDown = null;
     _take = take;
     _frames = [];
     _modifiersDown.clear();
@@ -427,6 +460,7 @@ class RecordingController extends ChangeNotifier {
     _generation++;
     HardwareKeyboard.instance.removeHandler(_onKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    overButton.dispose();
     for (final frame in _frames) {
       frame.scene.dispose();
     }
@@ -468,6 +502,9 @@ Future<void> renderRecording(
       }
       onProgress(index + 1);
     }
+    if (take.endCard && take.frames.isNotEmpty) {
+      await _addEndCard(take, sink);
+    }
   } catch (_) {
     await sink.cancel().catchError((_) {});
     rethrow;
@@ -475,12 +512,47 @@ Future<void> renderRecording(
   await sink.finish();
 }
 
+/// The end card over [take]'s last picture, fading in a frame at a time.
+Future<void> _addEndCard(Recording take, FrameSink sink) async {
+  const fps = RecordingController.fps;
+  final frame = take.frames.last;
+  final last = _withPointer(
+    frame.scene.toImageSync(take.width, take.height),
+    frame.pointer,
+    take.scale,
+  );
+  try {
+    final fading = endCardFade.inMilliseconds * fps ~/ 1000;
+    for (var step = 1; step <= fading; step++) {
+      final t = step / (fading + 1);
+      final card = endCardOver(last, opacity: t * t * (3 - 2 * t));
+      try {
+        await sink.add(card, 1);
+      } finally {
+        card.dispose();
+      }
+    }
+    final card = endCardOver(last);
+    try {
+      await sink.add(
+        card,
+        endCardDuration.inMilliseconds * fps ~/ 1000 - fading,
+      );
+    } finally {
+      card.dispose();
+    }
+  } finally {
+    last.dispose();
+  }
+}
+
 /// [image] with [pointer] drawn over it, as the system's pointer isn't in
 /// the window's picture. Disposes [image] when it makes a new one.
 ui.Image _withPointer(ui.Image image, RecordedPointer? pointer, double scale) {
   if (pointer == null) return image;
   final recorder = ui.PictureRecorder();
-  final canvas = ui.Canvas(recorder)..drawImage(image, ui.Offset.zero, ui.Paint());
+  final canvas = ui.Canvas(recorder)
+    ..drawImage(image, ui.Offset.zero, ui.Paint());
   paintRecordedPointer(canvas, pointer, scale);
   final picture = recorder.endRecording();
   final withPointer = picture.toImageSync(image.width, image.height);

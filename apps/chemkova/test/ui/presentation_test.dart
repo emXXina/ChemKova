@@ -3,11 +3,13 @@
 
 import 'package:chemkova/main.dart';
 import 'package:chemkova/src/ui/presentation.dart';
+import 'package:chemkova/src/ui/recording/recording_scope.dart';
+import 'package:chemkova/src/ui/recording/window_capture.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show MenuItemButton, Text, TextField;
+    show ClipRect, MenuItemButton, Text, TextField;
 
 void main() {
   Future<void> togglePresentationMode(WidgetTester tester) async {
@@ -36,6 +38,11 @@ void main() {
   final lineField = find.widgetWithText(TextField, 'Above the Title');
   final titleField = find.widgetWithText(TextField, 'Title');
   final strip = find.byType(PresentationCaptionStrip);
+  // The halo in what's recorded; another is drawn over the record button.
+  final halo = find.descendant(
+    of: find.byType(WindowCapture),
+    matching: find.byType(PointerHighlights),
+  );
 
   Future<void> setCaption(
     WidgetTester tester, {
@@ -55,7 +62,7 @@ void main() {
 
     await togglePresentationMode(tester);
     expect(find.byType(PresentationPanel), findsOneWidget);
-    expect(find.byType(PointerHighlights), findsOneWidget);
+    expect(halo, findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
@@ -75,6 +82,35 @@ void main() {
     expect(find.byType(PresentationPanel), findsNothing);
     expect(find.text('Ctrl'), findsNothing);
     expect(find.byType(PointerHighlights), findsNothing);
+  });
+
+  testWidgets('the halo shows over the record button too, outside what '
+      'recordings capture', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+    final outside = find.byWidgetPredicate(
+      (widget) => widget is PointerHighlights,
+      skipOffstage: false,
+    );
+    final captured = find.descendant(
+      of: find.byType(WindowCapture),
+      matching: find.byType(PointerHighlights),
+    );
+    await togglePresentationMode(tester);
+    expect(outside, findsNWidgets(2));
+    expect(captured, findsOneWidget);
+    final slot = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!.slot.value;
+    expect(
+      tester.getRect(
+        find.ancestor(of: outside.last, matching: find.byType(ClipRect)).first,
+      ),
+      slot,
+    );
+
+    await togglePresentationMode(tester);
+    expect(outside, findsNothing);
   });
 
   testWidgets('a drag shows even without keys', (tester) async {
@@ -145,7 +181,7 @@ void main() {
     await tester.pump();
     expect(find.byType(PresentationPanel), findsNothing);
     expect(find.text('Enter'), findsNothing);
-    expect(find.byType(PointerHighlights), findsOneWidget);
+    expect(halo, findsOneWidget);
 
     await placeKeys(tester, 'Bottom Left');
     await togglePresentationMode(tester);
@@ -251,10 +287,7 @@ void main() {
 
     await setCaption(tester, title: 'Two\nlines.');
     expect(tester.getSize(strip).height, height);
-    expect(
-      tester.widget<Text>(find.text('Two\nlines.')).style!.fontSize,
-      size,
-    );
+    expect(tester.widget<Text>(find.text('Two\nlines.')).style!.fontSize, size);
     await togglePresentationMode(tester);
   });
 

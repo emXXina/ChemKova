@@ -71,6 +71,7 @@ final class Settings {
     this.presentationKeysPlace = PresentationKeysPlace.bottomLeft,
     this.recordingResolution = RecordingResolution.p1080,
     this.recordingArea = RecordingArea.window,
+    this.endCardOnShorts = true,
     this.groupsShown = false,
     this.addGroupsFromDrawings = true,
     this.closedTemplateSections = const {},
@@ -141,6 +142,11 @@ final class Settings {
   /// Kept, as a series of clips, such as Shorts, wants every one alike.
   final RecordingArea recordingArea;
 
+  /// Whether recordings with a Short's shape end on a card with the icon,
+  /// what ChemKova is and its address, so a Short seen alone says where it
+  /// comes from.
+  final bool endCardOnShorts;
+
   /// Whether the panel shows its Groups tab rather than its Templates.
   final bool groupsShown;
 
@@ -196,6 +202,7 @@ final class Settings {
     PresentationKeysPlace? presentationKeysPlace,
     RecordingResolution? recordingResolution,
     RecordingArea? recordingArea,
+    bool? endCardOnShorts,
     bool? groupsShown,
     bool? addGroupsFromDrawings,
     Set<String>? closedTemplateSections,
@@ -221,6 +228,7 @@ final class Settings {
     presentationKeysPlace: presentationKeysPlace ?? this.presentationKeysPlace,
     recordingResolution: recordingResolution ?? this.recordingResolution,
     recordingArea: recordingArea ?? this.recordingArea,
+    endCardOnShorts: endCardOnShorts ?? this.endCardOnShorts,
     groupsShown: groupsShown ?? this.groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings ?? this.addGroupsFromDrawings,
     closedTemplateSections:
@@ -251,6 +259,7 @@ final class Settings {
     presentationKeysPlace: presentationKeysPlace,
     recordingResolution: recordingResolution,
     recordingArea: recordingArea,
+    endCardOnShorts: endCardOnShorts,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -280,6 +289,7 @@ final class Settings {
     presentationKeysPlace: presentationKeysPlace,
     recordingResolution: recordingResolution,
     recordingArea: recordingArea,
+    endCardOnShorts: endCardOnShorts,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -310,6 +320,7 @@ final class Settings {
       other.presentationKeysPlace == presentationKeysPlace &&
       other.recordingResolution == recordingResolution &&
       other.recordingArea == recordingArea &&
+      other.endCardOnShorts == endCardOnShorts &&
       other.groupsShown == groupsShown &&
       other.addGroupsFromDrawings == addGroupsFromDrawings &&
       _sameIds(other.closedTemplateSections, closedTemplateSections) &&
@@ -344,6 +355,7 @@ final class Settings {
     presentationKeysPlace,
     recordingResolution,
     recordingArea,
+    endCardOnShorts,
     groupsShown,
     addGroupsFromDrawings,
     Object.hashAllUnordered(closedTemplateSections),
@@ -377,6 +389,7 @@ final class Settings {
     'presentationKeysPlace': presentationKeysPlace.name,
     'recordingResolution': recordingResolution.shorterSide,
     'recordingArea': recordingArea.name,
+    'endCardOnShorts': endCardOnShorts,
     'groupsShown': groupsShown,
     'addGroupsFromDrawings': addGroupsFromDrawings,
     'closedTemplateSections': closedTemplateSections.toList(),
@@ -472,6 +485,10 @@ final class Settings {
       recordingArea:
           RecordingArea.values.asNameMap()[document['recordingArea']] ??
           defaults.recordingArea,
+      endCardOnShorts: switch (document['endCardOnShorts']) {
+        final bool value => value,
+        _ => defaults.endCardOnShorts,
+      },
       groupsShown: switch (document['groupsShown']) {
         final bool value => value,
         _ => defaults.groupsShown,

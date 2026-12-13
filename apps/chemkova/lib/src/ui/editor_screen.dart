@@ -311,7 +311,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _recorder = recorder
       ?..addListener(_onRecorderChanged)
       ..shorterSide = _settings.recordingResolution.shorterSide
-      ..aspect = _settings.recordingArea.aspect;
+      ..aspect = _settings.recordingArea.aspect
+      ..endCardOnShorts = _settings.endCardOnShorts;
   }
 
   /// Asks where to save a recording as soon as it's stopped.
@@ -342,6 +343,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _numberKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     _libraryRead.dispose();
+    if (_presentation != null) _recorder?.overButton.value = null;
     _presentation?.dispose();
     super.dispose();
   }
@@ -387,6 +389,7 @@ class _EditorScreenState extends State<EditorScreen> {
       if (mounted) setState(_editor.settleWarnings);
     });
   }
+
   Object? _savedSessionKey;
 
   /// Why the session couldn't be saved the last time, or null if it could.
@@ -590,7 +593,8 @@ class _EditorScreenState extends State<EditorScreen> {
     final otherLibrary = settings.libraryFolder != _settings.libraryFolder;
     _recorder
       ?..shorterSide = settings.recordingResolution.shorterSide
-      ..aspect = settings.recordingArea.aspect;
+      ..aspect = settings.recordingArea.aspect
+      ..endCardOnShorts = settings.endCardOnShorts;
     // The window takes the recording's shape as soon as it's chosen.
     if (settings.recordingArea != _settings.recordingArea) {
       _recorder?.fitWindow();
@@ -688,8 +692,7 @@ class _EditorScreenState extends State<EditorScreen> {
     useDrawingGroups(
       {
         if (!replacing)
-          for (final definition in drawingGroups)
-            definition.label: definition,
+          for (final definition in drawingGroups) definition.label: definition,
         for (final definition in definitions)
           if (!known(definition)) definition.label: definition,
       }.values,
@@ -783,10 +786,7 @@ class _EditorScreenState extends State<EditorScreen> {
       builder: (context) => SaveGroupDialog(
         taken: [
           for (final custom in _customGroups)
-            if (custom.group != null) ...[
-              custom.label,
-              ?custom.backwards,
-            ],
+            if (custom.group != null) ...[custom.label, ?custom.backwards],
         ],
       ),
     );
@@ -1296,12 +1296,15 @@ class _EditorScreenState extends State<EditorScreen> {
   void _setPresenting(bool on) {
     if (on == (_presentation != null)) return;
     if (on) {
-      setState(() => _presentation = PresentationController());
+      final presentation = PresentationController();
+      setState(() => _presentation = presentation);
+      _recorder?.overButton.value = PointerHighlights(controller: presentation);
       return;
     }
     // Once the frame without it is built, so nothing listens any more.
     final presentation = _presentation!;
     setState(() => _presentation = null);
+    _recorder?.overButton.value = null;
     WidgetsBinding.instance.addPostFrameCallback((_) => presentation.dispose());
   }
 
@@ -1403,7 +1406,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (event is! KeyDownEvent) return false;
     // Also over a dialog, as recordings show dialogs too.
     if (_recordShortcut.accepts(event, HardwareKeyboard.instance)) {
-      _recorder?.toggle(cutKeys: true);
+      _recorder?.toggle();
       return true;
     }
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
@@ -2365,10 +2368,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// a cancelled or failed save doesn't.
   Future<bool> _saveOrDiscardFirst() async {
     if (!_hasUnsavedChanges) return true;
-    final choice = await _askToSave(
-      'Save changes first?',
-      _unsavedMessage,
-    );
+    final choice = await _askToSave('Save changes first?', _unsavedMessage);
     return switch (choice) {
       _UnsavedChoice.save => await _save(),
       _UnsavedChoice.discard => true,
@@ -2482,9 +2482,8 @@ class _EditorScreenState extends State<EditorScreen> {
             ? null
             : _editPresentationCaption,
         presentationKeysPlace: _settings.presentationKeysPlace,
-        onPresentationKeysPlaceChanged: (place) => _changeSettings(
-          _settings.copyWith(presentationKeysPlace: place),
-        ),
+        onPresentationKeysPlaceChanged: (place) =>
+            _changeSettings(_settings.copyWith(presentationKeysPlace: place)),
         recordingResolution: _settings.recordingResolution,
         onRecordingResolutionChanged: (resolution) => _changeSettings(
           _settings.copyWith(recordingResolution: resolution),
@@ -2492,6 +2491,9 @@ class _EditorScreenState extends State<EditorScreen> {
         recordingArea: _settings.recordingArea,
         onRecordingAreaChanged: (area) =>
             _changeSettings(_settings.copyWith(recordingArea: area)),
+        endCardOnShorts: _settings.endCardOnShorts,
+        onEndCardOnShortsChanged: (on) =>
+            _changeSettings(_settings.copyWith(endCardOnShorts: on)),
         addGroupsFromDrawings: _settings.addGroupsFromDrawings,
         onAddGroupsFromDrawingsChanged: (add) =>
             _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
@@ -3425,6 +3427,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onRecordingResolutionChanged,
     required this.recordingArea,
     required this.onRecordingAreaChanged,
+    required this.endCardOnShorts,
+    required this.onEndCardOnShortsChanged,
     required this.addGroupsFromDrawings,
     required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
@@ -3482,6 +3486,8 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<RecordingResolution> onRecordingResolutionChanged;
   final RecordingArea recordingArea;
   final ValueChanged<RecordingArea> onRecordingAreaChanged;
+  final bool endCardOnShorts;
+  final ValueChanged<bool> onEndCardOnShortsChanged;
   final bool addGroupsFromDrawings;
   final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
@@ -3722,6 +3728,11 @@ class _AppMenuBar extends StatelessWidget {
                         ),
                     ],
                     child: const Text('Recording Area'),
+                  ),
+                  CheckboxMenuButton(
+                    value: endCardOnShorts,
+                    onChanged: (on) => onEndCardOnShortsChanged(on ?? false),
+                    child: const Text('End Card on Shorts'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Style'),

@@ -22,9 +22,8 @@ class RecordingScope extends StatefulWidget {
 
   /// The window's recorder, or null where there's no scope, as in tests of
   /// single widgets. Doesn't rebuild [context] when the recorder changes.
-  static RecordingController? maybeOf(BuildContext context) => context
-      .getInheritedWidgetOfExactType<_RecordingInherited>()
-      ?.controller;
+  static RecordingController? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_RecordingInherited>()?.controller;
 
   @override
   State<RecordingScope> createState() => _RecordingScopeState();
@@ -67,6 +66,23 @@ class _RecordingScopeState extends State<RecordingScope> {
               : Positioned.fromRect(
                   rect: slot,
                   child: _RecordButton(_controller),
+                );
+        },
+      ),
+      // Presentation mode's halo, again over the button, which would hide it.
+      ListenableBuilder(
+        listenable: Listenable.merge([
+          _controller.slot,
+          _controller.overButton,
+        ]),
+        builder: (context, _) {
+          final slot = _controller.slot.value;
+          final over = _controller.overButton.value;
+          return slot == null || over == null
+              ? const SizedBox.shrink()
+              : Positioned.fromRect(
+                  rect: slot,
+                  child: IgnorePointer(child: ClipRect(child: over)),
                 );
         },
       ),

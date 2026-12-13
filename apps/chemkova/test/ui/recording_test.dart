@@ -11,7 +11,8 @@ import 'package:chemkova/src/ui/recording/window_capture.dart';
 import 'package:chemkova/src/ui/window_title.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Icons, Text;
+import 'package:material_ui/material_ui.dart'
+    show Align, Alignment, Icons, MaterialApp, Scaffold, Text;
 
 void main() {
   final record = find.byTooltip('Record (Ctrl+Shift+R)');
@@ -223,7 +224,9 @@ void main() {
         calls.add(call);
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(windowChannel, null));
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(windowChannel, null),
+      );
       Future<void> chooseArea(String name) async {
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
@@ -258,8 +261,8 @@ void main() {
     });
   });
 
-  group('stopping by shortcut', () {
-    test('cuts back to when the shortcut\'s modifiers went down', () {
+  group('stopping cuts before what stopped it', () {
+    test('a shortcut began when its modifiers went down', () {
       // Ctrl at 100, Shift at 105, R at 110.
       expect(chordStart([100, 105], 110, 30), 100);
       expect(chordStart([105, 100], 110, 30), 100);
@@ -300,6 +303,50 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
       expect(stop, findsNothing);
+    });
+
+    testWidgets('clicking stop ends the take before the button was pressed', (
+      tester,
+    ) async {
+      // Without the editor, which would save the take and drop it at once.
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => RecordingScope(child: child!),
+          home: const Scaffold(
+            body: Align(
+              alignment: Alignment.topRight,
+              child: RecordButtonSlot(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final controller = RecordingScope.maybeOf(
+        tester.element(find.byType(WindowCapture)),
+      )!;
+      await tester.tap(record);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      final press = await tester.startGesture(tester.getCenter(stop));
+      final downTick =
+          controller.elapsed.inMicroseconds *
+          RecordingController.fps ~/
+          1000000;
+      // Held a while in real time, as the take's clock is a stopwatch.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 400)),
+      );
+      await tester.pump();
+      await press.up();
+      await tester.pump();
+      expect(stop, findsNothing);
+      // The halo pressed on the button and its ripple are cut off.
+      expect(
+        controller.take!.endTick,
+        inInclusiveRange(downTick, downTick + 1),
+      );
+      controller.clear();
     });
   });
 

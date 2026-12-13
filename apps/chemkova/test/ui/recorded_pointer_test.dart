@@ -115,4 +115,58 @@ void main() {
     expect(pixel(sink.frames[1].$1, 70, 26), [255, 0, 0, 255]);
     take.dispose();
   });
+
+  testWidgets('a Short holds its drawing, then fades the end card in over '
+      'the lower third for 2 seconds', (tester) async {
+    ui.Scene red() {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(const Color(0xFFFF0000), BlendMode.src);
+      return (ui.SceneBuilder()
+            ..addPicture(Offset.zero, recorder.endRecording()))
+          .build();
+    }
+
+    Recording take({required bool endCard}) => Recording(
+      frames: [RecordedFrame(0, red())],
+      width: 90,
+      height: 160,
+      endTick: 1,
+      endCard: endCard,
+    );
+    final short = take(endCard: true);
+    final sink = _Pixels();
+    await tester.runAsync(
+      () => renderRecording(short, sink, onProgress: (_) {}),
+    );
+    // The drawing held 1 + 1 s on its own, 12 frames fading the card in, and
+    // the rest of the 2 s with it.
+    expect(sink.frames.map((frame) => frame.$2), [
+      1 + 30 + 30,
+      for (var i = 0; i < 12; i++) 1,
+      60 - 12,
+    ]);
+    List<int> pixel(Uint8List rgba, int x, int y) {
+      final at = (y * 90 + x) * 4;
+      return rgba.sublist(at, at + 4);
+    }
+
+    final card = sink.frames.last.$1;
+    // The drawing clear above the band and below it, white beside the
+    // icon in it, and half faded partway in.
+    expect(pixel(card, 45, 20), [255, 0, 0, 255]);
+    expect(pixel(card, 45, 60), [255, 0, 0, 255]);
+    expect(pixel(card, 45, 158), [255, 0, 0, 255]);
+    expect(pixel(card, 3, 95), [255, 255, 255, 255]);
+    final fading = pixel(sink.frames[6].$1, 3, 95);
+    expect(fading[1], inInclusiveRange(60, 200));
+    short.dispose();
+
+    final other = take(endCard: false);
+    final plain = _Pixels();
+    await tester.runAsync(
+      () => renderRecording(other, plain, onProgress: (_) {}),
+    );
+    expect(plain.frames, hasLength(1));
+    other.dispose();
+  });
 }

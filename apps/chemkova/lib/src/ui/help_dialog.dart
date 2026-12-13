@@ -64,10 +64,7 @@ const List<HelpSection> helpSections = [
         'Adds a radical electron as a single dot, placed like an electron '
             'pair; a second makes a triplet.',
       ),
-      (
-        'Drag a charge, electron pair or radical',
-        'Moves it around its atom.',
-      ),
+      ('Drag a charge, electron pair or radical', 'Moves it around its atom.'),
       (
         'Click, double-click or right-click a charge, electron pair or '
             'radical, or hold and let go',
@@ -1031,18 +1028,12 @@ const List<HelpSection> helpSections = [
       ),
       ('Drag with the middle mouse button', 'Moves the view.'),
       ('Two fingers on a touchpad', 'Move and zoom the view.'),
-      (
-        'Arrow keys',
-        'Move the view while nothing is selected.',
-      ),
+      ('Arrow keys', 'Move the view while nothing is selected.'),
       (
         'Fit, at the top right of the canvas',
         'Shows the whole drawing, zooming out only if it doesn\'t fit.',
       ),
-      (
-        'Resize the window',
-        'Fits the drawing into it, as Fit does.',
-      ),
+      ('Resize the window', 'Fits the drawing into it, as Fit does.'),
       (
         '− and +, and the arrows below them',
         'Zoom, and move the view, without a keyboard.',
@@ -1050,7 +1041,7 @@ const List<HelpSection> helpSections = [
       (
         'Click the zoom percentage',
         'Type a zoom, such as 150, and press Enter; Escape keeps the old one. '
-        '100% is the usual size for drawing, and 50% is print size.',
+            '100% is the usual size for drawing, and 50% is print size.',
       ),
       (
         'Settings → Presentation Mode',
@@ -1071,8 +1062,9 @@ const List<HelpSection> helpSections = [
         'Ctrl+Shift+R, or the red dot after the bell',
         'Records the window as a video: after a countdown of 3 seconds, '
             'until Ctrl+Shift+R, Esc or the stop button; Esc also cancels '
-            'the countdown. Stopped by Ctrl+Shift+R, the video ends before '
-            'Ctrl and Shift went down. Then asks where to '
+            'the countdown. The video ends before whatever stopped it, so '
+            'it doesn\'t close on Ctrl and Shift or a click on the button. '
+            'Then asks where to '
             'save it; cancelling that asks whether to discard it. The '
             'button and the countdown aren\'t in the video, the mouse '
             'pointer is drawn into it with the shape it had, and pauses '
@@ -1096,6 +1088,13 @@ const List<HelpSection> helpSections = [
             'Linux and macOS, recordings keep the window\'s shape for now.',
       ),
       (
+        'Settings → End Card on Shorts',
+        'Ends recordings with a Short\'s shape on a card: the finished '
+            'drawing shows on its own for 2 seconds, then a white band fades '
+            'in across its lower third for 2 seconds, holding the ChemKova '
+            'icon, what ChemKova is and chemkova.com. On at first.',
+      ),
+      (
         'Settings → Presentation Caption…',
         'In presentation mode, a title at the top of the canvas for clips, '
             'with an optional grey line above it, such as Aspirin scheme · '
@@ -1103,10 +1102,7 @@ const List<HelpSection> helpSections = [
             'Shift+Enter starts a new line in the title. Set it before '
             'zooming, as it makes the canvas smaller.',
       ),
-      (
-        'Click the caption in presentation mode',
-        'Changes it, or clears it.',
-      ),
+      ('Click the caption in presentation mode', 'Changes it, or clears it.'),
     ],
   ),
   (
@@ -1186,9 +1182,10 @@ List<HelpSection> matchingHelp(String query) {
       if (matches(section.title))
         section
       else if ([
-        for (final entry in section.entries)
-          if (matches(keyNames('${entry.$1} ${entry.$2}'))) entry,
-      ] case final entries when entries.isNotEmpty)
+            for (final entry in section.entries)
+              if (matches(keyNames('${entry.$1} ${entry.$2}'))) entry,
+          ]
+          case final entries when entries.isNotEmpty)
         (title: section.title, entries: entries),
   ];
 }
@@ -1257,10 +1254,7 @@ class _HelpDialogState extends State<HelpDialog> {
                       style: theme.textTheme.headlineSmall,
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      HelpDialog.rule,
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    Text(HelpDialog.rule, style: theme.textTheme.bodyMedium),
                   ],
                 ),
               ),
@@ -1294,9 +1288,8 @@ class _HelpDialogState extends State<HelpDialog> {
               child: Scrollbar(
                 controller: _scroll,
                 child: ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(
-                    context,
-                  ).copyWith(scrollbars: false),
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
                   child: SingleChildScrollView(
                     controller: _scroll,
                     padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),
