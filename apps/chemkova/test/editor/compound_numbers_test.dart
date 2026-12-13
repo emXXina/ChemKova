@@ -341,6 +341,209 @@ void main() {
       expect(numberOf(editor, free).value.text, '1');
     });
 
+    test('give the same name the same number, however many there are', () {
+      final editor = editorWithArrow();
+      final two = editor.setText(null, const Point2(21.6, -8), const [
+        TextRun('+ 2 NADH'),
+      ])!;
+      final one = editor.setText(null, const Point2(200, 100), const [
+        TextRun('NADH'),
+      ])!;
+      editor.addNumberTo(two);
+      editor.addNumberTo(one);
+
+      expect(numberOf(editor, one).value.text, '1');
+    });
+
+    group('and structures', () {
+      const proton = [
+        TextRun('+ H'),
+        TextRun('+', script: TextScript.superscript),
+      ];
+
+      Editor editorWithAtom(Atom atom) =>
+          Editor()..load(Document(molecule: Molecule().addAtom(atom).$1));
+
+      Atom atomOf(String symbol, {int charge = 0, String? alias}) => Atom(
+        ChemicalElement.parse(symbol),
+        position: pageToModel(const Point2(0, 0)),
+        charge: charge,
+        alias: alias,
+      );
+
+      test('share a number when the text writes the atom drawn', () {
+        final editor = editorWithAtom(atomOf('H', charge: 1));
+        final text = editor.setText(null, const Point2(200, 100), proton)!;
+        editor.addNumberTo(text);
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(numberOf(editor, text).value.text, '1');
+        expect(numbersOf(editor, [0]), ['1']);
+      });
+
+      test('share a number when the structure was numbered first', () {
+        final editor = editorWithAtom(atomOf('H', charge: 1));
+        final text = editor.setText(null, const Point2(200, 100), proton)!;
+        editor
+          ..select(atoms: {0})
+          ..addNumber();
+        final other = editor.setText(null, const Point2(200, 200), const [
+          TextRun('NADH'),
+        ])!;
+        editor.addNumberTo(other);
+        editor.addNumberTo(text);
+
+        expect(numberOf(editor, other).value.text, '2');
+        expect(numberOf(editor, text).value.text, '1');
+      });
+
+      test('differ when the charge does', () {
+        final editor = editorWithAtom(atomOf('H'));
+        final text = editor.setText(null, const Point2(200, 100), proton)!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(
+          {numberOf(editor, text).value.text, ...numbersOf(editor, [0])},
+          {'1', '2'},
+        );
+      });
+
+      test('read charges with counts and on the line', () {
+        final editor = editorWithAtom(atomOf('Cu', charge: 2));
+        final raised = editor.setText(null, const Point2(200, 100), const [
+          TextRun('Cu'),
+          TextRun('2+', script: TextScript.superscript),
+        ])!;
+        final onLine = editor.setText(null, const Point2(200, 200), const [
+          TextRun('Cu2+'),
+        ])!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(numbersOf(editor, [0]), ['1']);
+        expect(numberOf(editor, raised).value.text, '1');
+        expect(numberOf(editor, onLine).value.text, '1');
+      });
+
+      test('read negative charges, raised or on the line', () {
+        final editor = editorWithAtom(atomOf('Cl', charge: -1));
+        final texts = [
+          for (final (i, runs) in const [
+            [TextRun('Cl'), TextRun('−', script: TextScript.superscript)],
+            [TextRun('Cl'), TextRun('-', script: TextScript.superscript)],
+            [TextRun('− Cl'), TextRun('−', script: TextScript.superscript)],
+            [TextRun('+ Cl'), TextRun('–', script: TextScript.superscript)],
+            [TextRun('Cl-')],
+            [TextRun('Cl−')],
+          ].indexed)
+            editor.setText(null, Point2(200, 100 + 40.0 * i), runs)!,
+        ];
+        final neutral = editor.setText(null, const Point2(400, 100), const [
+          TextRun('Cl'),
+        ])!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(numbersOf(editor, [0]), ['1']);
+        for (final text in texts) {
+          expect(numberOf(editor, text).value.text, '1');
+        }
+        expect(numberOf(editor, neutral).value.text, '2');
+      });
+
+      test('read negative charges with counts and hydrogens', () {
+        final editor = editorWithAtom(atomOf('O', charge: -2));
+        final oxide = editor.setText(null, const Point2(200, 100), const [
+          TextRun('O'),
+          TextRun('2−', script: TextScript.superscript),
+        ])!;
+        final hydroxide = editor.setText(null, const Point2(200, 200), const [
+          TextRun('OH'),
+          TextRun('−', script: TextScript.superscript),
+        ])!;
+        final backwards = editor.setText(null, const Point2(200, 300), const [
+          TextRun('− HO'),
+          TextRun('−', script: TextScript.superscript),
+        ])!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(numbersOf(editor, [0]), ['1']);
+        expect(numberOf(editor, oxide).value.text, '1');
+        expect(numberOf(editor, hydroxide).value.text, '2');
+        expect(numberOf(editor, backwards).value.text, '2');
+      });
+
+      test('share a number for a molecule written and drawn', () {
+        final editor = editorWithAtom(atomOf('O'));
+        final water = editor.setText(null, const Point2(200, 100), const [
+          TextRun('− H'),
+          TextRun('2', script: TextScript.subscript),
+          TextRun('O'),
+        ])!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(numbersOf(editor, [0]), ['1']);
+        expect(numberOf(editor, water).value.text, '1');
+      });
+
+      test('share a number for one compound written two ways', () {
+        final editor = Editor();
+        final short = editor.setText(null, const Point2(200, 100), const [
+          TextRun('MeOH'),
+        ])!;
+        final long = editor.setText(null, const Point2(200, 200), const [
+          TextRun('CH'),
+          TextRun('3', script: TextScript.subscript),
+          TextRun('OH'),
+        ])!;
+        final other = editor.setText(null, const Point2(200, 300), const [
+          TextRun('EtOH'),
+        ])!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(
+          numberOf(editor, short).value.text,
+          numberOf(editor, long).value.text,
+        );
+        expect(
+          numberOf(editor, other).value.text,
+          isNot(numberOf(editor, short).value.text),
+        );
+      });
+
+      test('share a number for a label and the text that writes it', () {
+        final editor = editorWithAtom(atomOf('C', alias: 'NAD', charge: 1));
+        final text = editor.setText(null, const Point2(200, 100), const [
+          TextRun('NAD'),
+          TextRun('+', script: TextScript.superscript),
+        ])!;
+        final reduced = editor.setText(null, const Point2(200, 200), const [
+          TextRun('NADH'),
+        ])!;
+        editor
+          ..selectAll()
+          ..addNumber();
+
+        expect(numberOf(editor, text).value.text, numbersOf(editor, [0]).single);
+        expect(
+          numberOf(editor, reduced).value.text,
+          isNot(numberOf(editor, text).value.text),
+        );
+      });
+    });
+
     test('can be Roman, counted apart', () {
       final editor = editorWithArrow();
       final first = editor.setText(null, const Point2(21.6, -8), const [

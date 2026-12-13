@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'atom_label.dart';
 import 'attached_texts.dart';
 
 final _wholeNumber = RegExp(r'^[1-9][0-9]*$');
@@ -93,16 +94,97 @@ CompoundNumber? compoundNumber(TextItem text) {
 final _sign = RegExp(r'^[+\-−–~∼\s]+');
 final _spaces = RegExp(r'\s+');
 
+/// How many there are, as the 2 of 2 H⁺ or the 1/2 of 1/2 O₂, typed into
+/// the text itself rather than as a coefficient of its own.
+final _amount = RegExp(r'^\d+(?:[.,/⁄]\d+)?\s+');
+
 /// The compound [text] names, such as NADH for + NADH: its lines without
 /// the + or − in front, which say whether it goes in or comes out, or the
-/// ~ of a shift, as in ~ H⁺ for a proton moving within the molecule, so
-/// the same name gets the same number on either side of an arrow.
+/// ~ of a shift, as in ~ H⁺ for a proton moving within the molecule, and
+/// without how many there are, as in + 2 H⁺, so the same name gets the
+/// same number on either side of an arrow.
 String compoundName(TextItem text) => [
   for (final line in text.text.split('\n'))
-    if (line.replaceFirst(_sign, '').trim().replaceAll(_spaces, ' ')
+    if (line
+            .replaceFirst(_sign, '')
+            .trim()
+            .replaceFirst(_amount, '')
+            .replaceAll(_spaces, ' ')
         case final name when name.isNotEmpty)
       name,
 ].join('\n');
+
+final _countThenSigns = RegExp(r'^(\d*)(\++|[\-−–]+)$');
+final _signThenCount = RegExp(r'^([+\-−–])(\d+)$');
+
+/// The charge [raised] writes, the superscript a text ends with, as the +
+/// of H⁺, the 2+ of Cu²⁺ or the 2− of SO₄²⁻, or null when it's none.
+int? _raisedCharge(String raised) {
+  final int count;
+  final String sign;
+  if (_countThenSigns.firstMatch(raised) case final match?) {
+    final (digits, signs) = (match[1]!, match[2]!);
+    if (digits.isNotEmpty && signs.length > 1) return null;
+    count = digits.isEmpty ? signs.length : int.parse(digits);
+    sign = signs[0];
+  } else if (_signThenCount.firstMatch(raised) case final match?) {
+    count = int.parse(match[2]!);
+    sign = match[1]!;
+  } else {
+    return null;
+  }
+  return sign == '+' ? count : -count;
+}
+
+/// The superscript [text] ends with, or nothing when it ends on the line.
+String _raisedEnd(TextItem text) {
+  final raised = <String>[];
+  for (final run in text.runs.reversed) {
+    if (run.script == TextScript.superscript) {
+      raised.insert(0, run.text);
+    } else if (raised.isNotEmpty || run.text.trim().isNotEmpty) {
+      break;
+    }
+  }
+  return raised.join().trim();
+}
+
+/// [text]'s name as the atom a label with it would make, so that a
+/// compound written as H⁺, H₂O or MeOH can be told to be the one drawn:
+/// an element with its hydrogens, isotope and charge, or else free text
+/// with its charge, which [sameStructure] reads as the group or molecule
+/// it knows it as. Null for names of several lines, and for those ending
+/// in a superscript that's no charge.
+Molecule? _writtenStructure(TextItem text) {
+  final name = compoundName(text);
+  if (name.isEmpty || name.contains('\n')) return null;
+  final String rest;
+  final int charge;
+  final raised = _raisedEnd(text);
+  if (raised.isEmpty) {
+    (:rest, :charge) = splitCharge(name);
+  } else {
+    final written = _raisedCharge(raised);
+    if (written == null || !name.endsWith(raised)) return null;
+    rest = name.substring(0, name.length - raised.length).trim();
+    charge = written;
+  }
+  if (rest.isEmpty) return null;
+  // Labels read a small first letter as its capital, but in a text n is
+  // a count or a prefix rather than nitrogen.
+  final label = rest == capitaliseFirstLetter(rest)
+      ? parseAtomLabel(rest)
+      : null;
+  final atom = label == null
+      ? Atom(ChemicalElement.parse('C'), alias: rest, charge: charge)
+      : Atom(
+          label.element,
+          charge: charge,
+          isotope: label.isotope,
+          explicitHydrogens: label.hydrogens,
+        );
+  return Molecule().addAtom(atom).$1;
+}
 
 /// The id of text [textId]'s compound number, or null when it has none.
 int? numberOfText(Document document, int textId) {
@@ -134,9 +216,12 @@ bool canTakeNumber(Document document, int textId) {
 typedef _Numbered = ({Set<int> atoms, int? textId, CompoundNumber number});
 
 /// Whether the structure of [atomsA] or text [textA] is the same compound
-/// as that of [atomsB] or [textB]: structures drawn alike or texts with
-/// the same name. A structure is never a text's compound, as telling what
-/// a name stands for would need a dictionary.
+/// as that of [atomsB] or [textB]: structures drawn alike, texts with the
+/// same name, or a text whose name reads as a label would
+/// ([_writtenStructure]) and what it writes, drawn or written another way,
+/// so H⁺ as a text is the H⁺ drawn as an atom, and MeOH is CH₃OH. Other
+/// names, such as NADH, are no structure's compound, as telling what they
+/// stand for would need a dictionary.
 bool _sameCompound(
   Document document,
   (Set<int>, int?) a,
@@ -144,14 +229,26 @@ bool _sameCompound(
 ) {
   final (atomsA, textA) = a;
   final (atomsB, textB) = b;
-  if (textA != null || textB != null) {
-    return textA != null &&
-        textB != null &&
-        compoundName(document.texts[textA]!) ==
-            compoundName(document.texts[textB]!);
+  final writtenA = textA == null ? null : document.texts[textA]!;
+  final writtenB = textB == null ? null : document.texts[textB]!;
+  if (writtenA != null &&
+      writtenB != null &&
+      compoundName(writtenA) == compoundName(writtenB)) {
+    return true;
   }
-  final molecule = document.molecule;
-  return sameStructure(molecule, atomsA, molecule, atomsB);
+  final moleculeA = writtenA == null
+      ? document.molecule
+      : _writtenStructure(writtenA);
+  final moleculeB = writtenB == null
+      ? document.molecule
+      : _writtenStructure(writtenB);
+  if (moleculeA == null || moleculeB == null) return false;
+  return sameStructure(
+    moleculeA,
+    writtenA == null ? atomsA : moleculeA.atoms.keys,
+    moleculeB,
+    writtenB == null ? atomsB : moleculeB.atoms.keys,
+  );
 }
 
 /// Each structure and text with a compound number, once for each of its

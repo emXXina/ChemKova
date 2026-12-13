@@ -589,8 +589,10 @@ const List<HelpSection> helpSections = [
       (
         'Number picture in a text\'s popup (a bold 1)',
         'Adds a compound number under the text, such as a reagent too large '
-            'to draw. Texts with the same name, without a + or − in front, '
-            'get the same number.',
+            'to draw. Texts with the same name, without a + or − or how '
+            'many in front, as in + 2 NADH, get the same number, and a text '
+            'that writes what\'s drawn, such as H⁺ or H₂O, gets the '
+            'structure\'s.',
       ),
       (
         'Roman number picture in the selection\'s or a text\'s popup (a bold '
