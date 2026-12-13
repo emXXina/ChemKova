@@ -26,3 +26,6 @@ __pycache__/
 
 # Release builds from apps/chemkova/tool/build-linux-release.sh.
 /dist/
+
+# The user's own drawings and videos.
+/My Creations/
