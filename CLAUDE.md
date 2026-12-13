@@ -69,7 +69,7 @@ Help → How to Do What? lists every way to work with the app (`helpSections` in
 
 ### Internet access
 
-Don't search or fetch the web; ask the user for outside information instead. Ask before any command that downloads (`pub get` with new packages, `pip install`, …) and name the package, so a hallucinated name can't pull in malware.
+Internet access can be granted, but ask the user for permission first each time, saying what to search or fetch and why; without it, ask the user for the outside information instead. Also ask before any command that downloads (`pub get` with new packages, `pip install`, …) and name the package, so a hallucinated name can't pull in malware.
 
 ### Business model and license
 
@@ -105,13 +105,13 @@ Don't search or fetch the web; ask the user for outside information instead. Ask
 
 ## Commands
 
-Run Claude Code for this project from WSL, not native Windows. `.claude/settings.json` requires a working sandbox (`failIfUnavailable`), and native Windows Claude Code has none yet, so it exits on startup.
+Claude Code runs without a sandbox since 2026-12-13, so it works from native Windows as well as from WSL, and runs each clone's checks itself. Without the sandbox nothing blocks the internet, so ask for permission as the Internet access rule above says.
 
 There are two clones of the repository: one on Windows, and one in WSL's own filesystem at `~/ChemKova` for Linux development. Each has its own `.dart_tool/` and `build/`, because `pub get` writes absolute paths that the other side can't read. Keep them in step through GitHub, and run each clone's commands on its own side.
 
 ### App on Windows (`apps/chemkova`, Windows PowerShell)
 
-The user runs these in the Windows clone. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
+These run in the Windows clone. Claude Code runs analyze and the tests itself (`flutter analyze`, `flutter test`, or `.\tool\check.ps1 -NoRun`); the user starts the app and makes the releases. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
 
 - Check everything: `.\tool\check.ps1` runs analyze and test, then starts the app if both pass (`-NoRun` skips starting it). It writes all output to `apps/chemkova/build/check.log`, so read that log instead of asking the user to paste output.
 - Release: `.\tool\release.ps1` (running `tool/release.dart`) sets the version and writes the notice for older copies, then commits and tags; `.\tool\build-windows-release.ps1` writes `dist\chemkova-<version>-windows-x64.zip`. The whole order, with the Linux build and the server last, is in `docs/releasing.md`.
@@ -122,13 +122,13 @@ The user runs these in the Windows clone. Building needs Windows Developer Mode,
 
 ### App on Linux (`apps/chemkova`, WSL clone)
 
-Flutter is installed in WSL at `/opt/flutter`, on the `stable` channel, so `flutter upgrade` works; upgrade it together with the Windows one. Claude Code runs these itself in the sandbox. Packages come from the usual `~/.pub-cache`, as Flutter breaks with a `PUB_CACHE` inside the project; `pub get` and first builds need `pub.dev` and `storage.googleapis.com`.
+Flutter is installed in WSL at `/opt/flutter`, on the `stable` channel, so `flutter upgrade` works; upgrade it together with the Windows one. Claude Code runs analyze, the tests and debug builds itself. Packages come from the usual `~/.pub-cache`, as Flutter breaks with a `PUB_CACHE` inside the project; `pub get` and first builds need `pub.dev` and `storage.googleapis.com`.
 
 - Install packages: `flutter pub get`
 - Analyze: `flutter analyze`
 - Run tests: `flutter test`
 - Build: `flutter build linux --debug`
-- Release build: `tool/build-linux-release.sh` builds the committed HEAD in an Ubuntu 22.04 Docker container (`tool/linux-release/Dockerfile`, with this clone's Flutter version) and writes `dist/chemkova-<version>-linux-x64.tar.gz` at the repository root, logging to `build/linux-release.log`. Ubuntu 22.04 is the oldest supported distribution, so release builds must never be made in this 26.04 clone directly. The user runs it, as the sandbox can't reach Docker. It prints the newest glibc and libstdc++ symbol versions the bundle needs. At GLIBC_2.34 and GLIBCXX_3.4.29 or lower, RHEL 9 and its clones have new enough glibc and libstdc++, though their GLib 2.68 is untested.
+- Release build: `tool/build-linux-release.sh` builds the committed HEAD in an Ubuntu 22.04 Docker container (`tool/linux-release/Dockerfile`, with this clone's Flutter version) and writes `dist/chemkova-<version>-linux-x64.tar.gz` at the repository root, logging to `build/linux-release.log`. Ubuntu 22.04 is the oldest supported distribution, so release builds must never be made in this 26.04 clone directly. The user runs it. It prints the newest glibc and libstdc++ symbol versions the bundle needs. At GLIBC_2.34 and GLIBCXX_3.4.29 or lower, RHEL 9 and its clones have new enough glibc and libstdc++, though their GLib 2.68 is untested.
 - Run: `GDK_BACKEND=x11 flutter run -d linux` (the user's `~/.bashrc` sets `GDK_BACKEND=x11`). WSLg draws in software on this PC (`llvmpipe`), and through Wayland even release builds are too slow to test with; X11 is much faster. Don't force Mesa's D3D12 driver (`GALLIUM_DRIVER=d3d12`): it hangs here.
 - Images copied in WSL don't paste into Windows programs, as WSLg doesn't pass PNG or SVG on to Windows. That's WSLg, not ChemKova: copying between ChemKova windows works.
 
