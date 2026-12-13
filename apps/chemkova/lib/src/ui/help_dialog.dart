@@ -25,8 +25,8 @@ const List<HelpSection> helpSections = [
       (
         'Click a bond',
         'Steps through single, double and triple. A wedge, hash or '
-            'perspective bond turns around instead, and a delocalised bond '
-            'stays as it is.',
+            'perspective bond turns around instead, and a delocalised bond, a '
+            'transition-state bond or a hydrogen bond stays as it is.',
       ),
       ('Drag a bond', 'Moves its whole structure, snapping onto the drawing.'),
       (

@@ -212,21 +212,21 @@ AtomWarning? depthBondsMadePlain(Molecule molecule) {
 
 const _depthOrder = ['bold', 'perspective', 'hashed'];
 
-/// That SMILES and molfiles leave the dashed bonds out, which hold only
-/// covalent bonds, or null without any. It's for Export As only, as the
-/// dashed bonds are drawn on purpose.
+/// That SMILES and molfiles leave the partial bonds out, dashed or dotted,
+/// which hold only covalent bonds, or null without any. It's for Export As
+/// only, as the partial bonds are drawn on purpose.
 AtomWarning? partialBondsLeftOut(Molecule molecule) {
   final bondIds = [
     for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-      if (bond.order == BondOrder.partial) id,
+      if (bond.order.isPartial) id,
   ];
   if (bondIds.isEmpty) return null;
   return AtomWarning(
     molecule.bonds[bondIds.first]!.begin,
     bondIds.length == 1
-        ? 'The dashed bond is left out of SMILES and molfiles, as they '
+        ? 'The partial bond is left out of SMILES and molfiles, as they '
               'only hold covalent bonds.'
-        : 'The dashed bonds are left out of SMILES and molfiles, as they '
+        : 'The partial bonds are left out of SMILES and molfiles, as they '
               'only hold covalent bonds.',
     bondIds: bondIds,
     aboutExports: true,

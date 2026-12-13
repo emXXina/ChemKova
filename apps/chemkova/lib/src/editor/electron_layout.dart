@@ -208,10 +208,7 @@ List<ElectronMarkShape> electronMarkShapes(
 }
 
 /// A filled dot: a polygon, which every export draws alike.
-PolygonOp _dot(Point2 centre) => PolygonOp([
-  for (var i = 0; i < 16; i++)
-    centre + unitAt(2 * math.pi * i / 16) * ElectronLayout.dotRadius,
-]);
+PolygonOp _dot(Point2 centre) => dotOp(centre, ElectronLayout.dotRadius);
 
 /// [count] directions in radians on the page, shared out over the angles
 /// between the [taken] directions, as valence shell electron pairs are:

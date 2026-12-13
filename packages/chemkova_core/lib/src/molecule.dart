@@ -123,6 +123,22 @@ final class Atom {
     radicalAngles: radicalAngles,
     hydrogensFirst: hydrogensFirst,
   );
+
+  /// This atom with its hydrogen count fixed at [count], or worked out from
+  /// its valence for null.
+  Atom withExplicitHydrogens(int? count) => Atom(
+    element,
+    position: position,
+    charge: charge,
+    isotope: isotope,
+    radical: radical,
+    explicitHydrogens: count,
+    alias: alias,
+    chargeAngle: chargeAngle,
+    electronPairs: electronPairs,
+    radicalAngles: radicalAngles,
+    hydrogensFirst: hydrogensFirst,
+  );
 }
 
 enum BondOrder {
@@ -130,15 +146,27 @@ enum BondOrder {
   double(2),
   triple(3),
 
-  /// Partial bonding of any kind, as in transition states, and hydrogen
-  /// bonds, drawn dashed. It isn't a covalent bond, so it doesn't count
-  /// towards valence, and stereo analysis and exchange formats leave it out
+  /// A bond forming or breaking in a transition state, drawn dashed. It's
+  /// half a bond when hydrogens fill its atoms up
+  /// ([Molecule.transitionStateValence]), so they gain none for it, but it
+  /// isn't a whole one, so it adds nothing to [Molecule.bondOrderSum] and
+  /// valence checks. Stereo analysis and exchange formats leave it out
   /// (`resolveDrawnBonds`).
-  partial(0);
+  transitionState(0),
+
+  /// A hydrogen bond, drawn dotted as IUPAC's 2008 recommendations draw
+  /// partial bonds (GR-1.8). It isn't a covalent bond, so it counts for
+  /// nothing, and the donor keeps its hydrogen. Stereo analysis and
+  /// exchange formats leave it out (`resolveDrawnBonds`).
+  hydrogenBond(0);
 
   const BondOrder(this.value);
 
   final int value;
+
+  /// Either kind of partial bond, which closes no rings and which exchange
+  /// formats leave out.
+  bool get isPartial => this == transitionState || this == hydrogenBond;
 }
 
 /// Wedge, hash, wavy and perspective bonds point from [Bond.begin] to
@@ -280,14 +308,33 @@ final class Molecule {
     atomId,
   ).fold(0, (sum, bondId) => sum + bonds[bondId]!.order.value);
 
-  /// Excludes hydrogens drawn as separate atoms.
+  /// The whole bonds an atom's transition-state bonds stand for when
+  /// hydrogens fill it up. Each is half a bond, forming or breaking, so the
+  /// carbon of an SN2 transition state has one bond between its two. An odd
+  /// half rounds up, so a leaving group's oxygen gains no hydrogen, except
+  /// at an atom with a double or triple bond: there the π bond is the other
+  /// half that's changing, so the end of a diene in a Diels–Alder
+  /// transition state keeps its two hydrogens.
+  int transitionStateValence(int atomId) {
+    var halves = 0;
+    var multiple = false;
+    for (final id in _requireBonds(atomId)) {
+      final order = bonds[id]!.order;
+      if (order == BondOrder.transitionState) halves++;
+      if (order.value > 1) multiple = true;
+    }
+    return multiple ? halves ~/ 2 : (halves + 1) ~/ 2;
+  }
+
+  /// Excludes hydrogens drawn as separate atoms. Transition-state bonds
+  /// count as [transitionStateValence] says.
   int hydrogenCount(int atomId) {
     final atom = atoms[atomId]!;
     if (atom.alias != null) return atom.explicitHydrogens ?? 0;
     return atom.explicitHydrogens ??
         implicitHydrogenCount(
           atom.element,
-          bondOrderSum: bondOrderSum(atomId),
+          bondOrderSum: bondOrderSum(atomId) + transitionStateValence(atomId),
           charge: atom.charge,
           radicalElectrons: atom.radical.electrons,
           electronPairs: atom.electronPairs.length,

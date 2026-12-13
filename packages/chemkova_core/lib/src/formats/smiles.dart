@@ -292,7 +292,9 @@ final class _SmilesWriter {
         },
         BondOrder.double => '=',
         BondOrder.triple => '#',
-        BondOrder.partial => throw StateError('Partial bonds are left out'),
+        BondOrder.transitionState || BondOrder.hydrogenBond => throw StateError(
+          'Partial bonds are left out',
+        ),
       };
 
   String _ringDigit(int number) {

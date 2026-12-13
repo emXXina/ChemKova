@@ -716,6 +716,7 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
         'begin': bond.begin,
         'end': bond.end,
         if (bond.order != BondOrder.single) 'order': bond.order.value,
+        if (bond.order == BondOrder.hydrogenBond) 'hydrogenBond': true,
         if (bond.stereo != BondStereo.none) 'stereo': bond.stereo.name,
         'side': ?bond.doubleBondSide?.name,
         if (bond.delocalised) 'delocalised': true,
@@ -875,9 +876,15 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
 
 Bond _readBond(Map<String, Object?> bond, String where) {
   final orderValue = _field<int?>(bond, 'order', where) ?? 1;
-  final order = BondOrder.values
-      .where((order) => order.value == orderValue)
-      .firstOrNull;
+  // Hydrogen bonds share order 0 with transition-state bonds, which they
+  // were before they had a kind of their own, so older readers draw them as
+  // partial bonds.
+  final hydrogenBond = _field<bool?>(bond, 'hydrogenBond', where) ?? false;
+  final order = hydrogenBond && orderValue == 0
+      ? BondOrder.hydrogenBond
+      : BondOrder.values
+            .where((order) => order.value == orderValue)
+            .firstOrNull;
   if (order == null) {
     throw FormatException('$where: unknown bond order $orderValue');
   }

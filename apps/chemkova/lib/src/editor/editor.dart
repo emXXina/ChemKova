@@ -9409,13 +9409,13 @@ final class Editor {
 
   /// Clicking a wedge, hash or perspective bond turns it around, the most
   /// common fix, as users often draw it from the wrong atom. Wavy, bold
-  /// and unwedged hashed bonds look the same both ways, and a dashed
-  /// partial bond is chosen on purpose, so clicking them changes nothing,
+  /// and unwedged hashed bonds look the same both ways, and partial bonds
+  /// are chosen on purpose, so clicking them changes nothing,
   /// and so does clicking a delocalised bond, whose order isn't shown.
   /// Bond orders are in the popup, which makes such a bond plain.
   void _cycleOrder(int bondId) {
     final bond = _molecule.bonds[bondId]!;
-    if (bond.order == BondOrder.partial || isDelocalised(bondId)) return;
+    if (bond.order.isPartial || isDelocalised(bondId)) return;
     if (bond.order == BondOrder.single && bond.stereo != BondStereo.none) {
       if (_hasDirection(bond.stereo)) {
         _molecule = _molecule.replaceBond(

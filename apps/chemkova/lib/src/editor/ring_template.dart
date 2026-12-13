@@ -696,7 +696,7 @@ Point2 ringCentre(Molecule molecule, List<int> ring) {
 List<int>? smallestRingThrough(Molecule molecule, int begin, int end) {
   final bondId = _bondBetween(molecule, begin, end);
   if (bondId == null) return null;
-  if (molecule.bonds[bondId]!.order == BondOrder.partial) return null;
+  if (molecule.bonds[bondId]!.order.isPartial) return null;
   return _shortestPath(molecule, begin, end, bondId);
 }
 
@@ -721,7 +721,7 @@ List<List<int>> _rings(Molecule molecule) {
   final rings = <List<int>>[];
   final seen = <String>{};
   for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
-    if (bond.order == BondOrder.partial) continue;
+    if (bond.order.isPartial) continue;
     final path = _shortestPath(molecule, bond.begin, bond.end, id);
     if (path == null) continue;
     final key = ([...path]..sort()).join(',');
@@ -738,7 +738,7 @@ List<int>? _shortestPath(Molecule molecule, int from, int to, int skipped) {
     for (final atomId in frontier) {
       for (final bondId in molecule.bondIdsOf(atomId)) {
         final bond = molecule.bonds[bondId]!;
-        if (bondId == skipped || bond.order == BondOrder.partial) continue;
+        if (bondId == skipped || bond.order.isPartial) continue;
         final other = bond.otherAtom(atomId);
         if (previous.containsKey(other)) continue;
         previous[other] = atomId;

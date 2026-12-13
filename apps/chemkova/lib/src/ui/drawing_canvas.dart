@@ -3038,7 +3038,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Centred below the bond, level with its lower end, so it doesn't cover
   /// a slanted one. Esc closes it, like the label.
   /// The bonds show as pictures, as students often don't know their names,
-  /// in groups: orders with the dashed partial bond, then wedges, hashes
+  /// in groups: orders with the dashed transition-state bond and the dotted
+  /// hydrogen bond, then wedges, hashes
   /// and wavy bonds, which carry stereo, then unwedged hashes, which carry
   /// stereo outside rings and show depth in them, beside bold and
   /// perspective bonds, which only show depth. The

@@ -1488,8 +1488,10 @@ List<DrawOp> _bondLines(
   switch (bond.order) {
     case BondOrder.single:
       return [LineOp(from, to)];
-    case BondOrder.partial:
+    case BondOrder.transitionState:
       return _dashes(from, to);
+    case BondOrder.hydrogenBond:
+      return _dots(from, to);
     case BondOrder.triple:
       return [LineOp(from, to), shifted(-spacing), shifted(spacing)];
     case BondOrder.double:
@@ -1733,6 +1735,22 @@ List<LineOp> _dashes(Point2 from, Point2 to) {
         from + direction * (step * i),
         from + direction * (step * i + dash),
       ),
+  ];
+}
+
+/// Dots along the bond for a hydrogen bond, as IUPAC's 2008
+/// recommendations draw partial bonds (GR-1.8): twice a line width across,
+/// so they stay visible, and a hash spacing apart, which leaves gaps of
+/// about two line widths, as GR-1.3 asks, at least three, one at each end.
+List<DrawOp> _dots(Point2 from, Point2 to) {
+  final count = math.max(
+    2,
+    (from.distanceTo(to) / AcsStyle.hashSpacing).round(),
+  );
+  final step = (to - from) * (1 / count);
+  return [
+    for (var i = 0; i <= count; i++)
+      dotOp(from + step * i.toDouble(), AcsStyle.lineWidth),
   ];
 }
 

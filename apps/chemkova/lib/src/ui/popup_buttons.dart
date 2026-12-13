@@ -264,9 +264,10 @@ abstract final class PopupButtons {
       BondOrder.double =>
         'Double bond (click again to put the second line on the other side)',
       BondOrder.triple => 'Triple bond',
-      BondOrder.partial =>
-        'Dashed bond, without stereochemistry: partial bond, as in a '
-            'transition state, or hydrogen bond',
+      BondOrder.transitionState =>
+        'Partial bond in a transition state, forming or breaking: dashed, '
+            'without stereochemistry',
+      BondOrder.hydrogenBond => 'Hydrogen bond: dotted',
     },
   );
 

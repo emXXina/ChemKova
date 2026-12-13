@@ -221,27 +221,29 @@ void main() {
     expect(orders, [BondOrder.double, BondOrder.triple, BondOrder.single]);
   });
 
-  test('clicking a dashed partial bond changes nothing', () {
-    final editor = Editor();
-    click(editor, origin);
-    click(editor, origin);
-    editor.setBondOrder(0, BondOrder.partial);
-    final before = editor.document;
+  for (final order in [BondOrder.transitionState, BondOrder.hydrogenBond]) {
+    test('clicking a ${order.name} bond changes nothing', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      editor.setBondOrder(0, order);
+      final before = editor.document;
 
-    click(editor, positionOf(editor, 1) * 0.5);
+      click(editor, positionOf(editor, 1) * 0.5);
 
-    expect(editor.document, same(before));
-  });
+      expect(editor.document, same(before));
+    });
+  }
 
-  test('Export As says dashed bonds are left out, the drawing not', () {
+  test('Export As says partial bonds are left out, the drawing not', () {
     final editor = Editor();
     click(editor, origin);
     click(editor, origin);
     expect(editor.exportWarnings, isEmpty);
 
-    editor.setBondOrder(0, BondOrder.partial);
+    editor.setBondOrder(0, BondOrder.transitionState);
 
-    expect(editor.exportWarnings.single, contains('dashed bond'));
+    expect(editor.exportWarnings.single, contains('partial bond'));
     expect(editor.warnings, isEmpty);
   });
 

@@ -1143,7 +1143,7 @@ void main() {
           0: Atom(carbon),
           1: Atom(carbon, position: const Point2(modelBondLength, 0)),
         },
-        bonds: {0: const Bond(0, 1, order: BondOrder.partial)},
+        bonds: {0: const Bond(0, 1, order: BondOrder.transitionState)},
       );
 
       final dashes = renderMolecule(molecule).whereType<LineOp>().toList();
@@ -1162,6 +1162,53 @@ void main() {
       for (final dash in dashes) {
         expect(lengthOf(dash), lessThan(AcsStyle.hashSpacing / 2));
       }
+    });
+
+    test('draws a hydrogen bond as round dots from atom to atom', () {
+      final molecule = Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+        },
+        bonds: {0: const Bond(0, 1, order: BondOrder.hydrogenBond)},
+      );
+
+      final drawing = renderMolecule(molecule);
+      final dots = drawing.whereType<PolygonOp>().toList();
+      Point2 centreOf(PolygonOp dot) =>
+          dot.points.reduce((a, b) => a + b) * (1 / dot.points.length);
+
+      expect(drawing.whereType<LineOp>(), isEmpty);
+      expect(dots.length, greaterThanOrEqualTo(3));
+      expect(
+        centreOf(dots.first).distanceTo(modelToPage(const Point2(0, 0))),
+        lessThan(1e-9),
+      );
+      expect(
+        centreOf(dots.last).distanceTo(
+          modelToPage(const Point2(modelBondLength, 0)),
+        ),
+        lessThan(1e-9),
+      );
+      for (final dot in dots) {
+        for (final point in dot.points) {
+          expect(
+            point.distanceTo(centreOf(dot)),
+            closeTo(AcsStyle.lineWidth, 1e-9),
+          );
+        }
+      }
+      // IUPAC's GR-1.3 asks for gaps of two to four line widths.
+      final gap =
+          centreOf(dots[0]).distanceTo(centreOf(dots[1])) -
+          2 * AcsStyle.lineWidth;
+      expect(
+        gap,
+        inInclusiveRange(
+          2 * AcsStyle.lineWidth - 1e-9,
+          4 * AcsStyle.lineWidth,
+        ),
+      );
     });
 
     test('draws a wavy bond as a wave from atom to atom', () {

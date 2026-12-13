@@ -15,7 +15,7 @@ List<List<int>> findRings(Molecule molecule) {
   final rings = <List<int>>[];
   final seen = <String>{};
   for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
-    if (bond.order == BondOrder.partial) continue;
+    if (bond.order.isPartial) continue;
     final path = _shortestPath(molecule, bond.begin, bond.end, id);
     if (path == null) continue;
     if (seen.add(_ringKey(path))) rings.add(path);
@@ -33,7 +33,7 @@ List<int>? _shortestPath(Molecule molecule, int from, int to, int skipped) {
     for (final atomId in frontier) {
       for (final bondId in molecule.bondIdsOf(atomId)) {
         final bond = molecule.bonds[bondId]!;
-        if (bondId == skipped || bond.order == BondOrder.partial) continue;
+        if (bondId == skipped || bond.order.isPartial) continue;
         final other = bond.otherAtom(atomId);
         if (previous.containsKey(other)) continue;
         previous[other] = atomId;
@@ -194,10 +194,12 @@ int? _piElectrons(
   final symbol = atom.element.symbol;
   if (!_aromaticElements.contains(symbol)) return null;
   int? doubleBond;
-  var connections = molecule.hydrogenCount(atomId);
+  var connections =
+      molecule.hydrogenCount(atomId) +
+      molecule.transitionStateValence(atomId);
   for (final id in molecule.bondIdsOf(atomId)) {
     final order = molecule.bonds[id]!.order;
-    if (order == BondOrder.partial) continue;
+    if (order.isPartial) continue;
     connections++;
     if (order == BondOrder.triple) return null;
     if (order == BondOrder.double) {
@@ -223,10 +225,12 @@ int? _piElectrons(
 bool _missesCharge(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   if (atom.element.symbol != 'C' || atom.charge != 0) return false;
-  var connections = molecule.hydrogenCount(atomId);
+  var connections =
+      molecule.hydrogenCount(atomId) +
+      molecule.transitionStateValence(atomId);
   for (final id in molecule.bondIdsOf(atomId)) {
     final order = molecule.bonds[id]!.order;
-    if (order == BondOrder.partial) continue;
+    if (order.isPartial) continue;
     if (order != BondOrder.single) return false;
     connections++;
   }
@@ -321,11 +325,12 @@ List<Set<int>> conjugatedSystems(Molecule molecule) {
   for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
     if (!_isPlainElement(atom)) continue;
     var doubles = 0;
-    var connections = molecule.hydrogenCount(id);
+    var connections =
+        molecule.hydrogenCount(id) + molecule.transitionStateValence(id);
     var triple = false;
     for (final bondId in molecule.bondIdsOf(id)) {
       final order = molecule.bonds[bondId]!.order;
-      if (order == BondOrder.partial) continue;
+      if (order.isPartial) continue;
       connections++;
       if (order == BondOrder.double) doubles++;
       if (order == BondOrder.triple) triple = true;

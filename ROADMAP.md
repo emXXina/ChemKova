@@ -24,6 +24,7 @@ Guide lines that appear while dragging, as in presentation software, were tried 
 
 ### Drawing
 
+- [ ] **Dashed double and triple bonds** for transition states and partial double bonds: a solid line beside a dashed one, as for a C=C becoming single, or one solid and two dashed, as asked for by issue #11 on 11 December 2026. Still to decide how they count towards valence and hydrogens, likely as the solid lines plus half a bond, as a transition-state bond does, and what SMILES and molfiles write for them, likely the solid lines, with Export As saying so.
 - [ ] **Sandwich and half-sandwich complexes,** such as ferrocene or (η⁶-C₆H₆)Cr(CO)₃, drawn the usual way: a line from the middle of each ring to the metal, the rings circled, no charges.
   - The line is drawn by dragging from the ring's middle, as a bond from an atom, while the rest of the ring's inside still moves the structure; Shift frees its length and angle.
   - It holds the complex together when moved, copied and saved, and exports that can't hold it say so.
@@ -163,6 +164,8 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
 ### Sunday, 13 December 2026
+
+- [x] Partial bonds split in two, after issue #11: dashed transition-state bonds, each half a bond when hydrogens fill an atom up, so O, I and B gain no hydrogens for them, an SN2 carbon keeps three and an atom with a double bond, whose π bond is the other half, keeps its own, and dotted hydrogen bonds, as IUPAC's 2008 recommendations draw partial bonds (GR-1.8), which count for nothing, so the donor keeps its hydrogen. Partial bonds saved before open as transition-state bonds; hydrogen bonds are saved as `hydrogenBond` without a new version
 
 - [x] A again over a bond, atom, electron pair, radical electron, charge or the spot where a bond would form anchors the head of the mechanism arrow A just started there, as dropping it would, so an arrow takes two key presses and a mouse move, and Ctrl+Z after the wrong part leaves it open for the right one; anything else changing the drawing first leaves the head free
 - [x] Recording, first stage: the red dot after the bell, or Ctrl+Shift+R, records the window after a countdown, keeping each frame's scene and rendering the pictures after stopping, so the video's size doesn't depend on the screen's; saved as a PNG sequence for now. Still to come: MP4 on Windows and macOS and through ffmpeg on Linux, the Short, Square, Wide and Frame areas with the window resized to fit, the pointer drawn into the video, pausing over file dialogs, the end card, and None for Presentation Keys.

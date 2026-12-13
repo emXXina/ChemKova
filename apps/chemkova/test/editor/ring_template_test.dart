@@ -579,7 +579,7 @@ void main() {
           0: const Bond(0, 1),
           1: const Bond(1, 3),
           2: const Bond(3, 2),
-          3: const Bond(2, 0, order: BondOrder.partial),
+          3: const Bond(2, 0, order: BondOrder.transitionState),
         },
       );
 

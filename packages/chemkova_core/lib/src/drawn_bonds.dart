@@ -6,7 +6,9 @@ import 'molecule.dart';
 /// [molecule] as stereo analysis and exchange formats read it, with the ids
 /// it has:
 ///
-/// - without partial bonds, which aren't covalent bonds;
+/// - without partial bonds, which aren't covalent bonds, the atoms of a
+///   transition-state bond keeping the hydrogens they're drawn with, which
+///   it kept from filling up;
 /// - with each unwedged hash in a ring made plain, as it's a back edge of
 ///   the ring drawn in perspective, showing only depth, with both atoms
 ///   behind the page, as IUPAC's 2006 recommendations (ST-0.3) note it's
@@ -19,7 +21,17 @@ import 'molecule.dart';
 Molecule resolveDrawnBonds(Molecule molecule) {
   var resolved = molecule;
   for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
-    if (bond.order == BondOrder.partial) resolved = resolved.removeBond(id);
+    if (!bond.order.isPartial) continue;
+    resolved = resolved.removeBond(id);
+    if (bond.order != BondOrder.transitionState) continue;
+    for (final atomId in [bond.begin, bond.end]) {
+      final atom = resolved.atoms[atomId]!;
+      if (atom.explicitHydrogens != null || atom.alias != null) continue;
+      resolved = resolved.replaceAtom(
+        atomId,
+        atom.withExplicitHydrogens(molecule.hydrogenCount(atomId)),
+      );
+    }
   }
   final hashes = {
     for (final MapEntry(key: id, value: bond) in resolved.bonds.entries)

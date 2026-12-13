@@ -38,6 +38,15 @@ final class PolygonOp extends DrawOp {
   final List<Point2> points;
 }
 
+/// A filled round dot, as a polygon, so every export draws it alike.
+PolygonOp dotOp(Point2 centre, double radius) => PolygonOp([
+  for (var i = 0; i < 16; i++)
+    Point2(
+      centre.x + radius * math.cos(2 * math.pi * i / 16),
+      centre.y + radius * math.sin(2 * math.pi * i / 16),
+    ),
+]);
+
 final class LabelOp extends DrawOp {
   const LabelOp(this.anchor, this.spans, {this.leadIndex = 0});
 
