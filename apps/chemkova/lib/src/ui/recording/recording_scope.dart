@@ -86,15 +86,17 @@ class _RecordingInherited extends InheritedWidget {
 }
 
 /// The room the editor's menu bar keeps for the record button, after the
-/// bell: as wide as the dot, and wider for the stop button with its time
-/// while recording. Empty itself: the button is drawn above it, outside what
-/// recordings capture.
+/// bell, one size whatever the button shows. The button is drawn above it,
+/// outside what recordings capture, and covers it; the slot itself shows
+/// the red dot as it is before recording, so videos show the menu bar as
+/// it looks then, rather than a gap after the bell.
 class RecordButtonSlot extends StatelessWidget {
   const RecordButtonSlot({super.key});
 
-  static const _dotWidth = 40.0;
-  static const _stopWidth = 100.0;
-  static const _height = 40.0;
+  /// One size whatever the button shows, so the menu bar's other buttons
+  /// never move: the slot is empty in videos, and a wider one while
+  /// recording put them elsewhere than where they were before and after.
+  static const _size = 40.0;
 
   @override
   Widget build(BuildContext context) {
@@ -104,11 +106,11 @@ class RecordButtonSlot extends StatelessWidget {
       listenable: controller,
       builder: (context, _) => _SlotReporter(
         slot: controller.slot,
-        child: SizedBox(
-          width: controller.phase == RecordingPhase.recording
-              ? _stopWidth
-              : _dotWidth,
-          height: _height,
+        child: const SizedBox.square(
+          dimension: _size,
+          child: Center(
+            child: Icon(Icons.fiber_manual_record, color: _RecordButton._red),
+          ),
         ),
       ),
     );
@@ -166,8 +168,10 @@ class _RecordButton extends StatelessWidget {
   }
 
   @override
+  // Opaque in the menu bar's colour, so the slot's dot below never shows
+  // through the stop button or the greyed dot.
   Widget build(BuildContext context) => Material(
-    type: MaterialType.transparency,
+    color: Theme.of(context).scaffoldBackgroundColor,
     child: Center(
       child: ListenableBuilder(
         listenable: controller,
@@ -184,17 +188,33 @@ class _RecordButton extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.fiber_manual_record, color: _red),
           ),
+          // The time below the square, small, to fit the dot's slot.
           RecordingPhase.recording => Tooltip(
             message: keyNames('Stop Recording (Ctrl+Shift+R)'),
-            child: TextButton.icon(
-              onPressed: controller.toggle,
-              style: TextButton.styleFrom(
-                foregroundColor: _red,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: InkResponse(
+              onTap: controller.toggle,
+              radius: 20,
+              child: SizedBox.square(
+                dimension: 40,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.stop, size: 20, color: _red),
+                    Text(
+                      _time(controller.elapsed),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        height: 1.1,
+                        color: _red,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              icon: const Icon(Icons.stop, size: 20),
-              label: Text(_time(controller.elapsed)),
             ),
           ),
           RecordingPhase.stopped => const IconButton(

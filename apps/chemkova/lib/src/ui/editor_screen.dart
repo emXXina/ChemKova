@@ -1350,6 +1350,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// canvas and closed menus or text fields can leave nothing focused, and
   /// shortcut widgets only see keys while something below them has focus.
   bool _handleKey(KeyEvent event) {
+    // Esc ends a recording or its countdown, and does nothing else then,
+    // such as closing a popup or a dialog the video shows.
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        (_recorder?.isUnderWay ?? false)) {
+      if (event is KeyDownEvent) _recorder?.toggle();
+      return true;
+    }
     // A click on an atom or bond waiting out the double-click window takes
     // effect before any key, so a letter typed right after it labels the
     // atom the click added.
@@ -2501,11 +2508,6 @@ class _EditorScreenState extends State<EditorScreen> {
         onOpenChanged: (open) => _menuOpen = open,
       ),
       const Divider(height: 1),
-      if (_presentation != null && !_presentationCaption.isEmpty)
-        PresentationCaptionStrip(
-          caption: _presentationCaption,
-          onPressed: _editPresentationCaption,
-        ),
       Expanded(child: _canvasWithTemplates()),
       // A very short window has no room for it next to the menu.
       if (_sessionError case final error?) _SessionErrorBar(error),
@@ -2632,8 +2634,12 @@ class _EditorScreenState extends State<EditorScreen> {
   /// between it and the canvas.
   static const _templatesEdgeReach = 5.0;
 
+  bool get _showsCaption =>
+      _presentation != null && !_presentationCaption.isEmpty;
+
   Widget _drawingCanvas() => DrawingCanvas(
     key: _canvasKey,
+    showsViewControls: !_showsCaption,
     editor: _editor,
     onChanged: () => setState(() {}),
     isInputBlocked: () => _menuOpen,
@@ -2687,19 +2693,48 @@ class _EditorScreenState extends State<EditorScreen> {
         _templatesDropSide = null;
       }),
     );
-    final canvas = Expanded(
-      child: Stack(
-        children: [
-          Positioned.fill(child: _drawingCanvas()),
-          if (_presentation case final presentation?)
-            Positioned.fill(
-              child: PresentationPanel(
-                controller: presentation,
-                place: _settings.presentationKeysPlace,
-              ),
+    final drawing = Stack(
+      children: [
+        Positioned.fill(child: _drawingCanvas()),
+        if (_presentation case final presentation?)
+          Positioned.fill(
+            child: PresentationPanel(
+              controller: presentation,
+              place: _settings.presentationKeysPlace,
             ),
-        ],
-      ),
+          ),
+      ],
+    );
+    // The caption spans the canvas alone, so the Templates panel stays as
+    // tall as ever, and Fit, the zoom and the arrows stay in the canvas's
+    // corner, over the caption.
+    const inset = DrawingCanvasState.viewControlsInset;
+    final canvas = Expanded(
+      child: _showsCaption
+          ? Stack(
+              children: [
+                Positioned.fill(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PresentationCaptionStrip(
+                        caption: _presentationCaption,
+                        onPressed: _editPresentationCaption,
+                      ),
+                      Expanded(child: drawing),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: inset,
+                  right: inset,
+                  child:
+                      _canvasKey.currentState?.viewControls() ??
+                      const SizedBox.shrink(),
+                ),
+              ],
+            )
+          : drawing,
     );
     final edge = _templatesResizer(
       upright ? const VerticalDivider(width: 1) : const Divider(height: 1),

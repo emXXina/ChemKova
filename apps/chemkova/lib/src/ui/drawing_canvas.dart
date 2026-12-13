@@ -80,6 +80,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.onSaveAsGroup,
     required this.onFrameSize,
     required this.onTemplateDropped,
+    this.showsViewControls = true,
   });
 
   final Editor editor;
@@ -121,6 +122,11 @@ class DrawingCanvas extends StatefulWidget {
   /// A custom template dragged in and dropped, so the parent takes in the
   /// groups its file carries.
   final ValueChanged<Document> onTemplateDropped;
+
+  /// Whether Fit, the zoom and the arrows are in the canvas's corner; the
+  /// parent places them itself otherwise, from
+  /// [DrawingCanvasState.viewControls].
+  final bool showsViewControls;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -2108,7 +2114,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (selectionBounds != null) ?_rotationHandleTooltip(),
         if (_pastePoint case final position?) _pasteActions(position),
         if (!_isEditing) ?_hoveredWarnings(),
-        Positioned(top: 8, right: 8, child: _viewControls()),
+        if (widget.showsViewControls)
+          Positioned(
+            top: viewControlsInset,
+            right: viewControlsInset,
+            child: viewControls(),
+          ),
       ],
     );
     return _groupDropTarget(layers);
@@ -2119,7 +2130,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// − and +, which everyone knows from zooming elsewhere. Below them, on a
   /// card of their own lined up on the right, arrows move the view, for those
   /// without a middle button or trackpad.
-  Widget _viewControls() {
+  Widget viewControls() {
     final view = _editor.view;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -2161,6 +2172,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ],
     );
   }
+
+  /// How far [viewControls] are from the canvas's top and right edges.
+  static const viewControlsInset = 8.0;
 
   static const _percentWidth = 44.0;
   static const _panButtonDiameter = 20.0;

@@ -104,6 +104,10 @@ class RecordingController extends ChangeNotifier {
   /// one stops.
   var _generation = 0;
 
+  /// Counting down or recording.
+  bool get isUnderWay =>
+      _phase == RecordingPhase.countdown || _phase == RecordingPhase.recording;
+
   /// Starts the countdown, cancels it, or stops the recording.
   void toggle() {
     switch (_phase) {
@@ -230,6 +234,9 @@ abstract interface class FrameSink {
   Future<void> add(ui.Image image, int repeats);
 
   Future<void> finish();
+
+  /// Stops after a failure, dropping what can't be used.
+  Future<void> cancel();
 }
 
 /// Renders [take]'s scenes into pictures for [sink], one after the other,
@@ -239,14 +246,19 @@ Future<void> renderRecording(
   FrameSink sink, {
   required ValueChanged<int> onProgress,
 }) async {
-  for (final (index, frame) in take.frames.indexed) {
-    final image = frame.scene.toImageSync(take.width, take.height);
-    try {
-      await sink.add(image, take.repeatsOf(index));
-    } finally {
-      image.dispose();
+  try {
+    for (final (index, frame) in take.frames.indexed) {
+      final image = frame.scene.toImageSync(take.width, take.height);
+      try {
+        await sink.add(image, take.repeatsOf(index));
+      } finally {
+        image.dispose();
+      }
+      onProgress(index + 1);
     }
-    onProgress(index + 1);
+  } catch (_) {
+    await sink.cancel().catchError((_) {});
+    rethrow;
   }
   await sink.finish();
 }

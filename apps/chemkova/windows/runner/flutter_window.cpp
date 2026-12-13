@@ -7,6 +7,7 @@
 
 #include "clipboard_image.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "video_encoder.h"
 #include "window_placement.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -101,6 +102,80 @@ bool FlutterWindow::OnCreate() {
         }
         result->Success();
       });
+  video_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "chemkova/video",
+          &flutter::StandardMethodCodec::GetInstance());
+  video_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        const auto& method = call.method_name();
+        const auto* arguments =
+            std::get_if<flutter::EncodableMap>(call.arguments());
+        auto argument =
+            [arguments](const char* key) -> const flutter::EncodableValue* {
+          if (arguments == nullptr) return nullptr;
+          auto entry = arguments->find(flutter::EncodableValue(key));
+          return entry == arguments->end() ? nullptr : &entry->second;
+        };
+        auto number = [&argument](const char* key) {
+          const auto* value = argument(key);
+          const auto* number = value ? std::get_if<int32_t>(value) : nullptr;
+          return number ? *number : 0;
+        };
+        if (method == "start") {
+          const auto* path = argument("path");
+          const auto* text = path ? std::get_if<std::string>(path) : nullptr;
+          if (text == nullptr) {
+            result->Error("bad_arguments", "The file is missing.");
+            return;
+          }
+          std::string error;
+          video_encoder_ = nullptr;
+          video_encoder_ =
+              VideoEncoder::Create(*text, number("width"), number("height"),
+                                   number("fps"), number("bitrate"), &error);
+          if (!video_encoder_) {
+            result->Error("video", error);
+            return;
+          }
+          result->Success();
+          return;
+        }
+        if (!video_encoder_) {
+          result->Error("video", "No video is being written.");
+          return;
+        }
+        if (method == "add") {
+          const auto* value = argument("rgba");
+          const auto* rgba =
+              value ? std::get_if<std::vector<uint8_t>>(value) : nullptr;
+          if (rgba == nullptr) {
+            result->Error("bad_arguments", "The picture is missing.");
+            return;
+          }
+          if (auto error = video_encoder_->Add(*rgba, number("repeats"))) {
+            video_encoder_ = nullptr;
+            result->Error("video", *error);
+            return;
+          }
+          result->Success();
+        } else if (method == "finish") {
+          auto error = video_encoder_->Finish();
+          video_encoder_ = nullptr;
+          if (error) {
+            result->Error("video", *error);
+            return;
+          }
+          result->Success();
+        } else if (method == "cancel") {
+          video_encoder_ = nullptr;
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -122,6 +197,8 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   window_channel_ = nullptr;
   clipboard_channel_ = nullptr;
+  video_channel_ = nullptr;
+  video_encoder_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

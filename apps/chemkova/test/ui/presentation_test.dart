@@ -3,6 +3,7 @@
 
 import 'package:chemkova/main.dart';
 import 'package:chemkova/src/ui/presentation.dart';
+import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
@@ -253,6 +254,37 @@ void main() {
     expect(tester.getRect(strip).contains(tester.getCenter(item)), isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    await togglePresentationMode(tester);
+  });
+
+  testWidgets('the caption spans the canvas and leaves the view controls '
+      'and the Templates panel where they were', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await togglePresentationMode(tester);
+    final fit = find.text('Fit');
+    final panel = find.byType(TemplatePanel);
+    final fitAt = tester.getTopLeft(fit);
+    final panelRect = tester.getRect(panel);
+
+    await setCaption(tester, title: 'A caption.');
+    expect(fit, findsOneWidget);
+    expect(tester.getTopLeft(fit), fitAt);
+    expect(tester.getRect(panel), panelRect);
+    expect(tester.getRect(strip).right, lessThanOrEqualTo(panelRect.left));
+
+    // Still the canvas's own controls, which zoom it.
+    String? percent() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byTooltip('Click to Type a Zoom'),
+            matching: find.byType(Text),
+          ),
+        )
+        .data;
+    final before = percent();
+    await tester.tap(find.byTooltip('Zoom In (Ctrl+Plus or Ctrl+Wheel Up)'));
+    await tester.pump();
+    expect(percent(), isNot(before));
     await togglePresentationMode(tester);
   });
 }

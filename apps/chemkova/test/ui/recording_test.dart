@@ -1,11 +1,16 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:ui' as ui;
+
 import 'package:chemkova/main.dart';
+import 'package:chemkova/src/ui/recording/mp4_sink.dart';
+import 'package:chemkova/src/ui/recording/recorder.dart';
 import 'package:chemkova/src/ui/recording/recording_scope.dart';
+import 'package:chemkova/src/ui/recording/window_capture.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show Text;
+import 'package:material_ui/material_ui.dart' show Icons, Text;
 
 void main() {
   final record = find.byTooltip('Record (Ctrl+Shift+R)');
@@ -56,5 +61,141 @@ void main() {
     expect(countdown, findsNothing);
     expect(stop, findsOneWidget);
     expect(find.text('0:00'), findsOneWidget);
+  });
+
+  testWidgets('Esc cancels the countdown and stops the recording', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+
+    await tester.tap(record);
+    await tester.pump();
+    expect(shown(tester), '3');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(countdown, findsNothing);
+    expect(record, findsOneWidget);
+
+    await tester.tap(record);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(stop, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(stop, findsNothing);
+  });
+
+  testWidgets('videos show the red dot after the bell, not a gap', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+    final recordedDot = find.descendant(
+      of: find.byType(WindowCapture),
+      matching: find.byIcon(Icons.fiber_manual_record),
+    );
+    expect(recordedDot, findsOneWidget);
+    final slot = tester.getRect(recordedDot);
+
+    await tester.tap(record);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(stop, findsOneWidget);
+    expect(tester.getRect(recordedDot), slot);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+  });
+
+  group('MP4', () {
+    final calls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+    Recording take(int frames) {
+      ui.Scene scene() {
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder)
+            .drawColor(const ui.Color(0xFFFF0000), ui.BlendMode.src);
+        final builder = ui.SceneBuilder()
+          ..addPicture(ui.Offset.zero, recorder.endRecording());
+        return builder.build();
+      }
+
+      return Recording(
+        frames: [
+          for (var i = 0; i < frames; i++) RecordedFrame(i * 2, scene()),
+        ],
+        width: 4,
+        height: 2,
+        endTick: frames * 2,
+      );
+    }
+
+    setUp(calls.clear);
+    tearDown(() => messenger.setMockMethodCallHandler(videoChannel, null));
+
+    test('the bitrate is 14 Mbps at 1080p and grows with the pixels', () {
+      expect(Mp4Sink.bitrateFor(1080, 1920), 14000000);
+      expect(Mp4Sink.bitrateFor(2160, 3840), 56000000);
+    });
+
+    testWidgets('frames go to the runner as RGBA with their repeats', (
+      tester,
+    ) async {
+      messenger.setMockMethodCallHandler(videoChannel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      final recording = take(2);
+      await tester.runAsync(() async {
+        final sink = await Mp4Sink.start('C:/clip.mp4', 4, 2);
+        await renderRecording(recording, sink, onProgress: (_) {});
+      });
+      expect(calls.map((call) => call.method), [
+        'start',
+        'add',
+        'add',
+        'finish',
+      ]);
+      expect(calls.first.arguments, {
+        'path': 'C:/clip.mp4',
+        'width': 4,
+        'height': 2,
+        'fps': 30,
+        'bitrate': Mp4Sink.bitrateFor(4, 2),
+      });
+      final first = calls[1].arguments as Map;
+      expect(first['repeats'], 2);
+      expect((first['rgba'] as Uint8List).sublist(0, 4), [255, 0, 0, 255]);
+      expect((first['rgba'] as Uint8List).length, 4 * 2 * 4);
+      expect((calls[2].arguments as Map)['repeats'], 2 + 30);
+      recording.dispose();
+    });
+
+    testWidgets('a failed frame cancels the video', (tester) async {
+      messenger.setMockMethodCallHandler(videoChannel, (call) async {
+        calls.add(call);
+        if (call.method == 'add') {
+          throw PlatformException(code: 'video', message: 'Disk full.');
+        }
+        return null;
+      });
+      final recording = take(2);
+      Object? error;
+      await tester.runAsync(() async {
+        final sink = await Mp4Sink.start('C:/clip.mp4', 4, 2);
+        try {
+          await renderRecording(recording, sink, onProgress: (_) {});
+        } on PlatformException catch (caught) {
+          error = caught;
+        }
+      });
+      expect(error, isA<PlatformException>());
+      expect(calls.map((call) => call.method), ['start', 'add', 'cancel']);
+      recording.dispose();
+    });
   });
 }

@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "video_encoder.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -37,6 +38,11 @@ class FlutterWindow : public Win32Window {
   // Puts images on the clipboard, which Flutter can only give text.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       clipboard_channel_;
+
+  // Writes recordings as MP4, which Flutter can't encode.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      video_channel_;
+  std::unique_ptr<VideoEncoder> video_encoder_;
 
   // Whether the window was maximized when it was last closed.
   bool show_maximized_ = false;

@@ -35,4 +35,8 @@ class PngSequenceSink implements FrameSink {
 
   @override
   Future<void> finish() async {}
+
+  /// Keeps the frames written, which are still of use.
+  @override
+  Future<void> cancel() async {}
 }
