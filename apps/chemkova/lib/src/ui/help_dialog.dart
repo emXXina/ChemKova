@@ -26,7 +26,8 @@ const List<HelpSection> helpSections = [
         'Click a bond',
         'Steps through single, double and triple. A wedge, hash or '
             'perspective bond turns around instead, and a delocalised bond, a '
-            'transition-state bond or a hydrogen bond stays as it is.',
+            'transition-state bond, a bond with a dashed line or a hydrogen '
+            'bond stays as it is.',
       ),
       ('Drag a bond', 'Moves its whole structure, snapping onto the drawing.'),
       (
@@ -173,6 +174,13 @@ const List<HelpSection> helpSections = [
     entries: [
       ('Double again', 'Moves the second line to the other side of the bond.'),
       ('Wedge or Hash again', 'Turns it around.'),
+      (
+        'Double or triple bond with a dashed line',
+        'Draws one line dashed, as forming or breaking in a transition '
+            'state; the dashed line is half a bond when hydrogens are '
+            'filled in. Again dashes a double bond\'s other line, and a '
+            'triple bond\'s other outer line, then both, then all three.',
+      ),
       (
         'Delocalised picture',
         'Draws the bond, if it\'s conjugated, with a curve along it. '

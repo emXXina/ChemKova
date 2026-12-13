@@ -1296,6 +1296,44 @@ void main() {
       expect(wedge.begin, 1);
     });
 
+    testWidgets('the dashed double and triple bonds in the popup dash a '
+        'line, and again dash the other or more', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await click(tester, atom + toEnd);
+      await tester.pump();
+      final dashedDouble = PopupButtons.dashedBond(BondOrder.double).tooltip;
+      final dashedTriple = PopupButtons.dashedBond(BondOrder.triple).tooltip;
+
+      await holdOn(tester, atom + toEnd / 2);
+      await tester.tap(find.byTooltip(dashedDouble));
+      await tester.pumpAndSettle();
+      var bond = drawnMolecule(tester).bonds[0]!;
+      expect(bond.order, BondOrder.double);
+      expect(bond.dashedLines, 1);
+      expect(bond.doubleBondSide, isNull);
+
+      // The popup stays open, so the same button switches the side.
+      await tester.tap(find.byTooltip(dashedDouble));
+      await tester.pumpAndSettle();
+      bond = drawnMolecule(tester).bonds[0]!;
+      expect(bond.dashedLines, 1);
+      expect(bond.doubleBondSide, isNotNull);
+
+      // One outer line, the other, both, all three, then one again.
+      for (final dashed in [1, 1, 2, 3, 1]) {
+        await tester.tap(find.byTooltip(dashedTriple));
+        await tester.pumpAndSettle();
+        bond = drawnMolecule(tester).bonds[0]!;
+        expect(bond.order, BondOrder.triple);
+        expect(bond.dashedLines, dashed);
+      }
+
+      await tester.tap(find.byTooltip('Triple bond'));
+      await tester.pumpAndSettle();
+      expect(drawnMolecule(tester).bonds[0]!.dashedLines, 0);
+    });
+
     testWidgets('Double in the popup of a double bond switches its side', (
       tester,
     ) async {

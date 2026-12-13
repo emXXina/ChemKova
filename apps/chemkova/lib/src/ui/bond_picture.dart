@@ -19,25 +19,30 @@ class BondPicture extends StatelessWidget {
     super.key,
     this.order = BondOrder.single,
     this.stereo = BondStereo.none,
+    this.dashedLines = 0,
   });
 
   final BondOrder order;
   final BondStereo stereo;
+
+  /// How many of a double or triple bond's lines are dashed.
+  final int dashedLines;
 
   static const size = Size(26, 16);
 
   @override
   Widget build(BuildContext context) => SizedBox.fromSize(
     size: size,
-    child: CustomPaint(painter: _BondPainter(order, stereo)),
+    child: CustomPaint(painter: _BondPainter(order, stereo, dashedLines)),
   );
 }
 
 class _BondPainter extends CustomPainter {
-  _BondPainter(this.order, this.stereo);
+  _BondPainter(this.order, this.stereo, this.dashedLines);
 
   final BondOrder order;
   final BondStereo stereo;
+  final int dashedLines;
 
   /// In points, shorter than a bond, so the widths of wedges, double bonds
   /// and perspective bonds, which the ACS style sets apart from the length,
@@ -56,7 +61,9 @@ class _BondPainter extends CustomPainter {
         0: Atom(carbon, position: pageToModel(const Point2(0, 0))),
         1: Atom(carbon, position: pageToModel(const Point2(_length, 0))),
       },
-      bonds: {0: Bond(0, 1, order: order, stereo: stereo)},
+      bonds: {
+        0: Bond(0, 1, order: order, stereo: stereo, dashedLines: dashedLines),
+      },
     );
     final ops = [
       for (final op in renderMolecule(molecule))
@@ -75,7 +82,9 @@ class _BondPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BondPainter oldDelegate) =>
-      order != oldDelegate.order || stereo != oldDelegate.stereo;
+      order != oldDelegate.order ||
+      stereo != oldDelegate.stereo ||
+      dashedLines != oldDelegate.dashedLines;
 }
 
 /// An allyl cation's two bonds drawn delocalised by the renderer, as the

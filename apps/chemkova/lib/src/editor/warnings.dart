@@ -212,6 +212,25 @@ AtomWarning? depthBondsMadePlain(Molecule molecule) {
 
 const _depthOrder = ['bold', 'perspective', 'hashed'];
 
+/// That SMILES and molfiles write only the solid lines of double and triple
+/// bonds drawn with dashed lines, or null without any. It's for Export As
+/// only, as the dashed lines are drawn on purpose.
+AtomWarning? dashedLinesLeftOut(Molecule molecule) {
+  final bondIds = [
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      if (bond.order.value > bond.solidLines) id,
+  ];
+  if (bondIds.isEmpty) return null;
+  return AtomWarning(
+    molecule.bonds[bondIds.first]!.begin,
+    'SMILES and molfiles leave out the dashed lines of double and triple '
+    'bonds, as they only hold whole bonds: a double bond with a dashed '
+    'line is written as a single bond.',
+    bondIds: bondIds,
+    aboutExports: true,
+  );
+}
+
 /// That SMILES and molfiles leave the partial bonds out, dashed or dotted,
 /// which hold only covalent bonds, or null without any. It's for Export As
 /// only, as the partial bonds are drawn on purpose.

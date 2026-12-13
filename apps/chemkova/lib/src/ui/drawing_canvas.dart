@@ -1744,11 +1744,20 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
+  /// The popup stays open, so the same button can go on to the next way of
+  /// dashing the lines.
+  void _cycleDashedLines(int bondId) {
+    _editor.cycleDashedLines(bondId);
+    setState(() {});
+    widget.onChanged();
+  }
+
   /// The popup stays open for a double bond, so the same button can switch
-  /// the side of its second line right away.
-  void _setBondOrder(int bondId, BondOrder order) {
-    _editor.setBondOrder(bondId, order);
-    _keepOpenIf(order == BondOrder.double);
+  /// the side of its second line right away, and for a bond with a dashed
+  /// line, so it can dash others.
+  void _setBondOrder(int bondId, BondOrder order, {int dashedLines = 0}) {
+    _editor.setBondOrder(bondId, order, dashedLines: dashedLines);
+    _keepOpenIf(order == BondOrder.double || dashedLines > 0);
     widget.onChanged();
   }
 
@@ -3038,8 +3047,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Centred below the bond, level with its lower end, so it doesn't cover
   /// a slanted one. Esc closes it, like the label.
   /// The bonds show as pictures, as students often don't know their names,
-  /// in groups: orders with the dashed transition-state bond and the dotted
-  /// hydrogen bond, then wedges, hashes
+  /// in groups by what they mean: whole bonds, which are the orders and
+  /// Delocalised, then bonds forming or breaking in a transition state,
+  /// which are the dashed bond and the double and triple bond with a
+  /// dashed line, then the dotted hydrogen bond, which isn't covalent,
+  /// then wedges, hashes
   /// and wavy bonds, which carry stereo, then unwedged hashes, which carry
   /// stereo outside rings and show depth in them, beside bold and
   /// perspective bonds, which only show depth. The
@@ -3058,7 +3070,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         !delocalised &&
         (bond.stereo == BondStereo.none || bond.stereo == BondStereo.crossed);
     Widget orderAction(BondOrder option) {
-      final selected = plain && option == bond.order;
+      final selected = plain && option == bond.order && bond.dashedLines == 0;
       final switchesSide =
           selected &&
           option == BondOrder.double &&
@@ -3068,6 +3080,19 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         switchesSide
             ? () => _switchDoubleBondSide(bondId)
             : () => _setBondOrder(bondId, option),
+        selected: selected,
+      );
+    }
+
+    // Choosing the selected one again dashes a double bond's other line,
+    // and a triple bond's other outer line, both, all three, then one again.
+    Widget dashedAction(BondOrder option) {
+      final selected = plain && option == bond.order && bond.dashedLines > 0;
+      return _button(
+        PopupButtons.dashedBond(option),
+        selected
+            ? () => _cycleDashedLines(bondId)
+            : () => _setBondOrder(bondId, option, dashedLines: 1),
         selected: selected,
       );
     }
@@ -3087,7 +3112,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _selectAction(() => _selectItems(atoms: {bond.begin, bond.end})),
         _actionDivider,
-        for (final order in BondOrder.values) orderAction(order),
+        orderAction(BondOrder.single),
+        orderAction(BondOrder.double),
+        orderAction(BondOrder.triple),
         _button(
           PopupButtons.delocalisedBond,
           delocalised || _editor.canDelocalise(bondId)
@@ -3095,6 +3122,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               : null,
           selected: delocalised,
         ),
+        _actionDivider,
+        orderAction(BondOrder.transitionState),
+        dashedAction(BondOrder.double),
+        dashedAction(BondOrder.triple),
+        _actionDivider,
+        orderAction(BondOrder.hydrogenBond),
         _actionDivider,
         stereoAction(BondStereo.wedge),
         stereoAction(BondStereo.hash),

@@ -191,6 +191,7 @@ Abbreviation drawnGroup(String label, String? backwards, Molecule molecule) {
         stereo: bond.stereo,
         doubleBondSide: bond.doubleBondSide,
         delocalised: bond.delocalised,
+        dashedLines: bond.dashedLines,
       ),
   };
   return Abbreviation._(
@@ -774,6 +775,7 @@ Molecule? expandAbbreviation(
             ? _mirroredSide(bond.doubleBondSide)
             : bond.doubleBondSide,
         delocalised: bond.delocalised,
+        dashedLines: bond.dashedLines,
       ),
     );
   }
@@ -829,6 +831,7 @@ Molecule? expandAbbreviation(
             stereo: stereo,
             doubleBondSide: side,
             delocalised: bond.delocalised,
+            dashedLines: bond.dashedLines,
           ),
         );
       }
@@ -846,6 +849,7 @@ Molecule? expandAbbreviation(
         stereo: bond.stereo,
         doubleBondSide: bond.doubleBondSide,
         delocalised: bond.delocalised,
+        dashedLines: bond.dashedLines,
       ),
     );
   }

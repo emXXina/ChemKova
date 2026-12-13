@@ -1164,6 +1164,87 @@ void main() {
       }
     });
 
+    test('dashes the second line of a double bond with a dashed line', () {
+      // Propene, whose double bond has its second line to one side.
+      Molecule propene(int dashedLines) => Molecule(
+        atoms: {
+          0: Atom(carbon),
+          1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+          2: Atom(
+            carbon,
+            position: const Point2(modelBondLength * 1.5, modelBondLength),
+          ),
+        },
+        bonds: {
+          0: Bond(
+            0,
+            1,
+            order: BondOrder.double,
+            dashedLines: dashedLines,
+          ),
+          1: const Bond(1, 2),
+        },
+      );
+      final whole = renderMolecule(propene(0)).whereType<LineOp>().toList();
+      final lines = renderMolecule(propene(1)).whereType<LineOp>().toList();
+
+      // The bond's own line and the single bond stay whole.
+      final solid = lines.where(
+        (line) => lengthOf(line) > AcsStyle.hashSpacing,
+      );
+      expect(whole, hasLength(3));
+      expect(solid, hasLength(2));
+      final dashes = lines
+          .where((line) => lengthOf(line) < AcsStyle.hashSpacing / 2)
+          .toList();
+      expect(dashes.length, greaterThan(3));
+      // The dashes lie along the second line, from end to end.
+      final second = whole.firstWhere(
+        (line) => !solid.any(
+          (other) =>
+              other.from.distanceTo(line.from) < 1e-9 &&
+              other.to.distanceTo(line.to) < 1e-9,
+        ),
+      );
+      expect(dashes.first.from.distanceTo(second.from), lessThan(1e-9));
+      expect(dashes.last.to.distanceTo(second.to), lessThan(1e-9));
+    });
+
+    test('dashes one or both outer lines of a triple bond', () {
+      List<LineOp> linesOf(int dashedLines) => renderMolecule(
+        Molecule(
+          atoms: {
+            0: Atom(carbon),
+            1: Atom(carbon, position: const Point2(modelBondLength, 0)),
+          },
+          bonds: {
+            0: Bond(
+              0,
+              1,
+              order: BondOrder.triple,
+              dashedLines: dashedLines,
+            ),
+          },
+        ),
+      ).whereType<LineOp>().toList();
+      int solid(List<LineOp> lines) => lines
+          .where((line) => lengthOf(line) > AcsStyle.hashSpacing)
+          .length;
+
+      expect(solid(linesOf(0)), 3);
+      expect(solid(linesOf(1)), 2);
+      expect(solid(linesOf(2)), 1);
+      expect(solid(linesOf(3)), 0);
+      // The middle line, from atom to atom, is the one that stays.
+      final middle = linesOf(2).firstWhere(
+        (line) => lengthOf(line) > AcsStyle.hashSpacing,
+      );
+      expect(
+        middle.from.distanceTo(modelToPage(const Point2(0, 0))),
+        lessThan(1e-9),
+      );
+    });
+
     test('draws a hydrogen bond as round dots from atom to atom', () {
       final molecule = Molecule(
         atoms: {

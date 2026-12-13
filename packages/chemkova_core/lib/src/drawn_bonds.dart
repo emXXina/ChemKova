@@ -9,6 +9,9 @@ import 'molecule.dart';
 /// - without partial bonds, which aren't covalent bonds, the atoms of a
 ///   transition-state bond keeping the hydrogens they're drawn with, which
 ///   it kept from filling up;
+/// - with double and triple bonds that have dashed lines, forming or
+///   breaking in a transition state, lowered to their solid lines, or left
+///   out where all are dashed, their atoms keeping their hydrogens likewise;
 /// - with each unwedged hash in a ring made plain, as it's a back edge of
 ///   the ring drawn in perspective, showing only depth, with both atoms
 ///   behind the page, as IUPAC's 2006 recommendations (ST-0.3) note it's
@@ -21,9 +24,25 @@ import 'molecule.dart';
 Molecule resolveDrawnBonds(Molecule molecule) {
   var resolved = molecule;
   for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
-    if (!bond.order.isPartial) continue;
-    resolved = resolved.removeBond(id);
-    if (bond.order != BondOrder.transitionState) continue;
+    final dashed = bond.order.value - bond.solidLines;
+    if (dashed > 0 && bond.solidLines == 0) {
+      resolved = resolved.removeBond(id);
+    } else if (dashed > 0) {
+      resolved = resolved.replaceBond(
+        id,
+        Bond(
+          bond.begin,
+          bond.end,
+          order: bond.solidLines == 2 ? BondOrder.double : BondOrder.single,
+          doubleBondSide: bond.doubleBondSide,
+        ),
+      );
+    } else if (bond.order.isPartial) {
+      resolved = resolved.removeBond(id);
+      if (bond.order != BondOrder.transitionState) continue;
+    } else {
+      continue;
+    }
     for (final atomId in [bond.begin, bond.end]) {
       final atom = resolved.atoms[atomId]!;
       if (atom.explicitHydrogens != null || atom.alias != null) continue;

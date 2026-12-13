@@ -1400,7 +1400,11 @@ PolygonOp? _clipPolygon(
 }
 
 /// A [delocalised] bond is drawn as a single line, whatever its order, as
-/// [_delocalisation] draws its π bonds.
+/// [_delocalisation] draws its π bonds. [Bond.dashedLines] of a double or
+/// triple bond are dashed as a transition-state bond is: first a double
+/// bond's second line or one outer line of a triple bond, on the side
+/// [dashedLineSide] gives, then a triple bond's other outer line, and the
+/// line from atom to atom last.
 List<DrawOp> _bondLines(
   Molecule molecule,
   Bond bond,
@@ -1485,6 +1489,9 @@ List<DrawOp> _bondLines(
 
   const spacing = AcsStyle.bondSpacing;
   if (delocalised) return [LineOp(from, to)];
+  final dashedLines = bond.order.value - bond.solidLines;
+  List<LineOp> dashedIf(bool dashed, LineOp line) =>
+      dashed ? _dashes(line.from, line.to) : [line];
   switch (bond.order) {
     case BondOrder.single:
       return [LineOp(from, to)];
@@ -1493,9 +1500,27 @@ List<DrawOp> _bondLines(
     case BondOrder.hydrogenBond:
       return _dots(from, to);
     case BondOrder.triple:
-      return [LineOp(from, to), shifted(-spacing), shifted(spacing)];
+      // One dashed line goes where a double bond's second line would.
+      final dashedSide = _doubleBondSide(molecule, bond, positions) < 0
+          ? -1
+          : 1;
+      return [
+        ...dashedIf(dashedLines == 3, LineOp(from, to)),
+        for (final side in [-1, 1])
+          ...dashedIf(
+            dashedLines >= 2 || dashedLines == 1 && side == dashedSide,
+            shifted(side * spacing),
+          ),
+      ];
     case BondOrder.double:
-      final side = beginLabelled || endLabelled
+      // A bond centred for want of neighbours stays centred with a dashed
+      // line, whose side then only says which line it is.
+      final side =
+          beginLabelled ||
+              endLabelled ||
+              dashedLines > 0 &&
+                  _doubleBondSide(molecule, bond, positions, stored: false) ==
+                      0
           ? 0
           : _doubleBondSide(molecule, bond, positions);
       if (side == 0) {
@@ -1516,7 +1541,14 @@ List<DrawOp> _bondLines(
           );
         }
 
-        return [centred(-spacing / 2), centred(spacing / 2)];
+        final dashedSide = bond.doubleBondSide == DoubleBondSide.left ? -1 : 1;
+        return [
+          for (final side in [-1, 1])
+            ...dashedIf(
+              dashedLines == 2 || dashedLines == 1 && side == dashedSide,
+              centred(side * spacing / 2),
+            ),
+        ];
       }
       double inset(int atomId) => _innerLineInset(
         molecule,
@@ -1526,11 +1558,14 @@ List<DrawOp> _bondLines(
         normal * side.toDouble(),
       );
       return [
-        LineOp(from, to),
-        shifted(
-          side * spacing,
-          inset: inset(bond.begin),
-          endInset: inset(bond.end),
+        ...dashedIf(dashedLines == 2, LineOp(from, to)),
+        ...dashedIf(
+          dashedLines > 0,
+          shifted(
+            side * spacing,
+            inset: inset(bond.begin),
+            endInset: inset(bond.end),
+          ),
         ),
       ];
   }
@@ -1809,6 +1844,10 @@ DoubleBondSide? drawnDoubleBondSide(Molecule molecule, int bondId) {
     for (final MapEntry(:key, :value) in molecule.atoms.entries)
       key: modelToPage(value.position),
   };
+  if (bond.dashedLines > 0 &&
+      _doubleBondSide(molecule, bond, positions, stored: false) == 0) {
+    return null;
+  }
   return switch (_doubleBondSide(molecule, bond, positions)) {
     -1 => DoubleBondSide.left,
     1 => DoubleBondSide.right,
@@ -1816,7 +1855,34 @@ DoubleBondSide? drawnDoubleBondSide(Molecule molecule, int bondId) {
   };
 }
 
-/// Puts the second line where [Bond.doubleBondSide] says, or else inside the
+/// The side of the first dashed line of a double or triple bond drawn with
+/// dashed lines, or null for other bonds: a double bond's second line, or
+/// where its two lines are centred, the one [Bond.doubleBondSide] names or
+/// else the right one, and for a triple bond the outer line on the side a
+/// double bond's second line would take.
+DoubleBondSide? dashedLineSide(Molecule molecule, int bondId) {
+  final bond = molecule.bonds[bondId];
+  if (bond == null ||
+      bond.order.value < 2 ||
+      bond.dashedLines == 0 ||
+      bond.delocalised && delocalisedBonds(molecule).contains(bondId)) {
+    return null;
+  }
+  if (bond.order == BondOrder.double &&
+      (_needsLabel(molecule, bond.begin) || _needsLabel(molecule, bond.end))) {
+    return bond.doubleBondSide ?? DoubleBondSide.right;
+  }
+  final positions = {
+    for (final MapEntry(:key, :value) in molecule.atoms.entries)
+      key: modelToPage(value.position),
+  };
+  return _doubleBondSide(molecule, bond, positions) < 0
+      ? DoubleBondSide.left
+      : DoubleBondSide.right;
+}
+
+/// Puts the second line where [Bond.doubleBondSide] says, unless [stored] is
+/// false, or else inside the
 /// smallest ring the bond is in, or else on the side with more neighbouring
 /// atoms. Counting neighbours alone ties for ring bonds with substituents on
 /// both atoms, as in hexafluorobenzene. Returns 0 to centre the bond only
@@ -1824,8 +1890,13 @@ DoubleBondSide? drawnDoubleBondSide(Molecule molecule, int bondId) {
 /// because a centred bond leaves its neighbours meeting it between the
 /// lines. The sign is that of the cross product in page coordinates, whose y
 /// points down, so the molfile's left is -1.
-int _doubleBondSide(Molecule molecule, Bond bond, Map<int, Point2> positions) {
-  switch (bond.doubleBondSide) {
+int _doubleBondSide(
+  Molecule molecule,
+  Bond bond,
+  Map<int, Point2> positions, {
+  bool stored = true,
+}) {
+  switch (stored ? bond.doubleBondSide : null) {
     case DoubleBondSide.left:
       return -1;
     case DoubleBondSide.right:

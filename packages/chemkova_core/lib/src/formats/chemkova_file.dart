@@ -27,7 +27,9 @@ import '../molecule.dart';
 /// capitals in texts, and structures written on arrows as reagents came
 /// without a new version, as earlier readers ignore them and only lose the
 /// grouping, what a text or structure belongs to, the circle or curve,
-/// showing the Kekulé structure kept underneath, or the style. Frames came
+/// showing the Kekulé structure kept underneath, or the style. Dashed lines
+/// of double and triple bonds came without one, as earlier readers draw
+/// them solid. Frames came
 /// without one too, as earlier readers only lose the pages the drawing was
 /// laid out on.
 const chemKovaFormatVersion = 8;
@@ -720,6 +722,8 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
         if (bond.stereo != BondStereo.none) 'stereo': bond.stereo.name,
         'side': ?bond.doubleBondSide?.name,
         if (bond.delocalised) 'delocalised': true,
+        if (bond.order.value > bond.solidLines)
+          'dashedLines': bond.order.value - bond.solidLines,
       },
   ],
 };
@@ -901,6 +905,9 @@ Bond _readBond(Map<String, Object?> bond, String where) {
         ? null
         : _byName(DoubleBondSide.values, side, where, 'side'),
     delocalised: _field<bool?>(bond, 'delocalised', where) ?? false,
+    dashedLines: order.value > 1
+        ? (_field<int?>(bond, 'dashedLines', where) ?? 0).clamp(0, order.value)
+        : 0,
   );
 }
 

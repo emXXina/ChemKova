@@ -202,12 +202,29 @@ final class Bond {
     this.stereo = BondStereo.none,
     this.doubleBondSide,
     this.delocalised = false,
+    this.dashedLines = 0,
   });
 
   final int begin;
   final int end;
   final BondOrder order;
   final BondStereo stereo;
+
+  /// How many of a double or triple bond's lines are drawn dashed, as
+  /// forming or breaking in a transition state: up to all of them, and 0
+  /// for a bond as its [order] says. A single dashed line is the second
+  /// line of a double bond or an outer line of a triple bond, on its
+  /// [doubleBondSide]; two are a triple bond's outer lines. Each is half a
+  /// bond when hydrogens fill its atoms up
+  /// ([Molecule.transitionStateValence]), and only the solid lines add to
+  /// [Molecule.bondOrderSum] and are written to exchange formats
+  /// (`resolveDrawnBonds`).
+  final int dashedLines;
+
+  /// The lines drawn solid: all of them, unless some are [dashedLines].
+  int get solidLines => order.value <= 1
+      ? order.value
+      : order.value - dashedLines.clamp(0, order.value);
 
   /// Where a double bond's second line goes, or null for an editor to place
   /// it. Only layout: chemistry and exchange formats ignore it.
@@ -221,6 +238,8 @@ final class Bond {
   /// writes circled rings: lower-case aromatic atoms.
   final bool delocalised;
 
+  /// A delocalised bond shows none of its own lines, so it has no dashed
+  /// ones either.
   Bond withDelocalised(bool delocalised) => Bond(
     begin,
     end,
@@ -228,6 +247,7 @@ final class Bond {
     stereo: stereo,
     doubleBondSide: doubleBondSide,
     delocalised: delocalised,
+    dashedLines: delocalised ? 0 : dashedLines,
   );
 
   int otherAtom(int atomId) => atomId == begin ? end : begin;
@@ -304,26 +324,35 @@ final class Molecule {
       _bondIdsByAtom[atomId] ??
       (throw ArgumentError.value(atomId, 'atomId', 'No such atom'));
 
+  /// Counts solid lines only, so neither transition-state bonds nor the
+  /// dashed lines of double and triple bonds add to it.
   int bondOrderSum(int atomId) => _requireBonds(
     atomId,
-  ).fold(0, (sum, bondId) => sum + bonds[bondId]!.order.value);
+  ).fold(0, (sum, bondId) => sum + bonds[bondId]!.solidLines);
 
-  /// The whole bonds an atom's transition-state bonds stand for when
-  /// hydrogens fill it up. Each is half a bond, forming or breaking, so the
-  /// carbon of an SN2 transition state has one bond between its two. An odd
-  /// half rounds up, so a leaving group's oxygen gains no hydrogen, except
-  /// at an atom with a double or triple bond: there the π bond is the other
-  /// half that's changing, so the end of a diene in a Diels–Alder
-  /// transition state keeps its two hydrogens.
+  /// The whole bonds an atom's transition-state bonds and the dashed lines
+  /// of its double and triple bonds stand for when hydrogens fill it up.
+  /// Each is half a bond, forming or breaking, so the carbon of an SN2
+  /// transition state has one bond between its two, and the end of a diene
+  /// drawn with a dashed second line one between that line and the bond
+  /// forming. An odd half rounds up, so a leaving group's oxygen gains no
+  /// hydrogen, except at an atom with a double or triple bond drawn whole
+  /// and no dashed lines: there the π bond is the other half that's
+  /// changing, so the end of a diene in a Diels–Alder transition state
+  /// keeps its two hydrogens with its double bond drawn solid too.
   int transitionStateValence(int atomId) {
     var halves = 0;
+    var dashed = 0;
     var multiple = false;
     for (final id in _requireBonds(atomId)) {
-      final order = bonds[id]!.order;
-      if (order == BondOrder.transitionState) halves++;
-      if (order.value > 1) multiple = true;
+      final bond = bonds[id]!;
+      if (bond.order == BondOrder.transitionState) halves++;
+      final lines = bond.order.value - bond.solidLines;
+      dashed += lines;
+      if (bond.order.value > 1 && lines == 0) multiple = true;
     }
-    return multiple ? halves ~/ 2 : (halves + 1) ~/ 2;
+    halves += dashed;
+    return multiple && dashed == 0 ? halves ~/ 2 : (halves + 1) ~/ 2;
   }
 
   /// Excludes hydrogens drawn as separate atoms. Transition-state bonds

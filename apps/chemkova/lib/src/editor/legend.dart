@@ -890,6 +890,7 @@ Molecule? expandFragment(
                   }
                 : bond.doubleBondSide,
             delocalised: bond.delocalised,
+            dashedLines: bond.dashedLines,
           ),
         )
         .$1;
@@ -910,6 +911,7 @@ Molecule? expandFragment(
           stereo: bond.stereo,
           doubleBondSide: bond.doubleBondSide,
           delocalised: bond.delocalised,
+          dashedLines: bond.dashedLines,
         ),
       ).$1;
     }
@@ -1285,6 +1287,7 @@ Molecule _added(Molecule molecule, Molecule part) {
             stereo: bond.stereo,
             doubleBondSide: bond.doubleBondSide,
             delocalised: bond.delocalised,
+            dashedLines: bond.dashedLines,
           ),
         )
         .$1;

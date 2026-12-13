@@ -271,6 +271,18 @@ abstract final class PopupButtons {
     },
   );
 
+  /// A double or triple bond with a dashed line, after the dashed
+  /// transition-state bond, which is the single bond of the three.
+  static PopupButton dashedBond(BondOrder order) => (
+    picture: BondPicture(order: order, dashedLines: 1),
+    tooltip: order == BondOrder.triple
+        ? 'Triple bond with a dashed line, forming or breaking in a '
+              'transition state (click again to dash the other outer line, '
+              'then both, then all three)'
+        : 'Double bond with a dashed line, forming or breaking in a '
+              'transition state (click again to dash the other line)',
+  );
+
   static const delocalisedBond = (
     picture: DelocalisedPicture(),
     tooltip:
@@ -484,8 +496,14 @@ List<PopupButtonSection> popupButtonSections() => [
   (
     title: 'Bond',
     buttons: [
-      for (final order in BondOrder.values) PopupButtons.bondOrder(order),
+      PopupButtons.bondOrder(BondOrder.single),
+      PopupButtons.bondOrder(BondOrder.double),
+      PopupButtons.bondOrder(BondOrder.triple),
       PopupButtons.delocalisedBond,
+      PopupButtons.bondOrder(BondOrder.transitionState),
+      PopupButtons.dashedBond(BondOrder.double),
+      PopupButtons.dashedBond(BondOrder.triple),
+      PopupButtons.bondOrder(BondOrder.hydrogenBond),
       for (final stereo in const [
         BondStereo.wedge,
         BondStereo.hash,

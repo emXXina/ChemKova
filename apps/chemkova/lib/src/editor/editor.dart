@@ -3220,6 +3220,7 @@ final class Editor {
       for (final warning in legendWarnings(_document, spanWidth))
         if (warning.aboutExports) warning.message,
       ?partialBondsLeftOut(molecule)?.message,
+      ?dashedLinesLeftOut(molecule)?.message,
       ?depthBondsMadePlain(molecule)?.message,
     ];
   }
@@ -4301,11 +4302,13 @@ final class Editor {
     _recordChangeFrom(before);
   }
 
-  /// Also makes a wedge, hash or wavy bond plain.
-  void setBondOrder(int bondId, BondOrder order) {
+  /// Also makes a wedge, hash or wavy bond plain. [dashedLines] of a
+  /// double or triple bond's lines are drawn dashed, as forming or breaking
+  /// in a transition state.
+  void setBondOrder(int bondId, BondOrder order, {int dashedLines = 0}) {
     if (!_molecule.bonds.containsKey(bondId)) return;
     final before = _document;
-    _molecule = _withOrder(_molecule, bondId, order);
+    _molecule = _withOrder(_molecule, bondId, order, dashedLines: dashedLines);
     _recordChangeFrom(before);
   }
 
@@ -4390,6 +4393,38 @@ final class Editor {
   bool canSwitchDoubleBondSide(int bondId) =>
       drawnDoubleBondSide(_molecule, bondId) != null;
 
+  /// The next way to dash the lines of a double or triple bond that has
+  /// dashed lines already, for choosing its picture in the popup again: a
+  /// double bond's other line, and for a triple bond the other outer line,
+  /// then both outer lines, then all three, then one again.
+  void cycleDashedLines(int bondId) {
+    final bond = _molecule.bonds[bondId];
+    final side = dashedLineSide(_molecule, bondId);
+    if (bond == null || side == null) return;
+    final other = side == DoubleBondSide.left
+        ? DoubleBondSide.right
+        : DoubleBondSide.left;
+    final (dashedLines, nextSide) = switch (bond) {
+      Bond(order: BondOrder.double) => (1, other),
+      Bond(dashedLines: 1, doubleBondSide: null) => (1, other),
+      Bond(dashedLines: 1) => (2, null),
+      Bond(dashedLines: 2) => (3, null),
+      _ => (1, null),
+    };
+    final before = _document;
+    _molecule = _molecule.replaceBond(
+      bondId,
+      Bond(
+        bond.begin,
+        bond.end,
+        order: bond.order,
+        doubleBondSide: nextSide,
+        dashedLines: dashedLines,
+      ),
+    );
+    _recordChangeFrom(before);
+  }
+
   /// Moves a double bond's second line to the other side and keeps it there,
   /// even when the bonds around it change.
   void switchDoubleBondSide(int bondId) {
@@ -4407,6 +4442,7 @@ final class Editor {
             ? DoubleBondSide.right
             : DoubleBondSide.left,
         delocalised: bond.delocalised,
+        dashedLines: bond.dashedLines,
       ),
     );
     _recordChangeFrom(before);
@@ -6749,6 +6785,7 @@ final class Editor {
           stereo: bond.stereo,
           doubleBondSide: bond.doubleBondSide,
           delocalised: bond.delocalised,
+          dashedLines: bond.dashedLines,
         ),
       );
       bondIds[bondId] = newBondId;
@@ -7396,6 +7433,7 @@ final class Editor {
                 stereo: bond.stereo,
                 doubleBondSide: bond.doubleBondSide,
                 delocalised: bond.delocalised,
+                dashedLines: bond.dashedLines,
               ),
             )
             .$1;
@@ -8332,6 +8370,7 @@ final class Editor {
                 ? DoubleBondSide.right
                 : DoubleBondSide.left,
             delocalised: bond.delocalised,
+            dashedLines: bond.dashedLines,
           ),
         );
       }
@@ -9410,12 +9449,15 @@ final class Editor {
   /// Clicking a wedge, hash or perspective bond turns it around, the most
   /// common fix, as users often draw it from the wrong atom. Wavy, bold
   /// and unwedged hashed bonds look the same both ways, and partial bonds
+  /// and dashed lines of double and triple bonds
   /// are chosen on purpose, so clicking them changes nothing,
   /// and so does clicking a delocalised bond, whose order isn't shown.
   /// Bond orders are in the popup, which makes such a bond plain.
   void _cycleOrder(int bondId) {
     final bond = _molecule.bonds[bondId]!;
-    if (bond.order.isPartial || isDelocalised(bondId)) return;
+    if (bond.order.isPartial || bond.dashedLines > 0 || isDelocalised(bondId)) {
+      return;
+    }
     if (bond.order == BondOrder.single && bond.stereo != BondStereo.none) {
       if (_hasDirection(bond.stereo)) {
         _molecule = _molecule.replaceBond(
@@ -9440,16 +9482,30 @@ final class Editor {
 
   /// A delocalised bond is drawn as its order again, even the order it
   /// has.
-  static Molecule _withOrder(Molecule molecule, int bondId, BondOrder order) {
+  static Molecule _withOrder(
+    Molecule molecule,
+    int bondId,
+    BondOrder order, {
+    int dashedLines = 0,
+  }) {
     final bond = molecule.bonds[bondId]!;
+    final dashed = order.value > 1 ? dashedLines.clamp(0, order.value) : 0;
     if (bond.order == order &&
+        bond.dashedLines == dashed &&
         bond.stereo == BondStereo.none &&
         !bond.delocalised) {
       return molecule;
     }
     return molecule.replaceBond(
       bondId,
-      Bond(bond.begin, bond.end, order: order),
+      Bond(
+        bond.begin,
+        bond.end,
+        order: order,
+        // Dashing a double bond's line leaves it on its side.
+        doubleBondSide: bond.order == order ? bond.doubleBondSide : null,
+        dashedLines: dashed,
+      ),
     );
   }
 

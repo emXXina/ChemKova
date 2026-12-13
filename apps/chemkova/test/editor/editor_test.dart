@@ -8,7 +8,8 @@ import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
-import 'package:chemkova/src/editor/renderer.dart' show bondEndLabels;
+import 'package:chemkova/src/editor/renderer.dart'
+    show bondEndLabels, dashedLineSide, drawnDoubleBondSide;
 import 'package:chemkova/src/editor/settings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -245,6 +246,108 @@ void main() {
 
     expect(editor.exportWarnings.single, contains('partial bond'));
     expect(editor.warnings, isEmpty);
+  });
+
+  group('double and triple bonds with a dashed line', () {
+    Editor bond() {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      return editor;
+    }
+
+    test('are set with the order, and another order makes them whole', () {
+      final editor = bond();
+      editor.setBondOrder(0, BondOrder.double, dashedLines: 1);
+      expect(editor.molecule.bonds[0]!.order, BondOrder.double);
+      expect(editor.molecule.bonds[0]!.dashedLines, 1);
+      expect(editor.molecule.hydrogenCount(0), 2);
+
+      editor.setBondOrder(0, BondOrder.triple, dashedLines: 2);
+      expect(editor.molecule.bonds[0]!.dashedLines, 2);
+      editor.setBondOrder(0, BondOrder.triple, dashedLines: 5);
+      expect(editor.molecule.bonds[0]!.dashedLines, 3);
+
+      editor.setBondOrder(0, BondOrder.double);
+      expect(editor.molecule.bonds[0]!.dashedLines, 0);
+      editor.setBondOrder(0, BondOrder.single, dashedLines: 1);
+      expect(editor.molecule.bonds[0]!.dashedLines, 0);
+    });
+
+    test('clicking one changes nothing', () {
+      final editor = bond();
+      editor.setBondOrder(0, BondOrder.double, dashedLines: 1);
+      final before = editor.document;
+
+      click(editor, positionOf(editor, 1) * 0.5);
+
+      expect(editor.document, same(before));
+    });
+
+    test('a dashed line keeps the side the second line was on, and '
+        'switches with it', () {
+      final editor = bond();
+      click(editor, positionOf(editor, 1));
+      editor.setBondOrder(0, BondOrder.double);
+      editor.switchDoubleBondSide(0);
+      final side = editor.molecule.bonds[0]!.doubleBondSide;
+      expect(side, isNotNull);
+
+      editor.setBondOrder(0, BondOrder.double, dashedLines: 1);
+      expect(editor.molecule.bonds[0]!.doubleBondSide, side);
+
+      editor.switchDoubleBondSide(0);
+      expect(editor.molecule.bonds[0]!.doubleBondSide, isNot(side));
+      expect(editor.molecule.bonds[0]!.dashedLines, 1);
+    });
+
+    test('choosing a double bond\'s again dashes its other line, also '
+        'where both lines are centred', () {
+      final editor = bond();
+      editor.setBondOrder(0, BondOrder.double, dashedLines: 1);
+      expect(dashedLineSide(editor.molecule, 0), DoubleBondSide.right);
+
+      editor.cycleDashedLines(0);
+      expect(dashedLineSide(editor.molecule, 0), DoubleBondSide.left);
+      // Without neighbours it stays centred, whichever line is dashed.
+      expect(drawnDoubleBondSide(editor.molecule, 0), isNull);
+
+      editor.cycleDashedLines(0);
+      expect(dashedLineSide(editor.molecule, 0), DoubleBondSide.right);
+      expect(editor.molecule.bonds[0]!.dashedLines, 1);
+    });
+
+    test('choosing a triple bond\'s again dashes the other outer line, '
+        'both, all three, then one again', () {
+      final editor = bond();
+      editor.setBondOrder(0, BondOrder.triple, dashedLines: 1);
+      final first = dashedLineSide(editor.molecule, 0);
+
+      editor.cycleDashedLines(0);
+      expect(editor.molecule.bonds[0]!.dashedLines, 1);
+      expect(dashedLineSide(editor.molecule, 0), isNot(first));
+
+      editor.cycleDashedLines(0);
+      expect(editor.molecule.bonds[0]!.dashedLines, 2);
+      editor.cycleDashedLines(0);
+      expect(editor.molecule.bonds[0]!.dashedLines, 3);
+      editor.cycleDashedLines(0);
+      expect(editor.molecule.bonds[0]!.dashedLines, 1);
+      expect(dashedLineSide(editor.molecule, 0), first);
+
+      editor.setBondOrder(0, BondOrder.triple);
+      final whole = editor.document;
+      editor.cycleDashedLines(0);
+      expect(editor.document, same(whole));
+    });
+
+    test('Export As says the dashed lines are left out, the drawing not', () {
+      final editor = bond();
+      editor.setBondOrder(0, BondOrder.double, dashedLines: 1);
+
+      expect(editor.exportWarnings.single, contains('dashed lines'));
+      expect(editor.warnings, isEmpty);
+    });
   });
 
   group('hovering', () {
