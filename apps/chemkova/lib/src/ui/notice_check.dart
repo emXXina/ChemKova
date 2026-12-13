@@ -5,13 +5,31 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../editor/build_info.dart';
 import '../editor/notices.dart';
 
 /// What a check found: the notices, or why there are none. A failed check
 /// still has the notices fetched last time, if any.
 typedef NoticeCheck = ({Notices? notices, String? failure});
+
+/// What the check calls itself, as in "ChemKova/1.1.0 (Windows)", so the
+/// server can count running copies by version and platform. Builds between
+/// releases say "-dev" after the version, to be told from released ones.
+String noticeUserAgent({
+  bool official = officialBuild && !kDebugMode,
+  String? operatingSystem,
+}) {
+  final platform = switch (operatingSystem ?? Platform.operatingSystem) {
+    'windows' => 'Windows',
+    'linux' => 'Linux',
+    'macos' => 'macOS',
+    _ => 'other',
+  };
+  return 'ChemKova/$appVersion${official ? '' : '-dev'} ($platform)';
+}
 
 /// Fetches `notices.json` at most once a day, keeping what it got beside
 /// the settings, so every window and every start that day reads that
@@ -75,7 +93,10 @@ final class NoticeChecker {
   }
 
   static Future<String> _fetchFromServer() async {
-    final response = await http.get(noticesUrl);
+    final response = await http.get(
+      noticesUrl,
+      headers: {'User-Agent': noticeUserAgent()},
+    );
     if (response.statusCode != 200) throw _ServerError(response.statusCode);
     return utf8.decode(response.bodyBytes);
   }

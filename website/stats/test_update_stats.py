@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Run with: python -m unittest discover website/stats
+
+import unittest
+
+import update_stats
+
+_FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'
+
+
+def _line(address, day, target, agent, referrer='-', status=200, host=''):
+    return (
+        f'{host}{address} - - [{day}/Dec/2026:10:00:00 +0100] '
+        f'"GET {target} HTTP/1.1" {status} 512 "{referrer}" "{agent}"\n'
+    )
+
+
+class CountLogs(unittest.TestCase):
+    def test_counts_each_copy_once_a_day_by_version_and_platform(self):
+        days = update_stats.count_logs([
+            _line('1.1.1.1', 12, '/notices.json', 'ChemKova/1.1.0 (Windows)'),
+            _line('1.1.1.1', 12, '/notices.json', 'ChemKova/1.1.0 (Windows)'),
+            _line('1.1.1.1', 12, '/notices.json', 'ChemKova/1.1.0 (Linux)'),
+            _line('2.2.2.2', 12, '/notices.json', 'Dart/3.12 (dart:io)'),
+            _line('3.3.3.3', 12, '/notices.json', 'curl/8.5.0'),
+            _line('4.4.4.4', 12, '/notices.json', 'ChemKova/1.1.0 (Windows)',
+                  status=404),
+            _line('5.5.5.5', 13, '/notices.json', 'ChemKova/1.1.0 (<b>)'),
+        ])
+        self.assertEqual(days['2026-12-12'], {
+            'desktop': 3,
+            'versions': {'1.0.0/1.0.1': 1, '1.1.0': 2},
+            'platforms': {'Linux': 1, 'Windows': 1, 'unknown': 1},
+            'visits': 0,
+        })
+        self.assertEqual(days['2026-12-13']['platforms'], {'other': 1})
+
+    def test_counts_browsers_that_load_the_style_sheet(self):
+        days = update_stats.count_logs([
+            _line('1.1.1.1', 12, '/', _FIREFOX),
+            _line('1.1.1.1', 12, '/style.css', _FIREFOX,
+                  referrer='https://chemkova.com/'),
+            _line('1.1.1.1', 12, '/style.css?v=2', _FIREFOX, status=304),
+            _line('2.2.2.2', 12, '/style.css',
+                  'Mozilla/5.0 (compatible; Googlebot/2.1; '
+                  '+http://www.google.com/bot.html)'),
+            _line('3.3.3.3', 12, '/style.css', _FIREFOX,
+                  referrer='https://chemkova.com/stats/'),
+            _line('4.4.4.4', 12, '/style.css', _FIREFOX,
+                  host='chemkova.com:443 '),
+        ])
+        self.assertEqual(days['2026-12-12']['visits'], 2)
+
+    def test_skips_lines_it_cannot_read(self):
+        self.assertEqual(update_stats.count_logs(['\n', 'nonsense']), {})
+
+
+class MergeDays(unittest.TestCase):
+    def _day(self, desktop, visits=0):
+        return {'desktop': desktop, 'versions': {}, 'platforms': {},
+                'visits': visits}
+
+    def test_fills_in_missed_days_and_leaves_today_out(self):
+        merged = update_stats.merge_days(
+            {'2026-12-09': self._day(4)},
+            {'2026-12-10': self._day(5), '2026-12-11': self._day(6),
+             '2026-12-12': self._day(1)},
+            '2026-12-12',
+        )
+        self.assertEqual(list(merged), ['2026-12-09', '2026-12-10',
+                                        '2026-12-11'])
+
+    def test_a_day_cut_short_by_rotation_keeps_its_earlier_count(self):
+        merged = update_stats.merge_days(
+            {'2026-11-28': self._day(9, 20)},
+            {'2026-11-28': self._day(2, 3)},
+            '2026-12-12',
+        )
+        self.assertEqual(merged['2026-11-28']['desktop'], 9)
+
+
+class Downloads(unittest.TestCase):
+    def test_sums_the_files_by_platform(self):
+        counts = update_stats.count_downloads([
+            {'assets': [
+                {'name': 'chemkova-1.0.0-windows-x64.zip',
+                 'download_count': 7},
+                {'name': 'chemkova-1.0.0-linux-x64.tar.gz',
+                 'download_count': 3},
+            ]},
+            {'assets': [
+                {'name': 'chemkova-1.1.0-macos-universal.zip',
+                 'download_count': 2},
+                {'name': 'chemkova-1.1.0-windows-x64.zip',
+                 'download_count': 1},
+            ]},
+        ])
+        self.assertEqual(counts, {'total': 13, 'Windows': 8, 'Linux': 3,
+                                  'macOS': 2})
+
+
+class Page(unittest.TestCase):
+    def test_renders_without_any_numbers(self):
+        page = update_stats.render_page(
+            update_stats.update({}, [], '2026-12-13'))
+        self.assertIn('No numbers yet.', page)
+        self.assertNotIn('<script', page)
+
+    def test_shows_the_totals_and_never_an_address(self):
+        stats = update_stats.update(
+            {},
+            [
+                _line('9.8.7.6', 11, '/notices.json',
+                      'ChemKova/1.1.0 (Windows)'),
+                _line('9.8.7.6', 12, '/notices.json',
+                      'ChemKova/1.1.0 (Windows)'),
+                _line('9.8.7.6', 12, '/style.css', _FIREFOX),
+            ],
+            '2026-12-13',
+            releases=[{'assets': [{'name': 'chemkova-1.1.0-linux-x64.tar.gz',
+                                   'download_count': 1234}]}],
+        )
+        page = update_stats.render_page(stats)
+        self.assertIn('12 Dec 2026: 1', page)
+        self.assertIn('1 234', page)
+        self.assertIn('<td>1.1.0</td>', page)
+        self.assertNotIn('9.8.7.6', page)
+        self.assertNotIn('9.8.7.6', str(stats))
+
+
+if __name__ == '__main__':
+    unittest.main()

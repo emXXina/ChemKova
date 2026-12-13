@@ -3,6 +3,7 @@
 
 import 'dart:io';
 
+import 'package:chemkova/src/editor/notices.dart';
 import 'package:chemkova/src/ui/notice_check.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,6 +83,21 @@ void main() {
     expect(check.failure, contains('couldn\'t be reached'));
     expect(check.notices?.notices, hasLength(1));
     expect(fetches, 2);
+  });
+
+  test('names its version and platform, and nothing else', () {
+    expect(
+      noticeUserAgent(official: true, operatingSystem: 'windows'),
+      'ChemKova/$appVersion (Windows)',
+    );
+    expect(
+      noticeUserAgent(official: true, operatingSystem: 'macos'),
+      'ChemKova/$appVersion (macOS)',
+    );
+    expect(
+      noticeUserAgent(operatingSystem: 'linux'),
+      'ChemKova/$appVersion-dev (Linux)',
+    );
   });
 
   test('says when the file can\'t be read', () async {

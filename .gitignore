@@ -24,6 +24,10 @@ __pycache__/
 # Git worktrees for parallel Claude Code sessions.
 /.claude/worktrees/
 
+# The stats page and its totals, written on the server by
+# website/stats/update_stats.py.
+/website/public/stats/
+
 # Release builds from apps/chemkova/tool/build-linux-release.sh.
 /dist/
 
