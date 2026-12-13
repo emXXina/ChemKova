@@ -527,6 +527,65 @@ branchFrame(ArrowPath main, ArrowBranch branch) {
   );
 }
 
+/// Whether [branch] of an arrow whose line is [main], going [out] or
+/// coming in, is one arc: turning as far at its free end as at its
+/// junction, with its tangents' reach and no points of its own.
+bool isArcBranch(ArrowPath main, ArrowBranch branch, {required bool out}) {
+  if (branch.reach != null ||
+      branch.junctionReach != null ||
+      branch.points.isNotEmpty) {
+    return false;
+  }
+  final frame = branchFrame(main, branch);
+  final runs = out ? frame.end - frame.junction : frame.junction - frame.end;
+  double pageAngle(Point2 from, Point2 to) =>
+      math.atan2(from.cross(to), from.dot(to));
+  return (pageAngle(runs, frame.endDirection) +
+              pageAngle(runs, frame.direction))
+          .abs() <
+      1e-6;
+}
+
+/// [branch] of an arrow whose line is [main], going [out] or coming in,
+/// with its free end at [end] on the page and its shape kept: an arc stays
+/// an arc, and any other branch keeps its angle at the free end from the
+/// line between its ends, up to [maxArrowAngle]. Its points go along, as
+/// they're kept relative to that line. [branch] itself when [end] is its
+/// junction.
+ArrowBranch branchEndingAt(
+  ArrowPath main,
+  ArrowBranch branch,
+  Point2 end, {
+  required bool out,
+}) {
+  final frame = branchFrame(main, branch);
+  final d = frame.direction;
+  double pageAngle(Point2 from, Point2 to) =>
+      math.atan2(from.cross(to), from.dot(to));
+  // Angles from the line between its ends, in the way it runs.
+  final before = out
+      ? frame.end - frame.junction
+      : frame.junction - frame.end;
+  final after = out ? end - frame.junction : frame.junction - end;
+  if (after.length < 1e-9) return branch;
+  final atEnd = pageAngle(before, frame.endDirection);
+  final arc = isArcBranch(main, branch, out: out);
+  final endAngle = (arc ? -pageAngle(after, d) : atEnd).clamp(
+    -maxArrowAngle,
+    maxArrowAngle,
+  );
+  final u = after.unit;
+  final (c, s) = (math.cos(endAngle), math.sin(endAngle));
+  final runs = Point2(u.x * c - u.y * s, u.x * s + u.y * c);
+  final left = Point2(d.y, -d.x);
+  final scale = modelToPage(const Point2(1, 0)).x;
+  return branch.copyWith(
+    along: (end - frame.junction).dot(d) / scale,
+    across: (end - frame.junction).dot(left) / scale,
+    angle: -pageAngle(d, runs),
+  );
+}
+
 /// [branch]'s line on the page, of an arrow whose line is [main], in the
 /// way the reaction runs along it: from the junction to the free end for
 /// a branch going [out], else from the free end to the junction. At the

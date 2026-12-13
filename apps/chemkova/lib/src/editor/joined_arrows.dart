@@ -44,20 +44,64 @@ List<ItemRef> arrowItems(Arrow arrow) => [
 ];
 
 /// The free end of [arrow]'s branch going [out], or coming in, on the page,
-/// with the way it points on there, away from the arrow, and its junction,
-/// or null when it has none.
-({ArrowBranch branch, Point2 end, Point2 away, Point2 junction})? branchEnd(
+/// with the way on from it as seen from its junction, a unit vector, and
+/// its junction, or null when it has none. The way on is the line from the
+/// junction rather than the way the branch runs at its end, as that swings
+/// round with the end when it's dragged, an arc staying an arc, so it
+/// seldom points at what the end is dropped beside.
+({ArrowBranch branch, Point2 end, Point2 ahead, Point2 junction})? branchEnd(
   Arrow arrow, {
   required bool out,
 }) {
   final branch = out ? arrow.branchOut : arrow.branchIn;
   if (branch == null || arrow.kind != ArrowKind.reaction) return null;
   final frame = branchFrame(ArrowPath(arrow), branch);
+  final chord = frame.end - frame.junction;
   return (
     branch: branch,
     end: frame.end,
-    away: out ? frame.endDirection : frame.endDirection * -1,
+    ahead: chord.length < 1e-9
+        ? (out ? frame.endDirection : frame.endDirection * -1)
+        : chord.unit,
     junction: frame.junction,
+  );
+}
+
+/// How far either side of the way on from a branch's free end, as seen
+/// from its junction ([branchEnd]), what it joins may lie: wider than an
+/// arrow's end's [betweenTolerance], as the end is dropped beside an item
+/// rather than pointed at it.
+const branchJoinTolerance = math.pi / 3;
+
+/// The item the free end of [arrow]'s branch going [out], or coming in,
+/// joins among [items], as an arrow's end does ([_joinedAt]), but ahead of
+/// the end as seen from the junction, within [branchJoinTolerance], or
+/// null. Nothing the arrow's tail or head or its other branch joins.
+ItemRef? _branchJoinedAt(
+  Document document,
+  List<JoinedItem> items,
+  Arrow arrow,
+  LabelMetrics metrics, {
+  required bool out,
+}) {
+  final free = branchEnd(arrow, out: out);
+  if (free == null) return null;
+  final taken = [
+    ...arrow.fromItems,
+    ...arrow.toItems,
+    ?(out ? arrow.branchIn : arrow.branchOut)?.joins,
+  ];
+  return _joinedAt(
+    document,
+    [
+      for (final item in items)
+        if (!taken.any((ref) => sameItem(document, ref, item.ref))) item,
+    ],
+    free.end,
+    free.ahead,
+    free.junction,
+    metrics,
+    tolerance: branchJoinTolerance,
   );
 }
 
@@ -153,6 +197,17 @@ Point2? joinedEndAt(
 ) {
   final end = _end(document, refs, metrics);
   if (end == null) return null;
+  return _endBeside(document, end, away, metrics, gap);
+}
+
+/// [joinedEndAt] for [end], the items an end joins as one.
+Point2 _endBeside(
+  Document document,
+  _End end,
+  Point2 away,
+  LabelMetrics metrics,
+  double gap,
+) {
   final (middle, distance) = _middleAndEnd(document, end, away, metrics, gap);
   return middle + away * distance;
 }
@@ -579,23 +634,16 @@ double _pageBend(Arrow arrow) => arrow.tailAngle - arrow.headAngle;
 ) {
   final a = from.item.middle;
   final b = to.item.middle;
-  final chord = b - a;
-  final length = chord.length;
-  final turn = sweep.abs();
-  if (length < 1e-9 || turn < 1e-9 || turn >= 2 * math.pi) return null;
-  final sign = sweep.sign;
-  final radius = length / (2 * math.sin(turn / 2));
-  final centre =
-      (a + b) * 0.5 +
-      chord.unit.perpendicular * (sign * length / 2 / math.tan(turn / 2));
-  final leaving = unitAt(chord.angle - sweep / 2);
-  final arriving = unitAt(chord.angle + sweep / 2);
+  final circle = _arcCircle(a, b, sweep);
+  if (circle == null) return null;
+  final (:centre, :radius, :sign, :leaving, :arriving) = circle;
   final (_, fromEnd) = _middleAndEnd(document, from, leaving, metrics, gap);
   final (_, toEnd) = _middleAndEnd(document, to, arriving * -1, metrics, gap);
-  double angleOf(double chordLength) =>
-      2 * math.asin(math.min(1, chordLength / (2 * radius)));
-  final (fromAngle, toAngle) = (angleOf(fromEnd), angleOf(toEnd));
-  final left = turn - fromAngle - toAngle;
+  final (fromAngle, toAngle) = (
+    _chordTurn(fromEnd, radius),
+    _chordTurn(toEnd, radius),
+  );
+  final left = sweep.abs() - fromAngle - toAngle;
   if (left <= 0 || left * radius < ArrowLayout.minLength) return null;
   return (
     tail: centre + _turned(a - centre, sign * fromAngle),
@@ -603,6 +651,33 @@ double _pageBend(Arrow arrow) => arrow.tailAngle - arrow.headAngle;
     bend: sign * left,
   );
 }
+
+/// The circle an arc from [a] to [b] turning by [sweep] radians lies on,
+/// clockwise as seen for more than 0, with the sign of [sweep] and the
+/// unit vectors the arc leaves [a] and arrives at [b] along. Null when
+/// they're one point, or for no turn or a full one.
+({Point2 centre, double radius, double sign, Point2 leaving, Point2 arriving})?
+_arcCircle(Point2 a, Point2 b, double sweep) {
+  final chord = b - a;
+  final length = chord.length;
+  final turn = sweep.abs();
+  if (length < 1e-9 || turn < 1e-9 || turn >= 2 * math.pi) return null;
+  final sign = sweep.sign;
+  return (
+    centre:
+        (a + b) * 0.5 +
+        chord.unit.perpendicular * (sign * length / 2 / math.tan(turn / 2)),
+    radius: length / (2 * math.sin(turn / 2)),
+    sign: sign,
+    leaving: unitAt(chord.angle - sweep / 2),
+    arriving: unitAt(chord.angle + sweep / 2),
+  );
+}
+
+/// How far round a circle of [radius] a chord [length] long reaches, in
+/// radians.
+double _chordTurn(double length, double radius) =>
+    2 * math.asin(math.min(1, length / (2 * radius)));
 
 Point2 _turned(Point2 v, double angle) {
   final (c, s) = (math.cos(angle), math.sin(angle));
@@ -712,7 +787,8 @@ bool _shareItem(Document document, Arrow arrow) =>
 /// at the end, so one dropped onto an arrow near its end joins it, and
 /// layout puts the end past it, but not a plus, which on the arrow is
 /// only in the way, as over a reagent. The items [not], such as those at
-/// the other end, join none.
+/// the other end, join none. Within [tolerance] of the line, rather than
+/// [betweenTolerance], when given.
 ItemRef? _joinedAt(
   Document document,
   List<JoinedItem> items,
@@ -721,6 +797,7 @@ ItemRef? _joinedAt(
   Point2 middle,
   LabelMetrics metrics, {
   List<ItemRef> not = const [],
+  double tolerance = betweenTolerance,
 }) {
   Nearby? nearest;
   for (final item in items) {
@@ -740,6 +817,7 @@ ItemRef? _joinedAt(
       d,
       metrics,
       reach: JoinedArrowLayout.reach,
+      tolerance: tolerance,
     );
     if (ahead != null &&
         (nearest == null || ahead.distance < nearest.distance)) {
@@ -1174,19 +1252,16 @@ Document withArrowsJoiningMoved(
       }
     }
     // A branch's free end joins what comes up to it the same way.
-    for (final (:out, :end, :away, :junction, :taken)
-        in _freeBranchEnds(arrow)) {
+    for (final out in [true, false]) {
+      final branch = out ? arrow.branchOut : arrow.branchIn;
+      if (branch == null || branch.joins != null) continue;
       forBranches ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
-      final found = _joinedAt(
+      final found = _branchJoinedAt(
         laidOut,
-        [
-          for (final item in forBranches)
-            if (!taken.any((ref) => sameItem(laidOut, ref, item.ref))) item,
-        ],
-        end,
-        away,
-        junction,
+        forBranches,
+        arrow,
         metrics,
+        out: out,
       );
       if (found == null) continue;
       final foundMoves = moves(found);
@@ -1267,89 +1342,60 @@ List<LineSnap> freeArrowEndShift(
   return snaps;
 }
 
-/// [document] with what each branch of a reaction arrow joins at its free
-/// end moved there whole, as reagents stand on their arrow: its middle on
-/// the line out from the end across, up or down or at 45°, whichever is
-/// nearest the way the branch points on there ([branchItemSide]), so a
-/// text beside a slanting end stands level with it, its drawn parts the
-/// reaction's gap ([reactionGap]) beyond the end, measured
-/// as for an arrow's ends ([_middleAndEnd]). What pluses join to it moves
-/// along, so L + RO–B(R)₂ leaving a cycle stays as it was, as moving one
-/// item of it alone changes the gap at its plus, which spaces the whole
-/// cycle, and so the next layout again. An item an arrow's tail or head
-/// joins stays, or one joined to it by pluses, as that arrow comes to it
-/// instead. The document itself when everything is in place already.
-Document laidOutBranchItems(Document document, LabelMetrics metrics) {
-  if (!document.arrows.values.any(
-    (arrow) => arrow.branchOut?.joins != null || arrow.branchIn?.joins != null,
-  )) {
-    return document;
-  }
-  final ended = [
-    for (final arrow in document.arrows.values) ...[
-      ...arrow.fromItems,
-      ...arrow.toItems,
-    ],
+/// [document] with the free end of each branch of a reaction arrow
+/// brought to what it joins ([withBranchEndAt]), as an arrow's ends come
+/// to what they join, so the item stays where it is and the branch
+/// stretches and turns to reach it. The document itself when every end is
+/// in place already.
+Document laidOutBranchEnds(Document document, LabelMetrics metrics) {
+  final joined = [
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+      for (final out in [true, false])
+        if ((out ? arrow.branchOut : arrow.branchIn)?.joins != null) (id, out),
   ];
+  if (joined.isEmpty) return document;
   final gapOf = reactionGap(document, metrics);
   var result = document;
-  for (final arrow in document.arrows.values) {
-    for (final out in [true, false]) {
-      final ref = (out ? arrow.branchOut : arrow.branchIn)?.joins;
-      final free = branchEnd(arrow, out: out);
-      if (ref == null || free == null) continue;
-      final group = _joinedByPluses(result, ref);
-      if (group.any(
-        (member) => ended.any((other) => sameItem(document, other, member)),
-      )) {
-        continue;
-      }
-      final item = _end(result, [ref], metrics);
-      if (item == null) continue;
-      final side = branchItemSide(free.away);
-      final (middle, distance) = _middleAndEnd(
-        result,
-        item,
-        side * -1,
-        metrics,
-        gapOf(ref),
-      );
-      final shift = free.end + side * distance - middle;
-      if (shift.length < 1e-6) continue;
-      for (final member in group) {
-        result = _movedItem(result, member, shift);
-      }
-    }
+  for (final (id, out) in joined) {
+    result = withBranchEndAt(result, id, metrics, out: out, gapOf: gapOf);
   }
   return result;
 }
 
-/// The way from a branch's free end, pointing [away] from the arrow there,
-/// to what it joins: across, up or down or at 45°, whichever is nearest.
-Point2 branchItemSide(Point2 away) {
-  const step = math.pi / 4;
-  return unitAt((away.angle / step).round() * step);
-}
-
 /// [document] with the free end of arrow [arrowId]'s branch going [out],
-/// or coming in, brought to what it joins, where [laidOutBranchItems]
-/// would put that from the end, so the item stays where it is: running
-/// [along] there, a unit direction on the page into the end for a branch
-/// going out and out of it for one coming in, when given, as a cycle made
-/// round has it run along its circle, with the branch then an arc, its
-/// tangents' reach and points left out. On [circle], turning the way its
-/// sign gives, the end goes on the circle instead, the reaction's gap
-/// clear of the item along it, as [arcJoining] puts an arc's ends, and
-/// runs along it there, so the branch is an arc of it, when an arrow's
-/// tail or head joins the item, so it stays there. The document itself
-/// when the branch joins nothing or is in place already.
+/// or coming in, brought to what it joins, which stays where it is, as an
+/// arrow's end is brought to what it joins: the reaction's gap
+/// ([reactionGap], or [gapOf]) clear of the item, measured as for an
+/// arrow's ends, along the way the branch arrives there, through the
+/// item's middle ([joinedEndAt]). A branch that's one arc ([isArcBranch]),
+/// or made one for [arc], stays one: the arc that leaves the curve at the
+/// junction and runs on through the item's middle, its end the gap clear
+/// along it ([_branchArcEnd]), as an arc joining two items stays on its
+/// circle ([_onArc]), so a cycle made round through both branches of an
+/// arrow has them on its circle; one that would turn too far for that
+/// ends on the line from the junction to the item's middle instead. Any
+/// other branch keeps its shape as a dragged end does ([branchEndingAt]),
+/// so turning its tangent takes the end round the item; as the way it
+/// arrives depends on where its end is, the angle it arrives at is searched
+/// for near the one it has ([_zeroNear]), or, when none will do, its end
+/// goes on the line from the junction to the item's middle. Going round
+/// and round instead, end to way and way to end, as for a curved arrow
+/// joining two items ([_curvedBetween]), was tried first: beside a text's
+/// corner the gap changes so fast with the way that it swung further each
+/// round and never settled. With
+/// [along] given, a unit direction on the page into the end for a branch
+/// going out and out of it for one coming in, it arrives that way instead,
+/// as a cycle made round has it run along its circle, its tangents' reach
+/// and points left out. The document itself when the branch joins nothing
+/// or is in place already.
 Document withBranchEndAt(
   Document document,
   int arrowId,
   LabelMetrics metrics, {
   required bool out,
   Point2? along,
-  ({Point2 centre, double sign})? circle,
+  bool arc = false,
+  double Function(ItemRef)? gapOf,
 }) {
   final arrow = document.arrows[arrowId];
   final before = out ? arrow?.branchOut : arrow?.branchIn;
@@ -1358,78 +1404,220 @@ Document withBranchEndAt(
   if (arrow.kind != ArrowKind.reaction) return document;
   final item = _end(document, [ref], metrics);
   if (item == null) return document;
-  final gap = reactionGap(document, metrics)(ref);
-  var way = along;
-  Point2? onCircle;
-  final ended = document.arrows.values.any(
-    (other) =>
-        holdsItem(document, other.fromItems, ref) ||
-        holdsItem(document, other.toItems, ref),
-  );
-  if (circle case (:final centre, :final sign)? when ended) {
-    final radial = item.item.middle - centre;
-    final radius = radial.length;
-    if (radius > 1e-9) {
-      final tangent = Point2(-radial.y, radial.x).unit * sign;
-      final (_, chord) = _middleAndEnd(
-        document,
-        item,
-        out ? tangent * -1 : tangent,
-        metrics,
-        gap,
-      );
-      final turn = 2 * math.asin(math.min(1, chord / (2 * radius)));
-      final end = centre + _turned(radial, (out ? -sign : sign) * turn);
-      final r = end - centre;
-      onCircle = end;
-      way = Point2(-r.y, r.x).unit * sign;
-    }
-  }
+  final gap = (gapOf ?? reactionGap(document, metrics))(ref);
   final main = ArrowPath(arrow);
-  var branch = before;
-  if (way != null) {
-    final d = branchFrame(main, branch).direction;
-    final turn = d.angle - way.angle;
-    branch = branch.copyWith(
+  final frame = branchFrame(main, before);
+  final d = frame.direction;
+  final left = Point2(d.y, -d.x);
+  final scale = modelToPage(const Point2(1, 0)).x;
+  // Between the way the branch runs, into its end going out and out of it
+  // coming in, and the way it runs on the page away from its junction.
+  Point2 onward(Point2 v) => out ? v : v * -1;
+  ArrowBranch ending(Point2 end, Point2 endDirection) {
+    final offset = end - frame.junction;
+    final turn = d.angle - endDirection.angle;
+    return before.copyWith(
+      along: offset.dot(d) / scale,
+      across: offset.dot(left) / scale,
       angle: math.atan2(math.sin(turn), math.cos(turn)),
       reach: () => null,
       junctionReach: () => null,
       points: const [],
     );
   }
-  final frame = branchFrame(main, branch);
-  final side = branchItemSide(
-    out ? frame.endDirection : frame.endDirection * -1,
-  );
-  final (middle, distance) = _middleAndEnd(
-    document,
-    item,
-    side * -1,
-    metrics,
-    gap,
-  );
-  final end = onCircle ?? middle - side * distance;
-  if (end.distanceTo(frame.end) < 1e-6 &&
-      (branch.angle - before.angle).abs() < 1e-9 &&
-      branch.reach == before.reach &&
-      branch.junctionReach == before.junctionReach &&
-      branch.points.length == before.points.length) {
+
+  var branch = before;
+  if (along == null && (arc || isArcBranch(main, before, out: out))) {
+    final onArc = _branchArcEnd(
+      document,
+      item,
+      frame.junction,
+      onward(d),
+      metrics,
+      gap,
+    );
+    final towards = item.item.middle - frame.junction;
+    if (onArc != null) {
+      branch = ending(onArc.end, onward(onArc.arriving));
+    } else if (towards.length > 1e-9) {
+      // Turning too far to run on through the middle, it heads straight
+      // for it, an arc of the line from the junction.
+      branch = branchEndingAt(
+        main,
+        before,
+        _endBeside(document, item, towards.unit * -1, metrics, gap),
+        out: out,
+      );
+    }
+  } else if (along != null) {
+    branch = ending(
+      _endBeside(document, item, onward(along) * -1, metrics, gap),
+      along,
+    );
+  } else {
+    // It keeps its angle at the end from the line from the junction
+    // ([branchEndingAt]), so it arrives at angle φ once its end, the gap
+    // clear of the item along φ, has the line from the junction at φ less
+    // that angle.
+    final runs = out
+        ? frame.end - frame.junction
+        : frame.junction - frame.end;
+    final atEnd = math.atan2(
+      runs.cross(frame.endDirection),
+      runs.dot(frame.endDirection),
+    );
+    Point2 endAt(double angle) =>
+        _endBeside(document, item, unitAt(angle) * -1, metrics, gap);
+    double off(double angle) {
+      final turn = (endAt(angle) - frame.junction).angle + atEnd - angle;
+      return math.atan2(math.sin(turn), math.cos(turn));
+    }
+
+    final towards = item.item.middle - frame.junction;
+    final end = switch (_zeroNear(off, onward(frame.endDirection).angle)) {
+      final angle? => endAt(angle),
+      null when towards.length > 1e-9 => _endBeside(
+        document,
+        item,
+        towards.unit * -1,
+        metrics,
+        gap,
+      ),
+      null => null,
+    };
+    if (end != null && end.distanceTo(frame.end) >= 1e-9) {
+      branch = branchEndingAt(main, before, end, out: out);
+    }
+  }
+  if (identical(branch, before) ||
+      (branchFrame(main, branch).end.distanceTo(frame.end) < 1e-6 &&
+          (branch.angle - before.angle).abs() < 1e-9 &&
+          branch.reach == before.reach &&
+          branch.junctionReach == before.junctionReach &&
+          branch.points.length == before.points.length)) {
     return document;
   }
-  final offset = end - frame.junction;
-  final scale = modelToPage(const Point2(1, 0)).x;
-  final d = frame.direction;
-  final left = Point2(d.y, -d.x);
-  final moved = branch.copyWith(
-    along: offset.dot(d) / scale,
-    across: offset.dot(left) / scale,
-  );
+  final placed = branch;
   return document.replaceArrow(
     arrowId,
     out
-        ? arrow.copyWith(branchOut: () => moved)
-        : arrow.copyWith(branchIn: () => moved),
+        ? arrow.copyWith(branchOut: () => placed)
+        : arrow.copyWith(branchIn: () => placed),
   );
+}
+
+/// The angle nearest [start] where [off], an angle in radians that turns
+/// smoothly with it, is 0: stepping out from [start] either way, up to a
+/// quarter turn, until [off] changes sign, not where it wraps round from a
+/// half turn to minus one, then halving the step. Null when none is.
+double? _zeroNear(double Function(double) off, double start) {
+  const step = math.pi / 32;
+  if (off(start).abs() < 1e-12) return start;
+  for (var i = 0; i < 16; i++) {
+    for (final sign in const [1.0, -1.0]) {
+      var (a, b) = (start + sign * i * step, start + sign * (i + 1) * step);
+      var offA = off(a);
+      final offB = off(b);
+      if (offA * offB > 0 || (offA - offB).abs() > math.pi) continue;
+      for (var j = 0; j < 60; j++) {
+        final m = (a + b) / 2;
+        final offM = off(m);
+        if (offA * offM <= 0) {
+          b = m;
+        } else {
+          (a, offA) = (m, offM);
+        }
+      }
+      return (a + b) / 2;
+    }
+  }
+  return null;
+}
+
+/// Where the free end of a branch that's one arc goes to stand the [gap]
+/// clear of [item]: on the arc that leaves [junction] along [leaving], the
+/// way the branch runs from there on the page, and runs on through the
+/// item's middle, measured along the arc's tangent there, as [_onArc] puts
+/// an arrow's end, with the way the arc runs on at the end, away from the
+/// junction. Null when the item's middle is at the junction, when the end
+/// would come before the junction, or when the arc would turn more than
+/// [maxArrowAngle] at either end.
+({Point2 end, Point2 arriving})? _branchArcEnd(
+  Document document,
+  _End item,
+  Point2 junction,
+  Point2 leaving,
+  LabelMetrics metrics,
+  double gap,
+) {
+  final middle = item.item.middle;
+  final chord = middle - junction;
+  if (chord.length < 1e-9) return null;
+  final half = chord.angle - leaving.angle;
+  final sweep = 2 * math.atan2(math.sin(half), math.cos(half));
+  if (sweep.abs() / 2 > maxArrowAngle) return null;
+  final circle = _arcCircle(junction, middle, sweep);
+  if (circle == null) {
+    final u = chord.unit;
+    final end = _endBeside(document, item, u * -1, metrics, gap);
+    return (end - junction).dot(u) > 0 ? (end: end, arriving: u) : null;
+  }
+  final (:centre, :radius, :sign, leaving: _, :arriving) = circle;
+  final (_, distance) = _middleAndEnd(
+    document,
+    item,
+    arriving * -1,
+    metrics,
+    gap,
+  );
+  final back = _chordTurn(distance, radius);
+  final rest = sweep.abs() - back;
+  if (rest <= 1e-9) return null;
+  final end = centre + _turned(middle - centre, -sign * back);
+  return (
+    end: end,
+    arriving: unitAt((end - junction).angle + sign * rest / 2),
+  );
+}
+
+/// [document] with what the branches of arrow [arrowId] join moved whole
+/// to their mirror images across the line between the arrow's ends, as
+/// Other Side mirrors the branches across it ([Arrow.reflectedShape]), so
+/// they take what they join to the other side, with what reaction pluses
+/// join to it, as CO + H₂ goes as one. What the arrow's tail or head joins
+/// stays. Each item keeps its own orientation, moved by where its middle
+/// goes.
+Document withBranchItemsTurnedOver(
+  Document document,
+  int arrowId,
+  LabelMetrics metrics,
+) {
+  final arrow = document.arrows[arrowId];
+  if (arrow == null) return document;
+  final a = modelToPage(arrow.tail);
+  final chord = modelToPage(arrow.head) - a;
+  if (chord.length < 1e-9) return document;
+  final u = chord.unit;
+  final ended = [...arrow.fromItems, ...arrow.toItems];
+  final moved = <ItemRef>[];
+  var result = document;
+  for (final ref in [?arrow.branchOut?.joins, ?arrow.branchIn?.joins]) {
+    final group = [
+      for (final member in _joinedByPluses(result, ref))
+        if (!holdsItem(result, ended, member) &&
+            !holdsItem(result, moved, member))
+          member,
+    ];
+    final item = joinedItem(result, ref, metrics);
+    if (item == null || !holdsItem(result, group, ref)) continue;
+    final across = item.middle - a;
+    final shift = (u * across.dot(u) - across) * 2;
+    for (final member in group) {
+      result = _movedItem(result, member, shift);
+    }
+    moved.addAll(group);
+  }
+  return result;
 }
 
 /// [ref] and everything joined to it through reaction pluses, the pluses
@@ -1474,11 +1662,9 @@ Document _movedItem(Document document, ItemRef ref, Point2 shift) {
 }
 
 /// [document] with the free end of arrow [arrowId]'s branch going [out],
-/// or coming in, joining the item it's dropped at, found as for an
-/// arrow's ends ([_joinedAt]), ahead of the way the branch points on
-/// there, or nothing when none is, or when [joins] is false, as with
-/// Shift. What the arrow's ends and its other branch join, and [excluded]
-/// atoms, such as the legend's fragments, join none.
+/// or coming in, joining the item it's dropped at ([_branchJoinedAt]), or
+/// nothing when none is, or when [joins] is false, as with Shift.
+/// [excluded] atoms, such as the legend's fragments, join none.
 Document withBranchJoinedWhereDropped(
   Document document,
   int arrowId,
@@ -1490,30 +1676,15 @@ Document withBranchJoinedWhereDropped(
   final arrow = document.arrows[arrowId];
   final free = arrow == null ? null : branchEnd(arrow, out: out);
   if (arrow == null || free == null) return document;
-  ItemRef? found;
-  if (joins) {
-    final taken = [
-      ...arrow.fromItems,
-      ...arrow.toItems,
-      ?(out ? arrow.branchIn : arrow.branchOut)?.joins,
-    ];
-    found = _joinedAt(
-      document,
-      [
-        for (final item in joinableItems(
+  final found = joins
+      ? _branchJoinedAt(
           document,
+          joinableItems(document, metrics, skippedAtoms: excluded),
+          arrow,
           metrics,
-          skippedAtoms: excluded,
-        ))
-          if (!taken.any((ref) => sameItem(document, ref, item.ref)))
-            item,
-      ],
-      free.end,
-      free.away,
-      free.junction,
-      metrics,
-    );
-  }
+          out: out,
+        )
+      : null;
   if (found == free.branch.joins) return document;
   return document.replaceArrow(
     arrowId,
@@ -1521,70 +1692,31 @@ Document withBranchJoinedWhereDropped(
   );
 }
 
-/// [document] with the branches of arrows not among [movedArrows] letting
-/// go of what they join that moved itself: a structure among [movedAtoms],
-/// moved whole, or a text among [movedTexts], so a substrate or product
-/// dragged away stays where it's dropped rather than going back to its
-/// branch.
-/// [withArrowsJoiningMoved] joins it again if it's dropped at a free end.
-Document withBranchesLettingGo(
+/// [document] with the branches of arrows [arrowIds], moved alone,
+/// letting go of what they join and joining what their free ends are
+/// dropped at instead ([withBranchJoinedWhereDropped]), or nothing when
+/// [joins] is false, as with Shift, as the arrows' own ends do.
+Document withBranchesJoinedWhereDropped(
   Document document,
-  Set<int> movedAtoms,
-  Set<int> movedTexts, {
-  Set<int> movedArrows = const {},
+  Iterable<int> arrowIds,
+  LabelMetrics metrics, {
+  bool joins = true,
+  Set<int> excluded = const {},
 }) {
-  if (movedAtoms.isEmpty && movedTexts.isEmpty) return document;
   var result = document;
-  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
-    if (movedArrows.contains(id)) continue;
-    var kept = arrow;
+  for (final id in arrowIds) {
     for (final out in [true, false]) {
-      final ref = (out ? kept.branchOut : kept.branchIn)?.joins;
-      if (ref == null) continue;
-      if (movesWith(document, ref, movedAtoms, movedTexts) ??
-          false) {
-        kept = branchJoining(kept, null, out: out);
-      }
+      final arrow = result.arrows[id];
+      if ((out ? arrow?.branchOut : arrow?.branchIn) == null) continue;
+      result = withBranchJoinedWhereDropped(
+        result.replaceArrow(id, branchJoining(arrow!, null, out: out)),
+        id,
+        metrics,
+        out: out,
+        joins: joins,
+        excluded: excluded,
+      );
     }
-    if (!identical(kept, arrow)) result = result.replaceArrow(id, kept);
   }
   return result;
-}
-
-/// The free ends of [arrow]'s branches that join nothing, each with the
-/// way it points on there, away from the arrow, its junction, and what the
-/// arrow's ends and other branch join, which it doesn't.
-List<
-  ({bool out, Point2 end, Point2 away, Point2 junction, List<ItemRef> taken})
->
-_freeBranchEnds(Arrow arrow) => [
-  for (final out in [true, false])
-    if (branchEnd(arrow, out: out) case final free?
-        when free.branch.joins == null)
-      (
-        out: out,
-        end: free.end,
-        away: free.away,
-        junction: free.junction,
-        taken: arrowItems(arrow),
-      ),
-];
-
-/// The atoms of the structures and the texts that branches of arrows join
-/// at their free ends, which stand where their branches put them.
-({Set<int> atoms, Set<int> texts}) branchItems(Document document) {
-  final molecule = document.molecule;
-  final atoms = <int>{};
-  final texts = <int>{};
-  for (final arrow in document.arrows.values) {
-    for (final ref in [?arrow.branchOut?.joins, ?arrow.branchIn?.joins]) {
-      if (ref.textId case final textId?) {
-        texts.add(textId);
-      } else if (molecule.atoms.containsKey(ref.atomId) &&
-          !atoms.contains(ref.atomId)) {
-        atoms.addAll(structureOf(molecule, ref.atomId!));
-      }
-    }
-  }
-  return (atoms: atoms, texts: texts);
 }

@@ -211,21 +211,24 @@ void main() {
 
     test('the other made round carries this one along', () {
       final editor = editorWith(joined());
-      final branches = [
-        editor.document.arrows[0]!.branchIn,
-        editor.document.arrows[0]!.branchOut,
-      ];
-      List<double> gaps() => [
-        for (final (out, atom) in [(false, 6), (true, 8), (true, 10)])
-          branchEnd(editor.document.arrows[0]!, out: out)!.end.distanceTo(
+      editor.load(laidOutAttachedTexts(editor.document, editor.metrics));
+      List<double> fromJunction() {
+        final arrow = editor.document.arrows[0]!;
+        final junction = branchFrame(
+          ArrowPath(arrow),
+          arrow.branchIn!,
+        ).junction;
+        return [
+          for (final atom in [6, 8, 10])
             joinedItem(
               editor.document,
               ItemRef.atom(atom),
               editor.metrics,
-            )!.middle,
-          ),
-      ];
-      final before = gaps();
+            )!.middle.distanceTo(junction),
+        ];
+      }
+
+      final before = fromJunction();
       final first = reactionCycles(
         editor.document,
       ).singleWhere((cycle) => !cycle.arrows.contains(3));
@@ -233,9 +236,10 @@ void main() {
       expect(editor.makeRound(first), isTrue);
 
       final arrow = editor.document.arrows[0]!;
-      expect([arrow.branchIn, arrow.branchOut], branches);
-      for (final (i, gap) in gaps().indexed) {
-        expect(gap, closeTo(before[i], 1e-6));
+      expect(arrow.branchIn!.joins, const ItemRef.atom(6));
+      expect(arrow.branchOut!.joins, const ItemRef.atom(8));
+      for (final (i, distance) in fromJunction().indexed) {
+        expect(distance, closeTo(before[i], 1e-6));
       }
     });
   });

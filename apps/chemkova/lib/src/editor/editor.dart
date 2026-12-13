@@ -2014,17 +2014,24 @@ final class Editor {
   /// ends, in one undo step: for an anchored arrow, the other side from
   /// the one ChemKova picks ([Arrow.otherSide]), such as to the right of a
   /// C=O instead of the left, with the turns and points shaped by hand
-  /// mirrored along; for any other, its curve mirrored.
+  /// mirrored along; for any other, its curve mirrored. Its branches are
+  /// mirrored too and take what they join along
+  /// ([withBranchItemsTurnedOver]), as they'd otherwise come straight back
+  /// to it.
   void turnArrowOver(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null || !canTurnArrowOver(arrowId)) return;
     final mirrored = arrow.reflectedShape;
     final before = _document;
-    _document = _document.replaceArrow(
+    _document = withBranchItemsTurnedOver(
+      _document.replaceArrow(
+        arrowId,
+        arrow.isAnchored
+            ? mirrored.copyWith(otherSide: !arrow.otherSide)
+            : mirrored,
+      ),
       arrowId,
-      arrow.isAnchored
-          ? mirrored.copyWith(otherSide: !arrow.otherSide)
-          : mirrored,
+      metrics,
     );
     _recordChangeFrom(before);
   }
@@ -3518,8 +3525,10 @@ final class Editor {
         ));
       }
     }
-    // What a branch joins would go back to the branch's end, so the end
-    // comes to it instead, running along the circle.
+    // The layout brings each branch's end to what it joins; here it's
+    // made to run along the circle there. Coming in and going out through
+    // both branches of one arrow, the circle runs through their junction
+    // along the curve, so as arcs they lie on it.
     final centre =
         placement.middles.reduce((a, b) => a + b) *
         (1 / placement.middles.length);
@@ -3527,20 +3536,21 @@ final class Editor {
       var result = document;
       for (final (i, id) in cycle.arrows.indexed) {
         final step = cycle.steps[i];
+        final through = step.viaIn && step.viaOut;
         for (final (out, member) in [
           if (step.viaIn) (false, i),
           if (step.viaOut) (true, (i + 1) % cycle.length),
         ]) {
           final radial = placement.middles[member] - centre;
-          final along =
-              Point2(-radial.y, radial.x).unit * placement.sweep.sign;
           result = withBranchEndAt(
             result,
             id,
             metrics,
             out: out,
-            along: along,
-            circle: (centre: centre, sign: placement.sweep.sign),
+            along: through
+                ? null
+                : Point2(-radial.y, radial.x).unit * placement.sweep.sign,
+            arc: through,
           );
         }
       }
@@ -7354,14 +7364,28 @@ final class Editor {
 
   /// Texts dragged without atoms or arrows attach where they're dropped, as
   /// a single text does, arrows dragged without atoms join the structures
-  /// where they're dropped, as a single arrow does, and structures dragged
+  /// where they're dropped, their branches too, and structures dragged
   /// whole are written on an arrow they're dropped beside, as texts are,
   /// or come off one ([withStructuresAttachedWhereDropped]). Structures
   /// and free texts dragged join the arrows and pluses they're dropped
-  /// beside ([_withJoiningMoved]).
+  /// beside ([_withJoiningMoved]). A selection of one arrow alone moves as
+  /// that arrow held and dragged does ([_withArrowMovedAlone]).
   Document _withSelectionTransformed(Document document, _Gesture gesture) {
-    final (:move, :turn) = _selectionTransform(gesture);
     final parts = _selectedPartsIn(document);
+    if (gesture.kind != _PressKind.rotationHandle &&
+        parts.atoms.isEmpty &&
+        parts.texts.isEmpty &&
+        parts.arrows.length == 1 &&
+        _selectedFramesIn(document).isEmpty) {
+      if (gesture.current case final current?) {
+        return _withArrowMovedAlone(
+          document,
+          parts.arrows.single,
+          current - gesture.pressedAt,
+        );
+      }
+    }
+    final (:move, :turn) = _selectionTransform(gesture);
     var moved = _transformed(document, parts, move, turn);
     if (gesture.kind == _PressKind.rotationHandle) return moved;
     moved = _withFramesMoved(moved, _selectedFramesIn(document), move);
@@ -7374,7 +7398,13 @@ final class Editor {
     final attached = parts.atoms.isNotEmpty
         ? moved
         : parts.arrows.isNotEmpty
-        ? _withArrowsJoined(moved, parts.arrows)
+        ? withBranchesJoinedWhereDropped(
+            _withArrowsJoined(moved, parts.arrows),
+            parts.arrows,
+            metrics,
+            joins: snaps,
+            excluded: readLegend(moved, spanWidth).fragmentAtomIds,
+          )
         : withTextsAttachedWhereDropped(
             moved,
             parts.texts,
@@ -7503,20 +7533,12 @@ final class Editor {
   /// unless snapping is off: arrows and pluses that stay join structures,
   /// moved whole, and free texts among [parts], and those among [parts],
   /// or carried along by an item they join that moves, join items that
-  /// stay. Found where everything goes once laid out. Branches let go of
-  /// what they join that moved without their arrow, even with snapping
-  /// off, and join it again only where it's dropped at their free end.
+  /// stay. Found where everything goes once laid out.
   Document _withJoiningMoved(
     Document before,
-    Document moved,
+    Document document,
     _Parts parts,
   ) {
-    final document = withBranchesLettingGo(
-      moved,
-      parts.atoms,
-      parts.texts,
-      movedArrows: parts.arrows,
-    );
     if (!snaps ||
         (document.arrows.isEmpty && document.texts.isEmpty) ||
         (parts.atoms.isEmpty && parts.texts.isEmpty && parts.arrows.isEmpty)) {
@@ -7574,7 +7596,6 @@ final class Editor {
     final current = gesture.current;
     if (arrow == null || current == null) return document;
     final offset = current - gesture.pressedAt;
-    final Arrow changed;
     if (gesture.arrowEnd case ArrowEnd.branchOut || ArrowEnd.branchIn) {
       final out = gesture.arrowEnd == ArrowEnd.branchOut;
       return withBranchJoinedWhereDropped(
@@ -7593,130 +7614,68 @@ final class Editor {
         excluded: readLegend(document, spanWidth).fragmentAtomIds,
       );
     }
-    if (gesture.arrowEnd case final end?) {
-      final (fixed, moved) = end == ArrowEnd.head
-          ? (arrow.tail, arrow.head + offset)
-          : (arrow.head, arrow.tail + offset);
-      if (snaps) {
-        final part = arrowPartAt(
-          document,
-          modelToPage(moved),
-          metrics,
-          head: end == ArrowEnd.head,
-          tailPart: arrow.tailPart,
-          skipped: readLegend(document, spanWidth).fragmentAtomIds,
-        );
-        // Dropped on a part, the end anchors to it, and the layout puts it
-        // beside the part.
-        if (part != null) {
-          return document.replaceArrow(
-            id,
-            end == ArrowEnd.head
-                ? arrow
-                      .copyWith(head: moved)
-                      .anchoring(arrow.tailPart, part)
-                      .joiningItems(arrow.fromItems, const [])
-                : arrow
-                      .copyWith(tail: moved)
-                      .anchoring(part, arrow.headPart)
-                      .joiningItems(const [], arrow.toItems),
-          );
-        }
-      }
-      final pointing = moved - fixed;
-      final angle = snaps
-          ? (pointing.angle / _angleStep).round() * _angleStep
-          : pointing.angle;
-      // A curve is longer than the line between its ends.
-      final path = ArrowPath(arrow);
-      final ratio = path.length == 0
-          ? 1.0
-          : path.tail.distanceTo(path.head) / path.length;
-      final minimum = pageToModel(Point2(ArrowLayout.minLength * ratio, 0)).x;
-      var placed =
-          fixed +
-          unitAt(angle) * math.max(minimum, pointing.dot(unitAt(angle)));
-      if (visiblePage case final area?) {
-        final page = modelToPage(placed);
-        final shift = shiftIntoView((topLeft: page, bottomRight: page), area);
-        placed = pageToModel(page + shift);
-      }
-      changed = end == ArrowEnd.head
-          ? arrow
-                .copyWith(head: placed)
-                .anchoring(arrow.tailPart, null)
-          : arrow
-                .copyWith(tail: placed)
-                .anchoring(null, arrow.headPart);
-    } else {
-      var moved = arrow.copyWith(
-        tail: arrow.tail + offset,
-        head: arrow.head + offset,
+    final end = gesture.arrowEnd;
+    if (end == null) return _withArrowMovedAlone(document, id, offset);
+    final (fixed, moved) = end == ArrowEnd.head
+        ? (arrow.tail, arrow.head + offset)
+        : (arrow.head, arrow.tail + offset);
+    if (snaps) {
+      final part = arrowPartAt(
+        document,
+        modelToPage(moved),
+        metrics,
+        head: end == ArrowEnd.head,
+        tailPart: arrow.tailPart,
+        skipped: readLegend(document, spanWidth).fragmentAtomIds,
       );
-      if (visiblePage case final area?) {
-        final (topLeft, bottomRight) = arrowBounds(moved);
-        final shift =
-            pageToModel(
-              shiftIntoView((topLeft: topLeft, bottomRight: bottomRight), area),
-            ) -
-            pageToModel(const Point2(0, 0));
-        moved = moved.copyWith(
-          tail: moved.tail + shift,
-          head: moved.head + shift,
-        );
-      }
-      if (snaps) {
-        // Held and dragged, it moves alone, its ends anchoring to the parts
-        // they're dropped on.
-        final skipped = readLegend(document, spanWidth).fragmentAtomIds;
-        final tailPart = arrowPartAt(
-          document,
-          modelToPage(moved.tail),
-          metrics,
-          head: false,
-          skipped: skipped,
-        );
-        final headPart = arrowPartAt(
-          document,
-          modelToPage(moved.head),
-          metrics,
-          head: true,
-          tailPart: tailPart,
-          skipped: skipped,
-        );
-        if (tailPart != null || headPart != null) {
-          return document.replaceArrow(
-            id,
-            moved
-                .anchoring(tailPart, headPart)
-                .joiningItems(
-                  tailPart == null ? moved.fromItems : const [],
-                  headPart == null ? moved.toItems : const [],
-                ),
-          );
-        }
-        final free = moved.anchoring(null, null);
-        final page = ArrowPath(free);
+      // Dropped on a part, the end anchors to it, and the layout puts it
+      // beside the part.
+      if (part != null) {
         return document.replaceArrow(
           id,
-          _arrowAround(document, free, (page.tail + page.head) * 0.5) ??
-              free.joining(null, null),
+          end == ArrowEnd.head
+              ? arrow
+                    .copyWith(head: moved)
+                    .anchoring(arrow.tailPart, part)
+                    .joiningItems(arrow.fromItems, const [])
+              : arrow
+                    .copyWith(tail: moved)
+                    .anchoring(part, arrow.headPart)
+                    .joiningItems(const [], arrow.toItems),
         );
       }
-      // With Shift it goes where it's dropped, as it is: anchored to
-      // nothing, so the layout doesn't pull it back, and keeping its curve.
-      changed = moved.anchoring(null, null);
     }
+    final pointing = moved - fixed;
+    final angle = snaps
+        ? (pointing.angle / _angleStep).round() * _angleStep
+        : pointing.angle;
+    // A curve is longer than the line between its ends.
+    final path = ArrowPath(arrow);
+    final ratio = path.length == 0
+        ? 1.0
+        : path.tail.distanceTo(path.head) / path.length;
+    final minimum = pageToModel(Point2(ArrowLayout.minLength * ratio, 0)).x;
+    var placed =
+        fixed +
+        unitAt(angle) * math.max(minimum, pointing.dot(unitAt(angle)));
+    if (visiblePage case final area?) {
+      final page = modelToPage(placed);
+      final shift = shiftIntoView((topLeft: page, bottomRight: page), area);
+      placed = pageToModel(page + shift);
+    }
+    final changed = end == ArrowEnd.head
+        ? arrow.copyWith(head: placed).anchoring(arrow.tailPart, null)
+        : arrow.copyWith(tail: placed).anchoring(null, arrow.headPart);
     final parts = _selectedPartsIn(document);
     final joined = _withArrowsJoined(
       document.replaceArrow(id, changed),
       [id],
       selected: (atoms: parts.atoms, texts: parts.texts),
     );
-    // Stretching one end keeps what the other joins, as it stays.
+    // Stretching one end keeps what the other joins, as it stays, also
+    // with Shift.
     final kept = joined.arrows[id]!;
-    if (!snaps) return joined;
-    return switch (gesture.arrowEnd) {
+    return switch (end) {
       ArrowEnd.head
           when kept.fromItems.isEmpty && arrow.fromItems.isNotEmpty =>
         joined.replaceArrow(
@@ -7731,6 +7690,76 @@ final class Editor {
         ),
       _ => joined,
     };
+  }
+
+  /// [document] with arrow [id] moved alone by [offset], as when it's held
+  /// and dragged, or dragged as all a selection holds, kept on the page in
+  /// view: its ends anchor to the parts they're dropped on, or else it
+  /// joins and turns to what's around its middle ([_arrowAround]), and its
+  /// branches let go and join what their free ends are dropped at. With
+  /// snapping off, as with Shift, it goes just where it's dropped, as it
+  /// is: anchored to nothing, so the layout doesn't pull it back, keeping
+  /// its curve and joining nothing.
+  Document _withArrowMovedAlone(Document document, int id, Point2 offset) {
+    final arrow = document.arrows[id]!;
+    var moved = arrow.copyWith(
+      tail: arrow.tail + offset,
+      head: arrow.head + offset,
+    );
+    if (visiblePage case final area?) {
+      final (topLeft, bottomRight) = arrowBounds(moved);
+      final shift =
+          pageToModel(
+            shiftIntoView((topLeft: topLeft, bottomRight: bottomRight), area),
+          ) -
+          pageToModel(const Point2(0, 0));
+      moved = moved.copyWith(
+        tail: moved.tail + shift,
+        head: moved.head + shift,
+      );
+    }
+    final skipped = readLegend(document, spanWidth).fragmentAtomIds;
+    final Arrow placed;
+    if (!snaps) {
+      placed = moved.anchoring(null, null).joining(null, null);
+    } else {
+      final tailPart = arrowPartAt(
+        document,
+        modelToPage(moved.tail),
+        metrics,
+        head: false,
+        skipped: skipped,
+      );
+      final headPart = arrowPartAt(
+        document,
+        modelToPage(moved.head),
+        metrics,
+        head: true,
+        tailPart: tailPart,
+        skipped: skipped,
+      );
+      if (tailPart != null || headPart != null) {
+        placed = moved
+            .anchoring(tailPart, headPart)
+            .joiningItems(
+              tailPart == null ? moved.fromItems : const [],
+              headPart == null ? moved.toItems : const [],
+            );
+      } else {
+        final free = moved.anchoring(null, null);
+        final page = ArrowPath(free);
+        placed =
+            _arrowAround(document, free, (page.tail + page.head) * 0.5) ??
+            free.joining(null, null);
+      }
+    }
+    return withBranchesJoinedWhereDropped(
+      document.replaceArrow(id, placed),
+      [id],
+      metrics,
+      joins: snaps,
+      excluded: skipped,
+    );
   }
 
   /// [arrow] with the free end of its branch going [out], or coming in,
@@ -7754,32 +7783,7 @@ final class Editor {
     final u = unitAt(angle);
     final end =
         frame.junction + u * math.max(_minBranchLength, pointing.dot(u));
-    final d = frame.direction;
-    final left = Point2(d.y, -d.x);
-    final scale = modelToPage(const Point2(1, 0)).x;
-    double pageAngle(Point2 from, Point2 to) =>
-        math.atan2(from.cross(to), from.dot(to));
-    // Angles from the line between its ends, in the way it runs.
-    final before = out
-        ? frame.end - frame.junction
-        : frame.junction - frame.end;
-    final after = out ? end - frame.junction : frame.junction - end;
-    final atEnd = pageAngle(before, frame.endDirection);
-    final arc =
-        branch.reach == null &&
-        branch.junctionReach == null &&
-        branch.points.isEmpty &&
-        (atEnd + pageAngle(before, d)).abs() < 1e-6;
-    final endAngle = (arc ? -pageAngle(after, d) : atEnd).clamp(
-      -maxArrowAngle,
-      maxArrowAngle,
-    );
-    final runs = _turnedOnPage(after.unit, endAngle);
-    final moved = branch.copyWith(
-      along: (end - frame.junction).dot(d) / scale,
-      across: (end - frame.junction).dot(left) / scale,
-      angle: -pageAngle(d, runs),
-    );
+    final moved = branchEndingAt(ArrowPath(arrow), branch, end, out: out);
     return out
         ? arrow.copyWith(branchOut: () => moved)
         : arrow.copyWith(branchIn: () => moved);
@@ -8479,9 +8483,8 @@ final class Editor {
     }
 
     void join(Object a, Object b) => owner[find(a)] = find(b);
-    // Reagents and what branches join stand where their arrows put them.
-    final branched = branchItems(document);
-    final reagents = {...reagentAtoms(document), ...branched.atoms};
+    // Reagents stand where their arrows put them.
+    final reagents = reagentAtoms(document);
     final structureOf = <int, int>{};
     for (final id in parts.atoms) {
       if (structureOf.containsKey(id) || reagents.contains(id)) continue;
@@ -8501,8 +8504,7 @@ final class Editor {
                 text.onBracket == null &&
                 text.numberOf == null &&
                 text.plusAfter == null &&
-                text.plusBefore == null &&
-                !branched.texts.contains(id))
+                text.plusBefore == null)
           id,
     };
     final arrows = {

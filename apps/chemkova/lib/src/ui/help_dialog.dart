@@ -663,20 +663,23 @@ const List<HelpSection> helpSections = [
             'held first.',
       ),
       (
-        'Hold an arrow, then drag',
+        'Hold an arrow, then drag, or drag it while it\'s all that\'s '
+            'selected',
         'Moves only the arrow, joining and turning it to what\'s around it '
             'as you go, as a plus does, at any angle round an atom or text, '
             'snapping level, upright or at 45° near them, and level with a '
             'tall structure\'s middle, or anchoring its ends to the parts '
-            'of structures they\'re dropped on; Shift turns snapping off, '
-            'so it moves as it is, curve and all, and joins and anchors '
+            'of structures they\'re dropped on; its branches join what '
+            'their free ends are dropped at. Shift turns snapping off, so '
+            'it moves as it is, curve and all, and joins and anchors '
             'nothing.',
       ),
       (
         'Drag an arrow\'s end',
         'Stretches and turns it in 15° steps, joining what it ends up '
             'pointing at, while the other end keeps what it joins; Shift '
-            'turns snapping off, so it turns freely and joins nothing. '
+            'turns snapping off, so it turns freely and that end joins '
+            'nothing. '
             'Dropped beside a selected structure or text, it joins '
             'everything selected as one, such as an ion pair drawn apart, '
             'and runs from the middle of them all; the selection stays, '
@@ -737,7 +740,9 @@ const List<HelpSection> helpSections = [
         'Other Side in an arrow\'s popup (⟵|⟶, as for Mirror)',
         'Curves it round the other side of the line between its ends, such '
             'as to the right of a C=O instead of the left, the way ChemKova '
-            'curves an arrow anchored to parts of structures included.',
+            'curves an arrow anchored to parts of structures included. Its '
+            'branches go to the other side too, taking what they join with '
+            'them.',
       ),
       (
         'The arrow\'s own kind again in its popup',
@@ -774,12 +779,14 @@ const List<HelpSection> helpSections = [
             'arrow, an arc staying an arc; Shift turns snapping off.',
       ),
       (
-        'Drag a branch\'s free end up to a structure or text, or drop one '
-            'beyond it',
-        'Joins it, as a substrate coming in or a product leaving: it '
-            'stands a gap beyond the free end and goes wherever the branch '
-            'goes. Dragged away on its own, it lets go and stays where it\'s '
-            'dropped; Shift joins nothing.',
+        'Drag a branch\'s free end up beside a structure or text, or drop '
+            'one beyond it',
+        'Joins it, as a substrate coming in or a product leaving: the '
+            'free end comes to it, a gap from it, and follows it wherever '
+            'it\'s moved, the branch stretching and turning to reach it, '
+            'as an arrow\'s ends do. Turning the filled handle at the free '
+            'end, with the arrow\'s popup open, has it arrive from another '
+            'side. Shift joins nothing.',
       ),
       (
         'Slide a point on an arrow past where a branch leaves it, with the '
