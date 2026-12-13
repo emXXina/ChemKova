@@ -17,6 +17,8 @@ import 'package:chemkova_core/chemkova_core.dart'
         TextScript,
         findPlaceholder,
         isAttachmentPoint;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart'
     show
         GestureBinding,
@@ -343,12 +345,28 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   Point2 get _canvasMiddle => _canvasSize * 0.5;
 
-  /// To the next zoom step, around the middle of the canvas, as the + button
-  /// and Ctrl and + do.
-  void zoomIn() => _setView(_editor.view.stepped(_canvasMiddle, inwards: true));
+  /// Where a key's zoom stays fixed: the pointer while it's over the canvas,
+  /// as keys act on what's under it, and the middle of the canvas otherwise.
+  Point2 get _pointerOrMiddle => switch (_hoverPosition) {
+    final at? => Point2(at.dx, at.dy),
+    null => _canvasMiddle,
+  };
 
-  void zoomOut() =>
-      _setView(_editor.view.stepped(_canvasMiddle, inwards: false));
+  /// To the next zoom step, around the middle of the canvas, as the + button
+  /// does, or around the pointer for [aroundPointer], as Ctrl and + does.
+  void zoomIn({bool aroundPointer = false}) => _setView(
+    _editor.view.stepped(
+      aroundPointer ? _pointerOrMiddle : _canvasMiddle,
+      inwards: true,
+    ),
+  );
+
+  void zoomOut({bool aroundPointer = false}) => _setView(
+    _editor.view.stepped(
+      aroundPointer ? _pointerOrMiddle : _canvasMiddle,
+      inwards: false,
+    ),
+  );
 
   /// To [percent] as the zoom shows it, within the limits, around the
   /// middle of the canvas, as typed into the zoom.
@@ -1120,9 +1138,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onPanZoomUpdate(PointerPanZoomUpdateEvent event) {
     final at = Point2(event.localPosition.dx, event.localPosition.dy);
-    var view = _editor.view.pannedBy(
-      Point2(event.localPanDelta.dx, event.localPanDelta.dy),
-    );
+    var pan = event.localPanDelta;
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      // Windows reports a pinch as DirectManipulation's content transform,
+      // whose translation already holds the zoom's shift about the pointer,
+      // position · (1 − scale), measured from the window's corner. Panning
+      // by it too would shift the view twice and zoom about a point far
+      // from the pointer. What's left after taking it out is the fingers'
+      // own pan.
+      pan += event.position * (event.scale - _pinchScale);
+    }
+    var view = _editor.view.pannedBy(Point2(pan.dx, pan.dy));
     if (event.scale > 0 && event.scale != _pinchScale) {
       view = view.zoomedTo(view.zoom * event.scale / _pinchScale, at);
       _pinchScale = event.scale;

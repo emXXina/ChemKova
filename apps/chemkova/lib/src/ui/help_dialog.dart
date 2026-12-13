@@ -1000,7 +1000,10 @@ const List<HelpSection> helpSections = [
     entries: [
       ('Mouse wheel', 'Scrolls up and down, or sideways with Shift.'),
       ('Ctrl+wheel', 'Zooms around the pointer.'),
-      ('Ctrl++ or Ctrl+−', 'Zoom in or out.'),
+      (
+        'Ctrl++ or Ctrl+−',
+        'Zoom in or out, around the pointer while it\'s over the drawing.',
+      ),
       ('Drag with the middle mouse button', 'Moves the view.'),
       ('Two fingers on a touchpad', 'Move and zoom the view.'),
       (

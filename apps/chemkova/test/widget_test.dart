@@ -48,6 +48,8 @@ import 'package:chemkova_core/chemkova_core.dart'
         TextScript,
         expandAbbreviations,
         writeSmiles;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2539,7 +2541,7 @@ void main() {
       await tester.pumpWidget(const ChemKovaApp());
       final editor = editorOf(tester);
       final origin = tester.getTopLeft(find.byType(DrawingCanvas));
-      final pointer = tester.getCenter(find.byType(DrawingCanvas));
+      final pointer = origin + const Offset(120, 90);
       final local = Point2((pointer - origin).dx, (pointer - origin).dy);
       final page = editor.view.toPage(local);
 
@@ -2558,6 +2560,49 @@ void main() {
       expect(after.x, closeTo(page.x, 1e-9));
       expect(after.y, closeTo(page.y, 1e-9));
     });
+
+    testWidgets('a pinch zooms around the fingers, on Windows too', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final pointer = origin + const Offset(120, 90);
+      final local = Point2((pointer - origin).dx, (pointer - origin).dy);
+      final page = editor.view.toPage(local);
+      final before = editor.view.zoom;
+
+      // Windows folds the zoom's shift about the pointer into the pan, as
+      // DirectManipulation's content transform has it; the other platforms
+      // report no pan while the fingers only pinch.
+      final onWindows = defaultTargetPlatform == TargetPlatform.windows;
+      await tester.sendEventToBinding(
+        PointerPanZoomStartEvent(position: pointer, pointer: 7),
+      );
+      var pan = Offset.zero;
+      for (final scale in [1.2, 1.5]) {
+        final next = onWindows ? pointer * (1 - scale) : Offset.zero;
+        await tester.sendEventToBinding(
+          PointerPanZoomUpdateEvent(
+            position: pointer,
+            pointer: 7,
+            pan: next,
+            panDelta: next - pan,
+            scale: scale,
+          ),
+        );
+        pan = next;
+      }
+      await tester.sendEventToBinding(
+        const PointerPanZoomEndEvent(pointer: 7),
+      );
+      await tester.pump();
+
+      expect(editor.view.zoom, closeTo(before * 1.5, 1e-9));
+      final after = editor.view.toPage(local);
+      expect(after.x, closeTo(page.x, 1e-6));
+      expect(after.y, closeTo(page.y, 1e-6));
+    }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('the wheel scrolls the view, and the middle button drags it', (
       tester,
@@ -2654,6 +2699,33 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
       expect(find.text('75%'), findsOneWidget);
+    });
+
+    testWidgets('Ctrl and + zooms around the pointer over the drawing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      final pointer = origin + const Offset(120, 90);
+      final local = Point2((pointer - origin).dx, (pointer - origin).dy);
+      final page = editor.view.toPage(local);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(pointer);
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      // The test keyboard has no physical key for Add; = zooms in too.
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      expect(editor.view.zoom, 3);
+      final after = editor.view.toPage(local);
+      expect(after.x, closeTo(page.x, 1e-9));
+      expect(after.y, closeTo(page.y, 1e-9));
     });
 
     testWidgets('the arrow keys and the arrows below the zoom move it', (

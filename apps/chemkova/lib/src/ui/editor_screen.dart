@@ -1383,11 +1383,11 @@ class _EditorScreenState extends State<EditorScreen> {
       // keyboard layout, with or without the number pad.
       final canvas = _canvasKey.currentState;
       if (_zoomInKeys.contains(event.logicalKey) && canvas != null) {
-        canvas.zoomIn();
+        canvas.zoomIn(aroundPointer: true);
         return true;
       }
       if (_zoomOutKeys.contains(event.logicalKey) && canvas != null) {
-        canvas.zoomOut();
+        canvas.zoomOut(aroundPointer: true);
         return true;
       }
     }
