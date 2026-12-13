@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME} WIN32
   "clipboard_image.cpp"
   "flutter_window.cpp"
   "main.cpp"
+  "recording_area.cpp"
   "utils.cpp"
   "video_encoder.cpp"
   "win32_window.cpp"

@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "recording_area.h"
 #include "video_encoder.h"
 #include "win32_window.h"
 
@@ -31,9 +32,11 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // Lets Dart set the window title, which Flutter can't do on Windows.
+  // Lets Dart set the window title, which Flutter can't do on Windows, and
+  // give the window a recording's shape.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+  RecordingArea recording_area_;
 
   // Puts images on the clipboard, which Flutter can only give text.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>

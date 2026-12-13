@@ -1088,6 +1088,14 @@ const List<HelpSection> helpSections = [
             'makes a larger file.',
       ),
       (
+        'Settings → Recording Area',
+        'The shape of recordings: the window as it is, or Short (9:16, '
+            'for YouTube Shorts), Square (1:1) or Wide (16:9). The window '
+            'takes the shape at once, as tall as the screen allows, and '
+            'keeps it; Window as It Is gives it back its earlier place. On '
+            'Linux and macOS, recordings keep the window\'s shape for now.',
+      ),
+      (
         'Settings → Presentation Caption…',
         'In presentation mode, a title at the top of the canvas for clips, '
             'with an optional grey line above it, such as Aspirin scheme · '

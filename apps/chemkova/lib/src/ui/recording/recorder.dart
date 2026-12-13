@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show RenderObject, RenderView;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../window_title.dart' show windowChannel;
 import 'recorded_pointer.dart';
 import 'window_capture.dart';
 
@@ -91,6 +92,31 @@ final class Recording {
   }
 }
 
+int _even(double length) => (length / 2).round() * 2;
+
+/// A video's width and height in pixels, even, as H.264 needs, with its
+/// pixels per logical pixel of a window [window] large: [shorterSide] on
+/// the shorter side, and [aspect]'s shape exactly, such as 1080 × 1920 for
+/// a Short, when the window has nearly that shape, as after the runner
+/// fitted it to it. A window a pixel or so off fills the video, cut by as
+/// little. Otherwise, as where the runner can't fit it, the window's own.
+(int, int, double) videoSize(
+  ui.Size window,
+  int shorterSide,
+  double? aspect,
+) {
+  final own = window.width / window.height;
+  if (aspect == null || (own / aspect - 1).abs() > 0.02) {
+    final ratio = shorterSide / math.min(window.width, window.height);
+    return (_even(window.width * ratio), _even(window.height * ratio), ratio);
+  }
+  final (width, height) = aspect < 1
+      ? (shorterSide, _even(shorterSide / aspect))
+      : (_even(shorterSide * aspect), shorterSide);
+  final ratio = math.max(width / window.width, height / window.height);
+  return (width, height, ratio);
+}
+
 /// When the keys of a shortcut pressed at [stopTick] went down, given when
 /// each modifier still held went down: going back from [stopTick], each one
 /// pressed at most [gap] ticks before the next belongs to it. A modifier held
@@ -135,6 +161,11 @@ class RecordingController extends ChangeNotifier {
   /// The next video's shorter side, in pixels, as Settings → Recording
   /// Resolution chooses; the editor keeps it up to date.
   var shorterSide = 1080;
+
+  /// The shape the window takes while recording, width divided by height,
+  /// as Settings → Recording Area chooses, or null for the window as it is;
+  /// the editor keeps it up to date.
+  double? aspect;
 
   RecordingPhase get phase => _phase;
   var _phase = RecordingPhase.idle;
@@ -185,9 +216,29 @@ class RecordingController extends ChangeNotifier {
     }
   }
 
+  /// Gives the window the shape of [aspect], as soon as it's chosen, and
+  /// again when the countdown starts, in case the window was resized or
+  /// maximized meanwhile; it keeps the shape after recording. With no
+  /// aspect, it gets back the place it had before it was first given one.
+  /// The runners that can't, such as Linux and macOS for now, keep it as
+  /// it is.
+  Future<void> fitWindow() async {
+    final aspect = this.aspect;
+    try {
+      if (aspect == null) {
+        await windowChannel.invokeMethod<void>('restoreRecordingArea');
+      } else {
+        await windowChannel.invokeMethod<void>('fitRecordingArea', aspect);
+      }
+    } on MissingPluginException {
+      // Recordings keep the window's own shape there.
+    }
+  }
+
   void _startCountdown() {
     _phase = RecordingPhase.countdown;
     _countdown = countdownSeconds;
+    if (aspect != null) fitWindow();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       _countdown--;
       if (_countdown > 0) {
@@ -200,8 +251,6 @@ class RecordingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static int _even(double length) => (length / 2).round() * 2;
-
   void _begin() {
     final boundary = WindowCapture.boundary;
     if (boundary == null || boundary.size.isEmpty) {
@@ -209,12 +258,15 @@ class RecordingController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    final size = boundary.size;
     _boundary = boundary;
-    _ratio = shorterSide / math.min(size.width, size.height);
-    // Even, as H.264 needs.
-    _width = _even(size.width * _ratio);
-    _height = _even(size.height * _ratio);
+    final (width, height, ratio) = videoSize(
+      boundary.size,
+      shorterSide,
+      aspect,
+    );
+    _width = width;
+    _height = height;
+    _ratio = ratio;
     _frames = [];
     _modifiersDown.clear();
     HardwareKeyboard.instance.addHandler(_onKey);

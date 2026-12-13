@@ -43,6 +43,21 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "fitRecordingArea") {
+          const auto* aspect = std::get_if<double>(call.arguments());
+          if (aspect == nullptr) {
+            result->Error("bad_arguments", "The shape is missing.");
+            return;
+          }
+          recording_area_.Fit(GetHandle(), *aspect);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "restoreRecordingArea") {
+          recording_area_.Restore(GetHandle());
+          result->Success();
+          return;
+        }
         const auto* title = std::get_if<std::string>(call.arguments());
         if (call.method_name() != "setTitle" || title == nullptr) {
           result->NotImplemented();

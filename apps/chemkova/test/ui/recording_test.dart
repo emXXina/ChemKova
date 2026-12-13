@@ -8,6 +8,7 @@ import 'package:chemkova/src/ui/recording/mp4_sink.dart';
 import 'package:chemkova/src/ui/recording/recorder.dart';
 import 'package:chemkova/src/ui/recording/recording_scope.dart';
 import 'package:chemkova/src/ui/recording/window_capture.dart';
+import 'package:chemkova/src/ui/window_title.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Icons, Text;
@@ -179,6 +180,82 @@ void main() {
     expect(size.width < size.height ? take.width : take.height, 2160);
     expect(take.width / take.height, closeTo(size.width / size.height, 0.01));
     await tester.pump();
+  });
+
+  group('areas', () {
+    test('a window fitted to an area gives its exact shape', () {
+      expect(videoSize(const Size(607.5, 1080), 1080, 9 / 16), (
+        1080,
+        1920,
+        1920 / 1080,
+      ));
+      // A pixel off: filled, cut by as little.
+      final (width, height, ratio) = videoSize(
+        const Size(608, 1080),
+        1080,
+        9 / 16,
+      );
+      expect((width, height), (1080, 1920));
+      expect(ratio, closeTo(1920 / 1080, 0.001));
+      expect(videoSize(const Size(900, 900), 2160, 1).$1, 2160);
+      expect(videoSize(const Size(1600, 900), 1080, 16 / 9).$1, 1920);
+    });
+
+    test('a window that couldn\'t be fitted keeps its own shape', () {
+      expect(videoSize(const Size(1600, 1000), 1080, 9 / 16), (
+        1728,
+        1080,
+        1080 / 1000,
+      ));
+      expect(videoSize(const Size(1600, 1000), 1080, null), (
+        1728,
+        1080,
+        1080 / 1000,
+      ));
+    });
+
+    testWidgets('the window takes the area\'s shape when it\'s chosen and '
+        'keeps it after recording', (tester) async {
+      final calls = <MethodCall>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(windowChannel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(windowChannel, null));
+      Future<void> chooseArea(String name) async {
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Recording Area'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name));
+        await tester.pumpAndSettle();
+      }
+
+      List<Object?> windowCalls() => [
+        for (final call in calls)
+          if (call.method != 'setTitle') (call.method, call.arguments),
+      ];
+
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      await chooseArea('Short (9:16)');
+      expect(windowCalls(), [('fitRecordingArea', 9 / 16)]);
+
+      // Again for the countdown, in case the window was resized meanwhile.
+      await tester.tap(record);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(windowCalls(), [
+        ('fitRecordingArea', 9 / 16),
+        ('fitRecordingArea', 9 / 16),
+      ]);
+
+      await chooseArea('Window as It Is');
+      expect(windowCalls().last, ('restoreRecordingArea', null));
+    });
   });
 
   group('stopping by shortcut', () {
