@@ -8,7 +8,11 @@
       "PowerShell(Get-ChildItem *)",
       "PowerShell(Get-Content *)",
       "PowerShell(Select-String *)",
-      "PowerShell(Select-Object *)"
+      "PowerShell(Select-Object *)",
+      "Bash(flutter test)",
+      "Bash(flutter test *)",
+      "PowerShell(flutter test)",
+      "PowerShell(flutter test *)"
     ],
     "ask": [
       "Bash(dart pub get:*)",
