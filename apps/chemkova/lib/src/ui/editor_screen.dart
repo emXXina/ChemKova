@@ -308,7 +308,9 @@ class _EditorScreenState extends State<EditorScreen> {
     final recorder = RecordingScope.maybeOf(context);
     if (recorder == _recorder) return;
     _recorder?.removeListener(_onRecorderChanged);
-    _recorder = recorder?..addListener(_onRecorderChanged);
+    _recorder = recorder
+      ?..addListener(_onRecorderChanged)
+      ..shorterSide = _settings.recordingResolution.shorterSide;
   }
 
   /// Asks where to save a recording as soon as it's stopped.
@@ -585,6 +587,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Settings that change the drawing go to the editor, which draws it.
   void _useSettings(Settings settings) {
     final otherLibrary = settings.libraryFolder != _settings.libraryFolder;
+    _recorder?.shorterSide = settings.recordingResolution.shorterSide;
     setState(() {
       _settings = settings;
       _editor
@@ -2475,6 +2478,10 @@ class _EditorScreenState extends State<EditorScreen> {
         onPresentationKeysPlaceChanged: (place) => _changeSettings(
           _settings.copyWith(presentationKeysPlace: place),
         ),
+        recordingResolution: _settings.recordingResolution,
+        onRecordingResolutionChanged: (resolution) => _changeSettings(
+          _settings.copyWith(recordingResolution: resolution),
+        ),
         addGroupsFromDrawings: _settings.addGroupsFromDrawings,
         onAddGroupsFromDrawingsChanged: (add) =>
             _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
@@ -3404,6 +3411,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onEditPresentationCaption,
     required this.presentationKeysPlace,
     required this.onPresentationKeysPlaceChanged,
+    required this.recordingResolution,
+    required this.onRecordingResolutionChanged,
     required this.addGroupsFromDrawings,
     required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
@@ -3457,6 +3466,8 @@ class _AppMenuBar extends StatelessWidget {
   final VoidCallback? onEditPresentationCaption;
   final PresentationKeysPlace presentationKeysPlace;
   final ValueChanged<PresentationKeysPlace> onPresentationKeysPlaceChanged;
+  final RecordingResolution recordingResolution;
+  final ValueChanged<RecordingResolution> onRecordingResolutionChanged;
   final bool addGroupsFromDrawings;
   final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
@@ -3656,6 +3667,27 @@ class _AppMenuBar extends StatelessWidget {
                         ),
                     ],
                     child: const Text('Presentation Keys'),
+                  ),
+                  SubmenuButton(
+                    leadingIcon: const SizedBox(width: Checkbox.width),
+                    menuChildren: [
+                      for (final (resolution, name) in const [
+                        (RecordingResolution.p1080, '1080p (Full HD)'),
+                        (RecordingResolution.p1440, '1440p'),
+                        (RecordingResolution.p2160, '2160p (4K)'),
+                      ])
+                        RadioMenuButton(
+                          value: resolution,
+                          groupValue: recordingResolution,
+                          onChanged: (resolution) {
+                            if (resolution != null) {
+                              onRecordingResolutionChanged(resolution);
+                            }
+                          },
+                          child: Text(name),
+                        ),
+                    ],
+                    child: const Text('Recording Resolution'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Style'),

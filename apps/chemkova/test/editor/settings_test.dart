@@ -21,6 +21,9 @@ void main() {
       Settings(templatesSide: PanelSide.bottom),
       Settings(presentationKeysPlace: PresentationKeysPlace.middleLeft),
       Settings(presentationKeysPlace: PresentationKeysPlace.topRight),
+      Settings(presentationKeysPlace: PresentationKeysPlace.none),
+      Settings(recordingResolution: RecordingResolution.p1440),
+      Settings(recordingResolution: RecordingResolution.p2160),
       Settings(groupsShown: true),
       Settings(addGroupsFromDrawings: false),
       Settings(closedTemplateSections: {'rings'}),
@@ -107,6 +110,7 @@ void main() {
       const Settings().presentationKeysPlace,
       PresentationKeysPlace.bottomLeft,
     );
+    expect(const Settings().recordingResolution, RecordingResolution.p1080);
     expect(const Settings().closedTemplateSections, isEmpty);
     expect(const Settings().closedFontWarning, isNull);
     expect(const Settings().libraryFolder, isNull);
@@ -128,6 +132,7 @@ void main() {
         'bondEnds': ?value,
         'templatesSide': ?value,
         'presentationKeysPlace': ?value,
+        'recordingResolution': ?value,
         'closedTemplateSections': ?value,
         'closedFontWarning': ?(value == 1 ? value : null),
       });

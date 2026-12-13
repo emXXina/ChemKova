@@ -24,6 +24,18 @@ enum PresentationKeysPlace {
   none,
 }
 
+/// How large recordings are, by their shorter side in pixels. They're
+/// drawn at that size, not scaled, so a larger one is sharper.
+enum RecordingResolution {
+  p1080(1080),
+  p1440(1440),
+  p2160(2160);
+
+  const RecordingResolution(this.shorterSide);
+
+  final int shorterSide;
+}
+
 /// What the free end of a carbon chain shows: nothing, as skeletal
 /// formulas draw it, its hydrogens, as CH₃, CH₂ or CH, or Me for a methyl.
 enum BondEnds { nothing, hydrogens, methyl }
@@ -43,6 +55,7 @@ final class Settings {
     this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
     this.presentationKeysPlace = PresentationKeysPlace.bottomLeft,
+    this.recordingResolution = RecordingResolution.p1080,
     this.groupsShown = false,
     this.addGroupsFromDrawings = true,
     this.closedTemplateSections = const {},
@@ -106,6 +119,10 @@ final class Settings {
   /// recording shows them in the same place.
   final PresentationKeysPlace presentationKeysPlace;
 
+  /// 1080 pixels on the shorter side suits Shorts and the website; larger
+  /// ones are for cutting and zooming in a video editor.
+  final RecordingResolution recordingResolution;
+
   /// Whether the panel shows its Groups tab rather than its Templates.
   final bool groupsShown;
 
@@ -159,6 +176,7 @@ final class Settings {
     BondEnds? bondEnds,
     PanelSide? templatesSide,
     PresentationKeysPlace? presentationKeysPlace,
+    RecordingResolution? recordingResolution,
     bool? groupsShown,
     bool? addGroupsFromDrawings,
     Set<String>? closedTemplateSections,
@@ -182,6 +200,7 @@ final class Settings {
     bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
     presentationKeysPlace: presentationKeysPlace ?? this.presentationKeysPlace,
+    recordingResolution: recordingResolution ?? this.recordingResolution,
     groupsShown: groupsShown ?? this.groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings ?? this.addGroupsFromDrawings,
     closedTemplateSections:
@@ -210,6 +229,7 @@ final class Settings {
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     presentationKeysPlace: presentationKeysPlace,
+    recordingResolution: recordingResolution,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -237,6 +257,7 @@ final class Settings {
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     presentationKeysPlace: presentationKeysPlace,
+    recordingResolution: recordingResolution,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -265,6 +286,7 @@ final class Settings {
       other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
       other.presentationKeysPlace == presentationKeysPlace &&
+      other.recordingResolution == recordingResolution &&
       other.groupsShown == groupsShown &&
       other.addGroupsFromDrawings == addGroupsFromDrawings &&
       _sameIds(other.closedTemplateSections, closedTemplateSections) &&
@@ -297,6 +319,7 @@ final class Settings {
     bondEnds,
     templatesSide,
     presentationKeysPlace,
+    recordingResolution,
     groupsShown,
     addGroupsFromDrawings,
     Object.hashAllUnordered(closedTemplateSections),
@@ -328,6 +351,7 @@ final class Settings {
     'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
     'presentationKeysPlace': presentationKeysPlace.name,
+    'recordingResolution': recordingResolution.shorterSide,
     'groupsShown': groupsShown,
     'addGroupsFromDrawings': addGroupsFromDrawings,
     'closedTemplateSections': closedTemplateSections.toList(),
@@ -369,6 +393,7 @@ final class Settings {
       );
     }
     const defaults = Settings();
+    final shorterSide = document['recordingResolution'];
     // Settings added later are simply missing from older files, so they
     // need no new version.
     return Settings(
@@ -415,6 +440,10 @@ final class Settings {
           PresentationKeysPlace.values
               .asNameMap()[document['presentationKeysPlace']] ??
           defaults.presentationKeysPlace,
+      recordingResolution: RecordingResolution.values.firstWhere(
+        (resolution) => resolution.shorterSide == shorterSide,
+        orElse: () => defaults.recordingResolution,
+      ),
       groupsShown: switch (document['groupsShown']) {
         final bool value => value,
         _ => defaults.groupsShown,

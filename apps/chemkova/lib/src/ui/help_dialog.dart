@@ -1080,6 +1080,13 @@ const List<HelpSection> helpSections = [
             'on Linux and macOS for now.',
       ),
       (
+        'Settings → Recording Resolution',
+        'How large recordings are, by their shorter side: 1080p (the '
+            'default), 1440p or 2160p (4K). They\'re drawn at that size, '
+            'so a larger one is sharper, but takes longer to save and '
+            'makes a larger file.',
+      ),
+      (
         'Settings → Presentation Caption…',
         'In presentation mode, a title at the top of the canvas for clips, '
             'with an optional grey line above it, such as Aspirin scheme · '

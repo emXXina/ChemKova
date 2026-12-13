@@ -109,6 +109,33 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('Settings → Recording Resolution sets the video\'s size', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recording Resolution'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2160p (4K)'));
+    await tester.pumpAndSettle();
+
+    final controller = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!;
+    await tester.tap(record);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    controller.stop();
+    final take = controller.take!;
+    final size = tester.getSize(find.byType(WindowCapture));
+    expect(size.width < size.height ? take.width : take.height, 2160);
+    expect(take.width / take.height, closeTo(size.width / size.height, 0.01));
+    await tester.pump();
+  });
+
   group('stopping by shortcut', () {
     test('cuts back to when the shortcut\'s modifiers went down', () {
       // Ctrl at 100, Shift at 105, R at 110.

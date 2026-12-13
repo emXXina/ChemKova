@@ -103,8 +103,6 @@ class RecordingController extends ChangeNotifier {
   static const fps = 30;
   static const countdownSeconds = 3;
 
-  /// The video's shorter side, in pixels.
-  static const shorterSide = 1080;
   static const longestPause = Duration(milliseconds: 1500);
   static const heldAtEnd = Duration(seconds: 1);
 
@@ -115,6 +113,10 @@ class RecordingController extends ChangeNotifier {
   /// button, which is drawn above the window's boundary, so recordings
   /// don't show it.
   final slot = ValueNotifier<ui.Rect?>(null);
+
+  /// The next video's shorter side, in pixels, as Settings → Recording
+  /// Resolution chooses; the editor keeps it up to date.
+  var shorterSide = 1080;
 
   RecordingPhase get phase => _phase;
   var _phase = RecordingPhase.idle;
