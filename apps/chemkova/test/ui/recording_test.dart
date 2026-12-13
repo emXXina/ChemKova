@@ -109,6 +109,51 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('while a take is saved, only the darkened slot shows the dot', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+    final controller = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!;
+    await tester.tap(record);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    controller.stop();
+    await tester.pump();
+    final dots = find.byIcon(Icons.fiber_manual_record);
+    expect(dots, findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(WindowCapture), matching: dots),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the stop button\'s clock adds no frames, so pauses shorten', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+    final controller = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!;
+    await tester.tap(record);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(stop, findsOneWidget);
+    final changes = WindowCapture.boundary!.changes;
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(WindowCapture.boundary!.changes, changes);
+    controller.stop();
+    expect(controller.take!.frames, hasLength(1));
+    await tester.pump();
+  });
+
   testWidgets('Settings → Recording Resolution sets the video\'s size', (
     tester,
   ) async {

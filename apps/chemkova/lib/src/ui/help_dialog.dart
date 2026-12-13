@@ -1074,7 +1074,8 @@ const List<HelpSection> helpSections = [
             'the countdown. Stopped by Ctrl+Shift+R, the video ends before '
             'Ctrl and Shift went down. Then asks where to '
             'save it; cancelling that asks whether to discard it. The '
-            'button and the countdown aren\'t in the video, and pauses '
+            'button and the countdown aren\'t in the video, the mouse '
+            'pointer is drawn into it with the shape it had, and pauses '
             'longer than 1.5 seconds are shortened. It\'s saved as an MP4 '
             'video on Windows, and as a folder of numbered PNG pictures '
             'on Linux and macOS for now.',

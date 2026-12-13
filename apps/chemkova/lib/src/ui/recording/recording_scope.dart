@@ -55,14 +55,20 @@ class _RecordingScopeState extends State<RecordingScope> {
   Widget _build(BuildContext context) => Stack(
     children: [
       Positioned.fill(child: WindowCapture(child: widget.child)),
-      ValueListenableBuilder(
-        valueListenable: _controller.slot,
-        builder: (context, slot, _) => slot == null
-            ? const SizedBox.shrink()
-            : Positioned.fromRect(
-                rect: slot,
-                child: _RecordButton(_controller),
-              ),
+      // Not while a take is saved: the slot's own dot shows then, darkened
+      // with the rest of the window by the dialog's barrier, which the
+      // button above it would escape.
+      ListenableBuilder(
+        listenable: Listenable.merge([_controller.slot, _controller]),
+        builder: (context, _) {
+          final slot = _controller.slot.value;
+          return slot == null || _controller.phase == RecordingPhase.stopped
+              ? const SizedBox.shrink()
+              : Positioned.fromRect(
+                  rect: slot,
+                  child: _RecordButton(_controller),
+                );
+        },
       ),
       Positioned.fill(child: _Countdown(_controller)),
     ],
@@ -102,15 +108,15 @@ class RecordButtonSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = RecordingScope.maybeOf(context);
     if (controller == null) return const SizedBox.shrink();
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => _SlotReporter(
-        slot: controller.slot,
-        child: const SizedBox.square(
-          dimension: _size,
-          child: Center(
-            child: Icon(Icons.fiber_manual_record, color: _RecordButton._red),
-          ),
+    // Not rebuilt as the recorder changes, as the stop button's clock
+    // ticking would repaint the window every second, which recordings
+    // would take for a change, so no pause would be shortened.
+    return _SlotReporter(
+      slot: controller.slot,
+      child: const SizedBox.square(
+        dimension: _size,
+        child: Center(
+          child: Icon(Icons.fiber_manual_record, color: _RecordButton._red),
         ),
       ),
     );

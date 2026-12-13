@@ -6,19 +6,26 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderObject, RenderView;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import 'recorded_pointer.dart';
 import 'window_capture.dart';
 
 enum RecordingPhase { idle, countdown, recording, stopped }
 
 /// What the window showed from [tick] on, counted in frames of the video.
 final class RecordedFrame {
-  RecordedFrame(this.tick, this.scene);
+  RecordedFrame(this.tick, this.scene, [this.pointer]);
 
   final int tick;
   final ui.Scene scene;
+
+  /// The mouse pointer, drawn in when rendering, or null while it's
+  /// outside the window or hidden.
+  final RecordedPointer? pointer;
 }
 
 /// A finished take: the window's scenes, still to be rendered into
@@ -29,11 +36,15 @@ final class Recording {
     required this.width,
     required this.height,
     required this.endTick,
+    this.scale = 1,
   });
 
   final List<RecordedFrame> frames;
   final int width;
   final int height;
+
+  /// The video's pixels per logical pixel of the window.
+  final double scale;
 
   /// When the take was stopped.
   final int endTick;
@@ -68,6 +79,7 @@ final class Recording {
       width: width,
       height: height,
       endTick: math.min(tick, endTick),
+      scale: scale,
     );
   }
 
@@ -100,6 +112,12 @@ int chordStart(Iterable<int> downTicks, int stopTick, int gap) {
 /// tried, and slowed the app to a third. So the video's size doesn't depend
 /// on the screen's.
 class RecordingController extends ChangeNotifier {
+  /// Follows the mouse from the start, so a take begins with the pointer
+  /// where it is, not only once it moves.
+  RecordingController() {
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
   static const fps = 30;
   static const countdownSeconds = 3;
 
@@ -249,16 +267,67 @@ class RecordingController extends ChangeNotifier {
     return false;
   }
 
+  /// Where the mouse is in the window, in logical pixels, or null outside.
+  ui.Offset? _mouse;
+
+  void _onPointer(PointerEvent event) {
+    if (event.kind != PointerDeviceKind.mouse) return;
+    final mouse = switch (event) {
+      PointerRemovedEvent() => null,
+      PointerHoverEvent() ||
+      PointerMoveEvent() ||
+      PointerDownEvent() ||
+      PointerUpEvent() ||
+      PointerAddedEvent() => event.position,
+      _ => _mouse,
+    };
+    if (mouse == _mouse) return;
+    _mouse = mouse;
+    // Nothing else may change, so nothing would be drawn, but the video
+    // shows the pointer move.
+    if (_phase == RecordingPhase.recording) {
+      SchedulerBinding.instance.scheduleFrame();
+    }
+  }
+
+  RecordedPointer? _pointerIn(RenderWindowCapture boundary) {
+    final mouse = _mouse;
+    if (mouse == null) return null;
+    RenderObject root = boundary;
+    for (var parent = root.parent; parent != null; parent = parent.parent) {
+      root = parent;
+    }
+    if (root is! RenderView) return null;
+    final cursor = cursorAt(root, mouse);
+    if (cursor == null) return null;
+    return RecordedPointer(boundary.globalToLocal(mouse), cursor);
+  }
+
+  /// What the last frame kept showed, to keep only frames that differ.
+  var _keptChanges = -1;
+  RecordedPointer? _keptPointer;
+
   void _keepFrame() {
     final boundary = _boundary;
     if (boundary == null || !boundary.attached) return;
+    final changes = boundary.changes;
+    final pointer = _pointerIn(boundary);
+    // Frames that change nothing, such as the stop button's clock ticking,
+    // would cut every pause into pieces shorter than [longestPause].
+    if (_frames.isNotEmpty &&
+        changes == _keptChanges &&
+        pointer == _keptPointer) {
+      return;
+    }
+    _keptChanges = changes;
+    _keptPointer = pointer;
     final tick = _tick;
     final scene = boundary.buildScene(_ratio);
     // The screen draws more often than the video shows.
     if (_frames.isNotEmpty && _frames.last.tick == tick) {
       _frames.removeLast().scene.dispose();
     }
-    _frames.add(RecordedFrame(tick, scene));
+    _frames.add(RecordedFrame(tick, scene, pointer));
   }
 
   /// Ends the take. With [cutKeys], as when stopped by a shortcut, it ends
@@ -276,6 +345,7 @@ class RecordingController extends ChangeNotifier {
       width: _width,
       height: _height,
       endTick: endTick,
+      scale: _ratio,
     );
     if (cutKeys) {
       final gap = chordGap.inMilliseconds * fps ~/ 1000;
@@ -304,6 +374,7 @@ class RecordingController extends ChangeNotifier {
     _timer?.cancel();
     _generation++;
     HardwareKeyboard.instance.removeHandler(_onKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     for (final frame in _frames) {
       frame.scene.dispose();
     }
@@ -333,7 +404,11 @@ Future<void> renderRecording(
 }) async {
   try {
     for (final (index, frame) in take.frames.indexed) {
-      final image = frame.scene.toImageSync(take.width, take.height);
+      final image = _withPointer(
+        frame.scene.toImageSync(take.width, take.height),
+        frame.pointer,
+        take.scale,
+      );
       try {
         await sink.add(image, take.repeatsOf(index));
       } finally {
@@ -346,4 +421,18 @@ Future<void> renderRecording(
     rethrow;
   }
   await sink.finish();
+}
+
+/// [image] with [pointer] drawn over it, as the system's pointer isn't in
+/// the window's picture. Disposes [image] when it makes a new one.
+ui.Image _withPointer(ui.Image image, RecordedPointer? pointer, double scale) {
+  if (pointer == null) return image;
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)..drawImage(image, ui.Offset.zero, ui.Paint());
+  paintRecordedPointer(canvas, pointer, scale);
+  final picture = recorder.endRecording();
+  final withPointer = picture.toImageSync(image.width, image.height);
+  picture.dispose();
+  image.dispose();
+  return withPointer;
 }
