@@ -12,7 +12,8 @@ const settingsFormatVersion = 1;
 /// The edge of the window a panel is docked to.
 enum PanelSide { left, right, top, bottom }
 
-/// Where presentation mode shows the keys pressed, on the canvas.
+/// Where presentation mode shows the keys pressed, on the canvas, or
+/// [none] for the pointer's halo alone.
 enum PresentationKeysPlace {
   topLeft,
   middleLeft,
@@ -20,6 +21,7 @@ enum PresentationKeysPlace {
   topRight,
   middleRight,
   bottomRight,
+  none,
 }
 
 /// What the free end of a carbon chain shows: nothing, as skeletal

@@ -134,6 +134,23 @@ void main() {
     await togglePresentationMode(tester);
   });
 
+  testWidgets('Presentation Keys → None keeps the halo without key caps', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await togglePresentationMode(tester);
+
+    await placeKeys(tester, 'None');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.byType(PresentationPanel), findsNothing);
+    expect(find.text('Enter'), findsNothing);
+    expect(find.byType(PointerHighlights), findsOneWidget);
+
+    await placeKeys(tester, 'Bottom Left');
+    await togglePresentationMode(tester);
+  });
+
   testWidgets('Presentation Caption… is greyed out until the mode is on', (
     tester,
   ) async {

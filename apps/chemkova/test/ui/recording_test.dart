@@ -109,6 +109,51 @@ void main() {
     await tester.pump();
   });
 
+  group('stopping by shortcut', () {
+    test('cuts back to when the shortcut\'s modifiers went down', () {
+      // Ctrl at 100, Shift at 105, R at 110.
+      expect(chordStart([100, 105], 110, 30), 100);
+      expect(chordStart([105, 100], 110, 30), 100);
+      // Shift held since a drag long before stays in the video.
+      expect(chordStart([20, 105], 110, 30), 105);
+      expect(chordStart([], 110, 30), 110);
+    });
+
+    test('a cut take ends where it was cut', () {
+      ui.Scene scene() => (ui.SceneBuilder()..pushOffset(0, 0)).build();
+      final take = Recording(
+        frames: [
+          for (final tick in [0, 10, 20, 30]) RecordedFrame(tick, scene()),
+        ],
+        width: 4,
+        height: 2,
+        endTick: 40,
+      );
+      final cut = take.cutAt(20);
+      expect(cut.frames.map((frame) => frame.tick), [0, 10]);
+      expect(cut.endTick, 20);
+      expect(take.frames, isEmpty);
+      cut.dispose();
+    });
+
+    testWidgets('Ctrl+Shift+R stops the recording', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      await tester.tap(record);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(stop, findsOneWidget);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(stop, findsNothing);
+    });
+  });
+
   group('MP4', () {
     final calls = <MethodCall>[];
     final messenger =

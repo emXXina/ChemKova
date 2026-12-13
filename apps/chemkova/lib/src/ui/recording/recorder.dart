@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'window_capture.dart';
 
@@ -51,12 +52,45 @@ final class Recording {
     return shown + RecordingController.heldAtEnd.inMilliseconds * fps ~/ 1000;
   }
 
+  /// Drops what the window showed from [tick] on, and ends there.
+  Recording cutAt(int tick) {
+    final kept = <RecordedFrame>[];
+    for (final frame in frames) {
+      if (frame.tick < tick) {
+        kept.add(frame);
+      } else {
+        frame.scene.dispose();
+      }
+    }
+    frames.clear();
+    return Recording(
+      frames: kept,
+      width: width,
+      height: height,
+      endTick: math.min(tick, endTick),
+    );
+  }
+
   void dispose() {
     for (final frame in frames) {
       frame.scene.dispose();
     }
     frames.clear();
   }
+}
+
+/// When the keys of a shortcut pressed at [stopTick] went down, given when
+/// each modifier still held went down: going back from [stopTick], each one
+/// pressed at most [gap] ticks before the next belongs to it. A modifier held
+/// longer, such as Shift during a drag, was held for something the video
+/// shows.
+int chordStart(Iterable<int> downTicks, int stopTick, int gap) {
+  var start = stopTick;
+  for (final down in downTicks.toList()..sort((a, b) => b.compareTo(a))) {
+    if (start - down > gap) break;
+    start = math.min(start, down);
+  }
+  return start;
 }
 
 /// Records what the window shows. While recording it only keeps each
@@ -73,6 +107,9 @@ class RecordingController extends ChangeNotifier {
   static const shorterSide = 1080;
   static const longestPause = Duration(milliseconds: 1500);
   static const heldAtEnd = Duration(seconds: 1);
+
+  /// The longest wait between keys of one shortcut, for [stop]'s `cutKeys`.
+  static const chordGap = Duration(seconds: 1);
 
   /// Where in the window the editor's menu bar keeps room for the record
   /// button, which is drawn above the window's boundary, so recordings
@@ -96,6 +133,9 @@ class RecordingController extends ChangeNotifier {
   Timer? _timer;
   var _frames = <RecordedFrame>[];
   RenderWindowCapture? _boundary;
+
+  /// When each modifier held went down, in ticks, while recording.
+  final _modifiersDown = <LogicalKeyboardKey, int>{};
   var _ratio = 1.0;
   var _width = 0;
   var _height = 0;
@@ -108,8 +148,9 @@ class RecordingController extends ChangeNotifier {
   bool get isUnderWay =>
       _phase == RecordingPhase.countdown || _phase == RecordingPhase.recording;
 
-  /// Starts the countdown, cancels it, or stops the recording.
-  void toggle() {
+  /// Starts the countdown, cancels it, or stops the recording, cut as for
+  /// [stop].
+  void toggle({bool cutKeys = false}) {
     switch (_phase) {
       case RecordingPhase.idle:
         _startCountdown();
@@ -118,7 +159,7 @@ class RecordingController extends ChangeNotifier {
         _phase = RecordingPhase.idle;
         notifyListeners();
       case RecordingPhase.recording:
-        stop();
+        stop(cutKeys: cutKeys);
       case RecordingPhase.stopped:
         break;
     }
@@ -155,6 +196,8 @@ class RecordingController extends ChangeNotifier {
     _width = _even(size.width * _ratio);
     _height = _even(size.height * _ratio);
     _frames = [];
+    _modifiersDown.clear();
+    HardwareKeyboard.instance.addHandler(_onKey);
     _phase = RecordingPhase.recording;
     _watch
       ..reset()
@@ -177,10 +220,37 @@ class RecordingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  int get _tick => _watch.elapsedMicroseconds * fps ~/ 1000000;
+
+  static final _modifierKeys = {
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+  };
+
+  bool _onKey(KeyEvent event) {
+    final key = event.logicalKey;
+    if (!_modifierKeys.contains(key)) return false;
+    switch (event) {
+      case KeyDownEvent():
+        _modifiersDown[key] = _tick;
+      case KeyUpEvent():
+        _modifiersDown.remove(key);
+      case KeyRepeatEvent():
+        break;
+    }
+    return false;
+  }
+
   void _keepFrame() {
     final boundary = _boundary;
     if (boundary == null || !boundary.attached) return;
-    final tick = _watch.elapsedMicroseconds * fps ~/ 1000000;
+    final tick = _tick;
     final scene = boundary.buildScene(_ratio);
     // The screen draws more often than the video shows.
     if (_frames.isNotEmpty && _frames.last.tick == tick) {
@@ -189,18 +259,30 @@ class RecordingController extends ChangeNotifier {
     _frames.add(RecordedFrame(tick, scene));
   }
 
-  void stop() {
+  /// Ends the take. With [cutKeys], as when stopped by a shortcut, it ends
+  /// before the shortcut's modifiers went down, so the video doesn't close
+  /// on their key caps.
+  void stop({bool cutKeys = false}) {
     if (_phase != RecordingPhase.recording) return;
     _watch.stop();
     _timer?.cancel();
     _generation++;
-    _take = Recording(
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    final endTick = _tick;
+    var take = Recording(
       frames: _frames,
       width: _width,
       height: _height,
-      endTick: _watch.elapsedMicroseconds * fps ~/ 1000000,
+      endTick: endTick,
     );
+    if (cutKeys) {
+      final gap = chordGap.inMilliseconds * fps ~/ 1000;
+      final start = chordStart(_modifiersDown.values, endTick, gap);
+      if (start < endTick) take = take.cutAt(start);
+    }
+    _take = take;
     _frames = [];
+    _modifiersDown.clear();
     _phase = RecordingPhase.stopped;
     notifyListeners();
   }
@@ -219,6 +301,7 @@ class RecordingController extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _generation++;
+    HardwareKeyboard.instance.removeHandler(_onKey);
     for (final frame in _frames) {
       frame.scene.dispose();
     }

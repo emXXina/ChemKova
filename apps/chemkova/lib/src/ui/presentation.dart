@@ -409,6 +409,7 @@ class PresentationPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (place == PresentationKeysPlace.none) return const SizedBox.shrink();
     final (alignment, right, top) = switch (place) {
       PresentationKeysPlace.topLeft => (Alignment.topLeft, false, true),
       PresentationKeysPlace.middleLeft => (Alignment.centerLeft, false, false),
@@ -416,6 +417,7 @@ class PresentationPanel extends StatelessWidget {
       PresentationKeysPlace.topRight => (Alignment.topRight, true, true),
       PresentationKeysPlace.middleRight => (Alignment.centerRight, true, false),
       PresentationKeysPlace.bottomRight => (Alignment.bottomRight, true, false),
+      PresentationKeysPlace.none => (Alignment.bottomLeft, false, false),
     };
     return IgnorePointer(
       child: Padding(

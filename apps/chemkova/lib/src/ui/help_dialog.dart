@@ -1064,13 +1064,15 @@ const List<HelpSection> helpSections = [
       (
         'Settings → Presentation Keys',
         'Where presentation mode shows the keys: in a corner of the canvas '
-            'or halfway down its left or right side.',
+            'or halfway down its left or right side, or None for the '
+            'pointer\'s halo alone.',
       ),
       (
         'Ctrl+Shift+R, or the red dot after the bell',
         'Records the window as a video: after a countdown of 3 seconds, '
             'until Ctrl+Shift+R, Esc or the stop button; Esc also cancels '
-            'the countdown. Then asks where to '
+            'the countdown. Stopped by Ctrl+Shift+R, the video ends before '
+            'Ctrl and Shift went down. Then asks where to '
             'save it; cancelling that asks whether to discard it. The '
             'button and the countdown aren\'t in the video, and pauses '
             'longer than 1.5 seconds are shortened. It\'s saved as an MP4 '

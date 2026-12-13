@@ -1393,7 +1393,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (event is! KeyDownEvent) return false;
     // Also over a dialog, as recordings show dialogs too.
     if (_recordShortcut.accepts(event, HardwareKeyboard.instance)) {
-      _recorder?.toggle();
+      _recorder?.toggle(cutKeys: true);
       return true;
     }
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
@@ -2696,7 +2696,8 @@ class _EditorScreenState extends State<EditorScreen> {
     final drawing = Stack(
       children: [
         Positioned.fill(child: _drawingCanvas()),
-        if (_presentation case final presentation?)
+        if (_presentation case final presentation?
+            when _settings.presentationKeysPlace != PresentationKeysPlace.none)
           Positioned.fill(
             child: PresentationPanel(
               controller: presentation,
@@ -3641,6 +3642,7 @@ class _AppMenuBar extends StatelessWidget {
                         (PresentationKeysPlace.topRight, 'Top Right'),
                         (PresentationKeysPlace.middleRight, 'Middle Right'),
                         (PresentationKeysPlace.bottomRight, 'Bottom Right'),
+                        (PresentationKeysPlace.none, 'None'),
                       ])
                         RadioMenuButton(
                           value: place,
