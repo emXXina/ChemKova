@@ -279,6 +279,56 @@ void main() {
     expect((tailOf(editor).x - 14.4).abs(), lessThan(1));
   });
 
+  test('onto an atom it comes in clear of a text before it, such as the + '
+      'of a reagent', () {
+    final parts = formaldehyde();
+    Editor laidOut({required bool withText}) {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: parts.molecule,
+            arrows: {
+              0: freeArrow().anchoring(
+                ArrowPart.electron(parts.o, 0),
+                ArrowPart.atom(parts.methane),
+              ),
+            },
+            texts: {
+              if (withText)
+                0: TextItem(const [
+                  TextRun('cat.'),
+                ], position: pageToModel(const Point2(38, -2))),
+            },
+          ),
+        );
+      relayOut(editor);
+      return editor;
+    }
+
+    final text = laidOut(withText: true);
+    final (topLeft, bottomRight) = text.metrics.textBox(
+      0,
+      text.document.texts[0]!,
+    );
+    int samplesInBox(Editor editor) {
+      final path = ArrowPath(editor.document.arrows[0]!);
+      var inside = 0;
+      for (var i = 0; i <= 200; i++) {
+        final point = path.at(path.length * i / 200);
+        if (point.x >= topLeft.x &&
+            point.x <= bottomRight.x &&
+            point.y >= topLeft.y &&
+            point.y <= bottomRight.y) {
+          inside++;
+        }
+      }
+      return inside;
+    }
+
+    expect(samplesInBox(laidOut(withText: false)), greaterThan(0));
+    expect(samplesInBox(text), 0);
+  });
+
   test('from a lone pair it leaves along the pair even with its head almost '
       'straight behind it', () {
     final parts = formaldehyde();

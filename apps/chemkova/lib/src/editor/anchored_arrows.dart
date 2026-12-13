@@ -1381,6 +1381,11 @@ _Shape? _clearest(
           atomBox(molecule, id, metrics, withCharges: false),
           own.contains(id) ? _ownMargin : _crossingMargin,
         ),
+    // Texts count as labels do, so an arrow onto a reagent written on an
+    // arrow comes in clear of the + before it.
+    for (final MapEntry(key: id, value: text) in document.texts.entries)
+      if (metrics.textBox(id, text) case (final topLeft, final bottomRight))
+        grown((topLeft: topLeft, bottomRight: bottomRight), _crossingMargin),
   ];
   final lines = [
     for (final id in molecule.bonds.keys)
