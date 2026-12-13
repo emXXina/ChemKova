@@ -8,21 +8,6 @@
     "blockReadsOutsideWorkingDirectories": true,
     "blockWritesOutsideWorkingDirectories": true
   },
-  "sandbox": {
-    "enabled": true,
-    "failIfUnavailable": true,
-    "allowUnsandboxedCommands": false,
-    "autoAllowBashIfSandboxed": true,
-    "filesystem": {
-      "denyRead": [
-        "~/",
-        "/mnt/c"
-      ],
-      "allowRead": [
-        "."
-      ]
-    }
-  },
   "hooks": {
     "Notification": [
       {
