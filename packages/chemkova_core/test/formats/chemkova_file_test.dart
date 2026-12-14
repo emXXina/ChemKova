@@ -942,6 +942,19 @@ void main() {
     expect(molecule.bonds[0]!.stereo, BondStereo.hash);
   });
 
+  test('tells the version of a ChemKova file, even one too new to read', () {
+    const current = chemKovaFormatVersion;
+    expect(chemKovaFileVersion(writeChemKovaFile(Document())), current);
+    final newer = writeChemKovaFile(
+      Document(),
+    ).replaceFirst('"version": $current', '"version": ${current + 1}');
+    expect(() => readChemKovaFile(newer), throwsFormatException);
+    expect(chemKovaFileVersion(newer), current + 1);
+    expect(chemKovaFileVersion('CCO'), isNull);
+    expect(chemKovaFileVersion('{"atoms": []}'), isNull);
+    expect(chemKovaFileVersion('M  END'), isNull);
+  });
+
   group('rejects', () {
     void expectRejected(String text, String message) => expect(
       () => readChemKovaFile(text),

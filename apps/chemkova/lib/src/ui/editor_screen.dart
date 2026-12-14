@@ -1820,7 +1820,14 @@ class _EditorScreenState extends State<EditorScreen> {
   /// [at] is where the canvas's popup was opened; without it, the copy goes
   /// to the pointer, or where a ring chosen without a place does.
   Future<void> _paste([Point2? at]) async {
-    final copied = await readCopiedPart();
+    final ({Document part, List<GroupDefinition> definitions})? read;
+    try {
+      read = await readCopiedPart();
+    } on FormatException catch (error) {
+      _showMessage('Couldn\'t paste the drawing: ${error.message}');
+      return;
+    }
+    final copied = read;
     if (copied == null || !mounted) return;
     await _takeInGroups(copied.definitions, 'a pasted drawing');
     if (!mounted) return;
@@ -2645,7 +2652,14 @@ class _EditorScreenState extends State<EditorScreen> {
     onSaveAsGroup: _saveAsGroup,
     onFrameSize: _editFrameSize,
     onTemplateDropped: _takeInGroupsOf,
-    canPaste: () async => await readCopiedPart() != null,
+    // A drawing that can't be read still offers Paste, which says why.
+    canPaste: () async {
+      try {
+        return await readCopiedPart() != null;
+      } on FormatException {
+        return true;
+      }
+    },
   );
 
   Widget _canvasWithTemplates() {

@@ -794,6 +794,25 @@ List<GroupDefinition> readChemKovaGroupDefinitions(String text) {
   }
 }
 
+/// The format version [text] names if it's a ChemKova file, or null for
+/// anything else, such as plain text or a molfile, so a file a newer
+/// ChemKova wrote can be told from one that isn't a drawing at all.
+int? chemKovaFileVersion(String text) {
+  final Object? json;
+  try {
+    json = jsonDecode(text);
+  } on FormatException {
+    return null;
+  }
+  if (json is! Map<String, Object?> || json['format'] != 'chemkova') {
+    return null;
+  }
+  return switch (json['version']) {
+    final int version => version,
+    _ => null,
+  };
+}
+
 /// Throws a [FormatException] if [text] isn't a ChemKova file, is damaged, or
 /// was written by a newer version of ChemKova.
 Document readChemKovaFile(String text) {

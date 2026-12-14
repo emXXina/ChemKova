@@ -109,6 +109,10 @@ Future<void> copyPart(
 
 /// What a ChemKova window last copied, with the definitions of custom
 /// groups it carries, or null if the clipboard holds something else.
+///
+/// Throws a [FormatException] saying why when it holds a drawing that can't
+/// be read, such as one copied in a newer version of ChemKova, so pasting
+/// can explain it rather than do nothing.
 Future<({Document part, List<GroupDefinition> definitions})?>
 readCopiedPart() async {
   String? text;
@@ -124,7 +128,15 @@ readCopiedPart() async {
       definitions: readChemKovaGroupDefinitions(text),
     );
   } on FormatException {
-    return null;
+    final version = chemKovaFileVersion(text);
+    if (version == null) return null;
+    if (version > chemKovaFormatVersion) {
+      throw const FormatException(
+        'It was copied in a newer version of ChemKova. Update this one to '
+        'paste it.',
+      );
+    }
+    rethrow;
   } on ArgumentError {
     return null;
   }

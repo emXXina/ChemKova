@@ -46,7 +46,9 @@ import 'package:chemkova_core/chemkova_core.dart'
         Radical,
         TextRun,
         TextScript,
+        chemKovaFormatVersion,
         expandAbbreviations,
+        writeChemKovaFile,
         writeSmiles;
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
@@ -3225,6 +3227,44 @@ void main() {
       await waitFor(tester, () => editor.molecule.atoms.isNotEmpty);
       expect(editor.molecule.atoms, hasLength(2));
       expect(editor.selectedAtomIds, hasLength(2));
+    });
+
+    testWidgets('pasting a drawing from a newer version says so', (
+      tester,
+    ) async {
+      final centre = await drawEthane(tester);
+      final editor = editorOf(tester);
+      mockClipboard();
+      const current = chemKovaFormatVersion;
+      clipboard = {
+        'drawing': writeChemKovaFile(
+          Document(),
+        ).replaceFirst('"version": $current', '"version": ${current + 1}'),
+      };
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await waitFor(tester, () => find.byType(SnackBar).hasFound);
+
+      expect(
+        find.textContaining('copied in a newer version of ChemKova'),
+        findsOneWidget,
+      );
+      expect(editor.molecule.atoms, hasLength(2));
+
+      // The popup's Paste stays offered, so a click explains it too.
+      await tester.tapAt(
+        centre + const Offset(0, 150),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await waitFor(tester, () => false, tries: 10);
+      final button = find.ancestor(
+        of: find.byTooltip(PopupButtons.paste.tooltip),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
     });
 
     testWidgets('Paste is greyed out without a copied drawing', (tester) async {
