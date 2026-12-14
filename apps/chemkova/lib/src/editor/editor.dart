@@ -503,10 +503,11 @@ final class Editor {
   /// [exportDrawing].
   bool dashedDelocalisation = false;
 
-  /// The molecule as SMILES holds it, with known groups as their atoms and
-  /// without the legend's fragments.
+  /// The molecule as SMILES holds it, with known groups as their atoms,
+  /// without the legend's fragments, and with the placeholders it defines
+  /// one way filled in ([fillInDefinitions]).
   Molecule get expandedMolecule {
-    final structure = withoutLegend(_document, spanWidth);
+    final structure = fillInDefinitions(_document, spanWidth).molecule;
     return expandAbbreviations(
       structure,
       onwardOffset: onwardOffsets(structure, spanWidth),
@@ -3213,8 +3214,9 @@ final class Editor {
   /// How SMILES and molfile exports differ from the drawing, for Export As,
   /// even while the canvas doesn't show it.
   List<String> get exportWarnings {
-    final molecule = withoutLegend(_document, spanWidth);
+    final (:molecule, :leftOpen) = fillInDefinitions(_document, spanWidth);
     return [
+      ?definitionsLeftOpenNote(leftOpen),
       for (final warning in findWarnings(molecule, defined: legend.labels))
         if (warning.aboutExports || warning.lostInExports) warning.message,
       for (final warning in legendWarnings(_document, spanWidth))

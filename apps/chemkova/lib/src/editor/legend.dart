@@ -1028,6 +1028,94 @@ Molecule withoutLegend(Document document, SpanWidth widthOf) {
   return molecule;
 }
 
+/// [document]'s molecule as SMILES and molfiles hold it: without the
+/// legend's fragments, and with each placeholder the legend defines just
+/// one way filled in, as Expand would fill it in: R¹ = Me puts Me in for
+/// every R¹, and a fragment is laid onto the placeholder's bonds. A
+/// definition that uses another placeholder, as R¹ = CH₂R², is filled in
+/// turn. Placeholders defined more than one way, as in R¹ = Me, Et, stand
+/// for several compounds, which one SMILES or molfile can't hold, so they
+/// stay open and are in [leftOpen], by label; so do several of one, as
+/// R_2, which a single bond can't take.
+({Molecule molecule, Set<String> leftOpen}) fillInDefinitions(
+  Document document,
+  SpanWidth widthOf,
+) {
+  final legend = readLegend(document, widthOf);
+  final inFragments = legend.fragmentAtomIds;
+  var molecule = document.molecule;
+  final leftOpen = <String>{};
+  // Passes end a definition that names its own placeholder, as R = CH₂R.
+  for (var pass = 0; pass < 8 && legend.definitions.isNotEmpty; pass++) {
+    var changed = false;
+    leftOpen.clear();
+    for (final id in molecule.atoms.keys.toList()) {
+      if (inFragments.contains(id)) continue;
+      final atom = molecule.atoms[id];
+      if (atom == null) continue;
+      final found = findAliasPlaceholders(atom.alias, charge: atom.charge);
+      if (found == null) {
+        // A group holding a defined placeholder, as the OR of R = Me, is
+        // drawn out, so its R can be filled in on the next pass.
+        final held = placeholderLabelsIn(atom);
+        if (held.any((label) => legend.optionsFor(label).isNotEmpty)) {
+          if (expandAbbreviation(molecule, id) case final expanded?) {
+            molecule = expanded;
+            changed = true;
+          }
+        }
+        continue;
+      }
+      final label = found.placeholder.label;
+      final options = legend.optionsFor(
+        label,
+        bonds: math.max(1, molecule.bondIdsOf(id).length),
+      );
+      if (options.isEmpty) continue;
+      final filled = options.length == 1 && found.count == 1
+          ? switch (options.single) {
+              final LabelOption option => molecule.replaceAtom(
+                id,
+                _labelledAtom(option.label, atom.position),
+              ),
+              final FragmentOption option => expandFragment(
+                molecule,
+                id,
+                option,
+              ),
+            }
+          : null;
+      if (filled == null) {
+        leftOpen.add(label);
+      } else {
+        molecule = filled;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  for (final id in inFragments) {
+    molecule = molecule.removeAtom(id);
+  }
+  return (molecule: molecule, leftOpen: leftOpen);
+}
+
+/// The note Export As gives for placeholders [fillInDefinitions] left open
+/// though the legend defines them, or null for none.
+String? definitionsLeftOpenNote(Set<String> leftOpen) {
+  if (leftOpen.isEmpty) return null;
+  final names = [
+    for (final label in leftOpen) placeholderName(placeholderNamed(label)),
+  ];
+  final listed = names.length == 1
+      ? names.single
+      : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
+  return '$listed ${names.length == 1 ? 'has' : 'have'} more than one '
+      'definition here, so SMILES and molfile exports leave '
+      '${names.length == 1 ? 'it' : 'them'} open, as any atom. Save molfile '
+      'with R groups… writes every definition.';
+}
+
 /// An RGfile of [document]: the structure, without the legend's fragments
 /// and with known groups as superatoms, as a molfile writes it, and the
 /// legend's definitions of its placeholders. RGfiles mark at most two

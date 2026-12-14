@@ -27,7 +27,8 @@ enum FileFormat {
   }
 
   /// Molfiles hold only the molecule, without texts and arrows, or the
-  /// fragments of R-group definitions. Groups such
+  /// fragments of R-group definitions, whose placeholders defined one way
+  /// are filled in ([fillInDefinitions]). Groups such
   /// as OMe go in as their atoms, marked as superatoms so other programs
   /// show the label, and other free text as an alias of the atom's element.
   /// [widthOf] measures labels, which links in a chain, such as CO2, start
@@ -38,7 +39,7 @@ enum FileFormat {
   }) => switch (this) {
     chemkova => writeChemKovaFile(document),
     molfile => () {
-      final structure = withoutLegend(document, widthOf);
+      final structure = fillInDefinitions(document, widthOf).molecule;
       final (molecule, superatoms) = expandAbbreviationsToSuperatoms(
         structure,
         onwardOffset: onwardOffsets(structure, widthOf),

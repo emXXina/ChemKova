@@ -259,8 +259,74 @@ void main() {
 
   group('exports', () {
     test('SMILES and molfiles leave the legend\'s fragments out', () {
-      final editor = editorWith(drawing());
+      final editor = editorWith(drawing(fragment: false));
       expect(writeSmiles(editor.expandedMolecule), 'C[*:1]');
+    });
+
+    test('a placeholder defined one way is filled in', () {
+      // R¹ = the drawn OCH3 fragment.
+      final fragment = editorWith(drawing(rGroups: 2));
+      expect(writeSmiles(fragment.expandedMolecule), 'C(OC)OC');
+      expect(fragment.exportWarnings, isEmpty);
+      final file = FileFormat.molfile.write(
+        drawing(),
+        widthOf: estimateSpanWidth,
+      );
+      expect(readMolfile(file).atoms.values.map((a) => a.element.symbol), [
+        'C',
+        'O',
+        'C',
+      ]);
+      final label = editorWith(drawing(written: 'Et', fragment: false));
+      expect(writeSmiles(label.expandedMolecule), 'CCC');
+      final hydrogen = editorWith(drawing(written: 'H', fragment: false));
+      // A hydrogen atom, as Expand draws it.
+      expect(writeSmiles(hydrogen.expandedMolecule), 'C[H]');
+    });
+
+    test('a placeholder defined several ways stays open, and says so', () {
+      final editor = editorWith(drawing(written: 'Me, Et', fragment: false));
+      expect(writeSmiles(editor.expandedMolecule), 'C[*:1]');
+      expect(
+        editor.exportWarnings,
+        contains(
+          'R¹ has more than one definition here, so SMILES and molfile '
+          'exports leave it open, as any atom. Save molfile with R groups… '
+          'writes every definition.',
+        ),
+      );
+    });
+
+    test('a group holding a placeholder defined one way is drawn out', () {
+      final document = drawing(written: 'Me', fragment: false);
+      final editor = editorWith(
+        Document(
+          molecule: document.molecule.replaceAtom(
+            1,
+            Atom(carbon, alias: 'OR^1', position: const Point2(1.5, 0)),
+          ),
+          texts: document.texts,
+        ),
+      );
+      expect(writeSmiles(editor.expandedMolecule), 'COC');
+    });
+
+    test('a definition that uses another placeholder is filled in turn', () {
+      final document = drawing(written: 'CH2R^2', fragment: false);
+      final editor = editorWith(
+        Document(
+          molecule: document.molecule,
+          texts: {
+            ...document.texts,
+            1: TextItem([
+              const TextRun('R'),
+              const TextRun('2', script: TextScript.superscript),
+              const TextRun(' = OH'),
+            ], position: const Point2(0, -5)),
+          },
+        ),
+      );
+      expect(writeSmiles(editor.expandedMolecule), 'CCO');
     });
 
     test('the RGfile holds the definitions', () {
@@ -608,7 +674,7 @@ void main() {
       expect(editor.document.texts, isEmpty);
     });
 
-    test('a written label defines it, and exports keep it open', () {
+    test('a written label defines it, and exports fill it in', () {
       final editor = editorWith(
         labelled(
           'Pol',
@@ -622,7 +688,7 @@ void main() {
       expect(editor.legend.optionsFor('Pol'), hasLength(1));
       expect(editor.warnings, isEmpty);
       expect(editor.exportWarnings, isEmpty);
-      expect(writeSmiles(editor.expandedMolecule), 'C*');
+      expect(writeSmiles(editor.expandedMolecule), 'CC');
     });
 
     test('a text naming a label no atom has isn\'t a definition', () {
