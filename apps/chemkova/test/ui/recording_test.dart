@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:chemkova/main.dart';
@@ -27,9 +28,13 @@ import 'package:material_ui/material_ui.dart'
         Icons,
         Rect,
         MaterialApp,
+        Positioned,
         RadioMenuButton,
         Scaffold,
-        Text;
+        Stack,
+        Text,
+        ValueListenableBuilder,
+        ValueNotifier;
 
 void main() {
   final record = find.byTooltip('Record (Ctrl+Shift+R)');
@@ -634,6 +639,88 @@ void main() {
       );
       controller.clear();
     });
+  });
+
+  testWidgets('a native dialog\'s time is left out of the take', (
+    tester,
+  ) async {
+    final colour = ValueNotifier(const Color(0xFFFFFFFF));
+    addTearDown(colour.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => RecordingScope(child: child!),
+        home: Scaffold(
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: ValueListenableBuilder(
+                  valueListenable: colour,
+                  builder: (context, value, _) => ColoredBox(color: value),
+                ),
+              ),
+              const Align(
+                alignment: Alignment.topRight,
+                child: RecordButtonSlot(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final controller = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!;
+    await tester.tap(record);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(stop, findsOneWidget);
+
+    Future<void> wait(int milliseconds) => tester.runAsync(
+      () => Future<void>.delayed(Duration(milliseconds: milliseconds)),
+    );
+
+    // The take's clock stands still while a dialog is open, and goes on
+    // after it.
+    final first = Completer<String>();
+    final answer = controller.pauseFor(() => first.future);
+    await tester.pump();
+    expect(controller.isPaused, isTrue);
+    final before = controller.elapsed;
+    await wait(200);
+    expect(controller.elapsed, before);
+    first.complete('aspirin.chemkova');
+    expect(await answer, 'aspirin.chemkova');
+    expect(controller.isPaused, isFalse);
+    await wait(100);
+    expect(controller.elapsed, greaterThan(before));
+
+    // As a menu closes before its dialog opens: kept.
+    colour.value = const Color(0xFF00FF00);
+    final second = Completer<void>();
+    final closed = controller.pauseFor(() => second.future);
+    await tester.pump();
+    expect(controller.isPaused, isTrue);
+    // Drawn behind the dialog: not in the video.
+    colour.value = const Color(0xFF0000FF);
+    await tester.pump();
+    controller.stop();
+    final colours = [
+      for (final frame in controller.take!.frames)
+        await tester.runAsync(() async {
+          final image = frame.scene.toImageSync(4, 4);
+          final bytes = await image.toByteData();
+          image.dispose();
+          return bytes!.getUint32(0);
+        }),
+    ];
+    expect(colours.last, 0x00FF00FF);
+    expect(colours, isNot(contains(0x0000FFFF)));
+    second.complete();
+    await closed;
+    expect(controller.isPaused, isFalse);
+    controller.clear();
   });
 
   group('MP4', () {

@@ -1186,11 +1186,32 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  /// Opens a native dialog, such as a file dialog, which is a window of its
+  /// own, so recordings don't show it: the take leaves out the time it's
+  /// open, and presentation mode shows what [said] makes of its answer,
+  /// such as ('Opened', 'aspirin.chemkova'), or nothing when cancelled.
+  Future<T> _nativeDialog<T>(
+    Future<T> Function() open,
+    (String, String)? Function(T answer) said,
+  ) async {
+    final recorder = _recorder;
+    final answer = recorder == null
+        ? await open()
+        : await recorder.pauseFor(open);
+    if (said(answer) case (final done, final chosen)?) {
+      _presentation?.dialogDone(done, chosen);
+    }
+    return answer;
+  }
+
   /// Cancelling the choice keeps the folder.
   Future<LibraryView> _changeLibraryFolder() async {
-    final folder = await getDirectoryPath(
-      initialDirectory: _libraryFolder?.path,
-      confirmButtonText: 'Use as Library',
+    final folder = await _nativeDialog(
+      () => getDirectoryPath(
+        initialDirectory: _libraryFolder?.path,
+        confirmButtonText: 'Use as Library',
+      ),
+      (folder) => folder == null ? null : ('Library', _nameOf(folder)),
     );
     if (folder != null) {
       final library = await TemplateLibrary.libraryFor(Directory(folder));
@@ -2011,7 +2032,10 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _open() async {
     if (!await _saveOrDiscardFirst()) return;
-    final file = await openFile(acceptedTypeGroups: _openTypes);
+    final file = await _nativeDialog(
+      () => openFile(acceptedTypeGroups: _openTypes),
+      (file) => file == null ? null : ('Opened', file.name),
+    );
     if (file == null) return;
     final format = FileFormat.forPath(file.path);
     if (format == null) {
@@ -2389,15 +2413,33 @@ class _EditorScreenState extends State<EditorScreen> {
     final extensions = [extension, ...otherExtensions];
     var suggested = suggestedName ?? '$_baseName.$extension';
     while (true) {
-      final location = await getSaveLocation(
-        acceptedTypeGroups: [XTypeGroup(label: label, extensions: extensions)],
-        suggestedName: suggested,
-        confirmButtonText: confirmText,
+      bool named(String path) {
+        final lower = path.toLowerCase();
+        return extensions.any((each) => lower.endsWith('.$each'));
+      }
+
+      final location = await _nativeDialog(
+        () => getSaveLocation(
+          acceptedTypeGroups: [
+            XTypeGroup(label: label, extensions: extensions),
+          ],
+          suggestedName: suggested,
+          confirmButtonText: confirmText,
+        ),
+        (location) => location == null
+            ? null
+            : (
+                confirmText == 'Save' ? 'Saved as' : 'Exported as',
+                _nameOf(
+                  named(location.path)
+                      ? location.path
+                      : '${location.path}.$extension',
+                ),
+              ),
       );
       if (location == null) return null;
       final typed = location.path;
-      final lower = typed.toLowerCase();
-      if (extensions.any((each) => lower.endsWith('.$each'))) return typed;
+      if (named(typed)) return typed;
       final path = '$typed.$extension';
       final existing = await existingFileName(path);
       if (existing == null || !mounted) return path;

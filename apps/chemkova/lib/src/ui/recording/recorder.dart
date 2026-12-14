@@ -374,6 +374,38 @@ class RecordingController extends ChangeNotifier {
 
   int get _tick => _watch.elapsedMicroseconds * fps ~/ 1000000;
 
+  /// How many dialogs [pauseFor] waits for now.
+  var _pauses = 0;
+
+  /// Whether the take waits for a dialog the window's picture doesn't show.
+  bool get isPaused => _pauses > 0;
+
+  /// Leaves out of the take the time [dialog] is open, such as a native
+  /// file dialog, which is a window of its own: the video would show the
+  /// drawing standing still behind it, so it goes straight on to what was
+  /// chosen. The frame drawn first is kept, as a menu closing.
+  Future<T> pauseFor<T>(Future<T> Function() dialog) async {
+    if (_phase != RecordingPhase.recording) return dialog();
+    await SchedulerBinding.instance.endOfFrame;
+    if (_phase != RecordingPhase.recording) return dialog();
+    final generation = _generation;
+    _pauses++;
+    _watch.stop();
+    try {
+      return await dialog();
+    } finally {
+      _pauses--;
+      if (_pauses == 0 &&
+          generation == _generation &&
+          _phase == RecordingPhase.recording) {
+        _watch.start();
+        // So the video goes on at once with what the dialog left.
+        _keptChanges = -1;
+        SchedulerBinding.instance.scheduleFrame();
+      }
+    }
+  }
+
   static final _modifierKeys = {
     LogicalKeyboardKey.shiftLeft,
     LogicalKeyboardKey.shiftRight,
@@ -482,7 +514,7 @@ class RecordingController extends ChangeNotifier {
 
   void _keepFrame() {
     final boundary = _boundary;
-    if (boundary == null || !boundary.attached) return;
+    if (boundary == null || !boundary.attached || isPaused) return;
     final region = _region;
     if (region != null) {
       _regionRect = _localRect(boundary, region) ?? _regionRect;

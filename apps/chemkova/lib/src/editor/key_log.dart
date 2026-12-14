@@ -2,9 +2,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /// One line of what presentation mode shows: keys pressed together, letters
-/// typed one after another, or keys held during a click or drag.
+/// typed one after another, keys held during a click or drag, or what a
+/// file dialog did.
 final class KeyStroke {
-  KeyStroke._(this.id, this.keys, this.updated, {this.typed, this.pointer});
+  KeyStroke._(
+    this.id,
+    this.keys,
+    this.updated, {
+    this.typed,
+    this.pointer,
+    this.done,
+    this.chosen,
+  });
+
+  /// What a dialog the window's picture doesn't show did, such as
+  /// "Opened", with [chosen] what was chosen in it, such as
+  /// "aspirin.chemkova".
+  final String? done;
+  final String? chosen;
+
+  bool get isDone => done != null;
 
   final int id;
 
@@ -108,6 +125,14 @@ final class KeyLog {
     pressed(const ['Backspace'], at);
   }
 
+  /// What a native dialog did, such as a file dialog, which viewers of a
+  /// recording don't see: [done] what, such as "Opened", and [chosen] the
+  /// file or folder chosen.
+  void dialogDone(String done, String chosen, DateTime at) {
+    _dropOpenModifiers();
+    _add(KeyStroke._(_nextId++, const [], at, done: done, chosen: chosen));
+  }
+
   /// Keys pressed together, such as Ctrl, Shift and S, or Enter alone. The
   /// same keys again right after count up rather than repeat.
   void pressed(List<String> keys, DateTime at) {
@@ -157,7 +182,7 @@ final class KeyLog {
     }
     var changed = false;
     for (final stroke in strokes) {
-      final held = stroke.isTyping
+      final held = stroke.isTyping || stroke.isDone
           ? _isRecent(stroke, now)
           : stroke.pointer == null || stroke.pointer == 'scroll'
           ? stroke.keys.any(down.contains)
@@ -172,12 +197,12 @@ final class KeyLog {
     return changed;
   }
 
-  /// When letters typed last stop being typed, for [settle], or null if
-  /// none are being typed.
+  /// When letters typed last stop being typed, or a dialog's line stops
+  /// being new, for [settle], or null if none is due.
   DateTime? get nextSettle {
     DateTime? next;
     for (final stroke in strokes) {
-      if (!stroke.isTyping || !stroke.held) continue;
+      if (!(stroke.isTyping || stroke.isDone) || !stroke.held) continue;
       final at = stroke.updated.add(pause);
       if (next == null || at.isBefore(next)) next = at;
     }
