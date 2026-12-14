@@ -6,18 +6,29 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderObject, RenderView;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show Widget;
 
+import '../window_title.dart' show windowChannel;
+import 'end_card.dart';
+import 'recorded_pointer.dart';
 import 'window_capture.dart';
 
 enum RecordingPhase { idle, countdown, recording, stopped }
 
 /// What the window showed from [tick] on, counted in frames of the video.
 final class RecordedFrame {
-  RecordedFrame(this.tick, this.scene);
+  RecordedFrame(this.tick, this.scene, [this.pointer]);
 
   final int tick;
   final ui.Scene scene;
+
+  /// The mouse pointer, drawn in when rendering, or null while it's
+  /// outside the window or hidden.
+  final RecordedPointer? pointer;
 }
 
 /// A finished take: the window's scenes, still to be rendered into
@@ -28,11 +39,21 @@ final class Recording {
     required this.width,
     required this.height,
     required this.endTick,
+    this.scale = 1,
+    this.endCard = false,
   });
+
+  /// Whether the video ends on the end card, as Shorts do.
+  final bool endCard;
 
   final List<RecordedFrame> frames;
   final int width;
   final int height;
+
+  /// How large the pointer is drawn, in the video's pixels per logical
+  /// pixel of the window: the window's own scale, or for a frame on the
+  /// canvas, whose scale follows the zoom, as for a window 1080 pixels high.
+  final double scale;
 
   /// When the take was stopped.
   final int endTick;
@@ -48,7 +69,31 @@ final class Recording {
         RecordingController.longestPause.inMilliseconds * fps ~/ 1000;
     final shown = (until - frames[index].tick).clamp(1, longest);
     if (!last) return shown;
-    return shown + RecordingController.heldAtEnd.inMilliseconds * fps ~/ 1000;
+    final held =
+        RecordingController.heldAtEnd +
+        (endCard ? endCardDelay : Duration.zero);
+    return shown + held.inMilliseconds * fps ~/ 1000;
+  }
+
+  /// Drops what the window showed from [tick] on, and ends there.
+  Recording cutAt(int tick) {
+    final kept = <RecordedFrame>[];
+    for (final frame in frames) {
+      if (frame.tick < tick) {
+        kept.add(frame);
+      } else {
+        frame.scene.dispose();
+      }
+    }
+    frames.clear();
+    return Recording(
+      frames: kept,
+      width: width,
+      height: height,
+      endTick: math.min(tick, endTick),
+      scale: scale,
+      endCard: endCard,
+    );
   }
 
   void dispose() {
@@ -59,6 +104,62 @@ final class Recording {
   }
 }
 
+int _even(double length) => (length / 2).round() * 2;
+
+/// A video's width and height in pixels, even, as H.264 needs, with its
+/// pixels per logical pixel of a window [window] large: [shorterSide] on
+/// the shorter side, and [aspect]'s shape exactly, such as 1080 × 1920 for
+/// a Short, when the window has nearly that shape, as after the runner
+/// fitted it to it. A window a pixel or so off fills the video, cut by as
+/// little. Otherwise, as where the runner can't fit it, the window's own.
+(int, int, double) videoSize(ui.Size window, int shorterSide, double? aspect) {
+  final own = window.width / window.height;
+  if (aspect == null || (own / aspect - 1).abs() > 0.02) {
+    final ratio = shorterSide / math.min(window.width, window.height);
+    return (_even(window.width * ratio), _even(window.height * ratio), ratio);
+  }
+  final (width, height) = aspect < 1
+      ? (shorterSide, _even(shorterSide / aspect))
+      : (_even(shorterSide * aspect), shorterSide);
+  final ratio = math.max(width / window.width, height / window.height);
+  return (width, height, ratio);
+}
+
+/// Where a recorded region is in the window, in logical pixels: its [area];
+/// the part of the window it may show, such as the canvas, so panels and
+/// bars the frame reaches under stay out of the video; and [hidden], a part
+/// of that it leaves out, such as the view controls laid over the canvas.
+typedef RegionPlace = ({ui.Rect area, ui.Rect shown, ui.Rect? hidden});
+
+/// A part of the window recorded alone, such as a frame on the canvas.
+final class RecordedRegion {
+  const RecordedRegion(this.place, {this.drawing});
+
+  /// Where it is now, or null while it isn't shown; asked for each frame,
+  /// as the view can move.
+  final RegionPlace? Function() place;
+
+  /// What the video shows where the window isn't, outside `shown` and in
+  /// `hidden`: the drawing as the canvas paints it, beyond its edges, in
+  /// window coordinates. Otherwise white.
+  final ui.Picture? Function()? drawing;
+}
+
+/// When the input that stopped a take at [stopTick] began, given when the
+/// keys and buttons that may belong to it went down: going back from
+/// [stopTick], each one pressed at most [gap] ticks before the next belongs
+/// to it, as Ctrl and Shift before the R of Ctrl+Shift+R. A modifier held
+/// longer, such as Shift during a drag, was held for something the video
+/// shows.
+int chordStart(Iterable<int> downTicks, int stopTick, int gap) {
+  var start = stopTick;
+  for (final down in downTicks.toList()..sort((a, b) => b.compareTo(a))) {
+    if (start - down > gap) break;
+    start = math.min(start, down);
+  }
+  return start;
+}
+
 /// Records what the window shows. While recording it only keeps each
 /// frame's scene, its drawing instructions, which costs next to nothing;
 /// the pictures are rendered after stopping (`renderRecording`), as reading
@@ -66,18 +167,61 @@ final class Recording {
 /// tried, and slowed the app to a third. So the video's size doesn't depend
 /// on the screen's.
 class RecordingController extends ChangeNotifier {
+  /// Follows the mouse from the start, so a take begins with the pointer
+  /// where it is, not only once it moves.
+  RecordingController() {
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+  }
+
   static const fps = 30;
   static const countdownSeconds = 3;
 
-  /// The video's shorter side, in pixels.
-  static const shorterSide = 1080;
   static const longestPause = Duration(milliseconds: 1500);
   static const heldAtEnd = Duration(seconds: 1);
+
+  /// The longest wait between keys of one shortcut, and between pressing
+  /// the stop button and letting go, for [stop]'s cut.
+  static const chordGap = Duration(seconds: 1);
 
   /// Where in the window the editor's menu bar keeps room for the record
   /// button, which is drawn above the window's boundary, so recordings
   /// don't show it.
   final slot = ValueNotifier<ui.Rect?>(null);
+
+  /// The next video's shorter side, in pixels, as Settings → Recording
+  /// Resolution chooses; the editor keeps it up to date.
+  var shorterSide = 1080;
+
+  /// The shape the window takes while recording, width divided by height,
+  /// as Settings → Recording Area chooses, or null for the window as it is;
+  /// the editor keeps it up to date.
+  double? aspect;
+
+  /// Whether Shorts end on the end card, as Settings → End Card on Shorts
+  /// chooses; the editor keeps it up to date. Only a video with a Short's
+  /// shape does.
+  var endCardOnShorts = true;
+
+  /// The part of the window the next take shows alone, as Settings →
+  /// Recording Area chooses: asked when the countdown starts, and null, or
+  /// giving null, for the whole window; the editor keeps it up to date.
+  RecordedRegion? Function()? chooseRegion;
+
+  /// The part of the window shown alone, from the countdown to the end of
+  /// the take, or null while the whole window is.
+  RecordedRegion? get region => _region;
+  RecordedRegion? _region;
+
+  /// Where the region was in the boundary when last asked, kept while it
+  /// isn't shown, as when its frame was deleted.
+  RegionPlace? _regionRect;
+
+  /// What's drawn over the record button, clipped to it, as the button lies
+  /// above everything recorded and would hide what's drawn there: presentation
+  /// mode's halo, which the editor puts here while presenting. Videos show
+  /// the halo already, over the slot.
+  final overButton = ValueNotifier<Widget?>(null);
+  var _endCard = false;
 
   RecordingPhase get phase => _phase;
   var _phase = RecordingPhase.idle;
@@ -96,6 +240,9 @@ class RecordingController extends ChangeNotifier {
   Timer? _timer;
   var _frames = <RecordedFrame>[];
   RenderWindowCapture? _boundary;
+
+  /// When each modifier held went down, in ticks, while recording.
+  final _modifiersDown = <LogicalKeyboardKey, int>{};
   var _ratio = 1.0;
   var _width = 0;
   var _height = 0;
@@ -104,6 +251,10 @@ class RecordingController extends ChangeNotifier {
   /// one stops.
   var _generation = 0;
 
+  /// Counting down or recording.
+  bool get isUnderWay =>
+      _phase == RecordingPhase.countdown || _phase == RecordingPhase.recording;
+
   /// Starts the countdown, cancels it, or stops the recording.
   void toggle() {
     switch (_phase) {
@@ -111,6 +262,7 @@ class RecordingController extends ChangeNotifier {
         _startCountdown();
       case RecordingPhase.countdown:
         _timer?.cancel();
+        _region = null;
         _phase = RecordingPhase.idle;
         notifyListeners();
       case RecordingPhase.recording:
@@ -120,9 +272,30 @@ class RecordingController extends ChangeNotifier {
     }
   }
 
+  /// Gives the window the shape of [aspect], as soon as it's chosen, and
+  /// again when the countdown starts, in case the window was resized or
+  /// maximized meanwhile; it keeps the shape after recording. With no
+  /// aspect, it gets back the place it had before it was first given one.
+  /// The runners that can't, such as macOS for now, keep it as it is.
+  Future<void> fitWindow() async {
+    final aspect = this.aspect;
+    try {
+      if (aspect == null) {
+        await windowChannel.invokeMethod<void>('restoreRecordingArea');
+      } else {
+        await windowChannel.invokeMethod<void>('fitRecordingArea', aspect);
+      }
+    } on MissingPluginException {
+      // Recordings keep the window's own shape there.
+    }
+  }
+
   void _startCountdown() {
     _phase = RecordingPhase.countdown;
     _countdown = countdownSeconds;
+    // Asked now, so the red border shows what will be recorded.
+    _region = chooseRegion?.call();
+    if (aspect != null) fitWindow();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       _countdown--;
       if (_countdown > 0) {
@@ -135,22 +308,47 @@ class RecordingController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static int _even(double length) => (length / 2).round() * 2;
-
   void _begin() {
     final boundary = WindowCapture.boundary;
     if (boundary == null || boundary.size.isEmpty) {
+      _region = null;
       _phase = RecordingPhase.idle;
       notifyListeners();
       return;
     }
-    final size = boundary.size;
     _boundary = boundary;
-    _ratio = shorterSide / math.min(size.width, size.height);
-    // Even, as H.264 needs.
-    _width = _even(size.width * _ratio);
-    _height = _even(size.height * _ratio);
+    final region = _region;
+    final regionRect = region == null ? null : _localRect(boundary, region);
+    if (region != null && regionRect != null) {
+      _region = region;
+      _regionRect = regionRect;
+      // The frame's own shape, at the zoom of the moment, which [_keepFrame]
+      // follows.
+      final (width, height, _) = videoSize(
+        regionRect.area.size,
+        shorterSide,
+        null,
+      );
+      _width = width;
+      _height = height;
+      _ratio = shorterSide / 1080;
+    } else {
+      _region = null;
+      _regionRect = null;
+      final (width, height, ratio) = videoSize(
+        boundary.size,
+        shorterSide,
+        aspect,
+      );
+      _width = width;
+      _height = height;
+      _ratio = ratio;
+    }
+    _endCard = endCardOnShorts && _width * 16 == _height * 9;
     _frames = [];
+    _modifiersDown.clear();
+    _lastDown = null;
+    HardwareKeyboard.instance.addHandler(_onKey);
     _phase = RecordingPhase.recording;
     _watch
       ..reset()
@@ -173,30 +371,226 @@ class RecordingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  int get _tick => _watch.elapsedMicroseconds * fps ~/ 1000000;
+
+  /// How many dialogs [pauseFor] waits for now.
+  var _pauses = 0;
+
+  /// Whether the take waits for a dialog the window's picture doesn't show.
+  bool get isPaused => _pauses > 0;
+
+  /// Leaves out of the take the time [dialog] is open, such as a native
+  /// file dialog, which is a window of its own: the video would show the
+  /// drawing standing still behind it, so it goes straight on to what was
+  /// chosen. The frame drawn first is kept, as a menu closing.
+  Future<T> pauseFor<T>(Future<T> Function() dialog) async {
+    if (_phase != RecordingPhase.recording) return dialog();
+    await SchedulerBinding.instance.endOfFrame;
+    if (_phase != RecordingPhase.recording) return dialog();
+    final generation = _generation;
+    _pauses++;
+    _watch.stop();
+    try {
+      return await dialog();
+    } finally {
+      _pauses--;
+      if (_pauses == 0 &&
+          generation == _generation &&
+          _phase == RecordingPhase.recording) {
+        _watch.start();
+        // So the video goes on at once with what the dialog left.
+        _keptChanges = -1;
+        SchedulerBinding.instance.scheduleFrame();
+      }
+    }
+  }
+
+  static final _modifierKeys = {
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+  };
+
+  /// When the last key or mouse button went down while recording: what
+  /// stopped the take, when [stop] comes soon after, as the stop button
+  /// does on letting go.
+  int? _lastDown;
+
+  bool _onKey(KeyEvent event) {
+    final key = event.logicalKey;
+    switch (event) {
+      case KeyDownEvent():
+        _lastDown = _tick;
+        if (_modifierKeys.contains(key)) _modifiersDown[key] = _tick;
+      case KeyUpEvent():
+        _modifiersDown.remove(key);
+      case KeyRepeatEvent():
+        break;
+    }
+    return false;
+  }
+
+  /// Where the mouse is in the window, in logical pixels, or null outside.
+  ui.Offset? _mouse;
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent && _phase == RecordingPhase.recording) {
+      _lastDown = _tick;
+    }
+    if (event.kind != PointerDeviceKind.mouse) return;
+    final mouse = switch (event) {
+      PointerRemovedEvent() => null,
+      PointerHoverEvent() ||
+      PointerMoveEvent() ||
+      PointerDownEvent() ||
+      PointerUpEvent() ||
+      PointerAddedEvent() => event.position,
+      _ => _mouse,
+    };
+    if (mouse == _mouse) return;
+    _mouse = mouse;
+    // Nothing else may change, so nothing would be drawn, but the video
+    // shows the pointer move.
+    if (_phase == RecordingPhase.recording) {
+      SchedulerBinding.instance.scheduleFrame();
+    }
+  }
+
+  static RegionPlace? _localRect(
+    RenderWindowCapture boundary,
+    RecordedRegion region,
+  ) {
+    final place = region.place();
+    if (place == null) return null;
+    final (:area, :shown, :hidden) = place;
+    if (area.isEmpty || !area.isFinite) return null;
+    ui.Rect local(ui.Rect rect) =>
+        boundary.globalToLocal(rect.topLeft) & rect.size;
+    return (
+      area: local(area),
+      shown: local(shown),
+      hidden: hidden == null ? null : local(hidden),
+    );
+  }
+
+  /// The pointer in the video, which shows [area] of the boundary at
+  /// [ratio] of its pixels per logical pixel, or null outside [area], or
+  /// where the window isn't shown in it, outside [place]'s `shown` or in
+  /// its `hidden`.
+  RecordedPointer? _pointerIn(
+    RenderWindowCapture boundary,
+    ui.Rect area,
+    double ratio, [
+    RegionPlace? place,
+  ]) {
+    final mouse = _mouse;
+    if (mouse == null) return null;
+    final local = boundary.globalToLocal(mouse);
+    if (!area.contains(local) ||
+        !(place?.shown.contains(local) ?? true) ||
+        (place?.hidden?.contains(local) ?? false)) {
+      return null;
+    }
+    RenderObject root = boundary;
+    for (var parent = root.parent; parent != null; parent = parent.parent) {
+      root = parent;
+    }
+    if (root is! RenderView) return null;
+    final cursor = cursorAt(root, mouse);
+    if (cursor == null) return null;
+    return RecordedPointer((local - area.topLeft) * (ratio / _ratio), cursor);
+  }
+
+  /// What the last frame kept showed, to keep only frames that differ.
+  var _keptChanges = -1;
+  RecordedPointer? _keptPointer;
+  RegionPlace? _keptRegion;
+
   void _keepFrame() {
     final boundary = _boundary;
-    if (boundary == null || !boundary.attached) return;
-    final tick = _watch.elapsedMicroseconds * fps ~/ 1000000;
-    final scene = boundary.buildScene(_ratio);
+    if (boundary == null || !boundary.attached || isPaused) return;
+    final region = _region;
+    if (region != null) {
+      _regionRect = _localRect(boundary, region) ?? _regionRect;
+    }
+    final regionRect = _regionRect;
+    final area = regionRect?.area ?? ui.Offset.zero & boundary.size;
+    // A frame resized while recording fills the video, cut by as little.
+    final ratio = regionRect == null
+        ? _ratio
+        : math.max(_width / area.width, _height / area.height);
+    final changes = boundary.changes;
+    final pointer = _pointerIn(boundary, area, ratio, regionRect);
+    // Frames that change nothing, such as the stop button's clock ticking,
+    // would cut every pause into pieces shorter than [longestPause].
+    if (_frames.isNotEmpty &&
+        changes == _keptChanges &&
+        pointer == _keptPointer &&
+        regionRect == _keptRegion) {
+      return;
+    }
+    _keptChanges = changes;
+    _keptPointer = pointer;
+    _keptRegion = regionRect;
+    final tick = _tick;
+    // The drawing below, only where the window doesn't cover the frame, as
+    // painting it takes a moment.
+    final drawing =
+        regionRect != null &&
+            (regionRect.shown.expandToInclude(area) != regionRect.shown ||
+                (regionRect.hidden?.overlaps(area) ?? false))
+        ? region?.drawing?.call()
+        : null;
+    final scene = boundary.buildScene(
+      ratio,
+      area.topLeft,
+      shown: regionRect?.shown,
+      hidden: regionRect?.hidden,
+      below: drawing,
+    );
     // The screen draws more often than the video shows.
     if (_frames.isNotEmpty && _frames.last.tick == tick) {
       _frames.removeLast().scene.dispose();
     }
-    _frames.add(RecordedFrame(tick, scene));
+    _frames.add(RecordedFrame(tick, scene, pointer));
   }
 
+  /// Ends the take before the input that stopped it began, however it was
+  /// stopped, so the video doesn't close on what presentation mode shows of
+  /// it, held through the end card: Ctrl + Shift key caps, Esc's, or the
+  /// halo pressed on the stop button with its ripple cut short.
   void stop() {
     if (_phase != RecordingPhase.recording) return;
     _watch.stop();
     _timer?.cancel();
     _generation++;
-    _take = Recording(
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    final endTick = _tick;
+    var take = Recording(
       frames: _frames,
       width: _width,
       height: _height,
-      endTick: _watch.elapsedMicroseconds * fps ~/ 1000000,
+      endTick: endTick,
+      scale: _ratio,
+      endCard: _endCard,
     );
+    final start = chordStart(
+      [..._modifiersDown.values, ?_lastDown],
+      endTick,
+      chordGap.inMilliseconds * fps ~/ 1000,
+    );
+    if (start < endTick) take = take.cutAt(start);
+    _lastDown = null;
+    _region = null;
+    _regionRect = null;
+    _take = take;
     _frames = [];
+    _modifiersDown.clear();
     _phase = RecordingPhase.stopped;
     notifyListeners();
   }
@@ -215,6 +609,9 @@ class RecordingController extends ChangeNotifier {
   void dispose() {
     _timer?.cancel();
     _generation++;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    overButton.dispose();
     for (final frame in _frames) {
       frame.scene.dispose();
     }
@@ -230,23 +627,94 @@ abstract interface class FrameSink {
   Future<void> add(ui.Image image, int repeats);
 
   Future<void> finish();
+
+  /// Stops after a failure, dropping what can't be used.
+  Future<void> cancel();
 }
 
 /// Renders [take]'s scenes into pictures for [sink], one after the other,
-/// so only one picture is held at a time.
+/// so only one picture is held at a time. [onProgress] gets the number of
+/// the picture being worked on, counted from 1, as each starts, rather
+/// than of those done: a take of one picture held long, encoded all at
+/// once, said "Frame 0 of 1" until it was saved. [onFinishing] comes
+/// before the end card and the encoder finishing the file, which can take
+/// a moment.
 Future<void> renderRecording(
   Recording take,
   FrameSink sink, {
   required ValueChanged<int> onProgress,
+  VoidCallback? onFinishing,
 }) async {
-  for (final (index, frame) in take.frames.indexed) {
-    final image = frame.scene.toImageSync(take.width, take.height);
-    try {
-      await sink.add(image, take.repeatsOf(index));
-    } finally {
-      image.dispose();
+  try {
+    for (final (index, frame) in take.frames.indexed) {
+      onProgress(index + 1);
+      final image = _withPointer(
+        frame.scene.toImageSync(take.width, take.height),
+        frame.pointer,
+        take.scale,
+      );
+      try {
+        await sink.add(image, take.repeatsOf(index));
+      } finally {
+        image.dispose();
+      }
     }
-    onProgress(index + 1);
+    onFinishing?.call();
+    if (take.endCard && take.frames.isNotEmpty) {
+      await _addEndCard(take, sink);
+    }
+  } catch (_) {
+    await sink.cancel().catchError((_) {});
+    rethrow;
   }
   await sink.finish();
+}
+
+/// The end card over [take]'s last picture, fading in a frame at a time.
+Future<void> _addEndCard(Recording take, FrameSink sink) async {
+  const fps = RecordingController.fps;
+  final frame = take.frames.last;
+  final last = _withPointer(
+    frame.scene.toImageSync(take.width, take.height),
+    frame.pointer,
+    take.scale,
+  );
+  try {
+    final fading = endCardFade.inMilliseconds * fps ~/ 1000;
+    for (var step = 1; step <= fading; step++) {
+      final t = step / (fading + 1);
+      final card = endCardOver(last, opacity: t * t * (3 - 2 * t));
+      try {
+        await sink.add(card, 1);
+      } finally {
+        card.dispose();
+      }
+    }
+    final card = endCardOver(last);
+    try {
+      await sink.add(
+        card,
+        endCardDuration.inMilliseconds * fps ~/ 1000 - fading,
+      );
+    } finally {
+      card.dispose();
+    }
+  } finally {
+    last.dispose();
+  }
+}
+
+/// [image] with [pointer] drawn over it, as the system's pointer isn't in
+/// the window's picture. Disposes [image] when it makes a new one.
+ui.Image _withPointer(ui.Image image, RecordedPointer? pointer, double scale) {
+  if (pointer == null) return image;
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)
+    ..drawImage(image, ui.Offset.zero, ui.Paint());
+  paintRecordedPointer(canvas, pointer, scale);
+  final picture = recorder.endRecording();
+  final withPointer = picture.toImageSync(image.width, image.height);
+  picture.dispose();
+  image.dispose();
+  return withPointer;
 }

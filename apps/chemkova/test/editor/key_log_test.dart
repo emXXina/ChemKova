@@ -16,6 +16,7 @@ List<String> _shown(KeyLog log) => [
 
 String _line(KeyStroke stroke) {
   final parts = [
+    if (stroke.done case final done?) '$done ${stroke.chosen}',
     ?stroke.typed,
     if (stroke.keys.isNotEmpty) stroke.keys.join('+'),
     ?stroke.pointer,
@@ -157,6 +158,25 @@ void main() {
     log.settle({}, pressing: false, now: _at(1600));
     expect(log.strokes.single.held, isFalse);
     expect(log.nextSettle, isNull);
+  });
+
+  test('what a file dialog did is a line of its own, new until the pause', () {
+    final log = KeyLog()
+      ..modifierDown(['Ctrl'], _at(0))
+      ..pressed(['Ctrl', 'O'], _at(100))
+      ..dialogDone('Opened', 'aspirin.chemkova', _at(5000))
+      ..pressed(['Ctrl', 'O'], _at(5100));
+    expect(_shown(log), [
+      'Ctrl+O',
+      'Opened aspirin.chemkova',
+      'Ctrl+O',
+    ]);
+    final line = log.strokes[1];
+    log.settle({}, pressing: false, now: _at(5500));
+    expect(line.held, isTrue);
+    expect(log.nextSettle, _at(6200));
+    log.settle({}, pressing: false, now: _at(6300));
+    expect(line.held, isFalse);
   });
 
   test('strokes go after lingering, except modifiers still held', () {

@@ -176,6 +176,13 @@ class PresentationController extends ChangeNotifier {
     return false;
   }
 
+  /// Shows what a native dialog did, such as "Opened" [chosen], as the
+  /// dialog is a window of its own, which recordings leave out.
+  void dialogDone(String done, String chosen) {
+    log.dialogDone(done, chosen, DateTime.now());
+    _strokesChanged();
+  }
+
   void _onPointer(PointerEvent event) {
     final now = DateTime.now();
     final mouse = event.kind == PointerDeviceKind.mouse;
@@ -409,6 +416,7 @@ class PresentationPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (place == PresentationKeysPlace.none) return const SizedBox.shrink();
     final (alignment, right, top) = switch (place) {
       PresentationKeysPlace.topLeft => (Alignment.topLeft, false, true),
       PresentationKeysPlace.middleLeft => (Alignment.centerLeft, false, false),
@@ -416,6 +424,7 @@ class PresentationPanel extends StatelessWidget {
       PresentationKeysPlace.topRight => (Alignment.topRight, true, true),
       PresentationKeysPlace.middleRight => (Alignment.centerRight, true, false),
       PresentationKeysPlace.bottomRight => (Alignment.bottomRight, true, false),
+      PresentationKeysPlace.none => (Alignment.bottomLeft, false, false),
     };
     return IgnorePointer(
       child: Padding(
@@ -470,6 +479,21 @@ class _StrokeChip extends StatelessWidget {
     );
     final pointer = stroke.pointer;
     final parts = <Widget>[
+      if (stroke.done case final done?) ...[
+        Text(
+          done,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: chemKovaGreen,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          stroke.chosen ?? '',
+          style: const TextStyle(fontSize: 18, color: _textColor),
+        ),
+      ],
       if (stroke.typed case final typed?)
         _KeyCap(typed.trim().isEmpty ? 'Space' : typed),
       for (final (i, key) in stroke.keys.indexed) ...[

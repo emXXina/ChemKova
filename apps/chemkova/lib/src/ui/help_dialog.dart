@@ -64,10 +64,7 @@ const List<HelpSection> helpSections = [
         'Adds a radical electron as a single dot, placed like an electron '
             'pair; a second makes a triplet.',
       ),
-      (
-        'Drag a charge, electron pair or radical',
-        'Moves it around its atom.',
-      ),
+      ('Drag a charge, electron pair or radical', 'Moves it around its atom.'),
       (
         'Click, double-click or right-click a charge, electron pair or '
             'radical, or hold and let go',
@@ -1038,18 +1035,12 @@ const List<HelpSection> helpSections = [
       ),
       ('Drag with the middle mouse button', 'Moves the view.'),
       ('Two fingers on a touchpad', 'Move and zoom the view.'),
-      (
-        'Arrow keys',
-        'Move the view while nothing is selected.',
-      ),
+      ('Arrow keys', 'Move the view while nothing is selected.'),
       (
         'Fit, at the top right of the canvas',
         'Shows the whole drawing, zooming out only if it doesn\'t fit.',
       ),
-      (
-        'Resize the window',
-        'Fits the drawing into it, as Fit does.',
-      ),
+      ('Resize the window', 'Fits the drawing into it, as Fit does.'),
       (
         '− and +, and the arrows below them',
         'Zoom, and move the view, without a keyboard.',
@@ -1057,7 +1048,7 @@ const List<HelpSection> helpSections = [
       (
         'Click the zoom percentage',
         'Type a zoom, such as 150, and press Enter; Escape keeps the old one. '
-        '100% is the usual size for drawing, and 50% is print size.',
+            '100% is the usual size for drawing, and 50% is print size.',
       ),
       (
         'Settings → Presentation Mode',
@@ -1071,28 +1062,60 @@ const List<HelpSection> helpSections = [
       (
         'Settings → Presentation Keys',
         'Where presentation mode shows the keys: in a corner of the canvas '
-            'or halfway down its left or right side.',
+            'or halfway down its left or right side, or None for the '
+            'pointer\'s halo alone.',
       ),
       (
         'Ctrl+Shift+R, or the red dot after the bell',
         'Records the window as a video: after a countdown of 3 seconds, '
-            'until Ctrl+Shift+R or the stop button. Then asks where to '
+            'until Ctrl+Shift+R, Esc or the stop button; Esc also cancels '
+            'the countdown. The video ends before whatever stopped it, so '
+            'it doesn\'t close on Ctrl and Shift or a click on the button. '
+            'Then asks where to '
             'save it; cancelling that asks whether to discard it. The '
-            'button and the countdown aren\'t in the video, and pauses '
-            'longer than 1.5 seconds are shortened. For now it\'s saved '
-            'as a folder of numbered PNG pictures.',
+            'button and the countdown aren\'t in the video, the mouse '
+            'pointer is drawn into it with the shape it had, and pauses '
+            'longer than 1.5 seconds are shortened. It\'s saved as an MP4 '
+            'video on Windows, and as a folder of numbered PNG pictures '
+            'on Linux and macOS for now.',
+      ),
+      (
+        'Settings → Recording Resolution',
+        'How large recordings are, by their shorter side: 1080p (the '
+            'default), 1440p or 2160p (4K). They\'re drawn at that size, '
+            'so a larger one is sharper, but takes longer to save and '
+            'makes a larger file.',
+      ),
+      (
+        'Settings → Recording Area',
+        'The shape of recordings: the window as it is, or Short (9:16, '
+            'for YouTube Shorts), Square (1:1) or Wide (16:9). The window '
+            'takes the shape at once, as tall as the screen allows, and '
+            'keeps it; Window as It Is gives it back its earlier place. On '
+            'Linux and macOS, recordings keep the window\'s shape for now. '
+            'Below them, the drawing\'s frames are listed by name: choosing '
+            'one records only that frame, in its shape, following it as the '
+            'view moves or zooms. The frame is chosen for this window; '
+            'without one, the window is recorded as it is. While counting '
+            'down and recording, a red border shows what\'s recorded, '
+            'around the frame or the window; videos don\'t show it.',
+      ),
+      (
+        'Settings → End Card on Shorts',
+        'Ends recordings with a Short\'s shape on a card: the finished '
+            'drawing shows on its own for 2 seconds, then a white band fades '
+            'in across its lower third for 2 seconds, holding the ChemKova '
+            'icon, what ChemKova is and chemkova.com. On at first.',
       ),
       (
         'Settings → Presentation Caption…',
-        'In presentation mode, a title above the canvas for clips, with an '
-            'optional grey line above it, such as Aspirin scheme · 4/10. '
+        'In presentation mode, a title at the top of the canvas for clips, '
+            'with an optional grey line above it, such as Aspirin scheme · '
+            '4/10. '
             'Shift+Enter starts a new line in the title. Set it before '
             'zooming, as it makes the canvas smaller.',
       ),
-      (
-        'Click the caption in presentation mode',
-        'Changes it, or clears it.',
-      ),
+      ('Click the caption in presentation mode', 'Changes it, or clears it.'),
     ],
   ),
   (
@@ -1172,9 +1195,10 @@ List<HelpSection> matchingHelp(String query) {
       if (matches(section.title))
         section
       else if ([
-        for (final entry in section.entries)
-          if (matches(keyNames('${entry.$1} ${entry.$2}'))) entry,
-      ] case final entries when entries.isNotEmpty)
+            for (final entry in section.entries)
+              if (matches(keyNames('${entry.$1} ${entry.$2}'))) entry,
+          ]
+          case final entries when entries.isNotEmpty)
         (title: section.title, entries: entries),
   ];
 }
@@ -1243,10 +1267,7 @@ class _HelpDialogState extends State<HelpDialog> {
                       style: theme.textTheme.headlineSmall,
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      HelpDialog.rule,
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    Text(HelpDialog.rule, style: theme.textTheme.bodyMedium),
                   ],
                 ),
               ),
@@ -1280,9 +1301,8 @@ class _HelpDialogState extends State<HelpDialog> {
               child: Scrollbar(
                 controller: _scroll,
                 child: ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(
-                    context,
-                  ).copyWith(scrollbars: false),
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
                   child: SingleChildScrollView(
                     controller: _scroll,
                     padding: const EdgeInsets.fromLTRB(24, 4, 24, 8),

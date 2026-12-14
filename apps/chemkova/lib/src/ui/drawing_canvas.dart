@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:chemkova_core/chemkova_core.dart'
     show
@@ -80,7 +81,14 @@ class DrawingCanvas extends StatefulWidget {
     required this.onSaveAsGroup,
     required this.onFrameSize,
     required this.onTemplateDropped,
+    this.showsViewControls = true,
+    this.recordedFrame,
   });
+
+  /// The frame recorded alone, whose lines and name aren't drawn meanwhile,
+  /// so videos don't show them at their edges; the recorder's red border
+  /// marks it on screen instead.
+  final Frame? recordedFrame;
 
   final Editor editor;
 
@@ -121,6 +129,11 @@ class DrawingCanvas extends StatefulWidget {
   /// A custom template dragged in and dropped, so the parent takes in the
   /// groups its file carries.
   final ValueChanged<Document> onTemplateDropped;
+
+  /// Whether Fit, the zoom and the arrows are in the canvas's corner; the
+  /// parent places them itself otherwise, from
+  /// [DrawingCanvasState.viewControls].
+  final bool showsViewControls;
 
   @override
   State<DrawingCanvas> createState() => DrawingCanvasState();
@@ -381,6 +394,93 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// How far [panView] moves the view, in logical pixels.
   static const panStep = 40.0;
+
+  /// Where [box] is in the window, in logical pixels, or null before the
+  /// canvas is laid out, as for recording a frame.
+  Rect? windowRectOf(PageBox box) {
+    final render = context.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    return Rect.fromPoints(
+      render.localToGlobal(_toScreen(box.topLeft)),
+      render.localToGlobal(_toScreen(box.bottomRight)),
+    );
+  }
+
+  /// Where the canvas is in the window, in logical pixels, or null before
+  /// it's laid out.
+  Rect? get windowRect {
+    final render = context.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    return render.localToGlobal(Offset.zero) & render.size;
+  }
+
+  /// What the canvas painted last, kept for [drawingPicture].
+  DrawingPainter? _painter;
+
+  /// The drawing as the canvas paints it, on white, in window coordinates
+  /// and reaching past the canvas's edges, for recording a frame that
+  /// reaches past them: the video shows it there, below the window's
+  /// picture cut at the canvas. Null before the canvas is painted.
+  ui.Picture? drawingPicture() {
+    final painter = _painter;
+    final rect = windowRect;
+    if (painter == null || rect == null) return null;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..drawPaint(Paint()..color = Colors.white)
+      ..translate(rect.left, rect.top);
+    painter.paint(canvas, rect.size);
+    return recorder.endRecording();
+  }
+
+  final _viewControlsKey = GlobalKey(debugLabel: 'view controls');
+
+  /// Where Fit, the zoom and the arrows are in the window, wherever they're
+  /// placed, with their cards' shadows, so recordings of a frame can leave
+  /// them out.
+  Rect? get viewControlsWindowRect {
+    final render = _viewControlsKey.currentContext?.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    return (render.localToGlobal(Offset.zero) & render.size).inflate(
+      floatingGlowBlur * 2,
+    );
+  }
+
+  /// [ops] without the recorded frame's lines, and without the bands and
+  /// handles that highlight or select it, which also lie along its edges.
+  List<DrawOp> _withoutRecordedFrame(List<DrawOp> ops) {
+    final frame = widget.recordedFrame;
+    if (frame == null) return ops;
+    // Point2 has no equality of its own.
+    (double, double) key(Point2 point) => (point.x, point.y);
+    final page = framePageBox(frame);
+    final pageKey = (key(page.topLeft), key(page.bottomRight));
+    final sides = {
+      for (final (from, to) in boxSides(frameCutBox(frame)))
+        (key(from), key(to)),
+    };
+    final handles = {
+      for (final handle in FrameHandle.values) key(handle.on(page)),
+    };
+    return [
+      for (final op in ops)
+        if (!switch (op) {
+          FrameOp() => (key(op.page.topLeft), key(op.page.bottomRight)) ==
+              pageKey,
+          BondHighlightOp() => sides.contains((key(op.from), key(op.to))),
+          SelectedBondOp() => sides.contains((key(op.from), key(op.to))),
+          FrameHandleOp() => handles.contains(key(op.centre)),
+          _ => false,
+        })
+          op,
+    ];
+  }
 
   /// Shows the whole drawing, zoomed out until it fits, for when the view
   /// has been moved away from it and it's lost. [keepZoom] keeps the zoom
@@ -2029,7 +2129,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 child: ColoredBox(
                   color: Colors.white,
                   child: CustomPaint(
-                    painter: DrawingPainter(
+                    painter: _painter = DrawingPainter(
+                      _withoutRecordedFrame(
                       editedAtomId != null
                           ? _editor.editingLabelOf(
                               editedAtomId,
@@ -2067,6 +2168,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                               cycleHandleNear: _editedCycle!.at,
                             )
                           : _editor.drawing,
+                      ),
                       _pixelsPerPoint,
                       origin: _editor.view.origin,
                       handleScale: _editor.view.handleScale,
@@ -2108,7 +2210,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (selectionBounds != null) ?_rotationHandleTooltip(),
         if (_pastePoint case final position?) _pasteActions(position),
         if (!_isEditing) ?_hoveredWarnings(),
-        Positioned(top: 8, right: 8, child: _viewControls()),
+        if (widget.showsViewControls)
+          Positioned(
+            top: viewControlsInset,
+            right: viewControlsInset,
+            child: viewControls(),
+          ),
       ],
     );
     return _groupDropTarget(layers);
@@ -2119,9 +2226,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// − and +, which everyone knows from zooming elsewhere. Below them, on a
   /// card of their own lined up on the right, arrows move the view, for those
   /// without a middle button or trackpad.
-  Widget _viewControls() {
+  Widget viewControls() {
     final view = _editor.view;
     return Column(
+      key: _viewControlsKey,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         _card(
@@ -2161,6 +2269,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       ],
     );
   }
+
+  /// How far [viewControls] are from the canvas's top and right edges.
+  static const viewControlsInset = 8.0;
 
   static const _percentWidth = 44.0;
   static const _panButtonDiameter = 20.0;

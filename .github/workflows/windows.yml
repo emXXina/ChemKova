@@ -1,0 +1,111 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Builds ChemKova for Windows on GitHub's Windows runners with
+# tool/build-windows-release.ps1, the script the Windows clone uses, after
+# flutter analyze and flutter test pass, and writes the same
+# chemkova-<version>-windows-x64.zip.
+#
+# Actions → Windows build → Run workflow builds any branch or tag, and the
+# zip is the run's artifact. Pushing a version tag (v1.1.0) builds it too and
+# attaches the zip to that version's release, drafting the release if there
+# is none yet (docs/releasing.md).
+#
+# The Visual C++ runtime DLLs come from the runner's Visual Studio Enterprise
+# 2026, which GitHub licenses for use on its runners; CLAUDE.md, under
+# Approved dependencies, says why that's fine to ship. The image is pinned,
+# so the Visual Studio, and with it the runtime, changes only when raised here.
+
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  # The clones' Flutter; upgrade it with them, as in linux.yml and macos.yml.
+  FLUTTER_VERSION: 3.50.0
+
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    outputs:
+      name: ${{ steps.package.outputs.name }}
+    defaults:
+      run:
+        shell: powershell
+        working-directory: apps/chemkova
+    steps:
+      # GitHub's image turns autocrlf on, so the checkout has Windows line
+      # endings, which Flutter rewrites with Unix ones; git then lists the
+      # generated plugin files as changed and build-windows-release.ps1
+      # refuses to build. Checked out as the repository holds them, they match.
+      - name: Line endings
+        run: git config --global core.autocrlf false
+        working-directory: .
+
+      - uses: actions/checkout@v5
+
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch $env:FLUTTER_VERSION https://github.com/flutter/flutter.git C:\flutter
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\flutter\bin'
+          C:\flutter\bin\flutter config --no-analytics
+          C:\flutter\bin\flutter precache --windows
+
+      - name: Analyze and test
+        run: |
+          flutter pub get
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          flutter analyze
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          flutter test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Build
+        run: .\tool\build-windows-release.ps1
+
+      - name: Package
+        id: package
+        run: |
+          $version = (Select-String -Path 'pubspec.yaml' -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          $name = "chemkova-$version-windows-x64"
+          Write-Host 'Visual C++ runtime in the zip:'
+          Get-ChildItem build\windows\x64\runner\Release -Filter '*140*.dll' |
+            ForEach-Object { Write-Host "  $($_.Name) $($_.VersionInfo.FileVersion)" }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "name=$name"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/${{ steps.package.outputs.name }}.zip
+
+  attach:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    # Shared with linux.yml and macos.yml, so the builds of one tag don't
+    # each draft a release for it.
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.name }}
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --draft --title "ChemKova ${tag#v}" --notes ""
+          fi
+          gh release upload "$tag" "${{ needs.build.outputs.name }}.zip" --clobber

@@ -3,10 +3,13 @@
 
 import 'package:chemkova/main.dart';
 import 'package:chemkova/src/ui/presentation.dart';
+import 'package:chemkova/src/ui/recording/recording_scope.dart';
+import 'package:chemkova/src/ui/recording/window_capture.dart';
+import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show MenuItemButton, Text, TextField;
+    show ClipRect, MenuItemButton, Text, TextField;
 
 void main() {
   Future<void> togglePresentationMode(WidgetTester tester) async {
@@ -35,6 +38,11 @@ void main() {
   final lineField = find.widgetWithText(TextField, 'Above the Title');
   final titleField = find.widgetWithText(TextField, 'Title');
   final strip = find.byType(PresentationCaptionStrip);
+  // The halo in what's recorded; another is drawn over the record button.
+  final halo = find.descendant(
+    of: find.byType(WindowCapture),
+    matching: find.byType(PointerHighlights),
+  );
 
   Future<void> setCaption(
     WidgetTester tester, {
@@ -54,7 +62,7 @@ void main() {
 
     await togglePresentationMode(tester);
     expect(find.byType(PresentationPanel), findsOneWidget);
-    expect(find.byType(PointerHighlights), findsOneWidget);
+    expect(halo, findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
@@ -74,6 +82,35 @@ void main() {
     expect(find.byType(PresentationPanel), findsNothing);
     expect(find.text('Ctrl'), findsNothing);
     expect(find.byType(PointerHighlights), findsNothing);
+  });
+
+  testWidgets('the halo shows over the record button too, outside what '
+      'recordings capture', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await tester.pump();
+    final outside = find.byWidgetPredicate(
+      (widget) => widget is PointerHighlights,
+      skipOffstage: false,
+    );
+    final captured = find.descendant(
+      of: find.byType(WindowCapture),
+      matching: find.byType(PointerHighlights),
+    );
+    await togglePresentationMode(tester);
+    expect(outside, findsNWidgets(2));
+    expect(captured, findsOneWidget);
+    final slot = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!.slot.value;
+    expect(
+      tester.getRect(
+        find.ancestor(of: outside.last, matching: find.byType(ClipRect)).first,
+      ),
+      slot,
+    );
+
+    await togglePresentationMode(tester);
+    expect(outside, findsNothing);
   });
 
   testWidgets('a drag shows even without keys', (tester) async {
@@ -130,6 +167,23 @@ void main() {
     final back = tester.getCenter(find.text('Esc'));
     expect(back.dx, lessThan(canvas.center.dx));
     expect(back.dy, greaterThan(canvas.center.dy));
+    await togglePresentationMode(tester);
+  });
+
+  testWidgets('Presentation Keys → None keeps the halo without key caps', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await togglePresentationMode(tester);
+
+    await placeKeys(tester, 'None');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.byType(PresentationPanel), findsNothing);
+    expect(find.text('Enter'), findsNothing);
+    expect(halo, findsOneWidget);
+
+    await placeKeys(tester, 'Bottom Left');
     await togglePresentationMode(tester);
   });
 
@@ -233,10 +287,7 @@ void main() {
 
     await setCaption(tester, title: 'Two\nlines.');
     expect(tester.getSize(strip).height, height);
-    expect(
-      tester.widget<Text>(find.text('Two\nlines.')).style!.fontSize,
-      size,
-    );
+    expect(tester.widget<Text>(find.text('Two\nlines.')).style!.fontSize, size);
     await togglePresentationMode(tester);
   });
 
@@ -253,6 +304,37 @@ void main() {
     expect(tester.getRect(strip).contains(tester.getCenter(item)), isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    await togglePresentationMode(tester);
+  });
+
+  testWidgets('the caption spans the canvas and leaves the view controls '
+      'and the Templates panel where they were', (tester) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await togglePresentationMode(tester);
+    final fit = find.text('Fit');
+    final panel = find.byType(TemplatePanel);
+    final fitAt = tester.getTopLeft(fit);
+    final panelRect = tester.getRect(panel);
+
+    await setCaption(tester, title: 'A caption.');
+    expect(fit, findsOneWidget);
+    expect(tester.getTopLeft(fit), fitAt);
+    expect(tester.getRect(panel), panelRect);
+    expect(tester.getRect(strip).right, lessThanOrEqualTo(panelRect.left));
+
+    // Still the canvas's own controls, which zoom it.
+    String? percent() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byTooltip('Click to Type a Zoom'),
+            matching: find.byType(Text),
+          ),
+        )
+        .data;
+    final before = percent();
+    await tester.tap(find.byTooltip('Zoom In (Ctrl+Plus or Ctrl+Wheel Up)'));
+    await tester.pump();
+    expect(percent(), isNot(before));
     await togglePresentationMode(tester);
   });
 }

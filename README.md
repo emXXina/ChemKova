@@ -191,7 +191,7 @@ ChemKova is written in [Dart](https://dart.dev) with [Flutter](https://flutter.d
 
 ### Building from source
 
-You need Flutter on the `stable` channel. On Windows, building also needs Developer Mode, as Flutter links plugins with symbolic links. On Linux, `flutter doctor` lists the GTK development packages it needs. On macOS it needs Xcode; the releases' macOS app is built by GitHub Actions (`.github/workflows/macos.yml`), as there's no Mac at hand here.
+You need Flutter on the `stable` channel. On Windows, building also needs Developer Mode, as Flutter links plugins with symbolic links. On Linux, `flutter doctor` lists the GTK development packages it needs. On macOS it needs Xcode. The releases are built by GitHub Actions for all three (`.github/workflows/windows.yml`, `linux.yml` and `macos.yml`), the Linux one in an Ubuntu 22.04 container so it runs on older distributions too; `docs/releasing.md` describes the steps.
 
 ```bash
 cd apps/chemkova

@@ -22,9 +22,8 @@ class RecordingScope extends StatefulWidget {
 
   /// The window's recorder, or null where there's no scope, as in tests of
   /// single widgets. Doesn't rebuild [context] when the recorder changes.
-  static RecordingController? maybeOf(BuildContext context) => context
-      .getInheritedWidgetOfExactType<_RecordingInherited>()
-      ?.controller;
+  static RecordingController? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_RecordingInherited>()?.controller;
 
   @override
   State<RecordingScope> createState() => _RecordingScopeState();
@@ -55,15 +54,40 @@ class _RecordingScopeState extends State<RecordingScope> {
   Widget _build(BuildContext context) => Stack(
     children: [
       Positioned.fill(child: WindowCapture(child: widget.child)),
-      ValueListenableBuilder(
-        valueListenable: _controller.slot,
-        builder: (context, slot, _) => slot == null
-            ? const SizedBox.shrink()
-            : Positioned.fromRect(
-                rect: slot,
-                child: _RecordButton(_controller),
-              ),
+      // Not while a take is saved: the slot's own dot shows then, darkened
+      // with the rest of the window by the dialog's barrier, which the
+      // button above it would escape.
+      ListenableBuilder(
+        listenable: Listenable.merge([_controller.slot, _controller]),
+        builder: (context, _) {
+          final slot = _controller.slot.value;
+          return slot == null || _controller.phase == RecordingPhase.stopped
+              ? const SizedBox.shrink()
+              : Positioned.fromRect(
+                  rect: slot,
+                  child: _RecordButton(_controller),
+                );
+        },
       ),
+      // Presentation mode's halo, again over the button, which would hide it.
+      ListenableBuilder(
+        listenable: Listenable.merge([
+          _controller.slot,
+          _controller.overButton,
+        ]),
+        builder: (context, _) {
+          final slot = _controller.slot.value;
+          final over = _controller.overButton.value;
+          return slot == null || over == null
+              ? const SizedBox.shrink()
+              : Positioned.fromRect(
+                  rect: slot,
+                  child: IgnorePointer(child: ClipRect(child: over)),
+                );
+        },
+      ),
+      // Above the record button, which would cut it off.
+      Positioned.fill(child: _RecordingBorder(_controller)),
       Positioned.fill(child: _Countdown(_controller)),
     ],
   );
@@ -86,29 +110,31 @@ class _RecordingInherited extends InheritedWidget {
 }
 
 /// The room the editor's menu bar keeps for the record button, after the
-/// bell: as wide as the dot, and wider for the stop button with its time
-/// while recording. Empty itself: the button is drawn above it, outside what
-/// recordings capture.
+/// bell, one size whatever the button shows. The button is drawn above it,
+/// outside what recordings capture, and covers it; the slot itself shows
+/// the red dot as it is before recording, so videos show the menu bar as
+/// it looks then, rather than a gap after the bell.
 class RecordButtonSlot extends StatelessWidget {
   const RecordButtonSlot({super.key});
 
-  static const _dotWidth = 40.0;
-  static const _stopWidth = 100.0;
-  static const _height = 40.0;
+  /// One size whatever the button shows, so the menu bar's other buttons
+  /// never move: the slot is empty in videos, and a wider one while
+  /// recording put them elsewhere than where they were before and after.
+  static const _size = 40.0;
 
   @override
   Widget build(BuildContext context) {
     final controller = RecordingScope.maybeOf(context);
     if (controller == null) return const SizedBox.shrink();
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => _SlotReporter(
-        slot: controller.slot,
-        child: SizedBox(
-          width: controller.phase == RecordingPhase.recording
-              ? _stopWidth
-              : _dotWidth,
-          height: _height,
+    // Not rebuilt as the recorder changes, as the stop button's clock
+    // ticking would repaint the window every second, which recordings
+    // would take for a change, so no pause would be shortened.
+    return _SlotReporter(
+      slot: controller.slot,
+      child: const SizedBox.square(
+        dimension: _size,
+        child: Center(
+          child: Icon(Icons.fiber_manual_record, color: _RecordButton._red),
         ),
       ),
     );
@@ -166,8 +192,10 @@ class _RecordButton extends StatelessWidget {
   }
 
   @override
+  // Opaque in the menu bar's colour, so the slot's dot below never shows
+  // through the stop button or the greyed dot.
   Widget build(BuildContext context) => Material(
-    type: MaterialType.transparency,
+    color: Theme.of(context).scaffoldBackgroundColor,
     child: Center(
       child: ListenableBuilder(
         listenable: controller,
@@ -184,17 +212,33 @@ class _RecordButton extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.fiber_manual_record, color: _red),
           ),
+          // The time below the square, small, to fit the dot's slot.
           RecordingPhase.recording => Tooltip(
             message: keyNames('Stop Recording (Ctrl+Shift+R)'),
-            child: TextButton.icon(
-              onPressed: controller.toggle,
-              style: TextButton.styleFrom(
-                foregroundColor: _red,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: InkResponse(
+              onTap: controller.toggle,
+              radius: 20,
+              child: SizedBox.square(
+                dimension: 40,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.stop, size: 20, color: _red),
+                    Text(
+                      _time(controller.elapsed),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        height: 1.1,
+                        color: _red,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              icon: const Icon(Icons.stop, size: 20),
-              label: Text(_time(controller.elapsed)),
             ),
           ),
           RecordingPhase.stopped => const IconButton(
@@ -208,6 +252,98 @@ class _RecordButton extends StatelessWidget {
   );
 }
 
+/// Finds the red border, for tests.
+const recordingBorderKey = ValueKey('recording border');
+
+/// A red border around what's recorded, during the countdown and while
+/// recording, as screen recorders show: around the frame on the canvas,
+/// outside it and following it as the view moves, or else around the
+/// whole window. Drawn above what's recorded, so videos don't show it.
+class _RecordingBorder extends StatefulWidget {
+  const _RecordingBorder(this.controller);
+
+  final RecordingController controller;
+
+  static const width = 3.0;
+
+  @override
+  State<_RecordingBorder> createState() => _RecordingBorderState();
+}
+
+class _RecordingBorderState extends State<_RecordingBorder> {
+  /// Where the frame was in the window when last looked at, kept while it
+  /// isn't shown.
+  Rect? _frame;
+  var _following = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    setState(() => _frame = widget.controller.region?.place()?.area ?? _frame);
+    if (!_following) _follow(Duration.zero);
+  }
+
+  /// Looks after each frame drawn for where the frame went, as panning
+  /// and zooming draw one, without asking for frames itself.
+  void _follow(Duration _) {
+    final controller = widget.controller;
+    final region = controller.region;
+    _following = mounted && controller.isUnderWay && region != null;
+    if (!_following) return;
+    final frame = region!.place()?.area;
+    if (frame != null && frame != _frame) setState(() => _frame = frame);
+    SchedulerBinding.instance.addPostFrameCallback(_follow);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    if (!controller.isUnderWay) return const SizedBox.shrink();
+    final frame = controller.region == null ? null : _frame;
+    if (controller.region != null && frame == null) {
+      return const SizedBox.shrink();
+    }
+    return IgnorePointer(
+      child: CustomPaint(
+        key: recordingBorderKey,
+        painter: _BorderPainter(frame),
+      ),
+    );
+  }
+}
+
+class _BorderPainter extends CustomPainter {
+  const _BorderPainter(this.frame);
+
+  /// The frame recorded, in the window, or null for the whole window.
+  final Rect? frame;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const half = _RecordingBorder.width / 2;
+    canvas.drawRect(
+      frame?.inflate(half) ?? (Offset.zero & size).deflate(half),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _RecordingBorder.width
+        ..color = _RecordButton._red,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BorderPainter old) => old.frame != frame;
+}
+
 /// The seconds until recording starts, large in the middle of the window.
 class _Countdown extends StatelessWidget {
   const _Countdown(this.controller);
@@ -217,6 +353,41 @@ class _Countdown extends StatelessWidget {
 
   final RecordingController controller;
 
+  static const _style = TextStyle(
+    fontSize: _size,
+    height: 1,
+    fontWeight: FontWeight.w600,
+    color: Colors.white,
+    decoration: TextDecoration.none,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static const _heightBehavior = TextHeightBehavior(
+    leadingDistribution: TextLeadingDistribution.even,
+  );
+
+  /// How far [text] is lifted so the digit itself, rather than its line,
+  /// is in the middle: a line keeps more room above its digits than below,
+  /// for accents, by as much as the font says. Digits stand on the
+  /// baseline and are about 0.71 of the font size high in Segoe UI, Arial,
+  /// DejaVu Sans and Ubuntu alike, so only the baseline is measured. A
+  /// lift measured in Segoe UI alone left the digit high on Linux.
+  static double liftOf(String text, TextStyle style, TextScaler scaler) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textHeightBehavior: _heightBehavior,
+      textScaler: scaler,
+    )..layout();
+    final baseline = painter.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    final digit = scaler.scale(style.fontSize!) * 0.71;
+    final lift = baseline - digit / 2 - painter.height / 2;
+    painter.dispose();
+    return lift;
+  }
+
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: ListenableBuilder(
@@ -225,6 +396,9 @@ class _Countdown extends StatelessWidget {
         if (controller.phase != RecordingPhase.countdown) {
           return const SizedBox.shrink();
         }
+        final text = '${controller.countdown}';
+        final style = DefaultTextStyle.of(context).style.merge(_style);
+        final lift = liftOf(text, style, MediaQuery.textScalerOf(context));
         return Center(
           child: Container(
             width: 140,
@@ -234,26 +408,14 @@ class _Countdown extends StatelessWidget {
               color: Color(0xB3000000),
               shape: BoxShape.circle,
             ),
-            // A digit sits below the middle of its line, which keeps room
-            // above it for accents; measured in Segoe UI, this much lifts
-            // the digit itself into the middle.
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: _size * 0.12),
+            child: Transform.translate(
+              offset: Offset(0, -lift),
               child: Text(
-                '${controller.countdown}',
+                text,
                 key: _numberKey,
                 textAlign: TextAlign.center,
-                textHeightBehavior: const TextHeightBehavior(
-                  leadingDistribution: TextLeadingDistribution.even,
-                ),
-                style: const TextStyle(
-                  fontSize: _size,
-                  height: 1,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                  decoration: TextDecoration.none,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
+                textHeightBehavior: _heightBehavior,
+                style: _style,
               ),
             ),
           ),

@@ -12,7 +12,8 @@ const settingsFormatVersion = 1;
 /// The edge of the window a panel is docked to.
 enum PanelSide { left, right, top, bottom }
 
-/// Where presentation mode shows the keys pressed, on the canvas.
+/// Where presentation mode shows the keys pressed, on the canvas, or
+/// [none] for the pointer's halo alone.
 enum PresentationKeysPlace {
   topLeft,
   middleLeft,
@@ -20,6 +21,36 @@ enum PresentationKeysPlace {
   topRight,
   middleRight,
   bottomRight,
+  none,
+}
+
+/// How large recordings are, by their shorter side in pixels. They're
+/// drawn at that size, not scaled, so a larger one is sharper.
+enum RecordingResolution {
+  p1080(1080),
+  p1440(1440),
+  p2160(2160);
+
+  const RecordingResolution(this.shorterSide);
+
+  final int shorterSide;
+}
+
+/// What recordings show: the window as it is, the window in a shape it
+/// takes while recording, such as 9:16 for YouTube Shorts, or a frame on
+/// the canvas, which keeps the window as it is.
+enum RecordingArea {
+  window(null),
+  short(9 / 16),
+  square(1),
+  wide(16 / 9),
+  frame(null);
+
+  const RecordingArea(this.aspect);
+
+  /// The shape the window takes, width divided by height, or null where it
+  /// keeps its own.
+  final double? aspect;
 }
 
 /// What the free end of a carbon chain shows: nothing, as skeletal
@@ -41,6 +72,9 @@ final class Settings {
     this.bondEnds = BondEnds.nothing,
     this.templatesSide = PanelSide.right,
     this.presentationKeysPlace = PresentationKeysPlace.bottomLeft,
+    this.recordingResolution = RecordingResolution.p1080,
+    this.recordingArea = RecordingArea.window,
+    this.endCardOnShorts = true,
     this.groupsShown = false,
     this.addGroupsFromDrawings = true,
     this.closedTemplateSections = const {},
@@ -104,6 +138,18 @@ final class Settings {
   /// recording shows them in the same place.
   final PresentationKeysPlace presentationKeysPlace;
 
+  /// 1080 pixels on the shorter side suits Shorts and the website; larger
+  /// ones are for cutting and zooming in a video editor.
+  final RecordingResolution recordingResolution;
+
+  /// Kept, as a series of clips, such as Shorts, wants every one alike.
+  final RecordingArea recordingArea;
+
+  /// Whether recordings with a Short's shape end on a card with the icon,
+  /// what ChemKova is and its address, so a Short seen alone says where it
+  /// comes from.
+  final bool endCardOnShorts;
+
   /// Whether the panel shows its Groups tab rather than its Templates.
   final bool groupsShown;
 
@@ -157,6 +203,9 @@ final class Settings {
     BondEnds? bondEnds,
     PanelSide? templatesSide,
     PresentationKeysPlace? presentationKeysPlace,
+    RecordingResolution? recordingResolution,
+    RecordingArea? recordingArea,
+    bool? endCardOnShorts,
     bool? groupsShown,
     bool? addGroupsFromDrawings,
     Set<String>? closedTemplateSections,
@@ -180,6 +229,9 @@ final class Settings {
     bondEnds: bondEnds ?? this.bondEnds,
     templatesSide: templatesSide ?? this.templatesSide,
     presentationKeysPlace: presentationKeysPlace ?? this.presentationKeysPlace,
+    recordingResolution: recordingResolution ?? this.recordingResolution,
+    recordingArea: recordingArea ?? this.recordingArea,
+    endCardOnShorts: endCardOnShorts ?? this.endCardOnShorts,
     groupsShown: groupsShown ?? this.groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings ?? this.addGroupsFromDrawings,
     closedTemplateSections:
@@ -208,6 +260,9 @@ final class Settings {
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     presentationKeysPlace: presentationKeysPlace,
+    recordingResolution: recordingResolution,
+    recordingArea: recordingArea,
+    endCardOnShorts: endCardOnShorts,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -235,6 +290,9 @@ final class Settings {
     bondEnds: bondEnds,
     templatesSide: templatesSide,
     presentationKeysPlace: presentationKeysPlace,
+    recordingResolution: recordingResolution,
+    recordingArea: recordingArea,
+    endCardOnShorts: endCardOnShorts,
     groupsShown: groupsShown,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
@@ -263,6 +321,9 @@ final class Settings {
       other.bondEnds == bondEnds &&
       other.templatesSide == templatesSide &&
       other.presentationKeysPlace == presentationKeysPlace &&
+      other.recordingResolution == recordingResolution &&
+      other.recordingArea == recordingArea &&
+      other.endCardOnShorts == endCardOnShorts &&
       other.groupsShown == groupsShown &&
       other.addGroupsFromDrawings == addGroupsFromDrawings &&
       _sameIds(other.closedTemplateSections, closedTemplateSections) &&
@@ -295,6 +356,9 @@ final class Settings {
     bondEnds,
     templatesSide,
     presentationKeysPlace,
+    recordingResolution,
+    recordingArea,
+    endCardOnShorts,
     groupsShown,
     addGroupsFromDrawings,
     Object.hashAllUnordered(closedTemplateSections),
@@ -326,6 +390,9 @@ final class Settings {
     'bondEnds': bondEnds.name,
     'templatesSide': templatesSide.name,
     'presentationKeysPlace': presentationKeysPlace.name,
+    'recordingResolution': recordingResolution.shorterSide,
+    'recordingArea': recordingArea.name,
+    'endCardOnShorts': endCardOnShorts,
     'groupsShown': groupsShown,
     'addGroupsFromDrawings': addGroupsFromDrawings,
     'closedTemplateSections': closedTemplateSections.toList(),
@@ -367,6 +434,7 @@ final class Settings {
       );
     }
     const defaults = Settings();
+    final shorterSide = document['recordingResolution'];
     // Settings added later are simply missing from older files, so they
     // need no new version.
     return Settings(
@@ -413,6 +481,17 @@ final class Settings {
           PresentationKeysPlace.values
               .asNameMap()[document['presentationKeysPlace']] ??
           defaults.presentationKeysPlace,
+      recordingResolution: RecordingResolution.values.firstWhere(
+        (resolution) => resolution.shorterSide == shorterSide,
+        orElse: () => defaults.recordingResolution,
+      ),
+      recordingArea:
+          RecordingArea.values.asNameMap()[document['recordingArea']] ??
+          defaults.recordingArea,
+      endCardOnShorts: switch (document['endCardOnShorts']) {
+        final bool value => value,
+        _ => defaults.endCardOnShorts,
+      },
       groupsShown: switch (document['groupsShown']) {
         final bool value => value,
         _ => defaults.groupsShown,

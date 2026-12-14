@@ -26,12 +26,14 @@ permissions:
   contents: write
 
 env:
-  # The clones' Flutter; upgrade it with them, as in tool/linux-release/Dockerfile.
+  # The clones' Flutter; upgrade it with them, as in windows.yml and linux.yml.
   FLUTTER_VERSION: 3.50.0
 
 jobs:
   build:
     runs-on: macos-latest
+    outputs:
+      name: ${{ steps.package.outputs.name }}
     defaults:
       run:
         working-directory: apps/chemkova
@@ -47,8 +49,17 @@ jobs:
 
       - name: Build
         run: |
+          # As in the release scripts, only the commit tagged with the
+          # version is the official release.
+          version="$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)"
+          official=false
+          if git tag --points-at HEAD | grep -qxF "v$version"; then
+            official=true
+          fi
           flutter pub get
-          flutter build macos --release
+          flutter build macos --release \
+            --dart-define=CHEMKOVA_OFFICIAL="$official" \
+            --dart-define=CHEMKOVA_COMMIT="$(git rev-parse --short HEAD)"
 
       - name: Package
         id: package
@@ -67,18 +78,32 @@ jobs:
           ditto -c -k --keepParent "$staging" "$staging.zip"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.name }}
           path: dist/${{ steps.package.outputs.name }}.zip
 
+  attach:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    # Shared with windows.yml and linux.yml, so the builds of one tag don't
+    # each draft a release for it.
+    concurrency:
+      group: release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.name }}
+
       - name: Attach to the release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           tag="$GITHUB_REF_NAME"
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --draft --title "ChemKova ${tag#v}" --notes ""
           fi
-          gh release upload "$tag" "$GITHUB_WORKSPACE/dist/${{ steps.package.outputs.name }}.zip" --clobber
+          gh release upload "$tag" "${{ needs.build.outputs.name }}.zip" --clobber
