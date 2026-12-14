@@ -14,10 +14,6 @@ const _white = Color(0xFFFFFFFF);
 const endCardTagline = 'Free · open source · Windows, macOS, Linux';
 const endCardAddress = 'chemkova.com';
 
-/// How long the finished drawing shows on its own before the card, on top
-/// of the hold every take ends with, so it's seen for a moment.
-const endCardDelay = Duration(seconds: 1);
-
 /// How long the card takes to fade in, and how long it shows in all.
 const endCardFade = Duration(milliseconds: 400);
 const endCardDuration = Duration(seconds: 2);

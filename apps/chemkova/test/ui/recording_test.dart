@@ -5,7 +5,8 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:chemkova/main.dart';
-import 'package:chemkova/src/editor/drawing.dart' show DrawOp, FrameOp;
+import 'package:chemkova/src/editor/drawing.dart'
+    show AtomHighlightOp, DrawOp, FrameOp;
 import 'package:chemkova/src/editor/frames.dart';
 import 'package:chemkova/src/ui/drawing_canvas.dart';
 import 'package:chemkova/src/ui/drawing_painter.dart';
@@ -13,9 +14,11 @@ import 'package:chemkova/src/ui/recording/mp4_sink.dart';
 import 'package:chemkova/src/ui/recording/recorder.dart';
 import 'package:chemkova/src/ui/recording/recording_scope.dart';
 import 'package:chemkova/src/ui/recording/window_capture.dart';
+import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:chemkova/src/ui/window_title.dart';
 import 'package:chemkova_core/chemkova_core.dart' show Point2;
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
@@ -280,6 +283,31 @@ void main() {
 
       await chooseArea('Window as It Is');
       expect(windowCalls().last, ('restoreRecordingArea', null));
+    });
+
+    testWidgets('a Short keeps the menus and the Templates panel clear of '
+        'its sides, which phones cut off', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      final width = tester.getSize(find.byType(WindowCapture)).width;
+      double fileLeft() => tester.getTopLeft(find.text('File')).dx;
+      double groupsRight() => tester.getTopRight(find.text('Groups')).dx;
+      final file = fileLeft();
+      final groups = groupsRight();
+      final panel = tester.getSize(find.byType(TemplatePanel)).width;
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recording Area'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Short (9:16)'));
+      await tester.pumpAndSettle();
+
+      final margin = (width * 0.05).roundToDouble();
+      expect(fileLeft(), closeTo(file + margin, 0.5));
+      expect(groupsRight(), closeTo(groups - margin, 0.5));
+      // The panel's contents keep their room.
+      expect(tester.getSize(find.byType(TemplatePanel)).width, panel);
     });
   });
 
@@ -638,6 +666,113 @@ void main() {
       );
       controller.clear();
     });
+  });
+
+  testWidgets('the clean ending leaves out what presentation mode lays over '
+      'the window, and the screen keeps it', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => RecordingScope(child: child!),
+        home: const Stack(
+          children: [
+            Positioned.fill(child: ColoredBox(color: Color(0xFFFFFFFF))),
+            Positioned(
+              left: 0,
+              top: 0,
+              width: 20,
+              height: 20,
+              child: LeftOutOfEnding(
+                child: ColoredBox(color: Color(0xFF00FF00)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    Future<int> corner({required bool clean}) async =>
+        (await tester.runAsync(() async {
+          final scene = WindowCapture.boundary!.buildScene(
+            1,
+            Offset.zero,
+            clean: clean,
+          );
+          final image = scene.toImageSync(4, 4);
+          scene.dispose();
+          final bytes = await image.toByteData();
+          image.dispose();
+          return bytes!.getUint32(0);
+        }))!;
+
+    expect(await corner(clean: false), 0x00FF00FF);
+    expect(await corner(clean: true), 0xFFFFFFFF);
+    await tester.pump();
+    expect(await corner(clean: false), 0x00FF00FF);
+  });
+
+  testWidgets('the clean ending leaves out the highlight of what the pointer '
+      'is over, which the canvas shows again', (tester) async {
+    // Saving asks for a file at once: a dialog left open.
+    const files = MethodChannel('plugins.flutter.io/file_selector');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      files,
+      (call) => Completer<Object?>().future,
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(files, null));
+    await tester.pumpWidget(const ChemKovaApp());
+    final canvas = find.byType(DrawingCanvas);
+    final atom = tester.getCenter(canvas);
+    await tester.tapAt(atom);
+    await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(atom);
+    await tester.pump();
+    bool highlighted() => tester
+        .widgetList<CustomPaint>(
+          find.descendant(of: canvas, matching: find.byType(CustomPaint)),
+        )
+        .map((paint) => paint.painter)
+        .whereType<DrawingPainter>()
+        .single
+        .ops
+        .any((op) => op is AtomHighlightOp);
+    expect(highlighted(), isTrue);
+
+    final controller = RecordingScope.maybeOf(
+      tester.element(find.byType(WindowCapture)),
+    )!;
+    controller.toggle();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+    controller.stop();
+    final take = controller.take!;
+    Future<List<int>> pixels(ui.Scene scene) async =>
+        (await tester.runAsync(() async {
+          final image = scene.toImageSync(take.width, take.height);
+          final bytes = await image.toByteData();
+          image.dispose();
+          return bytes!.buffer.asUint8List().toList();
+        }))!;
+    final last = await pixels(take.frames.last.scene);
+    final clean = await pixels(take.clean!);
+    var differing = 0;
+    for (var i = 0; i < last.length; i++) {
+      if (last[i] != clean[i]) differing++;
+    }
+    expect(differing, greaterThan(0));
+    await tester.pump();
+    expect(highlighted(), isTrue);
+    controller.clear();
+    await mouse.removePointer();
+    await tester.pump();
   });
 
   testWidgets('a native dialog\'s time is left out of the take', (

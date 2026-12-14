@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import '../editor/acs_style.dart';
 import '../editor/key_log.dart';
 import '../editor/settings.dart' show PresentationKeysPlace;
+import 'recording/window_capture.dart' show LeftOutOfEnding;
 import 'theme.dart';
 
 /// Listens to every key and pointer event of the window, without taking
@@ -324,7 +325,7 @@ class PointerHighlights extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-    child: RepaintBoundary(
+    child: LeftOutOfEnding(
       child: CustomPaint(
         painter: _HighlightPainter(controller, (global) {
           final box = context.findRenderObject() as RenderBox?;
@@ -431,27 +432,29 @@ class PresentationPanel extends StatelessWidget {
         padding: const EdgeInsets.all(_margin),
         child: Align(
           alignment: alignment,
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) {
-              final strokes = [
-                for (final stroke in controller.log.strokes)
-                  _StrokeChip(stroke, key: ValueKey(stroke.id)),
-              ];
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: right
-                    ? CrossAxisAlignment.end
-                    : CrossAxisAlignment.start,
-                children: [
-                  for (final chip in top ? strokes.reversed : strokes)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: chip,
-                    ),
-                ],
-              );
-            },
+          child: LeftOutOfEnding(
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) {
+                final strokes = [
+                  for (final stroke in controller.log.strokes)
+                    _StrokeChip(stroke, key: ValueKey(stroke.id)),
+                ];
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: right
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  children: [
+                    for (final chip in top ? strokes.reversed : strokes)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: chip,
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

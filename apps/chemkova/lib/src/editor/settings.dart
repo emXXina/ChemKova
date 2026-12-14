@@ -76,6 +76,7 @@ final class Settings {
     this.recordingArea = RecordingArea.window,
     this.endCardOnShorts = true,
     this.groupsShown = false,
+    this.templatesHidden = false,
     this.addGroupsFromDrawings = true,
     this.closedTemplateSections = const {},
     this.closedFontWarning,
@@ -153,6 +154,10 @@ final class Settings {
   /// Whether the panel shows its Groups tab rather than its Templates.
   final bool groupsShown;
 
+  /// Whether the Templates panel is hidden behind its handle, leaving the
+  /// canvas the whole window, as for a narrow Short.
+  final bool templatesHidden;
+
   /// Whether opening or pasting a drawing adds the custom groups it
   /// carries that the library doesn't know, so groups spread through a
   /// team.
@@ -207,6 +212,7 @@ final class Settings {
     RecordingArea? recordingArea,
     bool? endCardOnShorts,
     bool? groupsShown,
+    bool? templatesHidden,
     bool? addGroupsFromDrawings,
     Set<String>? closedTemplateSections,
     String? closedFontWarning,
@@ -233,6 +239,7 @@ final class Settings {
     recordingArea: recordingArea ?? this.recordingArea,
     endCardOnShorts: endCardOnShorts ?? this.endCardOnShorts,
     groupsShown: groupsShown ?? this.groupsShown,
+    templatesHidden: templatesHidden ?? this.templatesHidden,
     addGroupsFromDrawings: addGroupsFromDrawings ?? this.addGroupsFromDrawings,
     closedTemplateSections:
         closedTemplateSections ?? this.closedTemplateSections,
@@ -264,6 +271,7 @@ final class Settings {
     recordingArea: recordingArea,
     endCardOnShorts: endCardOnShorts,
     groupsShown: groupsShown,
+    templatesHidden: templatesHidden,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
@@ -294,6 +302,7 @@ final class Settings {
     recordingArea: recordingArea,
     endCardOnShorts: endCardOnShorts,
     groupsShown: groupsShown,
+    templatesHidden: templatesHidden,
     addGroupsFromDrawings: addGroupsFromDrawings,
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
@@ -325,6 +334,7 @@ final class Settings {
       other.recordingArea == recordingArea &&
       other.endCardOnShorts == endCardOnShorts &&
       other.groupsShown == groupsShown &&
+      other.templatesHidden == templatesHidden &&
       other.addGroupsFromDrawings == addGroupsFromDrawings &&
       _sameIds(other.closedTemplateSections, closedTemplateSections) &&
       other.closedFontWarning == closedFontWarning &&
@@ -360,6 +370,7 @@ final class Settings {
     recordingArea,
     endCardOnShorts,
     groupsShown,
+    templatesHidden,
     addGroupsFromDrawings,
     Object.hashAllUnordered(closedTemplateSections),
     closedFontWarning,
@@ -394,6 +405,7 @@ final class Settings {
     'recordingArea': recordingArea.name,
     'endCardOnShorts': endCardOnShorts,
     'groupsShown': groupsShown,
+    'templatesHidden': templatesHidden,
     'addGroupsFromDrawings': addGroupsFromDrawings,
     'closedTemplateSections': closedTemplateSections.toList(),
     'closedFontWarning': ?closedFontWarning,
@@ -495,6 +507,10 @@ final class Settings {
       groupsShown: switch (document['groupsShown']) {
         final bool value => value,
         _ => defaults.groupsShown,
+      },
+      templatesHidden: switch (document['templatesHidden']) {
+        final bool value => value,
+        _ => defaults.templatesHidden,
       },
       addGroupsFromDrawings: switch (document['addGroupsFromDrawings']) {
         final bool value => value,

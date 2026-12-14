@@ -648,8 +648,8 @@ Molecule? expandAbbreviation(
       if (!inserts || bondId != outBond) bondId,
   ]);
   final others = [
-    for (final MapEntry(key: id, value: other) in molecule.atoms.entries)
-      if (id != atomId && !beyond.contains(id)) other.position,
+    for (final id in molecule.atoms.keys)
+      if (id != atomId && !beyond.contains(id)) ..._labelSpan(molecule, id),
   ];
   final target = inserts
       ? molecule.atoms[molecule.bonds[outBond]!.otherAtom(atomId)]!.position
@@ -976,6 +976,25 @@ double _nearest(List<Point2> these, List<Point2> those) {
     }
   }
   return nearest;
+}
+
+/// About a 10 pt letter's width, in molfile units, with a bond 14.4 pt long
+/// and 1.5 units: wide capitals and narrow subscript digits averaged.
+const _letterWidth = 0.6;
+
+/// [id]'s place, and for a label written out, such as COOH, places a
+/// letter apart along it: the atom sits at its first letter, so a group
+/// laid out beside it only saw that one and went over the others.
+Iterable<Point2> _labelSpan(Molecule molecule, int id) sync* {
+  final atom = molecule.atoms[id]!;
+  yield atom.position;
+  final alias = atom.alias;
+  if (alias == null) return;
+  final letters = alias.replaceAll('^', '').length;
+  final way = labelWrittenBackwards(molecule, id) ? -1 : 1;
+  for (var i = 1; i < letters; i++) {
+    yield Point2(atom.position.x + way * i * _letterWidth, atom.position.y);
+  }
 }
 
 /// The atoms reachable from [start] without passing [atomId], or none if
@@ -2062,10 +2081,30 @@ Map<int, Point2> _layOut(
     // Branches that go on come first, so with three of them the chain goes
     // straight on and the ends stick out to the sides, as in a tosyl group,
     // and with two, the first zigzags on. A link's last atom goes on to the
-    // rest of the chain, so it counts that bond too.
+    // rest of the chain, so it counts that bond too. Among ends, a carbon
+    // by a single bond carries the chain on and a double-bonded end such as
+    // =O branches off, as in AcO, whose methyl zigzags on from the ester.
     int onward(int id) => molecule.bondIdsOf(id).length + (id == out ? 1 : 0);
-    final next = _unplaced(molecule, atom, positions)
-      ..sort((a, b) => onward(b).compareTo(onward(a)));
+    final orders = {
+      for (final bondId in molecule.bondIdsOf(atom))
+        molecule.bonds[bondId]!.otherAtom(atom):
+            molecule.bonds[bondId]!.order.value,
+    };
+    int notCarbon(int id) => molecule.atoms[id]!.element == _carbon ? 0 : 1;
+    final next = _unplaced(molecule, atom, positions);
+    final written = {for (final (i, id) in next.indexed) id: i};
+    next.sort(
+      (a, b) => switch (onward(b).compareTo(onward(a))) {
+        0 => switch (orders[a]!.compareTo(orders[b]!)) {
+          0 => switch (notCarbon(a).compareTo(notCarbon(b))) {
+            0 => written[a]!.compareTo(written[b]!),
+            final byElement => byElement,
+          },
+          final byOrder => byOrder,
+        },
+        final byBonds => byBonds,
+      },
+    );
     final turns = switch (next.length) {
       0 => const <double>[],
       1 => [side * math.pi / 3],

@@ -4,7 +4,8 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart' show OffsetLayer, RenderRepaintBoundary;
+import 'package:flutter/rendering.dart'
+    show OffsetLayer, PipelineOwner, RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 
 final _windowCaptureKey = GlobalKey(debugLabel: 'window capture');
@@ -64,14 +65,38 @@ class RenderWindowCapture extends RenderRepaintBoundary {
   /// in the window, as for a frame on the canvas. Given [shown], only what's
   /// inside it and outside [hidden] is shown, over [below], a picture in
   /// window coordinates, or white. Only after a frame was painted, as for
-  /// `toImage`.
+  /// `toImage`. [clean] leaves out what [LeftOutOfEnding] marks.
   ui.Scene buildScene(
     double pixelRatio,
     Offset origin, {
     Rect? shown,
     Rect? hidden,
     ui.Picture? below,
+    bool clean = false,
   }) {
+    if (!clean) {
+      return _buildScene(pixelRatio, origin, shown, hidden, below);
+    }
+    // Added anew, as an unchanged layer is added as it was, and so are its
+    // parents; and again on the screen's next frame, which would otherwise
+    // keep the parents as added here.
+    _LeftOutLayer.markAll();
+    _LeftOutLayer._leftOut = true;
+    try {
+      return _buildScene(pixelRatio, origin, shown, hidden, below);
+    } finally {
+      _LeftOutLayer._leftOut = false;
+      _LeftOutLayer.markAll();
+    }
+  }
+
+  ui.Scene _buildScene(
+    double pixelRatio,
+    Offset origin,
+    Rect? shown,
+    Rect? hidden,
+    ui.Picture? below,
+  ) {
     final offsetLayer = layer! as CaptureLayer;
     final offset = offsetLayer.offset + origin;
     final builder = ui.SceneBuilder()
@@ -117,5 +142,54 @@ class RenderWindowCapture extends RenderRepaintBoundary {
     } finally {
       offsetLayer._capturing = false;
     }
+  }
+}
+
+/// What a take's clean ending leaves out: presentation mode's halo and key
+/// caps, which are there for the steps, so the video ends on the finished
+/// drawing alone.
+class LeftOutOfEnding extends SingleChildRenderObjectWidget {
+  const LeftOutOfEnding({super.key, super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderLeftOut();
+}
+
+class _RenderLeftOut extends RenderRepaintBoundary {
+  @override
+  OffsetLayer updateCompositedLayer({
+    required covariant _LeftOutLayer? oldLayer,
+  }) => oldLayer ?? _LeftOutLayer();
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _LeftOutLayer._shown.add(this);
+  }
+
+  @override
+  void detach() {
+    _LeftOutLayer._shown.remove(this);
+    super.detach();
+  }
+
+  _LeftOutLayer? get _layer => layer as _LeftOutLayer?;
+}
+
+class _LeftOutLayer extends OffsetLayer {
+  static var _leftOut = false;
+  static final _shown = <_RenderLeftOut>{};
+
+  static void markAll() {
+    for (final render in _shown) {
+      render._layer?._mark();
+    }
+  }
+
+  void _mark() => markNeedsAddToScene();
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    if (!_leftOut) super.addToScene(builder);
   }
 }

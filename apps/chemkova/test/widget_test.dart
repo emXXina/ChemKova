@@ -2454,6 +2454,25 @@ void main() {
       expect(find.byTooltip('Cyclohexane, boat, mirrored'), findsNothing);
     });
 
+    testWidgets('its handle hides it, giving the canvas the window, and '
+        'shows it again from the window\'s edge', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final window = tester.getSize(find.byType(ChemKovaApp)).width;
+      expect(tester.getRect(find.byType(DrawingCanvas)).right, lessThan(window));
+
+      await tester.tap(find.byTooltip('Hide the Templates Panel'));
+      await tester.pump();
+      expect(find.byType(TemplatePanel), findsNothing);
+      expect(tester.getRect(find.byType(DrawingCanvas)).right, window);
+      final handle = tester.getRect(find.byTooltip('Show the Templates Panel'));
+      expect(handle.right, window);
+
+      await tester.tap(find.byTooltip('Show the Templates Panel'));
+      await tester.pump();
+      expect(find.byType(TemplatePanel), findsOneWidget);
+      expect(find.byTooltip('Hide the Templates Panel'), findsOneWidget);
+    });
+
     testWidgets('dragging its heading docks it to another edge', (
       tester,
     ) async {

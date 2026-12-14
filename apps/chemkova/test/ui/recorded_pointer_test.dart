@@ -138,10 +138,10 @@ void main() {
     await tester.runAsync(
       () => renderRecording(short, sink, onProgress: (_) {}),
     );
-    // The drawing held 1 + 1 s on its own, 12 frames fading the card in, and
+    // The drawing held 1 s on its own, 12 frames fading the card in, and
     // the rest of the 2 s with it.
     expect(sink.frames.map((frame) => frame.$2), [
-      1 + 30 + 30,
+      1 + 30,
       for (var i = 0; i < 12; i++) 1,
       60 - 12,
     ]);
@@ -168,5 +168,55 @@ void main() {
     );
     expect(plain.frames, hasLength(1));
     other.dispose();
+  });
+
+  testWidgets('a take ends fading into its clean picture, without the '
+      'pointer', (tester) async {
+    ui.Scene filled(Color colour) {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(colour, BlendMode.src);
+      return (ui.SceneBuilder()
+            ..addPicture(Offset.zero, recorder.endRecording()))
+          .build();
+    }
+
+    const width = 80;
+    final take = Recording(
+      frames: [
+        RecordedFrame(
+          0,
+          filled(const Color(0xFFFF0000)),
+          const RecordedPointer(Offset(5, 5), RecordedCursor.arrow),
+        ),
+      ],
+      width: width,
+      height: 80,
+      endTick: 1,
+      scale: 2,
+      clean: filled(const Color(0xFF0000FF)),
+    );
+    final sink = _Pixels();
+    await tester.runAsync(
+      () => renderRecording(take, sink, onProgress: (_) {}),
+    );
+    // The last frame only starting 9 frames of fading, and the clean
+    // picture for the rest of its time and the second it's held.
+    expect(sink.frames.map((frame) => frame.$2), [
+      for (var i = 0; i < 9; i++) 1,
+      1 + 30 - 9,
+    ]);
+    List<int> pixel(Uint8List rgba, int x, int y) {
+      final at = (y * width + x) * 4;
+      return rgba.sublist(at, at + 4);
+    }
+
+    // The pointer still nearly whole as the fade starts.
+    expect(pixel(sink.frames.first.$1, 16, 34)[1], greaterThan(90));
+    final halfway = pixel(sink.frames[4].$1, 70, 26);
+    expect(halfway[0], inInclusiveRange(60, 200));
+    expect(halfway[2], inInclusiveRange(60, 200));
+    // The pointer gone with the rest.
+    expect(pixel(sink.frames.last.$1, 16, 34), [0, 0, 255, 255]);
+    take.dispose();
   });
 }

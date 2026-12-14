@@ -82,8 +82,20 @@ class DrawingCanvas extends StatefulWidget {
     required this.onFrameSize,
     required this.onTemplateDropped,
     this.showsViewControls = true,
+    this.sideMargins = EdgeInsets.zero,
+    this.popupMargins = EdgeInsets.zero,
     this.recordedFrame,
   });
+
+  /// Room kept at the canvas's left and right sides by Fit, the zoom and
+  /// the arrows, more than usual, as Shorts keep their sides clear where
+  /// they meet the window's.
+  final EdgeInsets sideMargins;
+
+  /// Room popups and warning cards keep at the canvas's left and right
+  /// sides, more than usual, as in Shorts, from the window's sides and from
+  /// the Templates panel alike.
+  final EdgeInsets popupMargins;
 
   /// The frame recorded alone, whose lines and name aren't drawn meanwhile,
   /// so videos don't show them at their edges; the recorder's red border
@@ -2213,7 +2225,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (widget.showsViewControls)
           Positioned(
             top: viewControlsInset,
-            right: viewControlsInset,
+            right: viewControlsInset + widget.sideMargins.right,
             child: viewControls(),
           ),
       ],
@@ -3565,6 +3577,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               onAtom ? _labelFieldReach : HighlightLayout.bandWidth / 2,
             ),
             top: top == null ? null : _toScreen(Point2(0, top)).dy,
+            sides: widget.popupMargins,
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
@@ -3639,6 +3652,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         anchor,
         gap,
         top: top == null ? null : _toScreen(Point2(0, top)).dy,
+        sides: widget.popupMargins,
       ),
       child: Focus(
         autofocus: takesFocus,
@@ -3658,7 +3672,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               ),
               for (final row in moreRows)
                 if (row.isNotEmpty)
-                  Row(mainAxisSize: MainAxisSize.min, children: row),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: row,
+                  ),
             ],
           ),
         ),
@@ -4254,11 +4271,18 @@ class _BalancedText extends StatelessWidget {
 }
 
 class _ActionBarLayout extends SingleChildLayoutDelegate {
-  _ActionBarLayout(this.anchor, this.gap, {double? top})
-    : top = top ?? anchor.dy;
+  _ActionBarLayout(
+    this.anchor,
+    this.gap, {
+    double? top,
+    this.sides = EdgeInsets.zero,
+  }) : top = top ?? anchor.dy;
 
   final Offset anchor;
   final double gap;
+
+  /// More room kept at the left and right, as Shorts keep their sides clear.
+  final EdgeInsets sides;
 
   /// The top of what the bar acts on, which it keeps [gap] above when
   /// there's no room below.
@@ -4267,14 +4291,26 @@ class _ActionBarLayout extends SingleChildLayoutDelegate {
   /// Keeps the bar's shadow off the window's edge.
   static const _margin = 4.0;
 
+  /// No wider than the room between the margins, so a popup wraps there
+  /// rather than reaching past them, as under the Templates panel in a
+  /// Short.
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen();
+      constraints.loosen().copyWith(
+        maxWidth: math.max(
+          0.0,
+          constraints.maxWidth - 2 * _margin - sides.horizontal,
+        ),
+      );
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final maxLeft = math.max(_margin, size.width - childSize.width - _margin);
-    final left = (anchor.dx - childSize.width / 2).clamp(_margin, maxLeft);
+    final minLeft = _margin + sides.left;
+    final maxLeft = math.max(
+      minLeft,
+      size.width - childSize.width - _margin - sides.right,
+    );
+    final left = (anchor.dx - childSize.width / 2).clamp(minLeft, maxLeft);
     final below = anchor.dy + gap;
     final fitsBelow = below + childSize.height <= size.height - _margin;
     final y = fitsBelow
@@ -4287,7 +4323,8 @@ class _ActionBarLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(_ActionBarLayout oldDelegate) =>
       anchor != oldDelegate.anchor ||
       gap != oldDelegate.gap ||
-      top != oldDelegate.top;
+      top != oldDelegate.top ||
+      sides != oldDelegate.sides;
 }
 
 final class _Click {

@@ -10,7 +10,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderObject, RenderView;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Widget;
+import 'package:flutter/widgets.dart' show Widget, WidgetsBinding;
 
 import '../window_title.dart' show windowChannel;
 import 'end_card.dart';
@@ -41,10 +41,17 @@ final class Recording {
     required this.endTick,
     this.scale = 1,
     this.endCard = false,
+    this.clean,
   });
 
   /// Whether the video ends on the end card, as Shorts do.
   final bool endCard;
+
+  /// What the window showed when the take was stopped, without the pointer
+  /// and presentation mode's halo and key caps, which the last frame fades
+  /// into, so the video ends on the drawing alone; null to hold the last
+  /// frame as it is.
+  final ui.Scene? clean;
 
   final List<RecordedFrame> frames;
   final int width;
@@ -60,7 +67,8 @@ final class Recording {
 
   /// How many frames of the video [frames] at [index] shows: until the
   /// next, but a pause no longer than [RecordingController.longestPause],
-  /// and the last a moment longer, so the video doesn't end abruptly.
+  /// and the last a moment longer, so the video doesn't end abruptly, unless
+  /// the [clean] ending holds that moment instead.
   int repeatsOf(int index) {
     const fps = RecordingController.fps;
     final last = index == frames.length - 1;
@@ -68,12 +76,15 @@ final class Recording {
     final longest =
         RecordingController.longestPause.inMilliseconds * fps ~/ 1000;
     final shown = (until - frames[index].tick).clamp(1, longest);
-    if (!last) return shown;
-    final held =
-        RecordingController.heldAtEnd +
-        (endCard ? endCardDelay : Duration.zero);
-    return shown + held.inMilliseconds * fps ~/ 1000;
+    return last && clean == null ? shown + heldFrames : shown;
   }
+
+  /// How many frames the finished drawing is held after the take, before
+  /// the end card where there's one, which keeps it in view above its band.
+  int get heldFrames =>
+      RecordingController.heldAtEnd.inMilliseconds *
+      RecordingController.fps ~/
+      1000;
 
   /// Drops what the window showed from [tick] on, and ends there.
   Recording cutAt(int tick) {
@@ -93,6 +104,7 @@ final class Recording {
       endTick: math.min(tick, endTick),
       scale: scale,
       endCard: endCard,
+      clean: clean,
     );
   }
 
@@ -101,6 +113,7 @@ final class Recording {
       frame.scene.dispose();
     }
     frames.clear();
+    clean?.dispose();
   }
 }
 
@@ -176,7 +189,9 @@ class RecordingController extends ChangeNotifier {
   static const fps = 30;
   static const countdownSeconds = 3;
 
-  static const longestPause = Duration(milliseconds: 1500);
+  /// Short enough to stop and think during a take without the video
+  /// standing still for it.
+  static const longestPause = Duration(milliseconds: 700);
   static const heldAtEnd = Duration(seconds: 1);
 
   /// The longest wait between keys of one shortcut, and between pressing
@@ -206,6 +221,12 @@ class RecordingController extends ChangeNotifier {
   /// Recording Area chooses: asked when the countdown starts, and null, or
   /// giving null, for the whole window; the editor keeps it up to date.
   RecordedRegion? Function()? chooseRegion;
+
+  /// Asked just before a take's clean picture, to leave out what only marks
+  /// where the pointer is, such as the canvas's highlight of the atom under
+  /// it; gives back how to show it again, or null if there was nothing.
+  /// The editor keeps it up to date.
+  VoidCallback? Function()? tidyForEnding;
 
   /// The part of the window shown alone, from the countdown to the end of
   /// the take, or null while the whole window is.
@@ -519,11 +540,7 @@ class RecordingController extends ChangeNotifier {
       _regionRect = _localRect(boundary, region) ?? _regionRect;
     }
     final regionRect = _regionRect;
-    final area = regionRect?.area ?? ui.Offset.zero & boundary.size;
-    // A frame resized while recording fills the video, cut by as little.
-    final ratio = regionRect == null
-        ? _ratio
-        : math.max(_width / area.width, _height / area.height);
+    final (area, ratio) = _areaOf(boundary, regionRect);
     final changes = boundary.changes;
     final pointer = _pointerIn(boundary, area, ratio, regionRect);
     // Frames that change nothing, such as the stop button's clock ticking,
@@ -538,26 +555,52 @@ class RecordingController extends ChangeNotifier {
     _keptPointer = pointer;
     _keptRegion = regionRect;
     final tick = _tick;
+    final scene = _sceneOf(boundary, regionRect);
+    // The screen draws more often than the video shows.
+    if (_frames.isNotEmpty && _frames.last.tick == tick) {
+      _frames.removeLast().scene.dispose();
+    }
+    _frames.add(RecordedFrame(tick, scene, pointer));
+  }
+
+  /// The part of the boundary the video shows, and the video's pixels per
+  /// logical pixel there.
+  (ui.Rect, double) _areaOf(
+    RenderWindowCapture boundary,
+    RegionPlace? regionRect,
+  ) {
+    final area = regionRect?.area ?? ui.Offset.zero & boundary.size;
+    // A frame resized while recording fills the video, cut by as little.
+    final ratio = regionRect == null
+        ? _ratio
+        : math.max(_width / area.width, _height / area.height);
+    return (area, ratio);
+  }
+
+  /// What the video shows of the window now; [clean] leaves out
+  /// presentation mode's halo and key caps.
+  ui.Scene _sceneOf(
+    RenderWindowCapture boundary,
+    RegionPlace? regionRect, {
+    bool clean = false,
+  }) {
+    final (area, ratio) = _areaOf(boundary, regionRect);
     // The drawing below, only where the window doesn't cover the frame, as
     // painting it takes a moment.
     final drawing =
         regionRect != null &&
             (regionRect.shown.expandToInclude(area) != regionRect.shown ||
                 (regionRect.hidden?.overlaps(area) ?? false))
-        ? region?.drawing?.call()
+        ? _region?.drawing?.call()
         : null;
-    final scene = boundary.buildScene(
+    return boundary.buildScene(
       ratio,
       area.topLeft,
       shown: regionRect?.shown,
       hidden: regionRect?.hidden,
       below: drawing,
+      clean: clean,
     );
-    // The screen draws more often than the video shows.
-    if (_frames.isNotEmpty && _frames.last.tick == tick) {
-      _frames.removeLast().scene.dispose();
-    }
-    _frames.add(RecordedFrame(tick, scene, pointer));
   }
 
   /// Ends the take before the input that stopped it began, however it was
@@ -571,6 +614,17 @@ class RecordingController extends ChangeNotifier {
     _generation++;
     HardwareKeyboard.instance.removeHandler(_onKey);
     final endTick = _tick;
+    final boundary = _boundary;
+    // As the window shows it now, which differs from the last frame only by
+    // what presentation mode shows of the input that stopped it, left out
+    // with the rest of the halo and key caps, and what marks the pointer.
+    ui.Scene? clean;
+    if (_frames.isNotEmpty && boundary != null && boundary.attached) {
+      final showAgain = tidyForEnding?.call();
+      if (showAgain != null) _paintNow();
+      clean = _sceneOf(boundary, _regionRect, clean: true);
+      showAgain?.call();
+    }
     var take = Recording(
       frames: _frames,
       width: _width,
@@ -578,6 +632,7 @@ class RecordingController extends ChangeNotifier {
       endTick: endTick,
       scale: _ratio,
       endCard: _endCard,
+      clean: clean,
     );
     final start = chordStart(
       [..._modifiersDown.values, ?_lastDown],
@@ -593,6 +648,20 @@ class RecordingController extends ChangeNotifier {
     _modifiersDown.clear();
     _phase = RecordingPhase.stopped;
     notifyListeners();
+  }
+
+  /// Builds, lays out and paints what changed, as a frame does, without
+  /// showing it, so the clean picture can be taken at once: a frame later,
+  /// the dialog saving the take could already lie over the window.
+  static void _paintNow() {
+    final binding = WidgetsBinding.instance;
+    if (binding.rootElement case final root?) {
+      binding.buildOwner?.buildScope(root);
+    }
+    binding.rootPipelineOwner
+      ..flushLayout()
+      ..flushCompositingBits()
+      ..flushPaint();
   }
 
   /// Drops the stopped take, saved or not.
@@ -645,62 +714,109 @@ Future<void> renderRecording(
   required ValueChanged<int> onProgress,
   VoidCallback? onFinishing,
 }) async {
+  ui.Image? last;
   try {
     for (final (index, frame) in take.frames.indexed) {
       onProgress(index + 1);
-      final image = _withPointer(
+      last?.dispose();
+      last = _withPointer(
         frame.scene.toImageSync(take.width, take.height),
         frame.pointer,
         take.scale,
       );
-      try {
-        await sink.add(image, take.repeatsOf(index));
-      } finally {
-        image.dispose();
+      // With a clean ending, the last frame only starts its fade, and the
+      // clean picture takes its time.
+      if (index < take.frames.length - 1 || take.clean == null) {
+        await sink.add(last, take.repeatsOf(index));
       }
     }
     onFinishing?.call();
-    if (take.endCard && take.frames.isNotEmpty) {
-      await _addEndCard(take, sink);
+    if (last != null) {
+      if (take.clean case final clean?) {
+        final cleanImage = clean.toImageSync(take.width, take.height);
+        try {
+          await _fadeToClean(
+            sink,
+            last,
+            cleanImage,
+            take.repeatsOf(take.frames.length - 1) + take.heldFrames,
+          );
+        } catch (_) {
+          cleanImage.dispose();
+          rethrow;
+        }
+        last.dispose();
+        last = cleanImage;
+      }
+      if (take.endCard) await _addEndCard(sink, last);
     }
   } catch (_) {
+    last?.dispose();
     await sink.cancel().catchError((_) {});
     rethrow;
   }
+  last?.dispose();
   await sink.finish();
 }
 
-/// The end card over [take]'s last picture, fading in a frame at a time.
-Future<void> _addEndCard(Recording take, FrameSink sink) async {
-  const fps = RecordingController.fps;
-  final frame = take.frames.last;
-  final last = _withPointer(
-    frame.scene.toImageSync(take.width, take.height),
-    frame.pointer,
-    take.scale,
+/// [last] fading into [clean] over [cleanFade], which then holds for the
+/// rest of [held] frames: the time the last frame was shown and the hold
+/// after it.
+Future<void> _fadeToClean(
+  FrameSink sink,
+  ui.Image last,
+  ui.Image clean,
+  int held,
+) async {
+  final fading = math.min(
+    cleanFade.inMilliseconds * RecordingController.fps ~/ 1000,
+    held - 1,
   );
-  try {
-    final fading = endCardFade.inMilliseconds * fps ~/ 1000;
-    for (var step = 1; step <= fading; step++) {
-      final t = step / (fading + 1);
-      final card = endCardOver(last, opacity: t * t * (3 - 2 * t));
-      try {
-        await sink.add(card, 1);
-      } finally {
-        card.dispose();
-      }
-    }
-    final card = endCardOver(last);
-    try {
-      await sink.add(
-        card,
-        endCardDuration.inMilliseconds * fps ~/ 1000 - fading,
+  for (var step = 1; step <= fading; step++) {
+    final t = step / (fading + 1);
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..drawImage(last, ui.Offset.zero, ui.Paint())
+      ..drawImage(
+        clean,
+        ui.Offset.zero,
+        ui.Paint()..color = ui.Color.fromRGBO(0, 0, 0, t * t * (3 - 2 * t)),
       );
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(clean.width, clean.height);
+    picture.dispose();
+    try {
+      await sink.add(image, 1);
+    } finally {
+      image.dispose();
+    }
+  }
+  await sink.add(clean, held - fading);
+}
+
+/// How long the pointer, the halo and the key caps take to fade out at the
+/// end of a take.
+const cleanFade = Duration(milliseconds: 300);
+
+/// The end card over [last], the video's last picture, fading in a frame
+/// at a time.
+Future<void> _addEndCard(FrameSink sink, ui.Image last) async {
+  const fps = RecordingController.fps;
+  final fading = endCardFade.inMilliseconds * fps ~/ 1000;
+  for (var step = 1; step <= fading; step++) {
+    final t = step / (fading + 1);
+    final card = endCardOver(last, opacity: t * t * (3 - 2 * t));
+    try {
+      await sink.add(card, 1);
     } finally {
       card.dispose();
     }
+  }
+  final card = endCardOver(last);
+  try {
+    await sink.add(card, endCardDuration.inMilliseconds * fps ~/ 1000 - fading);
   } finally {
-    last.dispose();
+    card.dispose();
   }
 }
 

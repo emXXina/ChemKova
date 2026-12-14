@@ -307,6 +307,12 @@ const List<HelpSection> helpSections = [
         'Drag the Templates heading to an edge of the window',
         'Docks the panel there. Settings → Templates Panel does the same.',
       ),
+      (
+        'Click the small tab on the canvas\'s edge beside the Templates panel',
+        'Hides the panel, so the canvas has the whole window. The tab stays '
+            'at the window\'s edge and shows the panel again. Settings → '
+            'Templates Panel → Hidden does the same.',
+      ),
     ],
   ),
   (
@@ -1070,14 +1076,15 @@ const List<HelpSection> helpSections = [
         'Records the window as a video: after a countdown of 3 seconds, '
             'until Ctrl+Shift+R, Esc or the stop button; Esc also cancels '
             'the countdown. The video ends before whatever stopped it, so '
-            'it doesn\'t close on Ctrl and Shift or a click on the button. '
-            'Then asks where to '
+            'it doesn\'t close on Ctrl and Shift or a click on the button, '
+            'and the pointer, the halo and the key caps fade out at its '
+            'end, so it ends on the drawing alone. Then asks where to '
             'save it; cancelling that asks whether to discard it. The '
             'button and the countdown aren\'t in the video, the mouse '
             'pointer is drawn into it with the shape it had, and pauses '
-            'longer than 1.5 seconds are shortened. It\'s saved as an MP4 '
-            'video on Windows, and as a folder of numbered PNG pictures '
-            'on Linux and macOS for now.',
+            'longer than 0.7 seconds are shortened, so you can stop and '
+            'think. It\'s saved as an MP4 video, on Linux through ffmpeg, '
+            'or without it as a folder of numbered PNG pictures.',
       ),
       (
         'Settings → Recording Resolution',
@@ -1091,9 +1098,9 @@ const List<HelpSection> helpSections = [
         'The shape of recordings: the window as it is, or Short (9:16, '
             'for YouTube Shorts), Square (1:1) or Wide (16:9). The window '
             'takes the shape at once, as tall as the screen allows, and '
-            'keeps it; Window as It Is gives it back its earlier place. On '
-            'Linux and macOS, recordings keep the window\'s shape for now. '
-            'Below them, the drawing\'s frames are listed by name: choosing '
+            'keeps it; Window as It Is gives it back its earlier place. A '
+            'Short keeps the menus, the Templates panel and the key caps a '
+            'little away from its sides, which phones cut off. Below them, the drawing\'s frames are listed by name: choosing '
             'one records only that frame, in its shape, following it as the '
             'view moves or zooms. The frame is chosen for this window; '
             'without one, the window is recorded as it is. While counting '
@@ -1103,7 +1110,7 @@ const List<HelpSection> helpSections = [
       (
         'Settings → End Card on Shorts',
         'Ends recordings with a Short\'s shape on a card: the finished '
-            'drawing shows on its own for 2 seconds, then a white band fades '
+            'drawing shows on its own for a second, then a white band fades '
             'in across its lower third for 2 seconds, holding the ChemKova '
             'icon, what ChemKova is and chemkova.com. On at first.',
       ),
@@ -1113,7 +1120,9 @@ const List<HelpSection> helpSections = [
             'with an optional grey line above it, such as Aspirin scheme · '
             '4/10. '
             'Shift+Enter starts a new line in the title. Set it before '
-            'zooming, as it makes the canvas smaller.',
+            'zooming, as it makes the canvas smaller. While recording, Fit, '
+            'the zoom and the arrows are hidden so they don\'t cover it; '
+            'Ctrl+scroll still zooms.',
       ),
       ('Click the caption in presentation mode', 'Changes it, or clears it.'),
     ],

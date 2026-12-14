@@ -29,6 +29,7 @@ void main() {
       Settings(recordingArea: RecordingArea.frame),
       Settings(endCardOnShorts: false),
       Settings(groupsShown: true),
+      Settings(templatesHidden: true),
       Settings(addGroupsFromDrawings: false),
       Settings(closedTemplateSections: {'rings'}),
       Settings(closedFontWarning: '72.2,72.2'),

@@ -134,6 +134,76 @@ void main() {
     expect(expanded.atoms[methyl]!.position.x, greaterThan(1.5));
   });
 
+  test('carries the chain on through carbon, with =O branching off', () {
+    // H₃C–O–C(=O)–CH₃: the methyl zigzags on, as aspirin is drawn.
+    final expanded = expandAbbreviations(methylWith('OAc'));
+    final carbonyl = expanded.atoms.keys.firstWhere(
+      (id) =>
+          expanded.atoms[id]!.element == carbon &&
+          expanded.bondIdsOf(id).length == 3,
+    );
+    late Point2 doubled;
+    late Point2 methyl;
+    for (final bondId in expanded.bondIdsOf(carbonyl)) {
+      final bond = expanded.bonds[bondId]!;
+      final other = expanded.atoms[bond.otherAtom(carbonyl)]!;
+      if (bond.order == BondOrder.double) doubled = other.position;
+      if (other.element == carbon) methyl = other.position;
+    }
+    final at = expanded.atoms[carbonyl]!.position;
+    // Straight on along the chain's direction, to the right.
+    expect(methyl.x, closeTo(at.x + 1.5, 1e-9));
+    expect(methyl.y, closeTo(at.y, 1e-9));
+    expect(doubled.x, lessThan(at.x));
+  });
+
+  test('keeps clear of a label\'s far letters, such as COOH\'s', () {
+    // Aspirin with OAc beside COOH, which is one atom at its C while its
+    // letters run on to the right, where the zigzag went at first.
+    Point2 around(Point2 centre, double degrees) => Point2(
+      centre.x + 1.5 * math.cos(degrees * math.pi / 180),
+      centre.y + 1.5 * math.sin(degrees * math.pi / 180),
+    );
+    const centre = Point2(0, 0);
+    final ring = [for (var i = 0; i < 6; i++) around(centre, 90.0 - 60 * i)];
+    final acid = around(ring[0], 90);
+    final ester = around(ring[1], 30);
+    final molecule = Molecule(
+      atoms: {
+        for (var i = 0; i < 6; i++) i: Atom(carbon, position: ring[i]),
+        6: Atom(carbon, position: acid, alias: 'COOH'),
+        7: Atom(carbon, position: ester, alias: 'OAc'),
+      },
+      bonds: {
+        for (var i = 0; i < 6; i++)
+          i: Bond(
+            i,
+            (i + 1) % 6,
+            order: i.isEven ? BondOrder.double : BondOrder.single,
+          ),
+        6: const Bond(0, 6),
+        7: const Bond(1, 7),
+      },
+    );
+    final expanded = expandAbbreviation(molecule, 7)!;
+    // COOH's letters, about a letter's width apart.
+    final letters = [
+      for (var i = 0; i < 4; i++) Point2(acid.x + 0.6 * i, acid.y),
+    ];
+    for (final MapEntry(key: id, value: atom) in expanded.atoms.entries) {
+      if (id < 8) continue;
+      for (final letter in letters) {
+        final dx = atom.position.x - letter.x;
+        final dy = atom.position.y - letter.y;
+        expect(
+          math.sqrt(dx * dx + dy * dy),
+          greaterThan(1.0),
+          reason: 'atom $id at ${atom.position} on COOH',
+        );
+      }
+    }
+  });
+
   test('leaves labels it doesn\'t know as they are', () {
     final molecule = methylWith('R');
     expect(identical(expandAbbreviations(molecule), molecule), isTrue);

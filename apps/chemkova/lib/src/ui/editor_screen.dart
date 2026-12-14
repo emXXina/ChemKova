@@ -311,6 +311,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _recorder = recorder
       ?..addListener(_onRecorderChanged)
       ..chooseRegion = _recordedFrame
+      ..tidyForEnding = _forgetHoverForEnding
       ..shorterSide = _settings.recordingResolution.shorterSide
       ..aspect = _settings.recordingArea.aspect
       ..endCardOnShorts = _settings.endCardOnShorts;
@@ -392,8 +393,22 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  /// Leaves out the highlight of what's under the pointer for a take's
+  /// clean ending, as the pointer is left out, and gives back how to show
+  /// it again.
+  VoidCallback? _forgetHoverForEnding() {
+    if (!_editor.hover(null)) return null;
+    setState(() {});
+    return () => _canvasKey.currentState?.refreshHover();
+  }
+
   /// What [_frameBeingRecorded] was when the recorder last changed.
   Frame? _unlinedFrame;
+
+  /// Whether a take is counting down or recording, during which the
+  /// caption hides Fit, the zoom and the arrows instead of showing them
+  /// over its title.
+  bool _takeUnderWay = false;
 
   /// The frame recorded alone just now, whose lines the canvas leaves out,
   /// from the countdown to the end of the take.
@@ -412,6 +427,10 @@ class _EditorScreenState extends State<EditorScreen> {
     final unlined = _frameBeingRecorded;
     if (unlined != _unlinedFrame && mounted) {
       setState(() => _unlinedFrame = unlined);
+    }
+    final underWay = _recorder?.isUnderWay ?? false;
+    if (underWay != _takeUnderWay && mounted) {
+      setState(() => _takeUnderWay = underWay);
     }
     final recorder = _recorder;
     if (recorder == null ||
@@ -1351,6 +1370,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _setTemplatesSide(PanelSide side) =>
       _changeSettings(_settings.copyWith(templatesSide: side));
+
+  Future<void> _hideTemplates(bool hidden) =>
+      _changeSettings(_settings.copyWith(templatesHidden: hidden));
 
   Future<void> _toggleTemplateSection(String id) {
     final closed = {..._settings.closedTemplateSections};
@@ -2607,76 +2629,81 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Widget _editorBody(BoxConstraints constraints) => Column(
     children: [
-      _AppMenuBar(
-        onNew: _new,
-        onNewWindow: _newWindow,
-        onOpen: _open,
-        onSave: _save,
-        onSaveAs: _saveAs,
-        onSaveAsTemplate: _editor.document.isEmpty
-            ? null
-            : () => _saveAsTemplate(selection: false),
-        onExportAs: _exportAs,
-        onAddFrame: _addFrame,
-        savedFrames: _savedFrames,
-        askAboutUnsavedChangesWhenClosing:
-            _settings.askAboutUnsavedChangesWhenClosing,
-        onAskAboutUnsavedChangesWhenClosingChanged:
-            _setAskAboutUnsavedChangesWhenClosing,
-        presenting: _presentation != null,
-        onPresentingChanged: _setPresenting,
-        onEditPresentationCaption: _presentation == null
-            ? null
-            : _editPresentationCaption,
-        presentationKeysPlace: _settings.presentationKeysPlace,
-        onPresentationKeysPlaceChanged: (place) =>
-            _changeSettings(_settings.copyWith(presentationKeysPlace: place)),
-        recordingResolution: _settings.recordingResolution,
-        onRecordingResolutionChanged: (resolution) => _changeSettings(
-          _settings.copyWith(recordingResolution: resolution),
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: _shortsMargin),
+        child: _AppMenuBar(
+          onNew: _new,
+          onNewWindow: _newWindow,
+          onOpen: _open,
+          onSave: _save,
+          onSaveAs: _saveAs,
+          onSaveAsTemplate: _editor.document.isEmpty
+              ? null
+              : () => _saveAsTemplate(selection: false),
+          onExportAs: _exportAs,
+          onAddFrame: _addFrame,
+          savedFrames: _savedFrames,
+          askAboutUnsavedChangesWhenClosing:
+              _settings.askAboutUnsavedChangesWhenClosing,
+          onAskAboutUnsavedChangesWhenClosingChanged:
+              _setAskAboutUnsavedChangesWhenClosing,
+          presenting: _presentation != null,
+          onPresentingChanged: _setPresenting,
+          onEditPresentationCaption: _presentation == null
+              ? null
+              : _editPresentationCaption,
+          presentationKeysPlace: _settings.presentationKeysPlace,
+          onPresentationKeysPlaceChanged: (place) =>
+              _changeSettings(_settings.copyWith(presentationKeysPlace: place)),
+          recordingResolution: _settings.recordingResolution,
+          onRecordingResolutionChanged: (resolution) => _changeSettings(
+            _settings.copyWith(recordingResolution: resolution),
+          ),
+          recordingArea: _settings.recordingArea,
+          onRecordingAreaChanged: (area) {
+            _recordingFrameId = null;
+            _changeSettings(_settings.copyWith(recordingArea: area));
+          },
+          recordingFrames: _recordingFrameChoices,
+          recordingFrame: _recordingFrame,
+          onRecordingFrameChosen: _chooseRecordingFrame,
+          endCardOnShorts: _settings.endCardOnShorts,
+          onEndCardOnShortsChanged: (on) =>
+              _changeSettings(_settings.copyWith(endCardOnShorts: on)),
+          addGroupsFromDrawings: _settings.addGroupsFromDrawings,
+          onAddGroupsFromDrawingsChanged: (add) =>
+              _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
+          checkForNewVersions: _settings.checkForNewVersions,
+          onCheckForNewVersionsChanged: widget.noticeChecker == null
+              ? null
+              : _setCheckForNewVersions,
+          noticeBell: _noticeBell(),
+          onUndo: _editor.canUndo ? _undo : null,
+          onRedo: _editor.canRedo ? _redo : null,
+          warningsOn: _settings.showWarnings,
+          onWarningsChanged: _setShowWarnings,
+          exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
+          onExportWarningsOnCanvasChanged: _setExportWarningsOnCanvas,
+          templatesSide: _settings.templatesSide,
+          onTemplatesSideChanged: _setTemplatesSide,
+          templatesHidden: _settings.templatesHidden,
+          onTemplatesHiddenChanged: _hideTemplates,
+          circledCharges: _settings.circledCharges,
+          onCircledChargesChanged: _setCircledCharges,
+          dashedDelocalisation: _settings.dashedDelocalisation,
+          onDashedDelocalisationChanged: _setDashedDelocalisation,
+          electronPairLines: _settings.electronPairLines,
+          onElectronPairLinesChanged: _setElectronPairLines,
+          bondEnds: _settings.bondEnds,
+          onBondEndsChanged: _setBondEnds,
+          onSettingsMenuOpened: _reloadSettings,
+          onLibrary: _showLibraryDialog,
+          onNumberKeys: _showNumberKeysDialog,
+          onHelp: _showHelp,
+          onReportProblem: _reportProblem,
+          onOpenWebPage: _openWebPage,
+          onOpenChanged: (open) => _menuOpen = open,
         ),
-        recordingArea: _settings.recordingArea,
-        onRecordingAreaChanged: (area) {
-          _recordingFrameId = null;
-          _changeSettings(_settings.copyWith(recordingArea: area));
-        },
-        recordingFrames: _recordingFrameChoices,
-        recordingFrame: _recordingFrame,
-        onRecordingFrameChosen: _chooseRecordingFrame,
-        endCardOnShorts: _settings.endCardOnShorts,
-        onEndCardOnShortsChanged: (on) =>
-            _changeSettings(_settings.copyWith(endCardOnShorts: on)),
-        addGroupsFromDrawings: _settings.addGroupsFromDrawings,
-        onAddGroupsFromDrawingsChanged: (add) =>
-            _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
-        checkForNewVersions: _settings.checkForNewVersions,
-        onCheckForNewVersionsChanged: widget.noticeChecker == null
-            ? null
-            : _setCheckForNewVersions,
-        noticeBell: _noticeBell(),
-        onUndo: _editor.canUndo ? _undo : null,
-        onRedo: _editor.canRedo ? _redo : null,
-        warningsOn: _settings.showWarnings,
-        onWarningsChanged: _setShowWarnings,
-        exportWarningsOnCanvas: _settings.exportWarningsOnCanvas,
-        onExportWarningsOnCanvasChanged: _setExportWarningsOnCanvas,
-        templatesSide: _settings.templatesSide,
-        onTemplatesSideChanged: _setTemplatesSide,
-        circledCharges: _settings.circledCharges,
-        onCircledChargesChanged: _setCircledCharges,
-        dashedDelocalisation: _settings.dashedDelocalisation,
-        onDashedDelocalisationChanged: _setDashedDelocalisation,
-        electronPairLines: _settings.electronPairLines,
-        onElectronPairLinesChanged: _setElectronPairLines,
-        bondEnds: _settings.bondEnds,
-        onBondEndsChanged: _setBondEnds,
-        onSettingsMenuOpened: _reloadSettings,
-        onLibrary: _showLibraryDialog,
-        onNumberKeys: _showNumberKeysDialog,
-        onHelp: _showHelp,
-        onReportProblem: _reportProblem,
-        onOpenWebPage: _openWebPage,
-        onOpenChanged: (open) => _menuOpen = open,
       ),
       const Divider(height: 1),
       Expanded(child: _canvasWithTemplates()),
@@ -2737,8 +2764,15 @@ class _EditorScreenState extends State<EditorScreen> {
   void _startResizingTemplates() {
     final size = _templatesKey.currentContext?.size;
     if (size == null) return;
+    // A Short's margin beside the panel isn't part of its width.
+    final margin =
+        _settings.templatesSide == PanelSide.left ||
+            _settings.templatesSide == PanelSide.right
+        ? _shortsMargin
+        : 0;
     _resizeReach =
-        _templatesExtent ?? (_templatesUpright ? size.width : size.height);
+        _templatesExtent ??
+        (_templatesUpright ? size.width - margin : size.height);
     setState(() => _resizedTemplates = _resizeReach);
   }
 
@@ -2811,6 +2845,8 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _drawingCanvas() => DrawingCanvas(
     key: _canvasKey,
     showsViewControls: !_showsCaption,
+    sideMargins: _canvasEdges,
+    popupMargins: EdgeInsets.symmetric(horizontal: _shortsMargin),
     recordedFrame: _frameBeingRecorded,
     editor: _editor,
     onChanged: () => setState(() {}),
@@ -2833,10 +2869,43 @@ class _EditorScreenState extends State<EditorScreen> {
     },
   );
 
+  /// How far in from the window's left and right edges a Short keeps what's
+  /// read, the menus, the Templates panel's contents and the key caps,
+  /// while their backgrounds reach the edges: YouTube's Shorts player fills
+  /// a phone's screen, taller than 9:16, and cuts the video's sides, which
+  /// left only "ile" of File in the first Shorts. Nothing for other areas.
+  double get _shortsMargin => _settings.recordingArea == RecordingArea.short
+      ? (MediaQuery.sizeOf(context).width * 0.05).roundToDouble()
+      : 0;
+
+  /// [_shortsMargin] where the canvas meets the window's sides, beside the
+  /// Templates panel, or at both while it's hidden.
+  EdgeInsets get _canvasEdges {
+    final margin = _shortsMargin;
+    if (_settings.templatesHidden) {
+      return EdgeInsets.symmetric(horizontal: margin);
+    }
+    return switch (_settings.templatesSide) {
+      PanelSide.left => EdgeInsets.only(right: margin),
+      PanelSide.right => EdgeInsets.only(left: margin),
+      PanelSide.top ||
+      PanelSide.bottom => EdgeInsets.symmetric(horizontal: margin),
+    };
+  }
+
   Widget _canvasWithTemplates() {
     final side = _settings.templatesSide;
     final upright = _templatesUpright;
     final extent = _templatesExtent;
+    final margin = _shortsMargin;
+    // Where the panel meets the window's sides.
+    final panelEdges = switch (side) {
+      PanelSide.left => EdgeInsets.only(left: margin),
+      PanelSide.right => EdgeInsets.only(right: margin),
+      PanelSide.top ||
+      PanelSide.bottom => EdgeInsets.symmetric(horizontal: margin),
+    };
+    final canvasEdges = _canvasEdges;
     final panel = TemplatePanel(
       side: side,
       extent: extent,
@@ -2872,22 +2941,50 @@ class _EditorScreenState extends State<EditorScreen> {
         _templatesDropSide = null;
       }),
     );
+    final hidden = _settings.templatesHidden;
+    final handle = _TemplatesHandle(
+      side: side,
+      hidden: hidden,
+      onPressed: () => _hideTemplates(!hidden),
+    );
     final drawing = Stack(
       children: [
         Positioned.fill(child: _drawingCanvas()),
+        switch (side) {
+          PanelSide.left => Align(
+            alignment: Alignment.centerLeft,
+            child: handle,
+          ),
+          PanelSide.right => Align(
+            alignment: Alignment.centerRight,
+            child: handle,
+          ),
+          PanelSide.top => Align(
+            alignment: Alignment.topCenter,
+            child: handle,
+          ),
+          PanelSide.bottom => Align(
+            alignment: Alignment.bottomCenter,
+            child: handle,
+          ),
+        },
         if (_presentation case final presentation?
             when _settings.presentationKeysPlace != PresentationKeysPlace.none)
           Positioned.fill(
-            child: PresentationPanel(
-              controller: presentation,
-              place: _settings.presentationKeysPlace,
+            child: Padding(
+              padding: canvasEdges,
+              child: PresentationPanel(
+                controller: presentation,
+                place: _settings.presentationKeysPlace,
+              ),
             ),
           ),
       ],
     );
     // The caption spans the canvas alone, so the Templates panel stays as
     // tall as ever, and Fit, the zoom and the arrows stay in the canvas's
-    // corner, over the caption.
+    // corner, over the caption, except during a take, where in a window as
+    // narrow as a Short they covered its title.
     const inset = DrawingCanvasState.viewControlsInset;
     final canvas = Expanded(
       child: _showsCaption
@@ -2905,13 +3002,14 @@ class _EditorScreenState extends State<EditorScreen> {
                     ],
                   ),
                 ),
-                Positioned(
-                  top: inset,
-                  right: inset,
-                  child:
-                      _canvasKey.currentState?.viewControls() ??
-                      const SizedBox.shrink(),
-                ),
+                if (!_takeUnderWay)
+                  Positioned(
+                    top: inset,
+                    right: inset + canvasEdges.right,
+                    child:
+                        _canvasKey.currentState?.viewControls() ??
+                        const SizedBox.shrink(),
+                  ),
               ],
             )
           : drawing,
@@ -2923,12 +3021,16 @@ class _EditorScreenState extends State<EditorScreen> {
     const reach = _templatesEdgeReach;
     final sizedPanel = SizedBox(
       key: _templatesKey,
-      width: upright ? extent : null,
+      // Wider by the margin, so its contents keep their room.
+      width: upright && extent != null ? extent + panelEdges.horizontal : null,
       height: upright ? null : extent,
       child: Stack(
         fit: StackFit.passthrough,
         children: [
-          panel,
+          ColoredBox(
+            color: TemplatePanel.background,
+            child: Padding(padding: panelEdges, child: panel),
+          ),
           switch (side) {
             PanelSide.left => Positioned(
               right: 0,
@@ -2963,6 +3065,10 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     final docked = switch (side) {
+      _ when hidden => Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [canvas],
+      ),
       PanelSide.left => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [sizedPanel, edge, canvas],
@@ -3025,6 +3131,87 @@ class _EditorScreenState extends State<EditorScreen> {
       (a, b) => a.value <= b.value ? a : b,
     );
     return nearest.value < 1 / 3 ? nearest.key : null;
+  }
+}
+
+/// A tab on the canvas's edge beside the Templates panel, its colour, that
+/// hides the panel, or, at the window's edge, shows it again; its arrow
+/// points the way the panel goes. A tab rather than a menu item alone, so
+/// the panel is out of the way in two clicks without the keyboard, as for a
+/// narrow Short.
+class _TemplatesHandle extends StatelessWidget {
+  const _TemplatesHandle({
+    required this.side,
+    required this.hidden,
+    required this.onPressed,
+  });
+
+  final PanelSide side;
+  final bool hidden;
+  final VoidCallback onPressed;
+
+  static const _length = 48.0;
+  static const _thickness = 16.0;
+  static const _corner = Radius.circular(6);
+
+  @override
+  Widget build(BuildContext context) {
+    final upright = side == PanelSide.left || side == PanelSide.right;
+    // Towards the panel's side hides it; away from it shows it.
+    final outwards = switch (side) {
+      PanelSide.left => Icons.chevron_left,
+      PanelSide.right => Icons.chevron_right,
+      PanelSide.top => Icons.expand_less,
+      PanelSide.bottom => Icons.expand_more,
+    };
+    final inwards = switch (side) {
+      PanelSide.left => Icons.chevron_right,
+      PanelSide.right => Icons.chevron_left,
+      PanelSide.top => Icons.expand_more,
+      PanelSide.bottom => Icons.expand_less,
+    };
+    // Rounded on the side away from the panel, so it reads as part of it.
+    final radius = switch (side) {
+      PanelSide.left => const BorderRadius.horizontal(right: _corner),
+      PanelSide.right => const BorderRadius.horizontal(left: _corner),
+      PanelSide.top => const BorderRadius.vertical(bottom: _corner),
+      PanelSide.bottom => const BorderRadius.vertical(top: _corner),
+    };
+    final line = BorderSide(color: Theme.of(context).dividerColor);
+    final border = switch (side) {
+      PanelSide.left => Border(top: line, right: line, bottom: line),
+      PanelSide.right => Border(top: line, left: line, bottom: line),
+      PanelSide.top => Border(left: line, right: line, bottom: line),
+      PanelSide.bottom => Border(left: line, right: line, top: line),
+    };
+    return Tooltip(
+      message: hidden
+          ? 'Show the Templates Panel'
+          : 'Hide the Templates Panel',
+      child: SizedBox(
+        width: upright ? _thickness : _length,
+        height: upright ? _length : _thickness,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: TemplatePanel.background,
+            border: border,
+            borderRadius: radius,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onPressed,
+              borderRadius: radius,
+              child: Icon(
+                hidden ? inwards : outwards,
+                size: _thickness,
+                color: const Color(0xFF666666),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -3614,6 +3801,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onBondEndsChanged,
     required this.templatesSide,
     required this.onTemplatesSideChanged,
+    required this.templatesHidden,
+    required this.onTemplatesHiddenChanged,
     required this.onSettingsMenuOpened,
     required this.onLibrary,
     required this.onNumberKeys,
@@ -3694,6 +3883,8 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<BondEnds> onBondEndsChanged;
   final PanelSide templatesSide;
   final ValueChanged<PanelSide> onTemplatesSideChanged;
+  final bool templatesHidden;
+  final ValueChanged<bool> onTemplatesHiddenChanged;
 
   /// Lets the menu show a setting changed in another window.
   final VoidCallback onSettingsMenuOpened;
@@ -3827,6 +4018,13 @@ class _AppMenuBar extends StatelessWidget {
                           },
                           child: Text(name),
                         ),
+                      const Divider(),
+                      CheckboxMenuButton(
+                        value: templatesHidden,
+                        onChanged: (on) =>
+                            onTemplatesHiddenChanged(on ?? false),
+                        child: const Text('Hidden'),
+                      ),
                     ],
                     child: const Text('Templates Panel'),
                   ),
