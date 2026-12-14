@@ -310,13 +310,109 @@ class _EditorScreenState extends State<EditorScreen> {
     _recorder?.removeListener(_onRecorderChanged);
     _recorder = recorder
       ?..addListener(_onRecorderChanged)
+      ..chooseRegion = _recordedFrame
       ..shorterSide = _settings.recordingResolution.shorterSide
       ..aspect = _settings.recordingArea.aspect
       ..endCardOnShorts = _settings.endCardOnShorts;
   }
 
+  /// The frame Settings → Recording Area chose in this window, kept for the
+  /// window rather than as a setting, as each drawing has frames of its
+  /// own; null, or a frame since deleted, records the window as it is.
+  int? _recordingFrameId;
+
+  /// The frame chosen for recordings, while the drawing still has it.
+  int? get _recordingFrame =>
+      _settings.recordingArea == RecordingArea.frame &&
+          _editor.document.frames.containsKey(_recordingFrameId)
+      ? _recordingFrameId
+      : null;
+
+  /// The drawing's frames in reading order, for Settings → Recording Area,
+  /// named as they're named on the canvas, or else by their size, such as
+  /// "Frame: 120 × 80 mm", and numbered where two read alike.
+  List<(int, String)> get _recordingFrameChoices {
+    final ids = Map<Frame, int>.identity()
+      ..addEntries(
+        _editor.document.frames.entries.map((e) => MapEntry(e.value, e.key)),
+      );
+    final named = [
+      for (final frame in framesInReadingOrder(_editor.document))
+        (
+          ids[frame]!,
+          'Frame: ${frame.name ?? '${frame.unit.format(frame.width)} × '
+                  '${frame.unit.format(frame.height)} ${frame.unit.symbol}'}',
+        ),
+    ];
+    final seen = <String, int>{};
+    return [
+      for (final (id, name) in named)
+        switch (seen[name] = (seen[name] ?? 0) + 1) {
+          1 => (id, name),
+          final count => (id, '$name ($count)'),
+        },
+    ];
+  }
+
+  void _chooseRecordingFrame(int id) {
+    _recordingFrameId = id;
+    if (_settings.recordingArea == RecordingArea.frame) {
+      setState(() {});
+    } else {
+      _changeSettings(_settings.copyWith(recordingArea: RecordingArea.frame));
+    }
+  }
+
+  /// The frame a take shows, as chosen under Settings → Recording Area,
+  /// followed through the take as the view moves: its cutting edge, as
+  /// exports of only frames cut there. The video shows the canvas there,
+  /// without the view controls, and the drawing as the canvas paints it
+  /// where the frame reaches past the canvas, rather than the panels and
+  /// bars there. Null without one, so the window is recorded as it is.
+  RecordedRegion? _recordedFrame() {
+    final id = _recordingFrame;
+    if (id == null || _canvasKey.currentState == null) return null;
+    return RecordedRegion(
+      () {
+        final frame = _editor.document.frames[id];
+        final canvas = _canvasKey.currentState;
+        if (frame == null || canvas == null) return null;
+        final area = canvas.windowRectOf(frameCutBox(frame));
+        final shown = canvas.windowRect;
+        if (area == null || shown == null) return null;
+        return (
+          area: area,
+          // A pixel inside, as the bars beside the canvas left a faint line
+          // at its edge, which the drawing below covers.
+          shown: shown.deflate(1),
+          hidden: canvas.viewControlsWindowRect,
+        );
+      },
+      drawing: () => _canvasKey.currentState?.drawingPicture(),
+    );
+  }
+
+  /// What [_frameBeingRecorded] was when the recorder last changed.
+  Frame? _unlinedFrame;
+
+  /// The frame recorded alone just now, whose lines the canvas leaves out,
+  /// from the countdown to the end of the take.
+  Frame? get _frameBeingRecorded {
+    final recorder = _recorder;
+    if (recorder == null || recorder.region == null || !recorder.isUnderWay) {
+      return null;
+    }
+    return _editor.document.frames[_recordingFrameId];
+  }
+
   /// Asks where to save a recording as soon as it's stopped.
   void _onRecorderChanged() {
+    // The canvas leaves the recorded frame's lines out from the countdown
+    // on, and draws them again after the take.
+    final unlined = _frameBeingRecorded;
+    if (unlined != _unlinedFrame && mounted) {
+      setState(() => _unlinedFrame = unlined);
+    }
     final recorder = _recorder;
     if (recorder == null ||
         recorder.phase != RecordingPhase.stopped ||
@@ -595,8 +691,10 @@ class _EditorScreenState extends State<EditorScreen> {
       ?..shorterSide = settings.recordingResolution.shorterSide
       ..aspect = settings.recordingArea.aspect
       ..endCardOnShorts = settings.endCardOnShorts;
-    // The window takes the recording's shape as soon as it's chosen.
-    if (settings.recordingArea != _settings.recordingArea) {
+    // The window takes the recording's shape as soon as it's chosen; a
+    // frame on the canvas leaves it as it is.
+    if (settings.recordingArea != _settings.recordingArea &&
+        settings.recordingArea != RecordingArea.frame) {
       _recorder?.fitWindow();
     }
     setState(() {
@@ -2489,8 +2587,13 @@ class _EditorScreenState extends State<EditorScreen> {
           _settings.copyWith(recordingResolution: resolution),
         ),
         recordingArea: _settings.recordingArea,
-        onRecordingAreaChanged: (area) =>
-            _changeSettings(_settings.copyWith(recordingArea: area)),
+        onRecordingAreaChanged: (area) {
+          _recordingFrameId = null;
+          _changeSettings(_settings.copyWith(recordingArea: area));
+        },
+        recordingFrames: _recordingFrameChoices,
+        recordingFrame: _recordingFrame,
+        onRecordingFrameChosen: _chooseRecordingFrame,
         endCardOnShorts: _settings.endCardOnShorts,
         onEndCardOnShortsChanged: (on) =>
             _changeSettings(_settings.copyWith(endCardOnShorts: on)),
@@ -2659,6 +2762,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _drawingCanvas() => DrawingCanvas(
     key: _canvasKey,
     showsViewControls: !_showsCaption,
+    recordedFrame: _frameBeingRecorded,
     editor: _editor,
     onChanged: () => setState(() {}),
     isInputBlocked: () => _menuOpen,
@@ -3427,6 +3531,9 @@ class _AppMenuBar extends StatelessWidget {
     required this.onRecordingResolutionChanged,
     required this.recordingArea,
     required this.onRecordingAreaChanged,
+    required this.recordingFrames,
+    required this.recordingFrame,
+    required this.onRecordingFrameChosen,
     required this.endCardOnShorts,
     required this.onEndCardOnShortsChanged,
     required this.addGroupsFromDrawings,
@@ -3486,6 +3593,21 @@ class _AppMenuBar extends StatelessWidget {
   final ValueChanged<RecordingResolution> onRecordingResolutionChanged;
   final RecordingArea recordingArea;
   final ValueChanged<RecordingArea> onRecordingAreaChanged;
+
+  /// The drawing's frames, by id, with their names in the menu.
+  final List<(int, String)> recordingFrames;
+
+  /// The frame chosen for recordings in this window, while it's there.
+  final int? recordingFrame;
+  final ValueChanged<int> onRecordingFrameChosen;
+
+  /// What Settings → Recording Area shows chosen: the frame, or else the
+  /// area, the window as it is when no frame is chosen in this window.
+  Object get _recordingChoice =>
+      recordingFrame ??
+      (recordingArea == RecordingArea.frame
+          ? RecordingArea.window
+          : recordingArea);
   final bool endCardOnShorts;
   final ValueChanged<bool> onEndCardOnShortsChanged;
   final bool addGroupsFromDrawings;
@@ -3718,12 +3840,26 @@ class _AppMenuBar extends StatelessWidget {
                         (RecordingArea.square, 'Square (1:1)'),
                         (RecordingArea.wide, 'Wide (16:9)'),
                       ])
-                        RadioMenuButton(
+                        RadioMenuButton<Object>(
                           value: area,
-                          groupValue: recordingArea,
-                          onChanged: (area) {
-                            if (area != null) onRecordingAreaChanged(area);
-                          },
+                          groupValue: _recordingChoice,
+                          onChanged: (_) => onRecordingAreaChanged(area),
+                          child: Text(name),
+                        ),
+                      const Divider(height: 1),
+                      // Greyed out without frames, to show they can be.
+                      if (recordingFrames.isEmpty)
+                        const RadioMenuButton<Object>(
+                          value: RecordingArea.frame,
+                          groupValue: null,
+                          onChanged: null,
+                          child: Text('Frame on the Canvas'),
+                        ),
+                      for (final (id, name) in recordingFrames)
+                        RadioMenuButton<Object>(
+                          value: id,
+                          groupValue: _recordingChoice,
+                          onChanged: (_) => onRecordingFrameChosen(id),
                           child: Text(name),
                         ),
                     ],

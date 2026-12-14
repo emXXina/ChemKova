@@ -1085,7 +1085,13 @@ const List<HelpSection> helpSections = [
             'for YouTube Shorts), Square (1:1) or Wide (16:9). The window '
             'takes the shape at once, as tall as the screen allows, and '
             'keeps it; Window as It Is gives it back its earlier place. On '
-            'Linux and macOS, recordings keep the window\'s shape for now.',
+            'Linux and macOS, recordings keep the window\'s shape for now. '
+            'Below them, the drawing\'s frames are listed by name: choosing '
+            'one records only that frame, in its shape, following it as the '
+            'view moves or zooms. The frame is chosen for this window; '
+            'without one, the window is recorded as it is. While counting '
+            'down and recording, a red border shows what\'s recorded, '
+            'around the frame or the window; videos don\'t show it.',
       ),
       (
         'Settings → End Card on Shorts',

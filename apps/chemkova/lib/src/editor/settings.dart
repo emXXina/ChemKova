@@ -36,17 +36,20 @@ enum RecordingResolution {
   final int shorterSide;
 }
 
-/// The shape recordings have: the window as it is, or a shape the window
-/// takes while recording, such as 9:16 for YouTube Shorts.
+/// What recordings show: the window as it is, the window in a shape it
+/// takes while recording, such as 9:16 for YouTube Shorts, or a frame on
+/// the canvas, which keeps the window as it is.
 enum RecordingArea {
   window(null),
   short(9 / 16),
   square(1),
-  wide(16 / 9);
+  wide(16 / 9),
+  frame(null);
 
   const RecordingArea(this.aspect);
 
-  /// Width divided by height, or null for the window's own.
+  /// The shape the window takes, width divided by height, or null where it
+  /// keeps its own.
   final double? aspect;
 }
 

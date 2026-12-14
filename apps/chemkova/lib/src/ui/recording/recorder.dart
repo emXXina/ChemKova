@@ -50,7 +50,9 @@ final class Recording {
   final int width;
   final int height;
 
-  /// The video's pixels per logical pixel of the window.
+  /// How large the pointer is drawn, in the video's pixels per logical
+  /// pixel of the window: the window's own scale, or for a frame on the
+  /// canvas, whose scale follows the zoom, as for a window 1080 pixels high.
   final double scale;
 
   /// When the take was stopped.
@@ -123,6 +125,26 @@ int _even(double length) => (length / 2).round() * 2;
   return (width, height, ratio);
 }
 
+/// Where a recorded region is in the window, in logical pixels: its [area];
+/// the part of the window it may show, such as the canvas, so panels and
+/// bars the frame reaches under stay out of the video; and [hidden], a part
+/// of that it leaves out, such as the view controls laid over the canvas.
+typedef RegionPlace = ({ui.Rect area, ui.Rect shown, ui.Rect? hidden});
+
+/// A part of the window recorded alone, such as a frame on the canvas.
+final class RecordedRegion {
+  const RecordedRegion(this.place, {this.drawing});
+
+  /// Where it is now, or null while it isn't shown; asked for each frame,
+  /// as the view can move.
+  final RegionPlace? Function() place;
+
+  /// What the video shows where the window isn't, outside `shown` and in
+  /// `hidden`: the drawing as the canvas paints it, beyond its edges, in
+  /// window coordinates. Otherwise white.
+  final ui.Picture? Function()? drawing;
+}
+
 /// When the input that stopped a take at [stopTick] began, given when the
 /// keys and buttons that may belong to it went down: going back from
 /// [stopTick], each one pressed at most [gap] ticks before the next belongs
@@ -180,6 +202,20 @@ class RecordingController extends ChangeNotifier {
   /// shape does.
   var endCardOnShorts = true;
 
+  /// The part of the window the next take shows alone, as Settings →
+  /// Recording Area chooses: asked when the countdown starts, and null, or
+  /// giving null, for the whole window; the editor keeps it up to date.
+  RecordedRegion? Function()? chooseRegion;
+
+  /// The part of the window shown alone, from the countdown to the end of
+  /// the take, or null while the whole window is.
+  RecordedRegion? get region => _region;
+  RecordedRegion? _region;
+
+  /// Where the region was in the boundary when last asked, kept while it
+  /// isn't shown, as when its frame was deleted.
+  RegionPlace? _regionRect;
+
   /// What's drawn over the record button, clipped to it, as the button lies
   /// above everything recorded and would hide what's drawn there: presentation
   /// mode's halo, which the editor puts here while presenting. Videos show
@@ -226,6 +262,7 @@ class RecordingController extends ChangeNotifier {
         _startCountdown();
       case RecordingPhase.countdown:
         _timer?.cancel();
+        _region = null;
         _phase = RecordingPhase.idle;
         notifyListeners();
       case RecordingPhase.recording:
@@ -257,6 +294,8 @@ class RecordingController extends ChangeNotifier {
   void _startCountdown() {
     _phase = RecordingPhase.countdown;
     _countdown = countdownSeconds;
+    // Asked now, so the red border shows what will be recorded.
+    _region = chooseRegion?.call();
     if (aspect != null) fitWindow();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       _countdown--;
@@ -273,20 +312,40 @@ class RecordingController extends ChangeNotifier {
   void _begin() {
     final boundary = WindowCapture.boundary;
     if (boundary == null || boundary.size.isEmpty) {
+      _region = null;
       _phase = RecordingPhase.idle;
       notifyListeners();
       return;
     }
     _boundary = boundary;
-    final (width, height, ratio) = videoSize(
-      boundary.size,
-      shorterSide,
-      aspect,
-    );
-    _width = width;
-    _height = height;
-    _ratio = ratio;
-    _endCard = endCardOnShorts && width * 16 == height * 9;
+    final region = _region;
+    final regionRect = region == null ? null : _localRect(boundary, region);
+    if (region != null && regionRect != null) {
+      _region = region;
+      _regionRect = regionRect;
+      // The frame's own shape, at the zoom of the moment, which [_keepFrame]
+      // follows.
+      final (width, height, _) = videoSize(
+        regionRect.area.size,
+        shorterSide,
+        null,
+      );
+      _width = width;
+      _height = height;
+      _ratio = shorterSide / 1080;
+    } else {
+      _region = null;
+      _regionRect = null;
+      final (width, height, ratio) = videoSize(
+        boundary.size,
+        shorterSide,
+        aspect,
+      );
+      _width = width;
+      _height = height;
+      _ratio = ratio;
+    }
+    _endCard = endCardOnShorts && _width * 16 == _height * 9;
     _frames = [];
     _modifiersDown.clear();
     _lastDown = null;
@@ -371,9 +430,41 @@ class RecordingController extends ChangeNotifier {
     }
   }
 
-  RecordedPointer? _pointerIn(RenderWindowCapture boundary) {
+  static RegionPlace? _localRect(
+    RenderWindowCapture boundary,
+    RecordedRegion region,
+  ) {
+    final place = region.place();
+    if (place == null) return null;
+    final (:area, :shown, :hidden) = place;
+    if (area.isEmpty || !area.isFinite) return null;
+    ui.Rect local(ui.Rect rect) =>
+        boundary.globalToLocal(rect.topLeft) & rect.size;
+    return (
+      area: local(area),
+      shown: local(shown),
+      hidden: hidden == null ? null : local(hidden),
+    );
+  }
+
+  /// The pointer in the video, which shows [area] of the boundary at
+  /// [ratio] of its pixels per logical pixel, or null outside [area], or
+  /// where the window isn't shown in it, outside [place]'s `shown` or in
+  /// its `hidden`.
+  RecordedPointer? _pointerIn(
+    RenderWindowCapture boundary,
+    ui.Rect area,
+    double ratio, [
+    RegionPlace? place,
+  ]) {
     final mouse = _mouse;
     if (mouse == null) return null;
+    final local = boundary.globalToLocal(mouse);
+    if (!area.contains(local) ||
+        !(place?.shown.contains(local) ?? true) ||
+        (place?.hidden?.contains(local) ?? false)) {
+      return null;
+    }
     RenderObject root = boundary;
     for (var parent = root.parent; parent != null; parent = parent.parent) {
       root = parent;
@@ -381,29 +472,56 @@ class RecordingController extends ChangeNotifier {
     if (root is! RenderView) return null;
     final cursor = cursorAt(root, mouse);
     if (cursor == null) return null;
-    return RecordedPointer(boundary.globalToLocal(mouse), cursor);
+    return RecordedPointer((local - area.topLeft) * (ratio / _ratio), cursor);
   }
 
   /// What the last frame kept showed, to keep only frames that differ.
   var _keptChanges = -1;
   RecordedPointer? _keptPointer;
+  RegionPlace? _keptRegion;
 
   void _keepFrame() {
     final boundary = _boundary;
     if (boundary == null || !boundary.attached) return;
+    final region = _region;
+    if (region != null) {
+      _regionRect = _localRect(boundary, region) ?? _regionRect;
+    }
+    final regionRect = _regionRect;
+    final area = regionRect?.area ?? ui.Offset.zero & boundary.size;
+    // A frame resized while recording fills the video, cut by as little.
+    final ratio = regionRect == null
+        ? _ratio
+        : math.max(_width / area.width, _height / area.height);
     final changes = boundary.changes;
-    final pointer = _pointerIn(boundary);
+    final pointer = _pointerIn(boundary, area, ratio, regionRect);
     // Frames that change nothing, such as the stop button's clock ticking,
     // would cut every pause into pieces shorter than [longestPause].
     if (_frames.isNotEmpty &&
         changes == _keptChanges &&
-        pointer == _keptPointer) {
+        pointer == _keptPointer &&
+        regionRect == _keptRegion) {
       return;
     }
     _keptChanges = changes;
     _keptPointer = pointer;
+    _keptRegion = regionRect;
     final tick = _tick;
-    final scene = boundary.buildScene(_ratio);
+    // The drawing below, only where the window doesn't cover the frame, as
+    // painting it takes a moment.
+    final drawing =
+        regionRect != null &&
+            (regionRect.shown.expandToInclude(area) != regionRect.shown ||
+                (regionRect.hidden?.overlaps(area) ?? false))
+        ? region?.drawing?.call()
+        : null;
+    final scene = boundary.buildScene(
+      ratio,
+      area.topLeft,
+      shown: regionRect?.shown,
+      hidden: regionRect?.hidden,
+      below: drawing,
+    );
     // The screen draws more often than the video shows.
     if (_frames.isNotEmpty && _frames.last.tick == tick) {
       _frames.removeLast().scene.dispose();
@@ -437,6 +555,8 @@ class RecordingController extends ChangeNotifier {
     );
     if (start < endTick) take = take.cutAt(start);
     _lastDown = null;
+    _region = null;
+    _regionRect = null;
     _take = take;
     _frames = [];
     _modifiersDown.clear();

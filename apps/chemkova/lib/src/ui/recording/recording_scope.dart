@@ -86,6 +86,8 @@ class _RecordingScopeState extends State<RecordingScope> {
                 );
         },
       ),
+      // Above the record button, which would cut it off.
+      Positioned.fill(child: _RecordingBorder(_controller)),
       Positioned.fill(child: _Countdown(_controller)),
     ],
   );
@@ -248,6 +250,100 @@ class _RecordButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Finds the red border, for tests.
+const recordingBorderKey = ValueKey('recording border');
+
+/// A red border around what's recorded, during the countdown and while
+/// recording, as screen recorders show: around the frame on the canvas,
+/// outside it and following it as the view moves, or else around the
+/// whole window. Drawn above what's recorded, so videos don't show it.
+class _RecordingBorder extends StatefulWidget {
+  const _RecordingBorder(this.controller);
+
+  final RecordingController controller;
+
+  static const width = 3.0;
+
+  @override
+  State<_RecordingBorder> createState() => _RecordingBorderState();
+}
+
+class _RecordingBorderState extends State<_RecordingBorder> {
+  /// Where the frame was in the window when last looked at, kept while it
+  /// isn't shown.
+  Rect? _frame;
+  var _following = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    setState(
+      () => _frame = widget.controller.region?.place()?.area ?? _frame,
+    );
+    if (!_following) _follow(Duration.zero);
+  }
+
+  /// Looks after each frame drawn for where the frame went, as panning
+  /// and zooming draw one, without asking for frames itself.
+  void _follow(Duration _) {
+    final controller = widget.controller;
+    final region = controller.region;
+    _following = mounted && controller.isUnderWay && region != null;
+    if (!_following) return;
+    final frame = region!.place()?.area;
+    if (frame != null && frame != _frame) setState(() => _frame = frame);
+    SchedulerBinding.instance.addPostFrameCallback(_follow);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    if (!controller.isUnderWay) return const SizedBox.shrink();
+    final frame = controller.region == null ? null : _frame;
+    if (controller.region != null && frame == null) {
+      return const SizedBox.shrink();
+    }
+    return IgnorePointer(
+      child: CustomPaint(
+        key: recordingBorderKey,
+        painter: _BorderPainter(frame),
+      ),
+    );
+  }
+}
+
+class _BorderPainter extends CustomPainter {
+  const _BorderPainter(this.frame);
+
+  /// The frame recorded, in the window, or null for the whole window.
+  final Rect? frame;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const half = _RecordingBorder.width / 2;
+    canvas.drawRect(
+      frame?.inflate(half) ?? (Offset.zero & size).deflate(half),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _RecordingBorder.width
+        ..color = _RecordButton._red,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BorderPainter old) => old.frame != frame;
 }
 
 /// The seconds until recording starts, large in the middle of the window.

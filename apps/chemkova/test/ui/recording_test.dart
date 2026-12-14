@@ -4,15 +4,32 @@
 import 'dart:ui' as ui;
 
 import 'package:chemkova/main.dart';
+import 'package:chemkova/src/editor/drawing.dart' show DrawOp, FrameOp;
+import 'package:chemkova/src/editor/frames.dart';
+import 'package:chemkova/src/ui/drawing_canvas.dart';
+import 'package:chemkova/src/ui/drawing_painter.dart';
 import 'package:chemkova/src/ui/recording/mp4_sink.dart';
 import 'package:chemkova/src/ui/recording/recorder.dart';
 import 'package:chemkova/src/ui/recording/recording_scope.dart';
 import 'package:chemkova/src/ui/recording/window_capture.dart';
 import 'package:chemkova/src/ui/window_title.dart';
+import 'package:chemkova_core/chemkova_core.dart' show Point2;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
-    show Align, Alignment, Icons, MaterialApp, Scaffold, Text;
+    show
+        Align,
+        Alignment,
+        Color,
+        ColoredBox,
+        CustomPaint,
+        Icons,
+        Rect,
+        MaterialApp,
+        RadioMenuButton,
+        Scaffold,
+        Text;
 
 void main() {
   final record = find.byTooltip('Record (Ctrl+Shift+R)');
@@ -258,6 +275,275 @@ void main() {
 
       await chooseArea('Window as It Is');
       expect(windowCalls().last, ('restoreRecordingArea', null));
+    });
+  });
+
+  group('a frame on the canvas', () {
+    Future<void> addFrame(WidgetTester tester) async {
+      await tester.tap(find.text('File'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add Frame'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('A4 in Word'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> chooseFrameArea(WidgetTester tester) async {
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recording Area'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Frame: A4 in Word'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<RecordingController> startRecording(WidgetTester tester) async {
+      final controller = RecordingScope.maybeOf(
+        tester.element(find.byType(WindowCapture)),
+      )!;
+      await tester.tap(record);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(stop, findsOneWidget);
+      return controller;
+    }
+
+    testWidgets('is greyed out while the drawing has no frame', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recording Area'));
+      await tester.pumpAndSettle();
+      final item = tester.widget<RadioMenuButton<Object>>(
+        find.ancestor(
+          of: find.text('Frame on the Canvas'),
+          matching: find.byType(RadioMenuButton<Object>),
+        ),
+      );
+      expect(item.onChanged, isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('leaves what lies outside the canvas white', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => RecordingScope(child: child!),
+          home: const ColoredBox(color: Color(0xFFFF0000)),
+        ),
+      );
+      await tester.pump();
+      Future<List<int> Function(int, int)> render(ui.Scene scene) async {
+        final image = scene.toImageSync(20, 20);
+        final bytes = (await tester.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+        ))!;
+        image.dispose();
+        scene.dispose();
+        return (x, y) => [
+          for (var i = 0; i < 4; i++) bytes.getUint8((y * 20 + x) * 4 + i),
+        ];
+      }
+
+      const red = [255, 0, 0, 255];
+      const white = [255, 255, 255, 255];
+      const blue = [0, 0, 255, 255];
+      final boundary = WindowCapture.boundary!;
+      var pixel = await render(
+        boundary.buildScene(
+          1,
+          const Offset(10, 10),
+          shown: const Rect.fromLTWH(10, 10, 10, 10),
+        ),
+      );
+      expect(pixel(5, 5), red);
+      expect(pixel(15, 15), white);
+      expect(pixel(15, 5), white);
+
+      // The drawing below shows outside, and where the view controls are.
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawRect(
+        const Rect.fromLTWH(0, 0, 100, 100),
+        ui.Paint()..color = const Color(0xFF0000FF),
+      );
+      pixel = await render(
+        boundary.buildScene(
+          1,
+          const Offset(10, 10),
+          shown: const Rect.fromLTWH(10, 10, 10, 10),
+          hidden: const Rect.fromLTWH(10, 10, 4, 4),
+          below: recorder.endRecording(),
+        ),
+      );
+      expect(pixel(1, 1), blue);
+      expect(pixel(5, 5), red);
+      expect(pixel(15, 15), blue);
+    });
+
+    testWidgets('lists the drawing\'s frames by name, numbered where two '
+        'read alike', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      await addFrame(tester);
+      await addFrame(tester);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recording Area'));
+      await tester.pumpAndSettle();
+      expect(find.text('Frame: A4 in Word'), findsOneWidget);
+      expect(find.text('Frame: A4 in Word (2)'), findsOneWidget);
+      expect(find.text('Frame on the Canvas'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a red border shows around it from the countdown on, and '
+        'around the window for other areas', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      final border = find.byKey(recordingBorderKey);
+      Rect? borderFrame() =>
+          // ignore: avoid_dynamic_calls
+          (tester.widget<CustomPaint>(border).painter as dynamic).frame
+              as Rect?;
+
+      await tester.tap(record);
+      await tester.pump();
+      expect(border, findsOneWidget);
+      expect(borderFrame(), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(border, findsNothing);
+
+      await addFrame(tester);
+      await chooseFrameArea(tester);
+      final controller = await startRecording(tester);
+      final frame = controller.region!.place()!.area;
+      expect(borderFrame(), frame);
+      tester
+          .state<DrawingCanvasState>(find.byType(DrawingCanvas))
+          .panView(const Point2(0, 1));
+      await tester.pump();
+      await tester.pump();
+      expect(borderFrame(), controller.region!.place()!.area);
+      expect(borderFrame(), isNot(frame));
+      controller.stop();
+      await tester.pump();
+      expect(border, findsNothing);
+    });
+
+    testWidgets('gives the video the frame\'s shape, leaves the window as it '
+        'is, and follows the view', (tester) async {
+      final calls = <MethodCall>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(windowChannel, (call) async {
+        if (call.method != 'setTitle') calls.add(call);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(windowChannel, null),
+      );
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      final canvas = find.byType(DrawingCanvas);
+      await addFrame(tester);
+      await chooseFrameArea(tester);
+      expect(calls, isEmpty);
+
+      final controller = await startRecording(tester);
+      final region = controller.region!;
+      final before = region.place()!.area;
+      expect(region.place()!.shown, tester.getRect(canvas).deflate(1));
+      expect(
+        tester.state<DrawingCanvasState>(canvas).viewControlsWindowRect,
+        isNotNull,
+      );
+      expect(
+        region.place()!.hidden,
+        tester.state<DrawingCanvasState>(canvas).viewControlsWindowRect,
+      );
+      // Its lines aren't drawn while it's recorded.
+      expect(tester.widget<DrawingCanvas>(canvas).recordedFrame, isNotNull);
+      List<DrawOp> painted() => tester
+          .widgetList<CustomPaint>(
+            find.descendant(of: canvas, matching: find.byType(CustomPaint)),
+          )
+          .map((paint) => paint.painter)
+          .whereType<DrawingPainter>()
+          .single
+          .ops;
+      expect(painted().whereType<FrameOp>(), isEmpty);
+      // Frames within one thirtieth of a second of the take's stopwatch
+      // replace each other.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      tester.state<DrawingCanvasState>(canvas).panView(const Point2(1, 0));
+      await tester.pump();
+      final after = region.place()!.area;
+      expect(
+        after.left,
+        closeTo(before.left - DrawingCanvasState.panStep, 1e-9),
+      );
+      controller.stop();
+      await tester.pump();
+      expect(painted().whereType<FrameOp>(), hasLength(1));
+
+      final take = controller.take!;
+      final textArea = PageSizes.wordMargin * 2;
+      const a4 = FramePresets.a4InWord;
+      expect(take.width, 1080);
+      expect(
+        take.height / take.width,
+        closeTo((a4.height - textArea) / (a4.width - textArea), 0.01),
+      );
+      expect(take.frames, hasLength(greaterThanOrEqualTo(2)));
+      expect(take.scale, 1);
+      expect(calls, isEmpty);
+      await tester.pump();
+    });
+
+    testWidgets('shows the pointer only over the frame, placed in it', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      await tester.pump();
+      final canvas = find.byType(DrawingCanvas);
+      await addFrame(tester);
+      await chooseFrameArea(tester);
+
+      // On the menu bar, outside the frame.
+      const outside = Offset(2, 2);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: outside);
+      await tester.pump();
+      final controller = await startRecording(tester);
+      final frame = controller.region!.place()!.area;
+      expect(frame.contains(outside), isFalse);
+      // The take's clock is a stopwatch, and frames within one thirtieth
+      // of a second replace each other.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      final shown = frame.intersect(tester.getRect(canvas));
+      await mouse.moveTo(shown.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      controller.stop();
+
+      final take = controller.take!;
+      expect(take.frames.first.pointer, isNull);
+      final pointer = take.frames.last.pointer!;
+      final expected = (shown.center - frame.topLeft) * (take.width / frame.width);
+      expect(pointer.position.dx * take.scale, closeTo(expected.dx, 1));
+      expect(pointer.position.dy * take.scale, closeTo(expected.dy, 1));
+      await mouse.removePointer();
+      await tester.pump();
     });
   });
 

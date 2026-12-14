@@ -26,6 +26,7 @@ void main() {
       Settings(recordingResolution: RecordingResolution.p2160),
       Settings(recordingArea: RecordingArea.short),
       Settings(recordingArea: RecordingArea.wide),
+      Settings(recordingArea: RecordingArea.frame),
       Settings(endCardOnShorts: false),
       Settings(groupsShown: true),
       Settings(addGroupsFromDrawings: false),
