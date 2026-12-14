@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "clipboard_channel.cc"
   "my_application.cc"
+  "recording_area.cc"
   "window_channel.cc"
   "window_size.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"

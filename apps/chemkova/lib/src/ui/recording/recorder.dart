@@ -276,8 +276,7 @@ class RecordingController extends ChangeNotifier {
   /// again when the countdown starts, in case the window was resized or
   /// maximized meanwhile; it keeps the shape after recording. With no
   /// aspect, it gets back the place it had before it was first given one.
-  /// The runners that can't, such as Linux and macOS for now, keep it as
-  /// it is.
+  /// The runners that can't, such as macOS for now, keep it as it is.
   Future<void> fitWindow() async {
     final aspect = this.aspect;
     try {
