@@ -774,6 +774,16 @@ double farLeftLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
 /// the right rather than ending there as other free text would.
 bool _isMetal(Atom atom) => placeholderOf(atom)?.kind == PlaceholderKind.metal;
 
+/// Which of a metal's [placeholderSpans] is its symbol, which sits on the
+/// atom: after the bracket and the ligands, as the Pd of [LₙPd⁰].
+int _metalSymbolIndex(Placeholder metal) =>
+    (metal.bracketed ? 1 : 0) +
+    switch (metal.ligands) {
+      null => 0,
+      '' => 1,
+      _ => 2,
+    };
+
 /// How far, in points to the right, the far letter of [atomId]'s label
 /// lies from the atom, or 0 when the atom's own letter is the far one.
 double _farLetterOffset(
@@ -1042,7 +1052,9 @@ LabelOp _aliasLabel(
     return LabelOp(
       anchor,
       placeholderSpans(placeholder, count: count),
-      leadIndex: placeholder.kind == PlaceholderKind.metal ? 1 : 0,
+      leadIndex: placeholder.kind == PlaceholderKind.metal
+          ? _metalSymbolIndex(placeholder)
+          : 0,
     );
   }
   final atEnd = labelWrittenBackwards(molecule, atomId);
@@ -1219,12 +1231,20 @@ List<LabelSpan> placeholderSpans(Placeholder placeholder, {int count = 1}) => [
     PlaceholderKind.halogen => const [LabelSpan('X')],
     PlaceholderKind.aryl => const [LabelSpan('Ar')],
     PlaceholderKind.metal => [
-      const LabelSpan('['),
+      if (placeholder.bracketed) const LabelSpan('['),
+      if (placeholder.ligands case final ligands?) ...[
+        const LabelSpan('L'),
+        if (ligands.isNotEmpty)
+          LabelSpan(ligands.replaceAll('-', '−'), subscript: true),
+      ],
       LabelSpan(placeholder.symbol!),
       if (placeholder.oxidationState case final state?)
-        LabelSpan(state, raised: true),
-      const LabelSpan(']'),
+        placeholder.stateInParentheses
+            ? LabelSpan('($state)', raised: placeholder.stateRaised)
+            : LabelSpan(state, raised: true),
+      if (placeholder.bracketed) const LabelSpan(']'),
     ],
+    PlaceholderKind.ligand => const [LabelSpan('L')],
     PlaceholderKind.unknown => _aliasSpans(placeholder.label),
   },
   if (placeholder.number case final number?)

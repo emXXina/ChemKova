@@ -571,8 +571,19 @@ String placeholderName(Placeholder placeholder) {
           '${'′' * placeholder.primes}',
     PlaceholderKind.halogen => 'X',
     PlaceholderKind.aryl => 'Ar',
-    PlaceholderKind.metal =>
-      '[${placeholder.symbol}${_raised(placeholder.oxidationState ?? '')}]',
+    PlaceholderKind.metal => [
+      if (placeholder.bracketed) '[',
+      if (placeholder.ligands case final ligands?) 'L${_lowered(ligands)}',
+      placeholder.symbol!,
+      switch (placeholder.oxidationState) {
+        null => '',
+        final state when !placeholder.stateRaised => '($state)',
+        final state when placeholder.stateInParentheses => _raised('($state)'),
+        final state => _raised(state),
+      },
+      if (placeholder.bracketed) ']',
+    ].join(),
+    PlaceholderKind.ligand => 'L',
     PlaceholderKind.unknown => placeholder.label,
   };
 }
@@ -591,10 +602,28 @@ final _superscripts = {
   'I': 'ᴵ',
   'V': 'ⱽ',
   'X': 'ˣ',
+  '(': '⁽',
+  ')': '⁾',
 };
 
 String _raised(String text) =>
     [for (final c in text.split('')) _superscripts[c] ?? c].join();
+
+/// How many ligands, as in the ₙ₋₁ of Lₙ₋₁Pd.
+final _subscripts = {
+  for (final (i, digit) in '₀₁₂₃₄₅₆₇₈₉'.split('').indexed) '$i': digit,
+  'n': 'ₙ',
+  'm': 'ₘ',
+  'x': 'ₓ',
+  '-': '₋',
+  '−': '₋',
+  '+': '₊',
+  '(': '₍',
+  ')': '₎',
+};
+
+String _lowered(String text) =>
+    [for (final c in text.split('')) _subscripts[c] ?? c].join();
 
 String _bonds(int count) => count == 1 ? '1 bond' : '$count bonds';
 

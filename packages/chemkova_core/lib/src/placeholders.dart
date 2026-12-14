@@ -15,10 +15,14 @@ enum PlaceholderKind {
   /// Ar, for an aryl group, as in Ar–B(OH)2.
   aryl,
 
-  /// A metal in square brackets, perhaps with its oxidation state raised,
-  /// as in [Pd⁰] or [Pdᴵᴵ]: the metal with its ligands left out, as
-  /// catalytic cycles draw it so its changes stand out. [M] is any metal.
+  /// A metal with its ligands left out or written as L, as catalytic
+  /// cycles draw it so its changes stand out: in square brackets, as in
+  /// [Pd⁰] or [Pdᴵᴵ], or after its ligands, as in LₙPd⁽⁰⁾ or L₂Pd(II), or
+  /// with its oxidation state, as in Pd(0). [M] is any metal.
   metal,
+
+  /// L, for a ligand, as in the L a catalyst gives off.
+  ligand,
 
   /// Free text that's neither an element nor a group ChemKova knows, such
   /// as Pol, which stands for whatever the drawing defines it as.
@@ -35,6 +39,10 @@ final class Placeholder {
     this.primes = 0,
     this.symbol,
     this.oxidationState,
+    this.bracketed = false,
+    this.ligands,
+    this.stateRaised = true,
+    this.stateInParentheses = false,
   });
 
   final PlaceholderKind kind;
@@ -55,12 +63,52 @@ final class Placeholder {
 
   /// 0 for [Pd⁰] and II for [Pdᴵᴵ], as written, or null for [Pd].
   final String? oxidationState;
+
+  /// Whether a metal is written in square brackets, as in [Pd⁰].
+  final bool bracketed;
+
+  /// How many ligands L stand before a metal, as written below the line:
+  /// "n" for LₙPd, "n-1" for Lₙ₋₁Pd, "2" for L₂Pd, or "" for LPd; null
+  /// without ligands.
+  final String? ligands;
+
+  /// Whether the [oxidationState] is raised, as in Pd⁰, rather than on the
+  /// line, as in Pd(0), and whether it's in parentheses, as in both Pd⁽⁰⁾
+  /// and Pd(0).
+  final bool stateRaised;
+  final bool stateInParentheses;
+
+  /// The element a metal names, as the Pd of LₙPd⁰, or null for [M] and
+  /// other placeholders. Only its ligands are left open, so SMILES,
+  /// molfiles and formulas write the metal as that element, without
+  /// hydrogens, and leave the ligands out.
+  ChemicalElement? get element => kind == PlaceholderKind.metal
+      ? ChemicalElement.tryParse(symbol!)
+      : null;
+
+  /// The ligands as a label of their own, L_n or L_2, as formulas list
+  /// them beside a metal's element, or null without ligands.
+  String? get ligandLabel => switch (ligands) {
+    null => null,
+    '' => 'L',
+    final count when count.length == 1 => 'L_$count',
+    final count => 'L_{$count}',
+  };
 }
 
-/// The ^ raises one digit or letter, or what's in braces, as labels read
-/// it, so [Pd^II] would raise only the first I.
+const _state = '0|[1-8]|[IVX]+';
+
+/// A metal, perhaps in brackets, after its ligands and with its oxidation
+/// state. The ^ raises the digits after it, one letter, or what's in
+/// braces, as labels read it, so Pd^II would raise only the first I.
 final _metal = RegExp(
-  r'^\[(M|[A-Z][a-z]?)(?:\^(?:\{(0|[1-8]|[IVX]+)\}|(\d|[IVX])))?\]$',
+  r'^(\[)?'
+  r'(?:(L)(?:_(?:([0-9nmx]+)|\{([0-9nmx()+\-− ]{1,8})\})|([0-9]+|n))?'
+  r'(?=[A-Z]))?'
+  r'(M|[A-Z][a-z]?)'
+  '(?:\\^(?:\\{\\(($_state)\\)\\}|\\{($_state)\\}|(0|[1-8]|[IV]))'
+  '|\\(($_state)\\))?'
+  r'(\])?$',
 );
 
 /// Elements that aren't metals, which brackets don't make one, as in [O]
@@ -69,25 +117,54 @@ final _nonmetals = {
   ...'H He B C N O F Ne Si P S Cl Ar As Se Br Kr Te I Xe At Rn'.split(' '),
 };
 
+/// A metal as [_metal] reads it, with its label spelled one way for each
+/// way it's drawn: L_n or L_{n-1} for the ligands, ^{(0)}, ^{II} or ^0 for
+/// a raised oxidation state, and (II) for one on the line. Without
+/// brackets, ligands or an oxidation state, it's the element.
 Placeholder? _findMetal(String label) {
   final match = _metal.firstMatch(label);
   if (match == null) return null;
-  final symbol = match[1]!;
+  final bracketed = match[1] != null;
+  if (bracketed != (match[11] != null)) return null;
+  final symbol = match[6]!;
   if (symbol != 'M' &&
       (ChemicalElement.tryParse(symbol) == null ||
           _nonmetals.contains(symbol))) {
     return null;
   }
-  final state = match[2] ?? match[3];
-  return Placeholder._(
-    PlaceholderKind.metal,
-    '[$symbol${switch (state) {
+  final ligands = match[2] == null
+      ? null
+      : match[3] ?? match[4] ?? match[5] ?? '';
+  final state = match[7] ?? match[8] ?? match[9] ?? match[10];
+  if (!bracketed && ligands == null && state == null) return null;
+  final raised = match[10] == null;
+  final written = [
+    if (bracketed) '[',
+    if (ligands != null)
+      'L${switch (ligands) {
+        '' => '',
+        _ when ligands.length == 1 => '_$ligands',
+        _ => '_{$ligands}',
+      }}',
+    symbol,
+    switch (state) {
       null => '',
+      _ when !raised => '($state)',
+      _ when match[7] != null => '^{($state)}',
       _ when state.length == 1 => '^$state',
       _ => '^{$state}',
-    }}]',
+    },
+    if (bracketed) ']',
+  ].join();
+  return Placeholder._(
+    PlaceholderKind.metal,
+    written,
     symbol: symbol,
     oxidationState: state,
+    bracketed: bracketed,
+    ligands: ligands,
+    stateRaised: raised,
+    stateInParentheses: match[7] != null || match[10] != null,
   );
 }
 
@@ -104,6 +181,7 @@ Placeholder? findPlaceholder(String? label) {
   if (label == null) return null;
   if (label == 'X') return const Placeholder._(PlaceholderKind.halogen, 'X');
   if (label == 'Ar') return const Placeholder._(PlaceholderKind.aryl, 'Ar');
+  if (label == 'L') return const Placeholder._(PlaceholderKind.ligand, 'L');
   if (_findMetal(label) case final metal?) return metal;
   final match = _rGroup.firstMatch(label);
   if (match == null) return null;

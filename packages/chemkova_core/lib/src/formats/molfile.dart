@@ -545,15 +545,16 @@ void _writeCtab(
   output.writeln('M  END');
 }
 
-String _symbol(Atom atom) => switch (placeholderOf(atom)?.kind) {
+String _symbol(Atom atom) => switch (placeholderOf(atom)) {
   null when isAttachmentPoint(atom) => '*',
   null => atom.element.symbol,
-  PlaceholderKind.rGroup => 'R#',
-  PlaceholderKind.halogen => 'X',
-  PlaceholderKind.aryl ||
-  PlaceholderKind.metal ||
-  PlaceholderKind.unknown => '*',
+  Placeholder(kind: PlaceholderKind.rGroup) => 'R#',
+  Placeholder(kind: PlaceholderKind.halogen) => 'X',
+  Placeholder(:final element?) => element.symbol,
+  Placeholder() => '*',
 };
+
+final _carbon = ChemicalElement.parse('C');
 
 /// Whether the atom's [symbol], with its R-group number, already says
 /// [alias], so it needs no alias line.
@@ -585,8 +586,10 @@ final class _AtomDraft {
   int? isotope;
   Radical radical = Radical.none;
 
+  /// A metal placeholder, written as its element, keeps carbon as other
+  /// aliases do.
   Atom build(int bondOrderSum, String? alias) => Atom(
-    element,
+    findPlaceholder(alias)?.element == null ? element : _carbon,
     position: position,
     alias: alias ?? _placeholderAlias,
     charge: charge,

@@ -47,10 +47,72 @@ void main() {
       expect(findPlaceholder('[Fe^{III}]')?.label, '[Fe^{III}]');
       expect(findPlaceholder('[Cu]')?.oxidationState, isNull);
       expect(findPlaceholder('[M^I]')?.symbol, 'M');
-      for (final label in ['[O]', '[Pd^II]', '[Pd^{9}]', '[Pd', 'Pd^0', '[Q]']) {
+      for (final label in ['[O]', '[Pd^II]', '[Pd^{9}]', '[Pd', 'Pd]', '[Q]']) {
         expect(findPlaceholder(label), isNull, reason: label);
       }
-      expect(writeSmiles(chainWith(['[Pd^0]'])), 'C*');
+      expect(writeSmiles(chainWith(['[Pd^0]'])), 'C[Pd]');
+      expect(writeSmiles(chainWith(['[M^I]'])), 'C*');
+    });
+
+    test('reads a metal after its ligands, or with its oxidation state', () {
+      for (final (typed, label, ligands, state, raised, parentheses) in [
+        ('L_nPd^{(0)}', 'L_nPd^{(0)}', 'n', '0', true, true),
+        ('L_{(n-1)}Pd^{(II)}', 'L_{(n-1)}Pd^{(II)}', '(n-1)', 'II', true, true),
+        ('L_{n-1}Pd(II)', 'L_{n-1}Pd(II)', 'n-1', 'II', false, true),
+        ('LnPd(0)', 'L_nPd(0)', 'n', '0', false, true),
+        ('L2Pd', 'L_2Pd', '2', null, true, false),
+        ('LPd^{II}', 'LPd^{II}', '', 'II', true, false),
+        ('Pd(0)', 'Pd(0)', null, '0', false, true),
+        ('Pd^0', 'Pd^0', null, '0', true, false),
+        ('[L_2Ni^{0}]', '[L_2Ni^0]', '2', '0', true, false),
+      ]) {
+        final metal = findPlaceholder(typed);
+        expect(metal?.kind, PlaceholderKind.metal, reason: typed);
+        expect(metal!.label, label, reason: typed);
+        expect(metal.ligands, ligands, reason: typed);
+        expect(metal.oxidationState, state, reason: typed);
+        expect(metal.stateRaised, raised, reason: typed);
+        expect(metal.stateInParentheses, parentheses, reason: typed);
+        expect(findPlaceholder(metal.label)?.label, label, reason: typed);
+      }
+      // Without ligands, brackets or a state it's the element, and L before
+      // a small letter is part of a symbol, as in La.
+      for (final label in ['Pd', 'LnO', 'L_nSi(IV)', 'La', 'LaPd', 'Pd(9)']) {
+        expect(findPlaceholder(label), isNull, reason: label);
+      }
+      expect(findPlaceholder('La(III)')?.symbol, 'La');
+      expect(writeSmiles(chainWith(['L_nPd^{(0)}'])), 'C[Pd]');
+    });
+
+    test('exports a metal as its element, leaving only its ligands open', () {
+      final molecule = chainWith(['L_{n-1}Pd^{(II)}']);
+      final file = writeMolfile(molecule);
+      expect(file, contains(' Pd  0'));
+      expect(file, contains('A    2\nL_{n-1}Pd^{(II)}\n'));
+      final read = readMolfile(file).atoms[1]!;
+      expect(read.alias, 'L_{n-1}Pd^{(II)}');
+      expect(read.element.symbol, 'C');
+
+      final formula = molecularFormula(molecule, molecule.atoms.keys);
+      expect(formula.toString(), 'CH3PdL_{n-1}');
+      expect(formula.otherLabels, ['L_{n-1}']);
+      final bare = chainWith(['Pd(0)']);
+      final withoutLigands = molecularFormula(bare, bare.atoms.keys);
+      expect(withoutLigands.otherLabels, isEmpty);
+      expect(withoutLigands.molarMass, isNotNull);
+
+      final charged = Molecule(
+        atoms: {
+          0: Atom(ChemicalElement.parse('C'), alias: '[Pd^{II}]', charge: 1),
+        },
+      );
+      expect(writeSmiles(charged), '[Pd+]');
+    });
+
+    test('reads L as a ligand', () {
+      expect(findPlaceholder('L')?.kind, PlaceholderKind.ligand);
+      expect(findPlaceholders('L_2')?.count, 2);
+      expect(writeSmiles(chainWith(['L'])), 'C*');
     });
 
     test('leaves out other labels', () {

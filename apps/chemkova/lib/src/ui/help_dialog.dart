@@ -135,6 +135,12 @@ const List<HelpSection> helpSections = [
             '[Pd⁰] = Pd(PPh₃)₂.',
       ),
       (
+        'A metal after its ligands, such as L_nPd^{(0)} or L2Pd(II)',
+        'Makes LₙPd⁽⁰⁾ or L₂Pd(II), the metal with its ligands written as '
+            'L, as in catalytic cycles, with Pd on the atom and no warning. '
+            'Pd(0) and Pd^0 work too, and L alone is a ligand.',
+      ),
+      (
         'Left and Right arrow keys in a label',
         'Move the caret, which is small and raised or lowered with what it '
             'stands in. A stacked pair, as in R^2_2, is walked as in a text: '

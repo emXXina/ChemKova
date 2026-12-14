@@ -9,7 +9,8 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart'
-    show bondEndLabels, dashedLineSide, drawnDoubleBondSide;
+    show bondEndLabels, dashedLineSide, drawnDoubleBondSide, placeholderSpans;
+import 'package:chemkova/src/editor/warnings.dart' show placeholderName;
 import 'package:chemkova/src/editor/settings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -966,6 +967,43 @@ void main() {
       drag(editor, origin, const Point2(-1.299, -0.75));
       final added = editor.molecule.atoms.keys.firstWhere((id) => id > 1);
       expect(positionOf(editor, added).x, lessThan(-1.299 - 0.1));
+    });
+
+    test('a metal after its ligands sits on its symbol and has no warning', () {
+      for (final (typed, alias) in [
+        ('L_nPd^{(0)}', 'L_nPd^{(0)}'),
+        ('L_{(n-1)}Pd^{(II)}', 'L_{(n-1)}Pd^{(II)}'),
+        ('L2Pd(II)', 'L_2Pd(II)'),
+        ('Pd(0)', 'Pd(0)'),
+        ('L', 'L'),
+        ('L2', 'L_2'),
+      ]) {
+        final editor = chainEnd()..setAtomLabel(1, typed);
+        expect(editor.molecule.atoms[1]!.alias, alias, reason: typed);
+        expect(editor.warnings, isEmpty, reason: typed);
+        if (typed != 'L' && typed != 'L2') {
+          expect(editor.labelLead(1), 'Pd', reason: typed);
+        }
+      }
+      expect(
+        [
+          for (final span in placeholderSpans(
+            findPlaceholder('L_{n-1}Pd^{(II)}')!,
+          ))
+            (span.text, span.subscript, span.raised),
+        ],
+        [
+          ('L', false, false),
+          ('n−1', true, false),
+          ('Pd', false, false),
+          ('(II)', false, true),
+        ],
+      );
+      expect(
+        placeholderName(findPlaceholder('L_{n-1}Pd^{(II)}')!),
+        'Lₙ₋₁Pd⁽ᴵᴵ⁾',
+      );
+      expect(placeholderName(findPlaceholder('L_2Pd(0)')!), 'L₂Pd(0)');
     });
 
     test('a bond drawn out past a label\'s end starts at its far letter', () {

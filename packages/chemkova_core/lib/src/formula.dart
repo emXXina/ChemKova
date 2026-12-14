@@ -90,6 +90,14 @@ MolecularFormula molecularFormula(Molecule molecule, Iterable<int> atomIds) {
   for (final MapEntry(key: id, value: atom) in expanded.atoms.entries) {
     charge += atom.charge;
     if (isAttachmentPoint(atom)) continue;
+    // A metal counts as its element, its ligands as a label beside it.
+    if (placeholderOf(atom)?.element case final element?) {
+      counts.update((element, null), (count) => count + 1, ifAbsent: () => 1);
+      if (placeholderOf(atom)!.ligandLabel case final ligands?) {
+        others.update(ligands, (count) => count + 1, ifAbsent: () => 1);
+      }
+      continue;
+    }
     if (atom.alias case final alias?) {
       others.update(alias, (count) => count + 1, ifAbsent: () => 1);
       hydrogens += atom.explicitHydrogens ?? 0;

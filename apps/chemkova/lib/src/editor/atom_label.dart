@@ -169,7 +169,7 @@ String? keyedLabel(String first, String second) {
 /// or lowered, before the number or lowered after it, as in R2, R_2, R2^2
 /// or R^2_2. So digits after R are a count, as after any other label.
 final _typedPlaceholder = RegExp(
-  r"^(R(?:'{1,3}|′|″|‴)?|X|Ar)"
+  r"^(R(?:'{1,3}|′|″|‴)?|X|Ar|L)"
   r'(?:\^(?:(\d+)|\{(\d+)\}))?'
   r'(?:(?<!\d)(\d+)|_(?:(\d+)|\{(\d+)\}))?'
   r'(?:\^(?:(\d+)|\{(\d+)\}))?$',

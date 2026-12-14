@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import '../chemical_element.dart';
 import '../conjugation.dart';
 import '../drawn_bonds.dart';
 import '../molecule.dart';
@@ -162,7 +163,11 @@ final class _SmilesWriter {
 
   String _atomText(int atomId, int? parent) {
     final atom = _molecule.atoms[atomId]!;
-    if (placeholderOf(atom) != null || isAttachmentPoint(atom)) {
+    final placeholder = placeholderOf(atom);
+    if (placeholder?.element case final element?) {
+      return _metalText(element, atom.charge);
+    }
+    if (placeholder != null || isAttachmentPoint(atom)) {
       return _placeholderText(atomId);
     }
     final aromatic = _aromaticAtoms.contains(atomId);
@@ -198,6 +203,17 @@ final class _SmilesWriter {
     text.write(']');
     return text.toString();
   }
+
+  /// A metal whose ligands are left open, as the Pd of LₙPd⁰, in brackets
+  /// so it takes no hydrogens.
+  String _metalText(ChemicalElement element, int charge) => [
+    '[',
+    element.symbol,
+    if (charge > 0) '+',
+    if (charge < 0) '-',
+    if (charge.abs() > 1) '${charge.abs()}',
+    ']',
+  ].join();
 
   String _placeholderText(int atomId) {
     final charge = _molecule.atoms[atomId]!.charge;
