@@ -11,9 +11,10 @@ import 'recorder.dart';
 const videoChannel = MethodChannel('chemkova/video');
 
 /// Whether this system's runner writes MP4 itself (`chemkova/video`).
-bool get canWriteMp4 => Platform.isWindows;
+bool get canWriteMp4 => Platform.isWindows || Platform.isMacOS;
 
-/// Writes H.264 in an MP4 through the runner: Media Foundation on Windows.
+/// Writes H.264 in an MP4 through the runner: Media Foundation on Windows,
+/// AVFoundation on macOS (`macos/Runner/VideoChannel.swift`).
 /// Frames go over as raw RGBA, which the runner turns into the video's
 /// colours itself.
 class Mp4Sink implements FrameSink {
