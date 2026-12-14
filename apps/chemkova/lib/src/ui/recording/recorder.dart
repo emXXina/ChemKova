@@ -634,14 +634,21 @@ abstract interface class FrameSink {
 }
 
 /// Renders [take]'s scenes into pictures for [sink], one after the other,
-/// so only one picture is held at a time.
+/// so only one picture is held at a time. [onProgress] gets the number of
+/// the picture being worked on, counted from 1, as each starts, rather
+/// than of those done: a take of one picture held long, encoded all at
+/// once, said "Frame 0 of 1" until it was saved. [onFinishing] comes
+/// before the end card and the encoder finishing the file, which can take
+/// a moment.
 Future<void> renderRecording(
   Recording take,
   FrameSink sink, {
   required ValueChanged<int> onProgress,
+  VoidCallback? onFinishing,
 }) async {
   try {
     for (final (index, frame) in take.frames.indexed) {
+      onProgress(index + 1);
       final image = _withPointer(
         frame.scene.toImageSync(take.width, take.height),
         frame.pointer,
@@ -652,8 +659,8 @@ Future<void> renderRecording(
       } finally {
         image.dispose();
       }
-      onProgress(index + 1);
     }
+    onFinishing?.call();
     if (take.endCard && take.frames.isNotEmpty) {
       await _addEndCard(take, sink);
     }

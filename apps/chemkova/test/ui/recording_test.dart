@@ -314,9 +314,7 @@ void main() {
       return controller;
     }
 
-    testWidgets('is greyed out while the drawing has no frame', (
-      tester,
-    ) async {
+    testWidgets('is greyed out while the drawing has no frame', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.pump();
       await tester.tap(find.text('Settings'));
@@ -544,7 +542,8 @@ void main() {
       final take = controller.take!;
       expect(take.frames.first.pointer, isNull);
       final pointer = take.frames.last.pointer!;
-      final expected = (shown.center - frame.topLeft) * (take.width / frame.width);
+      final expected =
+          (shown.center - frame.topLeft) * (take.width / frame.width);
       expect(pointer.position.dx * take.scale, closeTo(expected.dx, 1));
       expect(pointer.position.dy * take.scale, closeTo(expected.dy, 1));
       await mouse.removePointer();
@@ -764,10 +763,18 @@ void main() {
         return null;
       });
       final recording = take(2);
+      // Each picture as it starts, so a take of one never says 0 of 1.
+      final progress = <String>[];
       await tester.runAsync(() async {
         final sink = await Mp4Sink.start('C:/clip.mp4', 4, 2);
-        await renderRecording(recording, sink, onProgress: (_) {});
+        await renderRecording(
+          recording,
+          sink,
+          onProgress: (count) => progress.add('$count, ${calls.length}'),
+          onFinishing: () => progress.add('finishing, ${calls.length}'),
+        );
       });
+      expect(progress, ['1, 1', '2, 2', 'finishing, 3']);
       expect(calls.map((call) => call.method), [
         'start',
         'add',

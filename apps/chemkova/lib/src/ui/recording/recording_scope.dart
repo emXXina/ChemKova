@@ -289,9 +289,7 @@ class _RecordingBorderState extends State<_RecordingBorder> {
   }
 
   void _changed() {
-    setState(
-      () => _frame = widget.controller.region?.place()?.area ?? _frame,
-    );
+    setState(() => _frame = widget.controller.region?.place()?.area ?? _frame);
     if (!_following) _follow(Duration.zero);
   }
 
@@ -355,6 +353,41 @@ class _Countdown extends StatelessWidget {
 
   final RecordingController controller;
 
+  static const _style = TextStyle(
+    fontSize: _size,
+    height: 1,
+    fontWeight: FontWeight.w600,
+    color: Colors.white,
+    decoration: TextDecoration.none,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  static const _heightBehavior = TextHeightBehavior(
+    leadingDistribution: TextLeadingDistribution.even,
+  );
+
+  /// How far [text] is lifted so the digit itself, rather than its line,
+  /// is in the middle: a line keeps more room above its digits than below,
+  /// for accents, by as much as the font says. Digits stand on the
+  /// baseline and are about 0.71 of the font size high in Segoe UI, Arial,
+  /// DejaVu Sans and Ubuntu alike, so only the baseline is measured. A
+  /// lift measured in Segoe UI alone left the digit high on Linux.
+  static double liftOf(String text, TextStyle style, TextScaler scaler) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textHeightBehavior: _heightBehavior,
+      textScaler: scaler,
+    )..layout();
+    final baseline = painter.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    final digit = scaler.scale(style.fontSize!) * 0.71;
+    final lift = baseline - digit / 2 - painter.height / 2;
+    painter.dispose();
+    return lift;
+  }
+
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: ListenableBuilder(
@@ -363,6 +396,9 @@ class _Countdown extends StatelessWidget {
         if (controller.phase != RecordingPhase.countdown) {
           return const SizedBox.shrink();
         }
+        final text = '${controller.countdown}';
+        final style = DefaultTextStyle.of(context).style.merge(_style);
+        final lift = liftOf(text, style, MediaQuery.textScalerOf(context));
         return Center(
           child: Container(
             width: 140,
@@ -372,26 +408,14 @@ class _Countdown extends StatelessWidget {
               color: Color(0xB3000000),
               shape: BoxShape.circle,
             ),
-            // A digit sits below the middle of its line, which keeps room
-            // above it for accents; measured in Segoe UI, this much lifts
-            // the digit itself into the middle.
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: _size * 0.12),
+            child: Transform.translate(
+              offset: Offset(0, -lift),
               child: Text(
-                '${controller.countdown}',
+                text,
                 key: _numberKey,
                 textAlign: TextAlign.center,
-                textHeightBehavior: const TextHeightBehavior(
-                  leadingDistribution: TextLeadingDistribution.even,
-                ),
-                style: const TextStyle(
-                  fontSize: _size,
-                  height: 1,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                  decoration: TextDecoration.none,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
+                textHeightBehavior: _heightBehavior,
+                style: _style,
               ),
             ),
           ),
