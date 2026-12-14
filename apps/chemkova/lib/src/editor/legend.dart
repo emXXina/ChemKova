@@ -46,7 +46,7 @@ final class Definition {
 
   final int textId;
 
-  /// As aliases hold them, such as R1 for R¹, or Pol for free text.
+  /// As aliases hold them, such as R^1 for R¹, or Pol for free text.
   final List<String> labels;
   final List<DefinitionOption> options;
 }
@@ -118,9 +118,10 @@ Set<String> _unknownLabels(Molecule molecule) => {
 };
 
 /// The placeholders named before the equals sign at [end] of [text]'s
-/// first line, one for each part between commas, as labels read them:
-/// digits raised, as in R¹, or on the line, as in R1, are the number, and
-/// digits lowered are a count, as in R₂ for two R groups, so R₂ = Me
+/// first line, one for each part between commas, as labels read them,
+/// except that digits on the line after R are its number, as in R1, as raised
+/// ones are, as in R¹, since a definition names one placeholder. Digits
+/// lowered are a count, as in R₂ for two R groups, so R₂ = Me
 /// defines R and R₂² = Me defines R². Any other part names one of the
 /// [unknown] labels, as typed, whatever its formatting, so Pol₂ names the
 /// Pol2 an atom holds, or a metal in brackets, as in [Pdᴵᴵ]. Null for a
@@ -163,10 +164,17 @@ List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
     }
     if (previous != null && previous != TextScript.normal) marked.write('}');
     start += part.length + 1;
-    final label = '$base$raised${lowered.isEmpty ? '' : '_$lowered'}';
+    final count = lowered.isEmpty ? '' : '_$lowered';
+    final label = '$base$raised$count';
+    final digits = _rWithDigits.firstMatch('$base')?[1];
+    final named = raised.isNotEmpty
+        ? '$base^{$raised}$count'
+        : digits != null
+        ? 'R^{$digits}$count'
+        : label;
     final written = part.trim();
     labels.add(
-      findPlaceholders(label)?.placeholder.label ??
+      findPlaceholders(named)?.placeholder.label ??
           findPlaceholder('$marked')?.label ??
           (unknown.contains(written)
               ? written
@@ -177,6 +185,8 @@ List<String?> _definedLabels(TextItem text, int end, Set<String> unknown) {
   }
   return labels;
 }
+
+final _rWithDigits = RegExp(r'^R(\d+)$');
 
 /// Free text on an atom without the ^, _ and braces that raise or lower
 /// part of it, so [Pd^0] is named by a text's [Pd⁰].

@@ -508,7 +508,7 @@ void _writeCtab(
         when !_symbolSays(symbolOf(id), alias, rGroups[id])) {
       output
         ..writeln('A  ${_pad(indexOf[id]!)}')
-        ..writeln(alias);
+        ..writeln(toMolfileSpelling(alias));
     }
   }
   _writeProperty(output, 'STY', [
@@ -560,7 +560,7 @@ String _symbol(Atom atom) => switch (placeholderOf(atom)?.kind) {
 bool _symbolSays(String symbol, String alias, int? rGroup) => switch (symbol) {
   'X' => alias == 'X',
   '*' => alias == attachmentPointAlias,
-  'R#' => alias == 'R$rGroup',
+  'R#' => toMolfileSpelling(alias) == 'R$rGroup',
   _ => false,
 };
 
@@ -577,7 +577,7 @@ final class _AtomDraft {
   int charge = 0;
 
   String? get _placeholderAlias => switch (symbol) {
-    'R#' => rGroup == null ? 'R' : 'R$rGroup',
+    'R#' => rGroup == null ? 'R' : fromMolfileSpelling('R$rGroup'),
     'X' => 'X',
     '*' => attachmentPointAlias,
     _ => null,
@@ -729,8 +729,8 @@ _readProperties(
     // An alias is shown instead of the atom's symbol, on the next line.
     if (line.startsWith('A  ')) {
       if (i + 1 >= lines.length) break;
-      aliases[_intField(line, 3, 3, lineNumber: lineNumber)] = lines[++i]
-          .trim();
+      aliases[_intField(line, 3, 3, lineNumber: lineNumber)] =
+          fromMolfileSpelling(lines[++i].trim());
       continue;
     }
 

@@ -1602,7 +1602,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
     }
     if (previous == 'R') {
-      if (_digit(event) case final digit? when digit > 0) return 'R$digit';
+      if (_digit(event) case final digit? when digit > 0) return 'R^$digit';
     }
     if ((previous == 'R' || previous == "R'") && event.character == "'") {
       return "$previous'";

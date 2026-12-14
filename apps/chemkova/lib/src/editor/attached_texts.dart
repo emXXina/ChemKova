@@ -8,6 +8,7 @@ import 'package:chemkova_core/chemkova_core.dart';
 import 'acs_style.dart';
 import 'anchored_arrows.dart';
 import 'arrow_layout.dart';
+import 'atom_label.dart';
 import 'brackets.dart';
 import 'charge_layout.dart';
 import 'coefficients.dart';
@@ -411,7 +412,14 @@ List<TextRun> formulaCaptionRuns(MolecularFormula formula) {
 
   for (final (:symbol, :isotope, :count) in formula.parts) {
     if (isotope != null) add('$isotope', TextScript.superscript);
-    add(symbol);
+    if (formula.otherLabels.contains(symbol)) {
+      // Labels written as they're typed, such as R^1 for R¹.
+      for (final (piece, script) in labelScripts(symbol)) {
+        add(piece, script);
+      }
+    } else {
+      add(symbol);
+    }
     if (count > 1) add('$count', TextScript.subscript);
   }
   final charge = formula.charge;
@@ -451,7 +459,7 @@ List<AtomWarning> formulaWarnings(Document document) {
 
 String? _missingMassReason(MolecularFormula formula) {
   // Every label the formula can't count is a placeholder, R and free text
-  // ChemKova doesn't know alike, so they're named as drawn, R¹ for R1.
+  // ChemKova doesn't know alike, so they're named as drawn, R¹ for R^1.
   if (formula.otherLabels case [_, ...] && final labels) {
     final names = [
       for (final label in labels) placeholderName(placeholderNamed(label)),

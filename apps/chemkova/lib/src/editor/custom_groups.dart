@@ -30,7 +30,7 @@ String? groupLabelProblem(String label, {Iterable<String> taken = const []}) {
       builtInSpellingIgnoringCase(label) != null) {
     return 'ChemKova reads $label as a group already.';
   }
-  if (placeholderSpellingIgnoringCase(label) != null) {
+  if (placeholderLabelIgnoringCase(label) != null) {
     return 'ChemKova reads $label as a placeholder already.';
   }
   final lower = label.toLowerCase();

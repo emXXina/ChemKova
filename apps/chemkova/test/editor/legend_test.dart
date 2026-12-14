@@ -27,9 +27,9 @@ Document drawing({
   molecule: Molecule(
     atoms: {
       0: Atom(carbon),
-      1: Atom(carbon, alias: 'R1', position: const Point2(1.5, 0)),
+      1: Atom(carbon, alias: 'R^1', position: const Point2(1.5, 0)),
       if (rGroups > 1)
-        2: Atom(carbon, alias: 'R1', position: const Point2(-1.3, 0.75)),
+        2: Atom(carbon, alias: 'R^1', position: const Point2(-1.3, 0.75)),
       if (fragment) ...{
         10: Atom(
           carbon,
@@ -69,14 +69,14 @@ void main() {
         estimateSpanWidth,
       );
       expect([
-        for (final option in legend.optionsFor('R1'))
+        for (final option in legend.optionsFor('R^1'))
           (option as LabelOption).label,
       ], ['H', 'Me']);
     });
 
     test('finds a fragment after the text', () {
       final legend = readLegend(drawing(), estimateSpanWidth);
-      final option = legend.optionsFor('R1').single as FragmentOption;
+      final option = legend.optionsFor('R^1').single as FragmentOption;
       expect(option.atomIds, {10, 11, 12});
       expect(option.attachmentPoints, [10]);
       expect(legend.fragmentAtomIds, {10, 11, 12});
@@ -84,7 +84,7 @@ void main() {
 
     test('a fragment the text runs into isn\'t after it', () {
       final legend = readLegend(drawing(written: 'H, Me'), estimateSpanWidth);
-      expect(legend.optionsFor('R1'), hasLength(2));
+      expect(legend.optionsFor('R^1'), hasLength(2));
       expect(legend.fragmentAtomIds, isEmpty);
     });
 
@@ -97,7 +97,7 @@ void main() {
         },
       );
       final legend = readLegend(document, estimateSpanWidth);
-      expect(legend.definitions.single.labels, ['R1', "R'"]);
+      expect(legend.definitions.single.labels, ['R^1', "R'"]);
       expect(legend.optionsFor("R'"), hasLength(1));
     });
 
@@ -115,16 +115,16 @@ void main() {
         TextRun(' = Me'),
       ]);
       expect(two.definitionsOf('R'), hasLength(1));
-      expect(two.definitionsOf('R2'), isEmpty);
+      expect(two.definitionsOf('R^2'), isEmpty);
       final twoSecond = legendOf(const [
         TextRun('R'),
         TextRun('2', script: TextScript.superscript),
         TextRun('2', script: TextScript.subscript),
         TextRun(' = H'),
       ]);
-      expect(twoSecond.definitionsOf('R2'), hasLength(1));
+      expect(twoSecond.definitionsOf('R^2'), hasLength(1));
       final plain = legendOf(const [TextRun('R2 = H')]);
-      expect(plain.definitionsOf('R2'), hasLength(1));
+      expect(plain.definitionsOf('R^2'), hasLength(1));
     });
 
     test('leaves out other texts and fragments far from a definition', () {
@@ -137,7 +137,7 @@ void main() {
       );
       final legend = readLegend(document, estimateSpanWidth);
       expect(legend.definitions.single.textId, 1);
-      expect(legend.optionsFor('R1'), isEmpty);
+      expect(legend.optionsFor('R^1'), isEmpty);
     });
 
     test('names a fragment by its formula', () {
@@ -145,7 +145,7 @@ void main() {
       final option = readLegend(
         document,
         estimateSpanWidth,
-      ).optionsFor('R1').single;
+      ).optionsFor('R^1').single;
       expect(optionName(document.molecule, option, estimateSpanWidth), 'CH₃O');
     });
   });
@@ -173,7 +173,7 @@ void main() {
       expect(molecule.atoms.keys, isNot(contains(10)));
       expect(writeSmiles(molecule), 'COC');
       editor.undo();
-      expect(editor.molecule.atoms[1]!.alias, 'R1');
+      expect(editor.molecule.atoms[1]!.alias, 'R^1');
       expect(editor.document.texts, hasLength(1));
     });
 
@@ -212,7 +212,7 @@ void main() {
         Document(
           molecule: document.molecule.replaceAtom(
             12,
-            Atom(carbon, alias: 'R1', position: const Point2(4.3, -3.75)),
+            Atom(carbon, alias: 'R^1', position: const Point2(4.3, -3.75)),
           ),
           texts: document.texts,
         ),
@@ -246,14 +246,14 @@ void main() {
 
     test('a second one goes close below the first and its fragment', () {
       final editor = editorWith(drawing(fragment: false));
-      editor.setAtomLabel(0, 'R2');
+      editor.setAtomLabel(0, 'R^2');
       editor.addDefinition(0, '');
       final [first, second] = editor.document.texts.values.toList();
       final gap =
           modelToPage(second.position).y - modelToPage(first.position).y;
       expect(gap, greaterThan(AcsStyle.fontSize));
       expect(gap, lessThan(2.5 * AcsStyle.fontSize));
-      expect(editor.legend.optionsFor('R2'), hasLength(1));
+      expect(editor.legend.optionsFor('R^2'), hasLength(1));
     });
   });
 
@@ -278,7 +278,7 @@ void main() {
 
       final legend = readLegend(document, estimateSpanWidth);
       final definition = legend.definitions.single;
-      expect(definition.labels, ['R1']);
+      expect(definition.labels, ['R^1']);
       expect(definition.options.single, isA<FragmentOption>());
       final structureBottom = [
         for (final id in withoutLegend(document, estimateSpanWidth).atoms.keys)
@@ -298,7 +298,7 @@ void main() {
 
       expect(document.texts.values.single.text, 'R1 = H, Me');
       expect(document.molecule.atoms, hasLength(2));
-      final options = readLegend(document, estimateSpanWidth).optionsFor('R1');
+      final options = readLegend(document, estimateSpanWidth).optionsFor('R^1');
       expect([for (final option in options) (option as LabelOption).label], [
         'H',
         'Me',
@@ -313,7 +313,7 @@ void main() {
         texts: {0: drawn.texts[0]!.movedTo(const Point2(-4, -3))},
       );
       expect(
-        readLegend(original, estimateSpanWidth).optionsFor('R1'),
+        readLegend(original, estimateSpanWidth).optionsFor('R^1'),
         hasLength(2),
       );
       final document = reopened(original);
@@ -324,7 +324,7 @@ void main() {
         (run) => run.script == TextScript.subscript,
       );
       expect(subscripts.single.text, '2');
-      final options = readLegend(document, estimateSpanWidth).optionsFor('R1');
+      final options = readLegend(document, estimateSpanWidth).optionsFor('R^1');
       expect(options.first, isA<LabelOption>());
       expect(options.last, isA<FragmentOption>());
     });
@@ -334,7 +334,7 @@ void main() {
       final atomId = editor.molecule.atoms.entries
           .firstWhere(
             (entry) =>
-                entry.value.alias == 'R1' &&
+                entry.value.alias == 'R^1' &&
                 !readLegend(
                   editor.document,
                   estimateSpanWidth,
@@ -361,19 +361,19 @@ void main() {
       final structure = Molecule(
         atoms: {
           0: Atom(carbon),
-          1: Atom(carbon, alias: 'R1', position: const Point2(1.5, 0)),
+          1: Atom(carbon, alias: 'R^1', position: const Point2(1.5, 0)),
         },
         bonds: {0: const Bond(0, 1)},
       );
       final text = writeRGroupFile(structure, {
-        'R1': [for (var i = 0; i < 5; i++) chain(6)],
+        'R^1': [for (var i = 0; i < 5; i++) chain(6)],
       });
 
       final document = FileFormat.molfile.read(text);
 
       expect(document.texts.length, greaterThan(1));
       final legend = readLegend(document, estimateSpanWidth);
-      expect(legend.optionsFor('R1'), hasLength(5));
+      expect(legend.optionsFor('R^1'), hasLength(5));
     });
   });
 
@@ -395,7 +395,7 @@ void main() {
       molecule: Molecule(
         atoms: {
           0: Atom(ChemicalElement.parse('N')),
-          1: Atom(carbon, alias: 'R1', position: const Point2(1.3, 0.75)),
+          1: Atom(carbon, alias: 'R^1', position: const Point2(1.3, 0.75)),
           2: Atom(carbon, position: const Point2(2.6, 0)),
           if (definition) ...{
             10: Atom(
@@ -439,8 +439,8 @@ void main() {
 
     test('fragments with one attachment point don\'t fit a linker', () {
       final legend = readLegend(drawing(), estimateSpanWidth);
-      expect(legend.optionsFor('R1', bonds: 2), isEmpty);
-      expect(legend.optionsFor('R1', bonds: 1), hasLength(1));
+      expect(legend.optionsFor('R^1', bonds: 2), isEmpty);
+      expect(legend.optionsFor('R^1', bonds: 1), hasLength(1));
     });
 
     test('expanding puts the linker in and moves what comes after', () {
@@ -471,7 +471,7 @@ void main() {
     test('a linker opened from an RGfile keeps its direction', () {
       final editor = editorWith(reopened(linker()));
       final atomId = editor.molecule.atoms.entries
-          .firstWhere((entry) => entry.value.alias == 'R1')
+          .firstWhere((entry) => entry.value.alias == 'R^1')
           .key;
       final option =
           editor.definitionOptions(atomId, '').single as FragmentOption;
@@ -497,7 +497,7 @@ void main() {
               ChemicalElement.parse('N'),
               position: const Point2(-1.5, 0),
             ),
-            1: Atom(carbon, alias: 'R1'),
+            1: Atom(carbon, alias: 'R^1'),
             2: Atom(oxygen, position: const Point2(0.75, 1.3)),
             3: Atom(
               ChemicalElement.parse('S'),
@@ -776,7 +776,7 @@ void main() {
           },
         ),
       );
-      expect(editor.legend.optionsFor('R1'), isEmpty);
+      expect(editor.legend.optionsFor('R^1'), isEmpty);
       final bond = modelToPage(const Point2(2.25, -3));
       editor
         ..press(bond)
@@ -794,7 +794,7 @@ void main() {
           },
         ),
       );
-      expect(editor.legend.optionsFor('R1'), isEmpty);
+      expect(editor.legend.optionsFor('R^1'), isEmpty);
       final from = modelToPage(const Point2(-3, -9));
       final to = modelToPage(const Point2(0, -3));
       editor
@@ -846,7 +846,7 @@ void main() {
       expectOnPage(editor, 10, slotOf(editor));
       expectAt(editor, 12, at(editor, 10) + const Point2(2.8, -0.75));
       expect(at(editor, 1), const Point2(1.5, 0));
-      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+      expect(editor.legend.optionsFor('R^1').single, isA<FragmentOption>());
     });
 
     test('dropped into the layout, a stray fragment settles into place', () {
@@ -870,7 +870,7 @@ void main() {
           texts: document.texts,
         ),
       );
-      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+      expect(editor.legend.optionsFor('R^1').single, isA<FragmentOption>());
       final to = text + modelToPage(const Point2(0, -6));
       editor
         ..press(text)
@@ -889,7 +889,7 @@ void main() {
         ..move(to)
         ..release(to);
       expect(at(editor, 10), const Point2(1.5, -3));
-      expect(editor.legend.optionsFor('R1'), isEmpty);
+      expect(editor.legend.optionsFor('R^1'), isEmpty);
     });
 
     /// The text's right edge and line on the page.
@@ -915,7 +915,7 @@ void main() {
       final point = modelToPage(at(editor, 10));
       expect(end, closeTo(point.x - AcsStyle.bondLength / 2, 1e-6));
       expect(line, closeTo(point.y, 1e-6));
-      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+      expect(editor.legend.optionsFor('R^1').single, isA<FragmentOption>());
     });
 
     test('with Shift, its held text stays where it\'s dropped', () {
@@ -978,7 +978,7 @@ void main() {
         ..move(to)
         ..release(to);
       expectAt(editor, 10, const Point2(1.9, -9.2));
-      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+      expect(editor.legend.optionsFor('R^1').single, isA<FragmentOption>());
     });
 
     test('its fragment neither snaps nor merges onto atoms it passes', () {
@@ -1021,7 +1021,7 @@ void main() {
       expect(shift.x, lessThan(0));
       expectAt(editor, 10, pointBefore + shift);
       expect(at(editor, 1), const Point2(1.5, 0));
-      expect(editor.legend.optionsFor('R1').single, isA<FragmentOption>());
+      expect(editor.legend.optionsFor('R^1').single, isA<FragmentOption>());
     });
   });
 
@@ -1088,7 +1088,7 @@ void main() {
         point,
         Point2(previousRight + AcsStyle.bondLength, lineOf(editor, 0)),
       );
-      expect(editor.legend.optionsFor('R1'), hasLength(2));
+      expect(editor.legend.optionsFor('R^1'), hasLength(2));
     });
 
     test('a fragment far along the line slides into place after the '
@@ -1209,7 +1209,7 @@ void main() {
         Document(
           molecule: document.molecule.replaceAtom(
             1,
-            Atom(carbon, alias: 'R2', position: const Point2(1.5, 0)),
+            Atom(carbon, alias: 'R^2', position: const Point2(1.5, 0)),
           ),
           texts: document.texts,
         ),
@@ -1233,7 +1233,7 @@ void main() {
           molecule: document.molecule
               .replaceAtom(
                 1,
-                Atom(carbon, alias: 'R2', position: const Point2(1.5, 0)),
+                Atom(carbon, alias: 'R^2', position: const Point2(1.5, 0)),
               )
               .replaceAtom(0, Atom(carbon, alias: 'sdf')),
           texts: document.texts,
@@ -1274,7 +1274,7 @@ void main() {
         Document(
           molecule: document.molecule.replaceAtom(
             12,
-            Atom(carbon, alias: 'R2', position: const Point2(4.3, -3.75)),
+            Atom(carbon, alias: 'R^2', position: const Point2(4.3, -3.75)),
           ),
           texts: {
             ...document.texts,

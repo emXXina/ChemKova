@@ -8,6 +8,7 @@ import '../abbreviations.dart';
 import '../chemical_element.dart';
 import '../document.dart';
 import '../molecule.dart';
+import '../placeholders.dart';
 
 /// The version [writeChemKovaFile] writes. [readChemKovaFile] reads it and
 /// every earlier version, so new versions must keep old files readable.
@@ -32,7 +33,10 @@ import '../molecule.dart';
 /// them solid. Frames came
 /// without one too, as earlier readers only lose the pages the drawing was
 /// laid out on.
-const chemKovaFormatVersion = 8;
+/// Version 9 spells R groups in aliases as they're typed, R^1 for R¹, where
+/// R1 now means R with a count of 1; readers turn the R1 of earlier files
+/// into R^1 ([fromMolfileSpelling]).
+const chemKovaFormatVersion = 9;
 
 // The names of Radical, BondStereo, TextScript, ArrowKind, ArrowPartKind,
 // BracketKind and FrameUnit values are written into files, so renaming them
@@ -225,9 +229,12 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
     ],
 };
 
-/// Reads what [chemKovaDocumentToJson] writes. Throws a [FormatException]
-/// if [json] isn't a valid document.
-Document chemKovaDocumentFromJson(Object? json) {
+/// Reads what [chemKovaDocumentToJson] writes, in format [version]. Throws a
+/// [FormatException] if [json] isn't a valid document.
+Document chemKovaDocumentFromJson(
+  Object? json, {
+  int version = chemKovaFormatVersion,
+}) {
   final document = json is Map<String, Object?>
       ? json
       : throw const FormatException('Expected an object for the document');
@@ -254,7 +261,10 @@ Document chemKovaDocumentFromJson(Object? json) {
       !arrow.containsKey('toItems'),
     );
   }
-  final molecule = chemKovaMoleculeFromJson(document['molecule']);
+  final molecule = chemKovaMoleculeFromJson(
+    document['molecule'],
+    version: version,
+  );
   _joinTiedStructures(molecule, arrows, unlisted);
   final brackets = <int, Bracket>{};
   for (final entry
@@ -730,21 +740,32 @@ Map<String, Object?> chemKovaMoleculeToJson(Molecule molecule) => {
 
 /// The definitions of custom groups that [json], a document's part of a
 /// ChemKova file, carries. Damaged ones are left out, as they're only
-/// offered to the library.
-List<GroupDefinition> chemKovaGroupDefinitionsFromJson(Object? json) {
+/// offered to the library. [version] is the format's, by default the one
+/// [json] names, as a whole file does, or else the current one.
+List<GroupDefinition> chemKovaGroupDefinitionsFromJson(
+  Object? json, {
+  int? version,
+}) {
   if (json is! Map<String, Object?>) return const [];
   final definitions = json['groupDefinitions'];
   if (definitions is! List<Object?>) return const [];
-  return [for (final definition in definitions) ?_definition(definition)];
+  final written = switch (json['version']) {
+    final int named => named,
+    _ => chemKovaFormatVersion,
+  };
+  return [
+    for (final definition in definitions)
+      ?_definition(definition, version ?? written),
+  ];
 }
 
-GroupDefinition? _definition(Object? json) {
+GroupDefinition? _definition(Object? json, int version) {
   if (json is! Map<String, Object?>) return null;
   final label = json['label'];
   final molecule = json['molecule'];
   final backwards = json['writtenBackwards'];
   if (label is! String || label.isEmpty || molecule == null) return null;
-  final drawing = _definitionMolecule(molecule);
+  final drawing = _definitionMolecule(molecule, version);
   if (drawing == null) return null;
   return (
     label: label,
@@ -753,9 +774,9 @@ GroupDefinition? _definition(Object? json) {
   );
 }
 
-Molecule? _definitionMolecule(Object json) {
+Molecule? _definitionMolecule(Object json, int version) {
   try {
-    return chemKovaMoleculeFromJson(json);
+    return chemKovaMoleculeFromJson(json, version: version);
   } on FormatException {
     return null;
   } on ArgumentError {
@@ -796,12 +817,15 @@ Document readChemKovaFile(String text) {
     throw FormatException('Unknown format version $version');
   }
 
-  return chemKovaDocumentFromJson(document);
+  return chemKovaDocumentFromJson(document, version: version);
 }
 
-/// Reads what [chemKovaMoleculeToJson] writes. Throws a [FormatException] if
-/// [json] isn't a valid molecule.
-Molecule chemKovaMoleculeFromJson(Object? json) {
+/// Reads what [chemKovaMoleculeToJson] writes, in format [version]. Throws a
+/// [FormatException] if [json] isn't a valid molecule.
+Molecule chemKovaMoleculeFromJson(
+  Object? json, {
+  int version = chemKovaFormatVersion,
+}) {
   final molecule = json is Map<String, Object?>
       ? json
       : throw FormatException(
@@ -814,7 +838,7 @@ Molecule chemKovaMoleculeFromJson(Object? json) {
     final atom = _object(entry, 'atom');
     final id = _field<int>(atom, 'id', 'atom');
     if (atoms.containsKey(id)) throw FormatException('Duplicate atom id $id');
-    atoms[id] = _readAtom(atom, 'atom $id');
+    atoms[id] = _readAtom(atom, 'atom $id', version);
   }
 
   final bonds = <int, Bond>{};
@@ -832,8 +856,9 @@ Molecule chemKovaMoleculeFromJson(Object? json) {
   }
 }
 
-Atom _readAtom(Map<String, Object?> atom, String where) {
+Atom _readAtom(Map<String, Object?> atom, String where, int version) {
   final symbol = _field<String>(atom, 'element', where);
+  final alias = _field<String?>(atom, 'alias', where);
   final element =
       ChemicalElement.tryParse(symbol) ??
       (throw FormatException('$where: unknown element "$symbol"'));
@@ -850,7 +875,7 @@ Atom _readAtom(Map<String, Object?> atom, String where) {
         ? Radical.none
         : _byName(Radical.values, radical, where, 'radical'),
     explicitHydrogens: _field<int?>(atom, 'hydrogens', where),
-    alias: _field<String?>(atom, 'alias', where),
+    alias: alias != null && version < 9 ? fromMolfileSpelling(alias) : alias,
     chargeAngle: _field<num?>(atom, 'chargeAngle', where)?.toDouble(),
     electronPairs: [
       for (final pair

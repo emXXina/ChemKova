@@ -1163,7 +1163,7 @@ List<LabelSpan> _joined(Iterable<LabelSpan> characters) {
 /// (CH2)2, so they're drawn as subscripts, except the [massNumbers] of a
 /// formula with isotopes, as the 13 of 13CH3, which are raised before
 /// their symbol, as ¹³CH₃. ^ and _ raise or lower what comes after them,
-/// as in texts (see [labelScripts]), so R_2 is two R groups, R₂, where R2
+/// as in texts (see [labelScripts]), so R_2 is two R groups, R₂, and R^2
 /// is R², and a raised part right after a lowered one, or the other way
 /// round, is stacked on it, as in R₂², though never a mass number, which
 /// belongs to the symbol after it, as in H₃¹³C.

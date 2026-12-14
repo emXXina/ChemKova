@@ -35,7 +35,8 @@ void main() {
       for (final span in placeholderSpans(findPlaceholder(label)!))
         span.raised ? '^${span.text}' : span.text,
     ].join();
-    expect(drawn('R1'), 'R^1');
+    expect(drawn('R^1'), 'R^1');
+    expect(drawn('R^12'), 'R^12');
     expect(drawn("R''"), 'R″'.replaceAll('″', '′′'));
     expect(drawn('Ar'), 'Ar');
   });
@@ -629,8 +630,8 @@ void main() {
     );
   });
 
-  test('stacks the R groups\' number over their count in R2_2', () {
-    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'R2_2')});
+  test('stacks the R groups\' number over their count in R^2_2', () {
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'R^2_2')});
 
     final label = fullLabel(molecule, 0);
 
@@ -644,14 +645,14 @@ void main() {
     expect(spansRight(lefts, widths), lefts[1] + 4);
   });
 
-  test('draws R_2 as two R groups and R2 as R²', () {
+  test('draws R_2 as two R groups and R^2 as R²', () {
     LabelSpan last(String alias) => fullLabel(
       Molecule(atoms: {0: Atom(carbon, alias: alias)}),
       0,
     ).spans.last;
     expect(last('R_2').subscript, isTrue);
     expect(last('R_2').stacked, isFalse);
-    expect(last('R2').raised, isTrue);
+    expect(last('R^2').raised, isTrue);
     expect(last('C_a^b').stacked, isTrue);
   });
 

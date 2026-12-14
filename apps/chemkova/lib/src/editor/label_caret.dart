@@ -53,7 +53,7 @@ final class TypedLabel {
   final int _leadIndex;
 
   /// The drawn label's spans in the order typed: a stacked pair typed the
-  /// other way round, as R_2^2 for R2_2, is swapped, which draws the same.
+  /// other way round, as R_2^2 for R^2_2, is swapped, which draws the same.
   final List<LabelSpan> spans;
 
   /// For each character before [end], the span it's drawn in, or null for

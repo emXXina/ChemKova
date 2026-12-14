@@ -573,8 +573,8 @@ void main() {
       expect(editor.molecule.atoms[1]!.alias, isNull);
     });
 
-    test('keeps R_2, two R groups, apart from the placeholder R²', () {
-      final editor = chainEnd()..setAtomLabel(1, 'r_2');
+    test('keeps R2, two R groups, apart from the placeholder R²', () {
+      final editor = chainEnd()..setAtomLabel(1, 'r2');
 
       expect(editor.molecule.atoms[1]!.alias, 'R_2');
       expect(editor.labelText(1), 'R_2');
@@ -582,14 +582,16 @@ void main() {
       expect(editor.isPlaceholderLabel(1, 'R_2^2'), isTrue);
       expect(editor.isPlaceholderLabel(1, 'NR_2'), isTrue);
       expect(editor.isPlaceholderLabel(1, 'NMe2'), isFalse);
-      editor.setAtomLabel(1, 'R_2^2');
-      expect(editor.molecule.atoms[1]!.alias, 'R2_2');
-      expect(editor.labelText(1), 'R2_2');
-      expect(editor.addDefinition(1, 'R2_2'), isNotNull);
-      expect(editor.legend.definitionsOf('R2'), hasLength(1));
+      editor.setAtomLabel(1, 'R2^2');
+      expect(editor.molecule.atoms[1]!.alias, 'R^2_2');
+      expect(editor.labelText(1), 'R^2_2');
+      expect(editor.addDefinition(1, 'R^2_2'), isNotNull);
+      expect(editor.legend.definitionsOf('R^2'), hasLength(1));
       editor.setAtomLabel(1, 'R^2');
-      expect(editor.molecule.atoms[1]!.alias, 'R2');
-      expect(editor.labelText(1), 'R2');
+      expect(editor.molecule.atoms[1]!.alias, 'R^2');
+      expect(editor.labelText(1), 'R^2');
+      editor.setAtomLabel(1, editor.labelText(1));
+      expect(editor.molecule.atoms[1]!.alias, 'R^2');
       editor.setAtomLabel(1, 'ch_3');
       expect(editor.molecule.atoms[1]!.alias, isNull);
     });
@@ -806,8 +808,10 @@ void main() {
       final editor = chainEnd();
       for (final (typed, alias) in [
         ('r', 'R'),
-        ('R1', 'R1'),
-        ('r2', 'R2'),
+        ('R^1', 'R^1'),
+        ('r^2', 'R^2'),
+        ('R1', 'R'),
+        ('r2', 'R_2'),
         ("R'", "R'"),
         ('x', 'X'),
         ('Ar', 'Ar'),
@@ -818,7 +822,7 @@ void main() {
         expect(editor.warnings, isEmpty, reason: typed);
       }
       expect(writeSmiles(editor.molecule), 'C*');
-      editor.setAtomLabel(1, 'R1');
+      editor.setAtomLabel(1, 'R^1');
       expect(writeSmiles(editor.molecule), 'C[*:1]');
     });
 
@@ -832,7 +836,7 @@ void main() {
     test('placeholders may have any number of bonds', () {
       final editor = chainEnd();
       click(editor, editor.molecule.atoms[1]!.position);
-      editor.setAtomLabel(1, 'R1');
+      editor.setAtomLabel(1, 'R^1');
       expect(editor.warnings, isEmpty);
       editor.setAtomLabel(1, 'X');
       expect(editor.warnings, isEmpty);

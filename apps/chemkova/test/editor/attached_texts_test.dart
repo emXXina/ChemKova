@@ -465,6 +465,25 @@ void main() {
       expect(runs[0].script, TextScript.superscript);
       expect(runs[2].script, TextScript.subscript);
     });
+
+    test('runs raise an R group\'s number, as it\'s drawn', () {
+      final carbon = ChemicalElement.parse('C');
+      final runs = formulaCaptionRuns(
+        molecularFormula(
+          Molecule(
+            atoms: {
+              0: Atom(carbon),
+              1: Atom(carbon, alias: 'R^1', position: const Point2(1.5, 0)),
+            },
+            bonds: {0: const Bond(0, 1)},
+          ),
+          const [0, 1],
+        ),
+      );
+
+      expect([for (final run in runs) run.text], ['CH', '3', 'R', '1']);
+      expect(runs[3].script, TextScript.superscript);
+    });
   });
 
   group('highlights the structure a caption belongs to', () {

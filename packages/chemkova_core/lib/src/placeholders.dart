@@ -6,7 +6,7 @@ import 'chemical_element.dart';
 import 'molecule.dart';
 
 enum PlaceholderKind {
-  /// R, R1 to R99, R', R'' and R''', for any substituent.
+  /// R, R¹ to R⁹⁹, R', R'' and R''', for any substituent.
   rGroup,
 
   /// X, for a halogen, as in R–X.
@@ -39,8 +39,9 @@ final class Placeholder {
 
   final PlaceholderKind kind;
 
-  /// As atom aliases hold it: "R1" for R¹ and "R'" for R′, so molfiles and
-  /// other programs read it as typed.
+  /// As atom aliases hold it, typed as it's drawn: "R^1" for R¹, "R^12"
+  /// for R¹², and "R'" for R′. Molfiles spell R¹ as R1 instead, which
+  /// [toMolfileSpelling] and [fromMolfileSpelling] translate.
   final String label;
 
   /// 1 for R¹, or null for R and R′.
@@ -90,10 +91,15 @@ Placeholder? _findMetal(String label) {
   );
 }
 
-final _rGroup = RegExp(r"^R(?:([1-9]\d?)|('{1,3}|′|″|‴))?$");
+/// The ^ raises the digits after it, or what's in braces, as labels read
+/// it, so R^12 is R¹².
+final _rGroup = RegExp(
+  r"^R(?:\^(?:([1-9]\d?)|\{([1-9]\d?)\})|('{1,3}|′|″|‴))?$",
+);
 
-/// The placeholder [label] names, such as R, R1, R', X or [Pd^{II}], or
-/// null for any other label. Primes may be typed as apostrophes or as ′ and ″.
+/// The placeholder [label] names, such as R, R^1, R', X or [Pd^{II}], or
+/// null for any other label, R1 among them, which is R with a count of 1.
+/// Primes may be typed as apostrophes or as ′ and ″.
 Placeholder? findPlaceholder(String? label) {
   if (label == null) return null;
   if (label == 'X') return const Placeholder._(PlaceholderKind.halogen, 'X');
@@ -101,17 +107,18 @@ Placeholder? findPlaceholder(String? label) {
   if (_findMetal(label) case final metal?) return metal;
   final match = _rGroup.firstMatch(label);
   if (match == null) return null;
-  final primes = switch (match[2]) {
+  final primes = switch (match[3]) {
     null => 0,
     '′' => 1,
     '″' => 2,
     '‴' => 3,
     final apostrophes => apostrophes.length,
   };
+  final number = match[1] ?? match[2];
   return Placeholder._(
     PlaceholderKind.rGroup,
-    'R${match[1] ?? ''}${"'" * primes}',
-    number: match[1] == null ? null : int.parse(match[1]!),
+    'R${number == null ? '' : '^$number'}${"'" * primes}',
+    number: number == null ? null : int.parse(number),
     primes: primes,
   );
 }
@@ -121,19 +128,31 @@ Placeholder? findPlaceholder(String? label) {
 Placeholder placeholderNamed(String label) =>
     findPlaceholder(label) ?? Placeholder._(PlaceholderKind.unknown, label);
 
-/// [text] as the placeholder's label, if it names one in any case, such as
-/// "R1" for "r1", "X" for "x" or "Ar" for "ar".
-String? placeholderSpellingIgnoringCase(String text) {
-  final trimmed = text.trim();
-  if (trimmed.isEmpty) return null;
-  final capitalised = trimmed[0].toUpperCase() + trimmed.substring(1);
-  return findPlaceholder(capitalised)?.label;
+final _molfileRGroup = RegExp(r'^R([1-9]\d?)(_\d+)?$');
+final _numberedRGroup = RegExp(r'^R\^(?:(\d+)|\{(\d+)\})(_\d+)?$');
+
+/// [alias] as ChemKova spells it, from the spelling molfiles use, where R1
+/// is R¹ rather than R with a count of 1, and two R¹ groups are R1_2, as
+/// ChemKova wrote them before `.chemkova` format version 9. Other aliases
+/// stay as they are.
+String fromMolfileSpelling(String alias) {
+  final match = _molfileRGroup.firstMatch(alias);
+  if (match == null) return alias;
+  return 'R^${match[1]}${match[2] ?? ''}';
+}
+
+/// [alias] in the spelling molfiles use, R1 for R¹, the other way round
+/// from [fromMolfileSpelling].
+String toMolfileSpelling(String alias) {
+  final match = _numberedRGroup.firstMatch(alias);
+  if (match == null) return alias;
+  return 'R${match[1] ?? match[2]}${match[3] ?? ''}';
 }
 
 final _repeated = RegExp(r'^(.+)_([2-9]|[1-9]\d+)$');
 
 /// The placeholder [label] names and how many of it, as in R_2 for two R
-/// groups, written R₂, or R2_2 for two R² groups, written R₂² with the ²
+/// groups, written R₂, or R^2_2 for two R² groups, written R₂² with the ²
 /// over the ₂, or a count of 1 for a [findPlaceholder] label. Null for any
 /// other label.
 ({Placeholder placeholder, int count})? findPlaceholders(String? label) {

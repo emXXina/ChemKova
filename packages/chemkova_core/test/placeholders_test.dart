@@ -23,8 +23,11 @@ void main() {
   group('findPlaceholder', () {
     test('reads R groups with numbers and primes', () {
       expect(findPlaceholder('R')?.kind, PlaceholderKind.rGroup);
-      expect(findPlaceholder('R1')?.number, 1);
-      expect(findPlaceholder('R12')?.number, 12);
+      expect(findPlaceholder('R^1')?.number, 1);
+      expect(findPlaceholder('R^1')?.label, 'R^1');
+      expect(findPlaceholder('R^{1}')?.label, 'R^1');
+      expect(findPlaceholder('R^12')?.number, 12);
+      expect(findPlaceholder('R^{12}')?.label, 'R^12');
       expect(findPlaceholder("R''")?.primes, 2);
       expect(findPlaceholder('R′')?.label, "R'");
       expect(findPlaceholder('R″')?.label, "R''");
@@ -51,25 +54,29 @@ void main() {
     });
 
     test('leaves out other labels', () {
-      for (final label in ['R0', 'R01', 'Rb', 'RX', 'r', 'OR', 'XH', null]) {
+      for (final label in [
+        ...['R0', 'R01', 'Rb', 'RX', 'r', 'OR', 'XH', null],
+        // Digits on the line after R are a count, as after any label.
+        ...['R1', 'R12', 'R^0', 'R^01', 'R^123', 'R^{123}', "R'^1"],
+      ]) {
         expect(findPlaceholder(label), isNull, reason: label);
       }
     });
 
     test('reads several of a placeholder with how many', () {
-      expect(findPlaceholders('R1')?.count, 1);
+      expect(findPlaceholders('R^1')?.count, 1);
       final two = findPlaceholders('R_2')!;
       expect((two.placeholder.label, two.count), ('R', 2));
-      final raised = findPlaceholders('R2_2')!;
-      expect((raised.placeholder.label, raised.count), ('R2', 2));
+      final raised = findPlaceholders('R^2_2')!;
+      expect((raised.placeholder.label, raised.count), ('R^2', 2));
       expect(findPlaceholders("R'_3")?.placeholder.label, "R'");
       expect(findPlaceholders('X_12')?.count, 12);
       for (final label in ['R_1', 'R_0', 'R_02', 'NR_2', 'R_', 'CH_3']) {
         expect(findPlaceholders(label), isNull, reason: label);
       }
       expect(
-        placeholderOf(Atom(_carbon, alias: 'R2_2'))?.label,
-        'R2',
+        placeholderOf(Atom(_carbon, alias: 'R^2_2'))?.label,
+        'R^2',
       );
     });
 
@@ -79,7 +86,7 @@ void main() {
       expect(pol.placeholder.label, 'Pol');
       expect(pol.count, 1);
       expect(
-        findAliasPlaceholders('R1')?.placeholder.kind,
+        findAliasPlaceholders('R^1')?.placeholder.kind,
         PlaceholderKind.rGroup,
       );
       expect(findAliasPlaceholders('OMe'), isNull);
@@ -88,7 +95,7 @@ void main() {
       expect(findAliasPlaceholders(null), isNull);
       expect(placeholderOf(Atom(_carbon, alias: 'Pol'))?.label, 'Pol');
       expect(placeholderNamed('Pol').kind, PlaceholderKind.unknown);
-      expect(placeholderNamed('R1').number, 1);
+      expect(placeholderNamed('R^1').number, 1);
     });
 
     test('leaves labels a drawing defines its own way to their warning', () {
@@ -100,23 +107,31 @@ void main() {
       expect(findAliasPlaceholders('Qet', charge: 1), isNotNull);
     });
 
-    test('reads labels typed in lower case', () {
-      expect(placeholderSpellingIgnoringCase('r1'), 'R1');
-      expect(placeholderSpellingIgnoringCase('x'), 'X');
-      expect(placeholderSpellingIgnoringCase("r'"), "R'");
-      expect(placeholderSpellingIgnoringCase('ar'), 'Ar');
-      expect(placeholderSpellingIgnoringCase('rb'), isNull);
+    test('translates the spelling molfiles use, where R1 is R¹', () {
+      expect(fromMolfileSpelling('R1'), 'R^1');
+      expect(fromMolfileSpelling('R12'), 'R^12');
+      expect(fromMolfileSpelling('R2_2'), 'R^2_2');
+      for (final alias in ['R', 'R_2', "R'", 'X', 'Pol', 'R0', 'Rb']) {
+        expect(fromMolfileSpelling(alias), alias, reason: alias);
+      }
+      expect(toMolfileSpelling('R^1'), 'R1');
+      expect(toMolfileSpelling('R^12'), 'R12');
+      expect(toMolfileSpelling('R^{12}'), 'R12');
+      expect(toMolfileSpelling('R^2_2'), 'R2_2');
+      for (final alias in ['R', 'R_2', "R'", 'X', 'Pol']) {
+        expect(toMolfileSpelling(alias), alias, reason: alias);
+      }
     });
   });
 
   group('rGroupNumbers', () {
     test('keeps numbers and gives R and primes the free ones', () {
-      final molecule = chainWith(["R''", 'R1', 'R', 'R3', 'X', 'R']);
+      final molecule = chainWith(["R''", 'R^1', 'R', 'R^3', 'X', 'R']);
       expect(rGroupNumbers(molecule), {2: 1, 1: 4, 3: 2, 4: 3, 6: 2});
     });
 
     test('numbers several of an R group as the R group', () {
-      final molecule = chainWith(['R2_2', 'R_2', 'R2']);
+      final molecule = chainWith(['R^2_2', 'R_2', 'R^2']);
       expect(rGroupNumbers(molecule), {1: 2, 2: 1, 3: 2});
     });
   });
@@ -125,15 +140,15 @@ void main() {
     test('writes R groups as numbered and X and Ar as any atom', () {
       expect(writeSmiles(chainWith(['R', 'X'])), 'C([*:1])*');
       expect(writeSmiles(chainWith(['Ar'])), 'C*');
-      expect(writeSmiles(chainWith(['R2'])), 'C[*:2]');
+      expect(writeSmiles(chainWith(['R^2'])), 'C[*:2]');
       expect(writeSmiles(chainWith(['Pol'])), 'C*');
     });
 
     test('keeps a charge on a placeholder', () {
-      final molecule = chainWith(['R1']);
+      final molecule = chainWith(['R^1']);
       final charged = molecule.replaceAtom(
         1,
-        Atom(_carbon, alias: 'R1', charge: -1),
+        Atom(_carbon, alias: 'R^1', charge: -1),
       );
       expect(writeSmiles(charged), 'C[*-:1]');
     });
@@ -152,7 +167,7 @@ void main() {
           2: const Bond(0, 3),
         },
       );
-      expect(writeSmiles(centre('R1', 'R2')), contains('@'));
+      expect(writeSmiles(centre('R^1', 'R^2')), contains('@'));
       expect(writeSmiles(centre('R', 'R')), isNot(contains('@')));
       expect(writeSmiles(centre('Pol', 'Sub')), contains('@'));
       expect(writeSmiles(centre('Pol', 'Pol')), isNot(contains('@')));
@@ -161,7 +176,7 @@ void main() {
 
   group('molfile', () {
     test('writes R#, RGP, X and Ar and reads them back', () {
-      final molecule = chainWith(['R', 'R2', 'X', 'Ar', "R'"]);
+      final molecule = chainWith(['R', 'R^2', 'X', 'Ar', "R'"]);
       final text = writeMolfile(molecule);
       expect(text, contains(' R#  0'));
       expect(text, contains(' X   0'));
@@ -175,8 +190,15 @@ void main() {
       final read = readMolfile(text);
       expect(
         [for (final atom in read.atoms.values) atom.alias],
-        [null, 'R', 'R2', 'X', 'Ar', "R'"],
+        [null, 'R', 'R^2', 'X', 'Ar', "R'"],
       );
+    });
+
+    test('reads the R1 of other programs\' aliases as R¹', () {
+      final text = writeMolfile(
+        chainWith(['Pol']),
+      ).replaceFirst('A    2\nPol\n', 'A    2\nR1\n');
+      expect(readMolfile(text).atoms[1]!.alias, 'R^1');
     });
 
     test('writes free text ChemKova doesn\'t know as * with its label', () {
@@ -187,22 +209,24 @@ void main() {
     });
 
     test('writes two R groups as their R group with the label', () {
-      final text = writeMolfile(chainWith(['R2_2', 'R2']));
+      final text = writeMolfile(chainWith(['R^2_2', 'R^2']));
       expect(text, contains('M  RGP  2   2   2   3   2'));
       expect(text, contains('A    2\nR2_2\n'));
-      expect(readMolfile(text).atoms[1]!.alias, 'R2_2');
+      expect(text, isNot(contains('A    3\n')));
+      expect(readMolfile(text).atoms[1]!.alias, 'R^2_2');
+      expect(readMolfile(text).atoms[2]!.alias, 'R^2');
     });
 
     test('reads an R# without RGP as R', () {
       final text = writeMolfile(
-        chainWith(['R1']),
+        chainWith(['R^1']),
       ).replaceFirst(RegExp(r'M  RGP.*\n'), '');
       expect(readMolfile(text).atoms[1]!.alias, 'R');
     });
 
     test('a charge line after RGP keeps the charges', () {
       final molecule = chainWith([
-        'R1',
+        'R^1',
       ]).replaceAtom(0, Atom(_carbon, charge: 1));
       expect(readMolfile(writeMolfile(molecule)).atoms[0]!.charge, 1);
     });
@@ -238,8 +262,8 @@ void main() {
     }
 
     test('writes the root and a block of members for each definition', () {
-      final text = writeRGroupFile(chainWith(['R1', 'X']), {
-        'R1': [
+      final text = writeRGroupFile(chainWith(['R^1', 'X']), {
+        'R^1': [
           fragment(['C']),
           fragment(['C', 'C']),
         ],
@@ -316,8 +340,8 @@ void main() {
 
     group('reading', () {
       test('reads the structure and each definition\'s fragments back', () {
-        final text = writeRGroupFile(chainWith(['R1', 'X']), {
-          'R1': [
+        final text = writeRGroupFile(chainWith(['R^1', 'X']), {
+          'R^1': [
             fragment(['C']),
             fragment(['C', 'O']),
           ],
@@ -330,10 +354,10 @@ void main() {
 
         expect(
           [for (final atom in read.molecule.atoms.values) atom.alias],
-          [null, 'R1', 'X'],
+          [null, 'R^1', 'X'],
         );
-        expect(read.definitions.keys, unorderedEquals(['R1', 'X']));
-        final [methyl, hydroxymethyl] = read.definitions['R1']!;
+        expect(read.definitions.keys, unorderedEquals(['R^1', 'X']));
+        final [methyl, hydroxymethyl] = read.definitions['R^1']!;
         expect(methyl.molecule.atoms, hasLength(2));
         expect(hydroxymethyl.molecule.atoms, hasLength(3));
         final chlorine = read.definitions['X']!.single;
@@ -403,22 +427,22 @@ void main() {
 
       test('reads a fragment\'s superatom back as its label', () {
         final text = writeRGroupFile(
-          chainWith(['R1']),
+          chainWith(['R^1']),
           {
-            'R1': [
+            'R^1': [
               fragment(['C']),
               fragment(['C']),
             ],
           },
           fragmentSuperatoms: {
-            'R1': [
+            'R^1': [
               [const Superatom('Me', {1})],
             ],
           },
         );
         expect(text, contains('M  SMT   1 Me'));
 
-        final [methyl, drawn] = readRGroupFile(text).definitions['R1']!;
+        final [methyl, drawn] = readRGroupFile(text).definitions['R^1']!;
 
         expect(methyl.molecule.atoms, hasLength(2));
         expect(
@@ -432,17 +456,17 @@ void main() {
       });
 
       test('ignores R-group logic, which changes nothing drawn', () {
-        final text = writeRGroupFile(chainWith(['R1']), {
-          'R1': [
+        final text = writeRGroupFile(chainWith(['R^1']), {
+          'R^1': [
             fragment(['C']),
           ],
         }).replaceFirst('M  END', 'M  LOG  1   1   0   0   0,1-\nM  END');
-        expect(readRGroupFile(text).definitions['R1'], hasLength(1));
+        expect(readRGroupFile(text).definitions['R^1'], hasLength(1));
       });
 
       test('refuses blocks out of order', () {
-        final text = writeRGroupFile(chainWith(['R1']), {
-          'R1': [
+        final text = writeRGroupFile(chainWith(['R^1']), {
+          'R^1': [
             fragment(['C']),
           ],
         }).replaceFirst(r'$END RGP', '');

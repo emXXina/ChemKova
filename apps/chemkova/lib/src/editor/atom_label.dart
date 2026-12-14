@@ -160,9 +160,66 @@ String? keyedLabel(String first, String second) {
       parseAtomLabel(label) != null ||
       ambiguousLabels.containsKey(label) ||
       tableSpellingIgnoringCase(letters) != null ||
-      placeholderSpellingIgnoringCase(letters) != null;
+      placeholderLabelIgnoringCase(letters) != null;
   return known ? label : null;
 }
+
+/// A placeholder typed as it's drawn: R, X, Ar or R with primes, perhaps
+/// with a raised number for R, as in R^1 or R^12, and a count on the line
+/// or lowered, before the number or lowered after it, as in R2, R_2, R2^2
+/// or R^2_2. So digits after R are a count, as after any other label.
+final _typedPlaceholder = RegExp(
+  r"^(R(?:'{1,3}|′|″|‴)?|X|Ar)"
+  r'(?:\^(?:(\d+)|\{(\d+)\}))?'
+  r'(?:(?<!\d)(\d+)|_(?:(\d+)|\{(\d+)\}))?'
+  r'(?:\^(?:(\d+)|\{(\d+)\}))?$',
+);
+
+/// The alias a placeholder typed as [text] is kept as, such as R_2 for R2,
+/// R^1 for R^{1}, R^2_2 for R2^2, or R for R1, as a count of 1 isn't
+/// written; null when [text] names no placeholder (see
+/// [findPlaceholders]).
+String? typedPlaceholderLabel(String text) {
+  if (findPlaceholders(text) case (:final placeholder, :final count)?) {
+    return count > 1 ? '${placeholder.label}_$count' : placeholder.label;
+  }
+  final match = _typedPlaceholder.firstMatch(text);
+  if (match == null) return null;
+  final before = match[2] ?? match[3];
+  final after = match[7] ?? match[8];
+  if (before != null && after != null) return null;
+  final number = before ?? after;
+  final base = match[1]!;
+  if (number != null && base != 'R') return null;
+  final placeholder = findPlaceholder(
+    number == null ? base : '$base^{$number}',
+  );
+  if (placeholder == null) return null;
+  final digits = match[4] ?? match[5] ?? match[6];
+  if (digits == null) return placeholder.label;
+  if (digits.startsWith('0')) return null;
+  final count = int.parse(digits);
+  return count > 1 ? '${placeholder.label}_$count' : placeholder.label;
+}
+
+/// [typedPlaceholderLabel] for [text] typed in any case, such as R_2 for
+/// "r2", X for "x" or Ar for "ar".
+String? placeholderLabelIgnoringCase(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  return typedPlaceholderLabel(_withCapitalFirst(trimmed));
+}
+
+/// [text] in the case a placeholder is typed in, if it names one in any
+/// case, as long as [text], so "r^1" is R^1 and "ar2" Ar2.
+String? _placeholderCase(String text) {
+  if (text.isEmpty) return null;
+  final cased = _withCapitalFirst(text);
+  return typedPlaceholderLabel(cased) != null ? cased : null;
+}
+
+String _withCapitalFirst(String text) =>
+    text[0].toUpperCase() + text.substring(1);
 
 /// A count before or after the sign, as in Fe2+ or Fe+2, or repeated signs,
 /// as in O--. "−" is the proper minus sign, which some keyboards type.
@@ -198,9 +255,10 @@ final _symbolPattern = RegExp(r'^\d*([A-Za-z][a-z]?)$');
 /// belongs to the label when that gives it a reading, as in "nh4+" or
 /// "co2-", although "nh" and "co" alone are element symbols.
 ///
-/// ^ and _ that change nothing go, so CH_3 is CH3, a methyl, and R^2 is
-/// R2, the placeholder R², while R_2, two R groups, keeps its _ (see
-/// [labelScripts]).
+/// ^ and _ that change nothing go, so CH_3 is CH3, a methyl, while
+/// placeholders are spelled as [typedPlaceholderLabel] keeps them, so R2,
+/// two R groups as CH3 is three hydrogens, is R_2, and R^2, the placeholder
+/// R², keeps its ^ (see [labelScripts]).
 ({String rest, int charge}) readLabel(String text) {
   final read = _readTyped(text);
   return (rest: _withoutNeedlessScripts(read.rest), charge: read.charge);
@@ -262,8 +320,8 @@ String typedInDrawnCase(String text) {
 /// then with the fewest capitals, and then with its small letters as late
 /// as can be. So "co2me" is CO2Me rather than Co2Me, "sime3" SiMe3 rather
 /// than SIMe3, and "cl2" Cl2. Placeholders come
-/// first, so "r1" is R1 and "ar" Ar, read as aryl as "ac" is acetyl.
-/// Several of one, as "x_2" or "r^2_2", take the placeholder's case.
+/// first, so "r^1" is R^1, "r2" R2 and "ar" Ar, read as aryl as "ac" is
+/// acetyl.
 ///
 /// Text with no such reading is read as a formula in a text would be, so
 /// "na2co3" is Na2CO3 and "thf" THF, though they stay free text. Otherwise its
@@ -282,14 +340,7 @@ String typedInDrawnCase(String text) {
 /// longest start's reading, so free text such as "pKa" stays as typed.
 String labelCase(String rest, int charge) {
   if (rest.contains(_scriptMarks)) {
-    final start = rest.indexOf(_scriptMarks);
-    final placeholder = placeholderSpellingIgnoringCase(
-      rest.substring(0, start),
-    );
-    if (placeholder != null &&
-        _repeatedPlaceholder(placeholder + rest.substring(start)) != null) {
-      return placeholder + rest.substring(start);
-    }
+    if (_placeholderCase(rest) case final placeholder?) return placeholder;
     final plain = rest.replaceAll(_scriptMarks, '');
     final cased = plain.isEmpty ? plain : labelCase(plain, charge);
     if (cased.length != plain.length) return rest;
@@ -338,9 +389,7 @@ String labelCase(String rest, int charge) {
 /// [rest] in the case [labelCase] reads it in as a label, or null when it
 /// reads as none. An element symbol stays as typed.
 String? _labelReading(String rest, int charge) {
-  if (placeholderSpellingIgnoringCase(rest) case final placeholder?) {
-    return placeholder;
-  }
+  if (_placeholderCase(rest) case final placeholder?) return placeholder;
   final capitalised = rest[0].toUpperCase() + rest.substring(1);
   if (ambiguousLabels.containsKey(capitalised)) return capitalised;
   if (parseAtomLabel(capitalised) case final label?
@@ -409,7 +458,7 @@ bool _isSmall(String char) => _isLetter(char) && char == char.toLowerCase();
 bool _hasReading(String rest, int charge) =>
     parseAtomLabel(rest) != null ||
     ambiguousLabels.containsKey(rest) ||
-    placeholderSpellingIgnoringCase(rest) == rest ||
+    typedPlaceholderLabel(rest) != null ||
     findAbbreviation(rest, charge: charge) != null;
 
 /// Whether [reading] keeps the letters of [typed] that [_typedOnPurpose]
@@ -492,19 +541,17 @@ String withCharge(String text, int charge) {
 final _scriptMarks = RegExp(r'[\^_{}]');
 
 /// [label] without the ^ and _ that change nothing: a _ before digits,
-/// which are subscripts anyway, as in CH_3, unless that would make it a
-/// placeholder, as R_2 would be R²; the ^ of R^2, which is the
-/// placeholder R2 drawn as R²; and the ^ before a mass number, as in ^13C
-/// or ^{13}CH3, which is raised anyway. Several of a placeholder are
-/// written as [findPlaceholders] reads them, so R^2_2 and R_2^2 are R2_2,
-/// two R² groups. Labels that keep other marks stay as typed.
+/// which are subscripts anyway, as in CH_3, unless that would make another
+/// placeholder, as R2_2 would be R22, and the ^ before a mass number,
+/// as in ^13C or ^{13}CH3, which is raised anyway. Placeholders are kept as
+/// [typedPlaceholderLabel] spells them, so R2 is R_2, two R groups, and
+/// R2^2 is R^2_2, two R² groups. Labels that keep other marks stay as
+/// typed.
 String _withoutNeedlessScripts(String label) {
-  if (!label.contains(_scriptMarks)) return label;
-  if (_raisedRGroup.firstMatch(label) case final match?) {
-    final placeholder = findPlaceholder('R${match[1] ?? match[2]}');
-    if (placeholder != null) return placeholder.label;
+  if (typedPlaceholderLabel(label) case final placeholder?) {
+    return placeholder;
   }
-  if (_repeatedPlaceholder(label) case final repeated?) return repeated;
+  if (!label.contains(_scriptMarks)) return label;
   var plain = label.replaceAllMapped(
     _loweredDigits,
     (match) => match[1] ?? match[2]!,
@@ -516,34 +563,12 @@ String _withoutNeedlessScripts(String label) {
       plain = unmarked;
     }
   }
-  return plain.contains(_scriptMarks) || findPlaceholder(plain) != null
+  return plain.contains(_scriptMarks) || typedPlaceholderLabel(plain) != null
       ? label
       : plain;
 }
 
 final _raisedMassNumber = RegExp(r'^\^(?:(\d+)|\{(\d+)\})(?=[A-Za-z])');
-
-/// [label] as [findPlaceholders] reads several of a placeholder, such as
-/// R2_2 for R^2_2, R_2^2 or R_{2}^{2}, or null if it names none.
-String? _repeatedPlaceholder(String label) {
-  final match = _repeated.firstMatch(label);
-  if (match == null) return null;
-  final before = match[2] ?? match[3];
-  final after = match[6] ?? match[7];
-  if (before != null && after != null) return null;
-  final raised = before ?? after;
-  final base = raised == null ? match[1]! : 'R$raised';
-  if (raised != null && match[1] != 'R') return null;
-  final found = findPlaceholders('${base}_${match[4] ?? match[5]}');
-  if (found == null || found.count < 2) return null;
-  return '${found.placeholder.label}_${found.count}';
-}
-
-final _repeated = RegExp(
-  r'^([^\^_{}]+?)(?:\^(?:(\d+)|\{(\d+)\}))?_(?:(\d+)|\{(\d+)\})'
-  r'(?:\^(?:(\d+)|\{(\d+)\}))?$',
-);
-final _raisedRGroup = RegExp(r'^R\^(?:(\d+)|\{(\d+)\})$');
 final _loweredDigits = RegExp(r'_(?:(\d+)|\{(\d+)\})');
 
 /// Whether free text on an atom has ^ or _ that raise or lower part of it,

@@ -850,6 +850,46 @@ void main() {
     );
   });
 
+  test('reads the R1 of files before version 9 as R¹', () {
+    String withAliases(List<String> aliases, int version) => jsonEncode({
+      'format': 'chemkova',
+      'version': version,
+      'molecule': {
+        'atoms': [
+          for (final (i, alias) in aliases.indexed)
+            {'id': i, 'element': 'C', 'x': i * 1.5, 'y': 0, 'alias': alias},
+        ],
+        'bonds': [],
+      },
+    });
+    List<String?> aliasesIn(String text) => [
+      for (final atom in readChemKovaFile(text).molecule.atoms.values)
+        atom.alias,
+    ];
+    const aliases = ['R1', 'R12', 'R2_2', 'R_2', "R'", 'Pol'];
+
+    expect(aliasesIn(withAliases(aliases, 8)), [
+      'R^1',
+      'R^12',
+      'R^2_2',
+      'R_2',
+      "R'",
+      'Pol',
+    ]);
+    expect(aliasesIn(withAliases(aliases, 9)), aliases);
+    final group = jsonDecode(withAliases(const [], 8)) as Map<String, Object?>;
+    final drawing = jsonDecode(withAliases(const ['R1'], 8)) as Map;
+    group['groupDefinitions'] = [
+      {'label': 'Qet', 'molecule': drawing['molecule']},
+    ];
+    expect(
+      readChemKovaGroupDefinitions(
+        jsonEncode(group),
+      ).single.drawing.atoms.values.single.alias,
+      'R^1',
+    );
+  });
+
   test('leaves out texts when there are none, and plain styles', () {
     final empty = jsonDecode(writeChemKovaFile(Document())) as Map;
     expect(empty.containsKey('texts'), isFalse);

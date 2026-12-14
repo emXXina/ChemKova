@@ -120,11 +120,12 @@ const List<HelpSection> helpSections = [
             'atoms out. Exports, formulas and molar masses count them.',
       ),
       (
-        '^ or _ in a label, such as R_2 or NR^1R^2',
-        'Raises or lowers what comes after it, as in texts. R2 is R², the '
-            'second R group, while R_2 is R₂, two R groups, and R2_2 or '
-            'R_2^2 two R² groups, the ² over the ₂. Both still have Add '
-            'Definition, and Expand to a label, such as Me₂.',
+        '^ or _ in a label, such as R^2 or NR^1R^2',
+        'Raises or lowers what comes after it, as in texts. Digits on the '
+            'line are counts, as in CH3, so R2 is R₂, two R groups, while '
+            'R^2 is R², the second R group, and R^2_2 or R2^2 two R² '
+            'groups, the ² over the ₂. Both still have Add Definition, and '
+            'Expand to a label, such as Me₂.',
       ),
       (
         'A metal in square brackets, such as [Pd^0] or [Pd^{II}]',
@@ -136,7 +137,7 @@ const List<HelpSection> helpSections = [
       (
         'Left and Right arrow keys in a label',
         'Move the caret, which is small and raised or lowered with what it '
-            'stands in. A stacked pair, as in R2_2, is walked as in a text: '
+            'stands in. A stacked pair, as in R^2_2, is walked as in a text: '
             'along the superscript, then the subscript, then on. A click on '
             'the pair puts the caret in the row clicked.',
       ),

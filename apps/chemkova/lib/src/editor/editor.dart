@@ -4760,7 +4760,7 @@ final class Editor {
   /// The R-group definitions written beside the drawing.
   Legend get legend => readLegend(_document, spanWidth);
 
-  /// The placeholder [text] names typed on [atomId], such as R1 or free
+  /// The placeholder [text] names typed on [atomId], such as R^1 or free
   /// text ChemKova doesn't know (see `findAliasPlaceholders`), and how many
   /// of it, 2 for R_2, or the atom's own while [text] is empty, or null if
   /// it names none. Atoms in the legend's fragments count as none, as
@@ -4779,7 +4779,7 @@ final class Editor {
     return (label: found.placeholder.label, count: found.count);
   }
 
-  /// Whether [text], typed on [atomId], names a placeholder, such as R1, Ar
+  /// Whether [text], typed on [atomId], names a placeholder, such as R^1, Ar
   /// or Pol, for which Add Definition or Expand shows. Ar set to argon
   /// doesn't.
   bool isPlaceholderLabel(int atomId, String text) =>

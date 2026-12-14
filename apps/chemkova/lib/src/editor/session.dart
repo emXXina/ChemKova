@@ -17,8 +17,10 @@ import 'warnings.dart';
 /// which holds arrows, version 5 with theirs, which holds partial bonds
 /// and unwedged hashes, version 6 with theirs, which holds brackets, and
 /// version 7 with theirs, which holds bent arrows and fishhooks, and
-/// version 8 with theirs, which curves arrows by the angles at their ends.
-const sessionFormatVersion = 8;
+/// version 8 with theirs, which curves arrows by the angles at their ends,
+/// and version 9 with theirs, which spells R¹ as R^1. From version 3 on,
+/// each version embeds documents of the same version.
+const sessionFormatVersion = 9;
 
 /// What ChemKova reopens with: the drawing, its undo history and its file,
 /// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing
@@ -111,7 +113,10 @@ final class Session {
       final definitions = <String, GroupDefinition>{};
       if (version >= 3) {
         for (final entry in entries) {
-          for (final definition in chemKovaGroupDefinitionsFromJson(entry)) {
+          for (final definition in chemKovaGroupDefinitionsFromJson(
+            entry,
+            version: version,
+          )) {
             definitions.putIfAbsent(definition.label, () => definition);
           }
         }
@@ -121,8 +126,10 @@ final class Session {
           for (final entry in entries)
             // Before version 3, each entry was a molecule on its own.
             version < 3
-                ? Document(molecule: chemKovaMoleculeFromJson(entry))
-                : chemKovaDocumentFromJson(entry),
+                ? Document(
+                    molecule: chemKovaMoleculeFromJson(entry, version: version),
+                  )
+                : chemKovaDocumentFromJson(entry, version: version),
         ],
         historyIndex: _field<int>(document, 'historyIndex'),
         savedIndex: _field<int?>(document, 'savedIndex'),
