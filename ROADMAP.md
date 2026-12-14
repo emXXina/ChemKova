@@ -11,7 +11,12 @@ For the project: tick items off when they're done and move them into that day's 
 
 ## Coming next
 
-The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest. The next goal is still to be chosen from [Later](#later).
+The last goal, tidy reaction schemes, mechanisms and catalytic cycles with little effort, is reached: ChemKova lays out what belongs together, compound numbers with their structures, reagents and conditions with their arrows, arrows with the structures beside them or the parts they push electrons from and to, and intermediates round their cycle, and Align and Distribute handle the rest.
+
+The next goal is metal complexes, so catalytic cycles can say what their catalyst is:
+
+- [ ] **Dative bonds:** a bond kind for a ligand that binds with its own electron pair, as PPh₃ to Pd, in the molecule model, drawn as a plain line or an arrow, counted in valence so the donor gains no hydrogen for it, saved in `.chemkova` format version 10, written to SMILES as `P->[Pd]`, which RDKit reads, and to molfiles once it's checked how readers take coordination bonds there; with warnings, Help and the reference. Written as plain single bonds instead, a phosphine's P would have four bonds and no charge, which RDKit refuses.
+- [ ] **Metal complexes in labels:** formulas such as Pd(PPh₃)₄, Pd(PPh₃)₂Cl₂, Pd(OAc)₂, Pd₂(dba)₃ or Ni(cod)₂ read as the metal with its ligands, as formulas now refuse a metal, which has no valence limit: a table of common ligands with the atom each binds through, the neutral ones (PPh₃, PCy₃, CO, NH₃, MeCN, THF, pyridine, dba, cod) bonding datively and the anionic ones (Cl, Br, OAc, OTf) with ordinary bonds, and Expand drawing four or six ligands around the metal. Then a definition such as [Pd⁰] = Pd(PPh₃)₂ is filled in for exports as other definitions are, where the metal stays its element now.
 
 <details>
 <summary>Why there are no smart guides</summary>
@@ -48,6 +53,7 @@ ChemKova reads tetrahedral stereocentres and E/Z double bonds from wedges and wr
 ### Files and exchange
 
 - [ ] **CDXML,** opened and exported, for exchange with ChemDraw.
+- [ ] **A SMILES for each combination** of placeholders the legend defines several ways, as R¹ = Me, Et, one per line, where exports now leave them open; the lines multiply with each placeholder, so it needs a limit.
 - [ ] **Opening a drawing by double-clicking it,** on Windows and Linux: ChemKova opens a `.chemkova` file or molfile passed to it at startup in a new window, and the installers register `.chemkova` as a file type. Files passed to ChemKova are ignored so far.
 
 ### Interface
