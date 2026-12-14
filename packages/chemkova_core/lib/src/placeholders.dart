@@ -169,7 +169,7 @@ final _repeated = RegExp(r'^(.+)_([2-9]|[1-9]\d+)$');
 /// The placeholder an atom labelled [alias] with [charge] stands for, and
 /// how many of it: R, X or Ar as [findPlaceholders] reads them, or free
 /// text that's no group ChemKova knows with that charge, such as Pol or
-/// OMe⁺, which is left open just as they are. Null for no alias, known
+/// Pol⁺, which is left open just as they are. Null for no alias, known
 /// groups, attachment points, and labels a drawing defines its own way,
 /// which wait for the user's choice (see [useDrawingGroups]). Labels never
 /// hold a lone element, which typing reads as the element.
@@ -191,6 +191,21 @@ final _repeated = RegExp(r'^(.+)_([2-9]|[1-9]\d+)$');
 /// does.
 Placeholder? placeholderOf(Atom atom) =>
     findAliasPlaceholders(atom.alias, charge: atom.charge)?.placeholder;
+
+/// The labels of the placeholders [atom] stands for or holds: its own, as
+/// for R^1, or those of the group its label names, as the R of OR or the
+/// R^1 and R^2 of NR^1R^2.
+Set<String> placeholderLabelsIn(Atom atom) {
+  if (placeholderOf(atom) case final placeholder?) return {placeholder.label};
+  final alias = atom.alias;
+  if (alias == null) return const {};
+  return {
+    for (final part
+        in findAbbreviation(alias, charge: atom.charge)?.atoms.atoms.values ??
+            const <Atom>[])
+      ?findPlaceholder(part.alias)?.label,
+  };
+}
 
 /// The alias of an attachment point, an atom that marks where a fragment,
 /// such as an R group's definition, connects to the rest, as `*` does in

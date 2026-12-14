@@ -618,7 +618,7 @@ void main() {
   });
 
   test('frames the whole label of an atom with a warning', () {
-    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COR')});
+    final molecule = Molecule(atoms: {0: Atom(carbon, alias: 'COQ')});
 
     final drawing = renderMolecule(molecule);
 
@@ -679,7 +679,7 @@ void main() {
   test('draws warning highlights before bonds and labels', () {
     final molecule = Molecule(
       atoms: {
-        0: Atom(carbon, alias: 'COR'),
+        0: Atom(carbon, alias: 'COQ'),
         1: Atom(carbon),
       },
       bonds: {0: const Bond(0, 1)},
@@ -716,15 +716,15 @@ void main() {
     ];
 
     test('starts at its atom when the bond goes to the left', () {
-      final label = labelWithBondTo(-modelBondLength, 'COR');
-      expect(spansOf(label), [('C', false), ('OR', false)]);
+      final label = labelWithBondTo(-modelBondLength, 'COQ');
+      expect(spansOf(label), [('C', false), ('OQ', false)]);
       expect(label.lead.text, 'C');
     });
 
     test('ends at its atom when the bond goes to the right', () {
-      final label = labelWithBondTo(modelBondLength, 'COR');
-      expect(spansOf(label), [('CO', false), ('R', false)]);
-      expect(label.lead.text, 'R');
+      final label = labelWithBondTo(modelBondLength, 'COQ');
+      expect(spansOf(label), [('CO', false), ('Q', false)]);
+      expect(label.lead.text, 'Q');
     });
 
     test('is centred with its bond straight up or down', () {
@@ -897,9 +897,9 @@ void main() {
     });
 
     test('ends at its last letter, not a subscript, on the right', () {
-      final label = labelWithBondTo(modelBondLength, 'CR3');
-      expect(spansOf(label), [('C', false), ('R', false), ('3', true)]);
-      expect(label.lead.text, 'R');
+      final label = labelWithBondTo(modelBondLength, 'CQ3');
+      expect(spansOf(label), [('C', false), ('Q', false), ('3', true)]);
+      expect(label.lead.text, 'Q');
       final (topLeft, bottomRight) = estimateLabelBounds(label);
       final anchor = modelToPage(const Point2(0, 0));
       expect(anchor.x - topLeft.x, greaterThan(bottomRight.x - anchor.x));

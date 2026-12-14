@@ -266,9 +266,9 @@ void main() {
     });
 
     test('writes and reads other free text as an atom alias', () {
-      final file = written(methylWith('COR'));
-      expect(file, contains('A    2\nCOR\n'));
-      expect(readMolfile(file).atoms[1]!.alias, 'COR');
+      final file = written(methylWith('COQ'));
+      expect(file, contains('A    2\nCOQ\n'));
+      expect(readMolfile(file).atoms[1]!.alias, 'COQ');
     });
   });
 

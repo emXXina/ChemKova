@@ -568,7 +568,7 @@ List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
     return molecule.atoms.entries.any(
       (entry) =>
           !own.contains(entry.key) &&
-          definition.labels.contains(placeholderOf(entry.value)?.label),
+          placeholderLabelsIn(entry.value).any(definition.labels.contains),
     );
   }
 

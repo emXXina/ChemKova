@@ -90,7 +90,7 @@ void main() {
         PlaceholderKind.rGroup,
       );
       expect(findAliasPlaceholders('OMe'), isNull);
-      expect(findAliasPlaceholders('OMe', charge: 1)?.placeholder.label, 'OMe');
+      expect(findAliasPlaceholders('Pol', charge: 1)?.placeholder.label, 'Pol');
       expect(findAliasPlaceholders(attachmentPointAlias), isNull);
       expect(findAliasPlaceholders(null), isNull);
       expect(placeholderOf(Atom(_carbon, alias: 'Pol'))?.label, 'Pol');

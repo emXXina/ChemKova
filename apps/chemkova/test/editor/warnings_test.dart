@@ -131,11 +131,11 @@ void main() {
   });
 
   test('explains free text that is not an element', () {
-    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COR'));
+    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COQ'));
 
     expect(
       findWarnings(molecule).single.message,
-      '"COR" isn\'t an element or a group ChemKova knows, so SMILES and '
+      '"COQ" isn\'t an element or a group ChemKova knows, so SMILES and '
       'molfile exports write it as any atom, *. To make it one, draw it out, '
       'select it and choose Save as Group…, or say what it stands for with '
       'Add Definition in its popup.',
@@ -143,8 +143,8 @@ void main() {
   });
 
   test('free text a legend defines has none, whatever its bonds', () {
-    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COR'));
-    expect(findWarnings(molecule, defined: {'COR'}), isEmpty);
+    final molecule = withEnd(Atom(ChemicalElement.parse('C'), alias: 'COQ'));
+    expect(findWarnings(molecule, defined: {'COQ'}), isEmpty);
   });
 
   test('finds nothing wrong with a known group on one bond', () {
@@ -224,13 +224,13 @@ void main() {
     );
   });
 
-  test('a known group with a charge it doesn\'t have is unknown', () {
+  test('a charged formula is read with its charge, as OMe+ as oxonium', () {
     final carbon = ChemicalElement.parse('C');
     expect(
       findWarnings(withEnd(Atom(carbon, alias: 'OMe', charge: 1)))
           .single
           .message,
-      startsWith('"OMe+" isn\'t an element'),
+      startsWith('OMe+ has 1 bond, but forms 2 bonds'),
     );
   });
 
@@ -239,7 +239,7 @@ void main() {
     bool aboutExports(Molecule molecule) =>
         findWarnings(molecule).single.aboutExports;
 
-    expect(aboutExports(withEnd(Atom(element, alias: 'COR'))), isTrue);
+    expect(aboutExports(withEnd(Atom(element, alias: 'COQ'))), isTrue);
     expect(aboutExports(withEnd(Atom(element, alias: 'CO2'))), isTrue);
     expect(aboutExports(withEnd(Atom(element, explicitHydrogens: 2))), isFalse);
     final overloaded = Molecule(
@@ -260,7 +260,7 @@ void main() {
     expect(unfinished(withEnd(Atom(element, explicitHydrogens: 2))), isTrue);
     expect(unfinished(withEnd(Atom(element, alias: 'CO2'))), isTrue);
     // Free text needs a definition, not another bond.
-    expect(unfinished(withEnd(Atom(element, alias: 'COR'))), isFalse);
+    expect(unfinished(withEnd(Atom(element, alias: 'COQ'))), isFalse);
     final overloaded = Molecule(
       atoms: {
         0: carbon,

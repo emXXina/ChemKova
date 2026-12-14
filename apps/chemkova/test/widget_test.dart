@@ -648,13 +648,13 @@ void main() {
       final editor = tester
           .widget<DrawingCanvas>(find.byType(DrawingCanvas))
           .editor;
-      editor.setAtomLabel(1, 'COR');
+      editor.setAtomLabel(1, 'COQ');
       await tester.pump();
 
       await exportAsSmiles(tester);
 
       expect(copied, writeSmiles(editor.molecule));
-      expect(copied, isNot(contains('COR')));
+      expect(copied, isNot(contains('COQ')));
     });
 
     testWidgets('Export As shows how exports differ from the drawing', (
@@ -664,7 +664,7 @@ void main() {
       final editor = tester
           .widget<DrawingCanvas>(find.byType(DrawingCanvas))
           .editor;
-      editor.setAtomLabel(1, 'COR');
+      editor.setAtomLabel(1, 'COQ');
       await tester.pump();
 
       await tester.tap(find.text('File'));
@@ -674,7 +674,7 @@ void main() {
 
       final warning = find.descendant(
         of: find.byType(Dialog),
-        matching: find.textContaining('"COR" isn\'t an element'),
+        matching: find.textContaining('"COQ" isn\'t an element'),
       );
       expect(warning, findsOneWidget);
       // With the formats it concerns, not above the images.
@@ -787,12 +787,12 @@ void main() {
       final atom = await placeAtom(tester);
       await holdOn(tester, atom);
 
-      await tester.enterText(find.byType(TextField), 'COR');
+      await tester.enterText(find.byType(TextField), 'COQ');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
-      expect(find.textContaining('"COR" isn\'t an element'), findsOneWidget);
+      expect(find.textContaining('"COQ" isn\'t an element'), findsOneWidget);
     });
 
     testWidgets('Expand Label draws a typed group as its atoms', (

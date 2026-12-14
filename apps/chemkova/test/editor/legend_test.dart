@@ -1226,6 +1226,20 @@ void main() {
       expect(editor.hoveredWarnings?.warnings.single.message, warning.message);
     });
 
+    test('a placeholder in a group, as the R¹ of OR^1, uses its definition', () {
+      final document = drawing();
+      final editor = editorWith(
+        Document(
+          molecule: document.molecule.replaceAtom(
+            1,
+            Atom(carbon, alias: 'OR^1', position: const Point2(1.5, 0)),
+          ),
+          texts: document.texts,
+        ),
+      );
+      expect(editor.warnings, isEmpty);
+    });
+
     test('selected items leave out their warnings\' highlights', () {
       final document = drawing();
       final editor = editorWith(

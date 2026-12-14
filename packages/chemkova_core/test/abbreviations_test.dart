@@ -74,7 +74,8 @@ void main() {
     expect(findAbbreviation('CO2', charge: -1)!.bonds, 1);
     // Without the charge, the link in an ester.
     expect(findAbbreviation('CO2')!.bonds, 2);
-    expect(findAbbreviation('OMe', charge: 1), isNull);
+    // An oxonium ion, as in a ring, has room for one more bond.
+    expect(findAbbreviation('OMe', charge: 1)!.bonds, 2);
     expect(findAbbreviation('R'), isNull);
     expect(findAbbreviation('ome'), isNull);
   });
@@ -136,7 +137,7 @@ void main() {
   test('leaves labels it doesn\'t know as they are', () {
     final molecule = methylWith('R');
     expect(identical(expandAbbreviations(molecule), molecule), isTrue);
-    for (final text in ['COR', 'Ar', 'CH2R', 'Pd(PPh3)4', 'ome', 'CH']) {
+    for (final text in ['COQ', 'Ar', 'CH2Pol', 'Pd(PPh3)4', 'ome', 'CH']) {
       expect(findAbbreviation(text), isNull, reason: text);
     }
   });
@@ -225,6 +226,89 @@ void main() {
       expect(typedBackwards.name, '13CH3');
       expect(typedBackwards.massNumbersIn('H313C'), [(2, 4)]);
       expect(findAbbreviation('CD3')!.massNumbersIn('CD3'), isEmpty);
+    });
+
+    test('hold placeholders, which stay open with one bond each', () {
+      expect(smilesOf('OR'), 'CO[*:1]');
+      expect(smilesOf('NR2'), 'CN([*:1])[*:1]');
+      expect(smilesOf('B(R)2'), 'CB([*:1])[*:1]');
+      expect(smilesOf('B(OR)2'), 'CB(O[*:1])O[*:1]');
+      expect(smilesOf('B(OMe)2'), 'CB(OC)OC');
+      expect(smilesOf('CO2R'), 'CC(=O)O[*:1]');
+      expect(smilesOf('COR'), 'CC(=O)[*:1]');
+      expect(smilesOf('NHAr'), 'CN*');
+      expect(smilesOf('CH2X'), 'CC*');
+      expect(smilesOf('CX3'), 'CC(*)(*)*');
+      final expanded = expandAbbreviations(methylWith('NR^1R^2'));
+      expect(
+        [for (final atom in expanded.atoms.values) ?atom.alias],
+        ['R^1', 'R^2'],
+      );
+      expect(findAbbreviation('OR')!.bonds, 1);
+      expect(findAbbreviation('CR2')!.bonds, 2);
+    });
+
+    test('read a charge typed with them on the first atom it fits', () {
+      // A borate, as in Suzuki couplings, between the oxygens that bond it.
+      final borate = findAbbreviation('B(R)2', charge: -1)!;
+      expect(borate.bonds, 2);
+      expect(borate.charge, -1);
+      expect(borate.atoms.atoms[0]!.charge, -1);
+      final expanded = expandAbbreviations(
+        Molecule(
+          atoms: {
+            0: Atom(carbon, position: const Point2(-1.5, 0)),
+            1: Atom(carbon, alias: 'B(R)2', charge: -1),
+            2: Atom(carbon, position: const Point2(1.5, 0)),
+          },
+          bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+        ),
+      );
+      expect(writeSmiles(expanded), 'C[B-](C)([*:1])[*:1]');
+      expect(findAbbreviation('NMe3', charge: 1)!.bonds, 1);
+      expect(findAbbreviation('B(OH)3', charge: -1)!.bonds, 1);
+      expect(findAbbreviation('NH4', charge: 1, bonds: 0)!.bonds, 0);
+      // The charge goes past atoms it doesn't fit, onto the O of OH2⁺.
+      expect(findAbbreviation('CH2OH2', charge: 1)!.atoms.atoms[1]!.charge, 1);
+      expect(findAbbreviation('B(R)2', charge: 2), isNull);
+    });
+
+    test('count a placeholder as a label does', () {
+      // Digits after R¹'s raised 1 are raised too, so its count is lowered.
+      final twice = findAbbreviation('NR^1_2')!;
+      expect(twice.reversed, 'R^1_2N');
+      expect(
+        [for (final atom in twice.atoms.atoms.values) ?atom.alias],
+        ['R^1', 'R^1'],
+      );
+      expect(findAbbreviation('NR^12')!.atoms.atoms[1]!.alias, 'R^12');
+      expect(findAbbreviation('NR2')!.reversed, 'R2N');
+      expect(findAbbreviation("OR'")!.reversed, "R'O");
+      expect(findAbbreviation('RO')!.name, 'OR');
+      expect(findAbbreviation('R^{1}O')!.name, 'OR^1');
+    });
+
+    test('read molecules of their own around placeholders', () {
+      String wholeSmiles(String label) => writeSmiles(
+        expandAbbreviations(Molecule(atoms: {0: Atom(carbon, alias: label)})),
+      );
+
+      expect(findAbbreviation('ROH', bonds: 0)!.bonds, 0);
+      expect(wholeSmiles('ROH'), '[*:1]O');
+      expect(wholeSmiles('R2NH'), '[*:1]N[*:1]');
+      expect(wholeSmiles('ArB(OH)2'), '*B(O)O');
+    });
+
+    test('are no group of placeholders alone, nor of one with two bonds', () {
+      for (final label in ['R', 'R2', "RR'", 'X', 'Ar', '(R)2', 'RH']) {
+        expect(findAbbreviation(label, bonds: 1), isNull, reason: label);
+      }
+      // The second F would go onto the R, as the first has no room left.
+      expect(findAbbreviation('RFF', bonds: 0), isNull);
+      expect(findAbbreviation('RF', bonds: 0)!.bonds, 0);
+      // An element that starts like a placeholder isn't one with a letter
+      // left over.
+      expect(findAbbreviation('ORb'), isNull);
     });
 
     test('links in a chain form two bonds', () {

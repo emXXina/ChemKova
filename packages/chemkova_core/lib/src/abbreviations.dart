@@ -249,13 +249,13 @@ Abbreviation? findBuiltInAbbreviation(
   int? bonds,
 }) {
   if (_byText[(text, charge)] case final known?) return known;
-  if (charge != 0) return null;
   if (_composed.length > 1000) _composed.clear();
   final wholeFirst = bonds == 0;
-  return _composed.putIfAbsent(
-    (text, wholeFirst),
-    () => _compose(text, wholeFirst: wholeFirst),
-  );
+  return _composed.putIfAbsent((
+    text,
+    wholeFirst,
+    charge,
+  ), () => _compose(text, wholeFirst: wholeFirst, charge: charge));
 }
 
 /// The group a label stands for, written either way round, such as "OMe" or
@@ -263,12 +263,15 @@ Abbreviation? findBuiltInAbbreviation(
 /// text ChemKova doesn't know.
 ///
 /// Besides the groups in its table, ChemKova reads condensed formulas as
-/// chemists write them: elements with their hydrogens, known groups, counts
-/// and brackets, such as CH₂CH₂OH, CONHMe, C(O)Me, CH(OH)Me, B(OH)₂ or
-/// (CH₂)₃. Each atom bonds to the one before it that still has room, so in
-/// CO₂Me the methyl goes on the second oxygen, and an O or S without
-/// hydrogens takes a double bond where its atom has room for one, as in
-/// CHO or SO₂Ph. Formulas are only read without a charge.
+/// chemists write them: elements with their hydrogens, known groups,
+/// placeholders, counts and brackets, such as CH₂CH₂OH, CONHMe, C(O)Me,
+/// CH(OH)Me, B(OH)₂, (CH₂)₃, NR₂ or CO₂R¹. A placeholder becomes an atom
+/// that keeps it as its alias, so the part it stands for stays open. Each
+/// atom bonds to the one before it that still has room, so in CO₂Me the
+/// methyl goes on the second oxygen, and an O or S without hydrogens takes
+/// a double bond where its atom has room for one, as in CHO or SO₂Ph.
+/// A [charge] typed with a formula goes on the first atom whose valence
+/// fits it, in the order they're read, as on the B of the borate B(R)₂⁻.
 ///
 /// A formula that isn't a group, as no atom is left with room for a bond,
 /// is a molecule of its own, with [Abbreviation.bonds] 0, as H₂, O₂, N₂,
@@ -297,7 +300,7 @@ final _byText = {
       (text, abbreviation.charge): abbreviation,
 };
 
-final _composed = <(String, bool), Abbreviation?>{};
+final _composed = <(String, bool, int), Abbreviation?>{};
 
 /// The spelling of a group in ChemKova's table, or of one of the user's
 /// own, that [text] matches when case is ignored, such as "OTBS" for "otbs"
@@ -737,6 +740,7 @@ Molecule? expandAbbreviation(
     Atom(
       first.element,
       position: position,
+      alias: first.alias,
       charge: first.charge,
       isotope: first.isotope ?? atom.isotope,
       radical: atom.radical,
@@ -1194,6 +1198,23 @@ final class _BracketToken extends _Token {
   final List<_Token> inner;
 }
 
+/// R, R¹, R′, X or Ar in a formula, as in OR, NR₂ or CO₂R¹: an atom that
+/// keeps the placeholder as its alias, so the part it stands for stays
+/// open, as it does when drawn on its own.
+final class _PlaceholderToken extends _Token {
+  _PlaceholderToken(this.placeholder, super.count);
+
+  final Placeholder placeholder;
+
+  late final fragment = _Fragment(
+    Molecule(atoms: {0: Atom(_carbon, alias: placeholder.label)}),
+    const {},
+    const [],
+  );
+}
+
+final _carbon = ChemicalElement.parse('C');
+
 /// Readings tried per formula, so long text can't take long.
 const _maxReadings = 200;
 
@@ -1204,45 +1225,79 @@ enum _Reading { forward, backwards, backwardsHydrogensAfter }
 
 /// [text] as a group, or else as a molecule of its own; the other way
 /// round with [wholeFirst], for an atom without bonds.
-Abbreviation? _compose(String text, {required bool wholeFirst}) {
+Abbreviation? _compose(
+  String text, {
+  required bool wholeFirst,
+  int charge = 0,
+}) {
   if (text.isEmpty || text.length > 40) return null;
   return wholeFirst
-      ? _composeWhole(text) ?? _composeGroup(text)
-      : _composeGroup(text) ?? _composeWhole(text);
+      ? _composeWhole(text, charge) ?? _composeGroup(text, charge)
+      : _composeGroup(text, charge) ?? _composeWhole(text, charge);
 }
 
-/// Text typed either way round keeps its spelling for that way.
-Abbreviation? _composeGroup(String text) {
-  for (final reading in _Reading.values) {
-    var tried = 0;
-    for (final tokens in _tokenize(text, 0, text.length, reading)) {
-      if (++tried > _maxReadings) break;
-      final fragment = _Composer().compose(tokens);
-      if (fragment == null) continue;
-      final forward = reading == _Reading.forward;
-      final first = tokens.first;
-      final forwards = _write(tokens, forward: true);
-      final backwards = _write(tokens, forward: false);
-      final typed = forward ? forwards : backwards;
-      return Abbreviation._(
-        forward ? text : forwards.text,
-        forward ? backwards.text : text,
-        fragment,
-        0,
-        reversedLead:
-            reading == _Reading.backwardsHydrogensAfter &&
-                first is _ElementToken
-            ? text.length - _write([first], forward: true).text.length
-            : null,
-        // A count written as 1, as in OH1, isn't written out again, so the
-        // typed spelling can differ; then its mass numbers aren't known.
-        massNumbersInName: forward
-            ? _sameSpelling(typed, text)
-            : forwards.massNumbers,
-        massNumbersInReversed: forward
-            ? backwards.massNumbers
-            : _sameSpelling(typed, text),
-      );
+/// [tokens] composed with [charge] on the first atom it fits, in the order
+/// they're read, as on the B of B(R)₂⁻ or the N of NMe₃⁺; each atom of the
+/// formula takes at least one letter of [text], so there are no more.
+_Fragment? _composeCharged(
+  List<_Token> tokens,
+  String text,
+  int charge,
+  _Composer Function(int chargedAtom) composer,
+) {
+  if (charge == 0) return composer(0).compose(tokens);
+  for (var atom = 0; atom < text.length; atom++) {
+    if (composer(atom).compose(tokens) case final fragment?) return fragment;
+  }
+  return null;
+}
+
+/// Text typed either way round keeps its spelling for that way. Where no
+/// reading works with oxygens taking double bonds as they're read, as in
+/// B(OMe)₂, whose first O would take one to the boron, it's read again
+/// with the double bonds made at the end.
+Abbreviation? _composeGroup(String text, int charge) {
+  for (final carbonyls in const [true, false]) {
+    for (final reading in _Reading.values) {
+      var tried = 0;
+      for (final tokens in _tokenize(text, 0, text.length, reading)) {
+        if (++tried > _maxReadings) break;
+        final fragment = _composeCharged(
+          tokens,
+          text,
+          charge,
+          (atom) => _Composer(
+            carbonyls: carbonyls,
+            charge: charge,
+            chargedAtom: atom,
+          ),
+        );
+        if (fragment == null) continue;
+        final forward = reading == _Reading.forward;
+        final first = tokens.first;
+        final forwards = _write(tokens, forward: true);
+        final backwards = _write(tokens, forward: false);
+        final typed = forward ? forwards : backwards;
+        return Abbreviation._(
+          forward ? text : forwards.text,
+          forward ? backwards.text : text,
+          fragment,
+          charge,
+          reversedLead:
+              reading == _Reading.backwardsHydrogensAfter &&
+                  first is _ElementToken
+              ? text.length - _write([first], forward: true).text.length
+              : null,
+          // A count written as 1, as in OH1, isn't written out again, so the
+          // typed spelling can differ; then its mass numbers aren't known.
+          massNumbersInName: forward
+              ? _sameSpelling(typed, text)
+              : forwards.massNumbers,
+          massNumbersInReversed: forward
+              ? backwards.massNumbers
+              : _sameSpelling(typed, text),
+        );
+      }
     }
   }
   return null;
@@ -1283,8 +1338,10 @@ Abbreviation? _hydrogenMolecule(String text) {
 /// H₂SO₄, MeOH, Et₂O or PhH. Hydrogens written first, as in H₂SO₄, go onto
 /// the atoms left with room once all are read. Null where an atom is still
 /// left with room, as in OMe, or CO, which needs charges.
-Abbreviation? _composeWhole(String text) {
-  if (_hydrogenMolecule(text) case final molecule?) return molecule;
+Abbreviation? _composeWhole(String text, int charge) {
+  if (charge == 0) {
+    if (_hydrogenMolecule(text) case final molecule?) return molecule;
+  }
   var tried = 0;
   for (final tokens in _tokenize(text, 0, text.length, _Reading.forward)) {
     if (++tried > _maxReadings) break;
@@ -1297,11 +1354,18 @@ Abbreviation? _composeWhole(String text) {
     // whose P would otherwise take one.
     for (final carbonyls in const [true, false]) {
       for (final fromEnd in const [false, true]) {
-        final fragment = _Composer(
-          whole: true,
-          carbonyls: carbonyls,
-          hydrogensFromEnd: fromEnd,
-        ).compose(tokens);
+        final fragment = _composeCharged(
+          tokens,
+          text,
+          charge,
+          (atom) => _Composer(
+            whole: true,
+            carbonyls: carbonyls,
+            hydrogensFromEnd: fromEnd,
+            charge: charge,
+            chargedAtom: atom,
+          ),
+        );
         if (fragment != null) {
           final massNumbers = _sameSpelling(
             _write(tokens, forward: true),
@@ -1311,7 +1375,7 @@ Abbreviation? _composeWhole(String text) {
             text,
             text,
             fragment,
-            0,
+            charge,
             massNumbersInName: massNumbers,
             massNumbersInReversed: massNumbers,
           );
@@ -1359,8 +1423,17 @@ _Written _write(List<_Token> tokens, {required bool forward}) {
           text.write('(');
           write(inner);
           text.write(')');
+        case _PlaceholderToken(:final placeholder):
+          text.write(placeholder.label);
       }
-      text.write(_countText(token.count));
+      // Digits after R¹'s raised 1 would be raised too, as R¹².
+      text.write(
+        token is _PlaceholderToken &&
+                token.placeholder.number != null &&
+                token.count > 1
+            ? '_${token.count}'
+            : _countText(token.count),
+      );
     }
   }
 
@@ -1491,6 +1564,7 @@ Iterable<(_Token, int)> _tokensAt(
       yield (_GroupToken(group, count), next);
     }
   }
+  yield* _placeholdersAt(text, at, end);
 
   final hydrogenHere = _hydrogenAt(text, at, end);
   if (reading != _Reading.backwards) {
@@ -1555,6 +1629,34 @@ Iterable<(_Token, int)> _tokensAt(
   }
 }
 
+final _placeholderAt = RegExp(
+  r"R(?:\^(?:(\d+)|\{(\d+)\})|('{1,3}|′|″|‴))?|X|Ar",
+);
+final _loweredCount = RegExp(r'_(?:(\d+)|\{(\d+)\})');
+
+/// A placeholder at [at] with its count, which follows as in a label: the
+/// digits after it, as in NR₂, or lowered with _, as in NR^1_2 for two R¹,
+/// since digits right after R¹'s raised 1 are raised too, as in R¹².
+Iterable<(_Token, int)> _placeholdersAt(String text, int at, int end) sync* {
+  final match = _placeholderAt.matchAsPrefix(text, at);
+  if (match == null || match.end > end) return;
+  final placeholder = findPlaceholder(match[0]);
+  if (placeholder == null) return;
+  if (_loweredCount.matchAsPrefix(text, match.end) case final lowered?
+      when lowered.end <= end) {
+    final count = int.parse(lowered[1] ?? lowered[2]!);
+    if (count > 0) yield (_PlaceholderToken(placeholder, count), lowered.end);
+    return;
+  }
+  if (match[1] != null) {
+    yield (_PlaceholderToken(placeholder, 1), match.end);
+    return;
+  }
+  for (final (count, next) in _counts(text, match.end, end)) {
+    yield (_PlaceholderToken(placeholder, count), next);
+  }
+}
+
 /// Builds a formula's atoms as it reads them, failing where an atom would
 /// get more bonds than it can form.
 final class _Composer {
@@ -1562,7 +1664,16 @@ final class _Composer {
     this.whole = false,
     this.carbonyls = true,
     this.hydrogensFromEnd = false,
+    this.charge = 0,
+    this.chargedAtom = 0,
   });
+
+  /// The charge typed with the formula, as the − of B(R)₂⁻, which the atom
+  /// read as the [chargedAtom]th carries.
+  final int charge;
+  final int chargedAtom;
+
+  int _chargeOf(int atom) => atom == chargedAtom ? charge : 0;
 
   /// Whether the formula is a molecule of its own, with no bond to the
   /// rest, rather than a group.
@@ -1589,6 +1700,9 @@ final class _Composer {
 
   /// Atoms of known groups, which are complete and take no more bonds.
   final _closed = <int>{};
+
+  /// Atoms that stand for placeholders, which take one bond.
+  final _placeholders = <int>{};
   final _bonds = <(int, int)>[];
   final _orders = <int>[];
   final _parents = <int, int>{};
@@ -1597,7 +1711,16 @@ final class _Composer {
   _Fragment? compose(List<_Token> tokens) {
     try {
       _read(tokens, null);
-      if (_elements.isEmpty || _held != null) return null;
+      // Placeholders alone, such as R₂ or RR′, are no group.
+      if (_elements.length == _placeholders.length || _held != null) {
+        return null;
+      }
+      // The charge sits on an atom of the formula's own, not on a placeholder
+      // or inside a known group.
+      if (charge != 0 &&
+          (chargedAtom >= _elements.length || _closed.contains(chargedAtom))) {
+        return null;
+      }
       if (whole) _placePendingHydrogens();
       _raiseBondOrders();
     } on _NotAGroup {
@@ -1608,9 +1731,13 @@ final class _Composer {
     for (var atom = 0; atom < _elements.length; atom++) {
       if (_closed.contains(atom)) continue;
       final used = _used(atom);
-      final maximum = maximumValence(_elements[atom], 0);
+      final maximum = maximumValence(_elements[atom], _chargeOf(atom));
       if (maximum == null || used > maximum) return null;
-      final left = implicitHydrogenCount(_elements[atom], bondOrderSum: used);
+      final left = implicitHydrogenCount(
+        _elements[atom],
+        bondOrderSum: used,
+        charge: _chargeOf(atom),
+      );
       if (left > (whole ? 0 : 1) || (left == 1 && out != null)) return null;
       if (left == 1) out = atom;
       // Written hydrogens the element wouldn't get by itself stay fixed.
@@ -1618,6 +1745,7 @@ final class _Composer {
       final implied = implicitHydrogenCount(
         _elements[atom],
         bondOrderSum: attached,
+        charge: _chargeOf(atom),
       );
       if (implied != _hydrogens[atom]) explicit[atom] = _hydrogens[atom];
     }
@@ -1630,6 +1758,7 @@ final class _Composer {
                 element,
                 isotope: _isotopes[id],
                 explicitHydrogens: explicit[id],
+                charge: _chargeOf(id),
               ),
       },
       bonds: {
@@ -1660,6 +1789,7 @@ final class _Composer {
   /// tritium, an atom of its own bonded to it, since implied hydrogens have
   /// no isotope.
   void _addHydrogen(int atom, int? isotope) {
+    if (_placeholders.contains(atom)) throw const _NotAGroup();
     if (isotope == null) {
       _hydrogens[atom]++;
       if (_room(atom) < 0) throw const _NotAGroup();
@@ -1677,7 +1807,7 @@ final class _Composer {
   }
 
   int _room(int atom) {
-    final maximum = maximumValence(_elements[atom], 0);
+    final maximum = maximumValence(_elements[atom], _chargeOf(atom));
     if (maximum == null) throw const _NotAGroup();
     return maximum - _used(atom);
   }
@@ -1685,7 +1815,11 @@ final class _Composer {
   /// Room left at the usual valence, as hydrogens would fill it.
   int _open(int atom) => _closed.contains(atom)
       ? 0
-      : implicitHydrogenCount(_elements[atom], bondOrderSum: _used(atom));
+      : implicitHydrogenCount(
+          _elements[atom],
+          bondOrderSum: _used(atom),
+          charge: _chargeOf(atom),
+        );
 
   int _addAtom(
     ChemicalElement element,
@@ -1704,6 +1838,10 @@ final class _Composer {
 
   void _bond(int from, int to) {
     if (_room(from) < 1) throw const _NotAGroup();
+    if (_placeholders.contains(from) &&
+        _bonds.any((bond) => bond.$1 == from || bond.$2 == from)) {
+      throw const _NotAGroup();
+    }
     _bonds.add((from, to));
     _orders.add(1);
     _parents[to] = from;
@@ -1777,15 +1915,9 @@ final class _Composer {
           }
         case _GroupToken(:final group, :final count):
           if (group.bonds != 1) throw const _NotAGroup();
-          if (current == null) {
-            if (!whole || _elements.isNotEmpty) throw const _NotAGroup();
-            current = _addGroup(group._fragment, null);
-            if (count > 1) _held = (group._fragment, count - 1);
-          } else {
-            for (var k = 0; k < count; k++) {
-              _addGroup(group._fragment, current);
-            }
-          }
+          current = _readGroup(group._fragment, count, current);
+        case _PlaceholderToken(:final fragment, :final count):
+          current = _readGroup(fragment, count, current);
         case _BracketToken(:final inner, :final count):
           // A link such as CH₂ repeats along the chain; an end group such
           // as CH₃ or OH repeats as branches on the atom before it.
@@ -1800,9 +1932,25 @@ final class _Composer {
     return current;
   }
 
+  /// Adds [count] of an end group on [current], or, for none, leads a
+  /// molecule of its own with it, and returns the atom that takes the next
+  /// bond.
+  int _readGroup(_Fragment fragment, int count, int? current) {
+    if (current != null) {
+      for (var k = 0; k < count; k++) {
+        _addGroup(fragment, current);
+      }
+      return current;
+    }
+    if (!whole || _elements.isNotEmpty) throw const _NotAGroup();
+    if (count > 1) _held = (fragment, count - 1);
+    return _addGroup(fragment, null);
+  }
+
   /// Adds the group's atoms bonded to [to] and returns its first atom. With
   /// null, the group leads a molecule of its own, as the Me of MeOH, and
-  /// its first atom bonds on, with the hydrogens it has as an end group.
+  /// its first atom bonds on, with the hydrogens it has as an end group,
+  /// or, for a placeholder, as the R of ROH, with its one bond.
   int _addGroup(_Fragment fragment, int? to) {
     final offset = _elements.length;
     for (final MapEntry(key: id, value: atom)
@@ -1812,10 +1960,11 @@ final class _Composer {
       _hydrogens.add(0);
       _closed.add(offset + id);
       _groupAtoms[offset + id] = atom;
+      if (atom.alias != null) _placeholders.add(offset + id);
     }
     if (to != null) {
       _bond(to, offset);
-    } else {
+    } else if (!_placeholders.contains(offset)) {
       final first = fragment.molecule.atoms[0]!;
       _closed.remove(offset);
       _hydrogens[offset] = implicitHydrogenCount(

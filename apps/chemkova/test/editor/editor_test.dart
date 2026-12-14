@@ -580,7 +580,7 @@ void main() {
       expect(editor.labelText(1), 'R_2');
       expect(editor.isPlaceholderLabel(1, ''), isTrue);
       expect(editor.isPlaceholderLabel(1, 'R_2^2'), isTrue);
-      expect(editor.isPlaceholderLabel(1, 'NR_2'), isTrue);
+      expect(editor.isPlaceholderLabel(1, 'NR_2'), isFalse);
       expect(editor.isPlaceholderLabel(1, 'NMe2'), isFalse);
       editor.setAtomLabel(1, 'R2^2');
       expect(editor.molecule.atoms[1]!.alias, 'R^2_2');
@@ -594,6 +594,37 @@ void main() {
       expect(editor.molecule.atoms[1]!.alias, 'R^2');
       editor.setAtomLabel(1, 'ch_3');
       expect(editor.molecule.atoms[1]!.alias, isNull);
+    });
+
+    test('reads placeholders in formulas, such as OR or NR2, as groups', () {
+      for (final (typed, alias) in [
+        ('OR', 'OR'),
+        ('or', 'OR'),
+        ('NR2', 'NR2'),
+        ('nr2', 'NR2'),
+        ('B(OR)2', 'B(OR)2'),
+        ('b(or)2', 'B(OR)2'),
+        ('CO2R^1', 'CO2R^1'),
+        ('co2r^1', 'CO2R^1'),
+        ('NHAr', 'NHAr'),
+        ('OAr', 'OAr'),
+      ]) {
+        final editor = chainEnd()..setAtomLabel(1, typed);
+        expect(editor.molecule.atoms[1]!.alias, alias, reason: typed);
+        expect(editor.isGroupLabel(alias), isTrue, reason: typed);
+        expect(editor.isPlaceholderLabel(1, ''), isFalse, reason: typed);
+        expect(editor.warnings, isEmpty, reason: typed);
+      }
+    });
+
+    test('reads a charged formula, such as the borate B(R)2-, as a group', () {
+      final editor = chainEnd()..setAtomLabel(1, 'B(R)2-');
+      final atom = editor.molecule.atoms[1]!;
+      expect(atom.alias, 'B(R)2');
+      expect(atom.charge, -1);
+      expect(editor.warnings, isEmpty);
+      // A borate's fourth bond, still to be drawn, is a hydrogen until then.
+      expect(writeSmiles(editor.expandedMolecule), 'C[BH-]([*:1])[*:1]');
     });
 
     test('shows hydrogens fixed at zero as H0', () {
@@ -750,15 +781,15 @@ void main() {
     test('keeps other text as an alias and warns about it', () {
       final editor = chainEnd();
 
-      expect(editor.setAtomLabel(1, 'COR'), isTrue);
+      expect(editor.setAtomLabel(1, 'COQ'), isTrue);
 
       final atom = editor.molecule.atoms[1]!;
-      expect(atom.alias, 'COR');
+      expect(atom.alias, 'COQ');
       expect(atom.element.symbol, 'C');
-      expect(editor.labelText(1), 'COR');
+      expect(editor.labelText(1), 'COQ');
       expect(editor.labelLead(1), 'C');
       final label = editor.drawing.whereType<LabelOp>().single;
-      expect(label.spans.map((span) => span.text), ['C', 'OR']);
+      expect(label.spans.map((span) => span.text), ['C', 'OQ']);
       editor.settleWarnings();
       expect(editor.warnings.single.atomId, 1);
     });
@@ -984,7 +1015,7 @@ void main() {
       expect(editor.isGroupLabel('HOCH2'), isTrue);
       expect(editor.isGroupLabel('CO2-'), isTrue);
       expect(editor.isGroupLabel('OH'), isFalse);
-      expect(editor.isGroupLabel('COR'), isFalse);
+      expect(editor.isGroupLabel('COQ'), isFalse);
     });
 
     test('expanding a label draws its group as atoms in one undo step', () {
@@ -999,7 +1030,7 @@ void main() {
       expect(editor.warnings, isEmpty);
       editor.undo();
       expect(editor.molecule, same(labelled));
-      expect(editor.expandLabel(1, 'COR'), isFalse);
+      expect(editor.expandLabel(1, 'COQ'), isFalse);
     });
 
     test('an element replaces an alias again', () {
