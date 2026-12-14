@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Writes chemkova.com/stats: how many copies of ChemKova ran each day, how
-many people visited the website, and how often releases were downloaded.
+many people visited the website, how often releases were downloaded, and
+how often the videos on YouTube were watched.
 
 It reads Apache's access logs, keeps nothing but totals per day, and writes
 them to stats.json and a page showing them, index.html, both in
@@ -22,8 +23,20 @@ them, so nights it didn't run are filled in by the next one that does.
   --out DIR     where stats.json and index.html go
                 (default ../public/stats beside this script)
   --no-github   don't ask GitHub for the releases' download counts
+  --youtube-key FILE
+                a file holding a YouTube Data API key, for the channel's
+                and its videos' public counts (default
+                ~/.config/chemkova-stats/youtube-api-key); while there's
+                no such file, YouTube is left out
   --no-logs     write the page again from stats.json as it is, to try a
-                change to the page (with --no-github, nothing is counted)
+                change to the page (with --no-github and no key, nothing
+                is counted)
+
+YouTube's numbers need a key, free from the Google Cloud console: make a
+project, enable YouTube Data API v3 in it, create an API key under
+Credentials, restrict it to that API, and write it alone into the file,
+readable only by the user running this (chmod 600). Never commit it. A
+night's run asks for 3 units of the 10 000 a day the key may use.
 
 Needs Python 3.8 or newer and nothing else.
 """
@@ -38,9 +51,12 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 import urllib.request
 
 RELEASES_URL = 'https://api.github.com/repos/emXXina/ChemKova/releases?per_page=100'
+YOUTUBE_HANDLE = '@chemkova'
+YOUTUBE_API = 'https://www.googleapis.com/youtube/v3/'
 PLATFORMS = ('Windows', 'Linux', 'macOS')
 
 # Apache's combined format, with the host in front in vhost_combined.
@@ -178,6 +194,78 @@ def fetch_releases():
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
+
+
+def count_youtube(channel, videos):
+    """The channel's public counts and each video's, newest first, from
+    the API's channel and video resources. YouTube may hide the number of
+    subscribers, and a video's likes or comments, which leaves them out."""
+    statistics = channel.get('statistics', {})
+    counts = {
+        'views': int(statistics.get('viewCount', 0)),
+        'videos': [],
+    }
+    if not statistics.get('hiddenSubscriberCount') and (
+        'subscriberCount' in statistics
+    ):
+        counts['subscribers'] = int(statistics['subscriberCount'])
+    for video in videos:
+        snippet = video.get('snippet', {})
+        numbers = video.get('statistics', {})
+        entry = {
+            'id': str(video.get('id', ''))[:16],
+            'title': str(snippet.get('title', ''))[:200],
+            'published': str(snippet.get('publishedAt', ''))[:10],
+            'views': int(numbers.get('viewCount', 0)),
+        }
+        for key, name in (('likeCount', 'likes'), ('commentCount', 'comments')):
+            if key in numbers:
+                entry[name] = int(numbers[key])
+        counts['videos'].append(entry)
+    counts['videos'].sort(key=lambda entry: entry['published'], reverse=True)
+    return counts
+
+
+def _youtube(method, key, **parameters):
+    query = urllib.parse.urlencode({**parameters, 'key': key})
+    request = urllib.request.Request(
+        f'{YOUTUBE_API}{method}?{query}',
+        headers={'User-Agent': 'chemkova-stats'},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def fetch_youtube(key):
+    """The channel and its uploads, at most 50, which is plenty for now."""
+    channels = _youtube(
+        'channels', key, part='statistics,contentDetails',
+        forHandle=YOUTUBE_HANDLE,
+    ).get('items', [])
+    if not channels:
+        raise ValueError(f'no channel {YOUTUBE_HANDLE}')
+    channel = channels[0]
+    uploads = channel['contentDetails']['relatedPlaylists']['uploads']
+    items = _youtube(
+        'playlistItems', key, part='contentDetails', playlistId=uploads,
+        maxResults=50,
+    ).get('items', [])
+    ids = [item['contentDetails']['videoId'] for item in items]
+    videos = (
+        _youtube('videos', key, part='snippet,statistics', id=','.join(ids))
+        .get('items', [])
+        if ids
+        else []
+    )
+    return channel, videos
+
+
+def read_key(path):
+    try:
+        with open(os.path.expanduser(path), encoding='utf-8') as file:
+            return file.read().strip() or None
+    except FileNotFoundError:
+        return None
 
 
 def read_logs(pattern):
@@ -326,15 +414,59 @@ def _sum_of(days, key):
     return total
 
 
-def _new_downloads(downloads):
-    """Downloads since the reading before, for each day with a reading."""
+def _new_since(readings, key):
+    """How far [key] grew since the reading before, for each day with a
+    reading after the first."""
     new = {}
     before = None
-    for date, counts in sorted(downloads.items()):
+    for date, counts in sorted(readings.items()):
         if before is not None:
-            new[date] = max(counts.get('total', 0) - before, 0)
-        before = counts.get('total', 0)
+            new[date] = max(counts.get(key, 0) - before, 0)
+        before = counts.get(key, 0)
     return new
+
+
+def _youtube_panel(youtube):
+    heading = (
+        '<h2>Videos on <a href="https://www.youtube.com/@chemkova">YouTube</a>'
+        '</h2>'
+    )
+    if not youtube:
+        return f'<div>{heading}<p class="none">No numbers yet.</p></div>'
+    reading = youtube[max(youtube)]
+    def counted(number, noun):
+        return f'{_number(number)} {noun}{"" if number == 1 else "s"}'
+
+    below = counted(len(reading['videos']), 'video')
+    if 'subscribers' in reading:
+        below += ', ' + counted(reading['subscribers'], 'subscriber')
+    rows = ''.join(
+        f'<tr><td><a href="https://www.youtube.com/watch?v='
+        f'{html.escape(video["id"])}">{html.escape(video["title"])}</a></td>'
+        f'<td>{_long_date(video["published"]) if video["published"] else ""}'
+        f'</td><td>{_number(video["views"])}</td>'
+        f'<td>{_number(video["likes"]) if "likes" in video else "–"}</td>'
+        f'<td>{_number(video["comments"]) if "comments" in video else "–"}'
+        '</td></tr>'
+        for video in reading['videos']
+    )
+    table = (
+        '<table class="days videos"><thead><tr><th>Video</th><th>Published</th>'
+        '<th>Views</th><th>Likes</th><th>Comments</th></tr></thead>'
+        f'<tbody>{rows}</tbody></table>'
+        if rows
+        else ''
+    )
+    return (
+        f'<div>{heading}'
+        + _headline(_number(reading['views']), 'views so far', below)
+        + '</div>'
+        + bar_chart(
+            _new_since(youtube, 'views'), 'New views on YouTube each day',
+            width=600,
+        )
+        + table
+    )
 
 
 def _headline(number, unit, below):
@@ -415,7 +547,8 @@ def render_page(stats):
             + _rows(by_platform, percent=False)
             + by_version
             + bar_chart(
-                _new_downloads(downloads), 'New downloads from GitHub each day'
+                _new_since(downloads, 'total'),
+                'New downloads from GitHub each day',
             )
         )
     else:
@@ -451,7 +584,7 @@ def render_page(stats):
 
   <main class="wrap stats">
     <h1>ChemKova in numbers</h1>
-    <p class="lead">Daily totals and nothing else, counted each night from the web server's logs and from GitHub. No cookies, no scripts, and nobody is tracked; the <a href="../datenschutz.html">privacy notice</a> (in German) says how it's counted. Updated on {_long_date(stats['updated'])}.</p>
+    <p class="lead">Daily totals and nothing else, counted each night from the web server's logs, from GitHub and from YouTube. No cookies, no scripts, and nobody is tracked; the <a href="../datenschutz.html">privacy notice</a> (in German) says how it's counted. Updated on {_long_date(stats['updated'])}.</p>
 
     <div class="panels">
       <section class="panel wide">
@@ -475,6 +608,11 @@ def render_page(stats):
         <h2>Downloads from GitHub</h2>
         {github}
         <p class="how">As GitHub counts them, crawlers and repeated downloads included, so they only show a rough trend. New downloads a day are charted from the second night on.</p>
+      </section>
+
+      <section class="panel wide">
+        {_youtube_panel(stats.get('youtube', {}))}
+        <p class="how">As YouTube counts them and shows them publicly, read each night, so they lag YouTube Studio by a day or so. New views a day are charted from the second night on.</p>
       </section>
     </div>
 
@@ -508,12 +646,16 @@ def _write(path, text):
     os.replace(temporary, path)
 
 
-def update(stats, lines, today, releases=None):
+def update(stats, lines, today, releases=None, youtube=None):
     """[stats] with the days in [lines] before [today] added, and today's
-    reading of GitHub's download counts if [releases] were fetched."""
+    reading of GitHub's download counts if [releases] were fetched, and of
+    YouTube's if [youtube], the channel and its videos, was."""
     downloads = dict(stats.get('downloads', {}))
     if releases is not None:
         downloads[today] = count_downloads(releases)
+    readings = dict(stats.get('youtube', {}))
+    if youtube is not None:
+        readings[today] = count_youtube(*youtube)
     return {
         'format': 'chemkova-stats',
         'version': 1,
@@ -522,6 +664,7 @@ def update(stats, lines, today, releases=None):
             stats.get('days', {}), count_logs(lines or ()), today
         ),
         'downloads': dict(sorted(downloads.items())),
+        'youtube': dict(sorted(readings.items())),
     }
 
 
@@ -535,6 +678,9 @@ def main():
         '--out', default=os.path.join(here, '..', 'public', 'stats')
     )
     parser.add_argument('--no-github', action='store_true')
+    parser.add_argument(
+        '--youtube-key', default='~/.config/chemkova-stats/youtube-api-key'
+    )
     parser.add_argument('--no-logs', action='store_true')
     arguments = parser.parse_args()
 
@@ -553,11 +699,21 @@ def main():
         except (OSError, ValueError) as error:
             print(f'GitHub: {error}', file=sys.stderr)
 
+    youtube = None
+    key = read_key(arguments.youtube_key)
+    if key:
+        try:
+            youtube = fetch_youtube(key)
+        except (OSError, ValueError, KeyError) as error:
+            # Errors name neither the address nor the key.
+            print(f'YouTube: {error}', file=sys.stderr)
+
     stats = update(
         stats,
         None if arguments.no_logs else read_logs(arguments.logs),
         datetime.date.today().isoformat(),
         releases,
+        youtube,
     )
     _write(stats_path, json.dumps(stats, indent=1) + '\n')
     _write(os.path.join(arguments.out, 'index.html'), render_page(stats))

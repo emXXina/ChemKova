@@ -117,6 +117,60 @@ class Downloads(unittest.TestCase):
         })
 
 
+_CHANNEL = {'statistics': {'viewCount': '1500', 'subscriberCount': '12',
+                           'hiddenSubscriberCount': False,
+                           'videoCount': '2'}}
+
+
+def _video(id_, title, published, views, likes=None):
+    numbers = {'viewCount': str(views)}
+    if likes is not None:
+        numbers['likeCount'] = str(likes)
+    return {'id': id_, 'snippet': {'title': title,
+                                   'publishedAt': f'{published}T15:00:00Z'},
+            'statistics': numbers}
+
+
+class YouTube(unittest.TestCase):
+    def test_counts_the_channel_and_its_videos_newest_first(self):
+        counts = update_stats.count_youtube(_CHANNEL, [
+            _video('a', 'The aspirin scheme 1', '2026-12-13', 900, likes=40),
+            _video('b', 'The aspirin scheme 2', '2026-12-14', 600),
+        ])
+        self.assertEqual(counts['views'], 1500)
+        self.assertEqual(counts['subscribers'], 12)
+        self.assertEqual([video['id'] for video in counts['videos']],
+                         ['b', 'a'])
+        self.assertEqual(counts['videos'][1], {
+            'id': 'a', 'title': 'The aspirin scheme 1',
+            'published': '2026-12-13', 'views': 900, 'likes': 40,
+        })
+
+    def test_leaves_hidden_subscribers_out(self):
+        counts = update_stats.count_youtube(
+            {'statistics': {'viewCount': '3', 'hiddenSubscriberCount': True,
+                            'subscriberCount': '0'}}, [])
+        self.assertNotIn('subscribers', counts)
+
+    def test_charts_new_views_from_the_second_reading(self):
+        stats = update_stats.update({}, [], '2026-12-14',
+                                    youtube=(_CHANNEL, []))
+        stats = update_stats.update(
+            stats, [], '2026-12-15',
+            youtube=({'statistics': {'viewCount': '1700'}},
+                     [_video('a', 'Draw <b>', '2026-12-13', 1700)]),
+        )
+        page = update_stats.render_page(stats)
+        self.assertIn(f'{update_stats._number(1700)}</b> views so far', page)
+        self.assertIn('1 video<', page)
+        self.assertIn('15 Dec 2026: 200', page)
+        self.assertIn('Draw &lt;b&gt;', page)
+        self.assertIn('watch?v=a', page)
+        self.assertIn('12 subscribers', update_stats.render_page(
+            update_stats.update({}, [], '2026-12-14',
+                                youtube=(_CHANNEL, []))))
+
+
 class Page(unittest.TestCase):
     def test_renders_without_any_numbers(self):
         page = update_stats.render_page(
