@@ -12,8 +12,8 @@
         "de": "ChemKova 1.0.2 ist da"
       },
       "text": {
-        "en": "Mechanism arrows now take better curves and land neatly on atoms, bonds, lone pairs and charges. Also new: frames to lay drawings out on pages, video recordings of the window for teaching, isotopes such as CDCl3 or 13C in labels, dashed bonds for transition states and dotted hydrogen bonds, charges on brackets, and R, X, Ar and metals inside labels and formulas.",
-        "de": "Mechanismuspfeile nehmen jetzt bessere Bögen und enden sauber an Atomen, Bindungen, freien Elektronenpaaren und Ladungen. Außerdem neu: Rahmen, um Zeichnungen auf Seiten anzuordnen, Videoaufnahmen des Fensters für die Lehre, Isotope wie CDCl3 oder 13C in Beschriftungen, gestrichelte Bindungen für Übergangszustände und gepunktete Wasserstoffbrücken, Ladungen an Klammern sowie R, X, Ar und Metalle in Beschriftungen und Formeln."
+        "en": "New: mechanism arrows that take better curves and land neatly on atoms, bonds, lone pairs and charges, frames to lay drawings out on pages, video recordings of the window for teaching, isotopes such as CDCl3 or 13C in labels, dashed bonds for transition states and dotted hydrogen bonds, charges on brackets, and R, X, Ar and metals inside labels and formulas.",
+        "de": "Neu: Mechanismuspfeile, die bessere Bögen nehmen und sauber an Atomen, Bindungen, freien Elektronenpaaren und Ladungen enden, Rahmen, um Zeichnungen auf Seiten anzuordnen, Videoaufnahmen des Fensters für die Lehre, Isotope wie CDCl3 oder 13C in Beschriftungen, gestrichelte Bindungen für Übergangszustände und gepunktete Wasserstoffbrücken, Ladungen an Klammern sowie R, X, Ar und Metalle in Beschriftungen und Formeln."
       },
       "link": "https://github.com/emXXina/ChemKova/releases/tag/v1.0.2"
     },
