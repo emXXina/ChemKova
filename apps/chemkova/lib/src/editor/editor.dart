@@ -5292,7 +5292,9 @@ final class Editor {
 
   /// What a drag from a coefficient, a reaction plus or an arrow joined to
   /// something takes along, so everything stays joined: its whole reaction
-  /// ([reactionParts]), with a coefficient's structure, or null for
+  /// ([reactionParts]), with a coefficient's structure, for a plus only
+  /// what's joined through pluses, as the arrows joined to that stretch
+  /// and turn by their layout to stay joined, or null for
   /// anything else, such as a caption, which moves alone so it can come
   /// free or go elsewhere in its stack, or a reagent's sign, which moves
   /// alone as texts on arrows do. Holding it first moves it alone (see
@@ -5316,7 +5318,11 @@ final class Editor {
       if (isReactionPlus(text) &&
           !isReagentSign(_document, text) &&
           (text.plusAfter != null || text.plusBefore != null)) {
-        return reactionParts(_document, textIds: {textId});
+        return reactionParts(
+          _document,
+          textIds: {textId},
+          throughArrows: false,
+        );
       }
       return null;
     }

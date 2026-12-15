@@ -422,12 +422,15 @@ double Function(ItemRef) reactionGap(
 /// them by pluses and arrows, as [reactionGap] reads a reaction, with
 /// whole structures for their atoms. A plus or an arrow given joins in what
 /// it joins. Reagents on the arrows, and their signs, aren't part of it:
-/// they follow their arrow by its layout.
+/// they follow their arrow by its layout. Without [throughArrows], only
+/// what's joined through pluses, as a dragged plus takes along, leaving
+/// the arrows joined to it to stretch and turn by their layout.
 ({Set<int> atoms, Set<int> texts, Set<int> arrows}) reactionParts(
   Document document, {
   Set<int> atomIds = const {},
   Set<int> textIds = const {},
   Set<int> arrowIds = const {},
+  bool throughArrows = true,
 }) {
   final molecule = document.molecule;
   final atoms = <int>{};
@@ -463,6 +466,7 @@ double Function(ItemRef) reactionGap(
   while (grew) {
     grew = false;
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+      if (!throughArrows) break;
       final items = arrowItems(arrow);
       if (!arrows.contains(id) && !items.any(has)) continue;
       if (arrows.add(id)) grew = true;

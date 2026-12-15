@@ -570,10 +570,11 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a plus',
-        'Moves its whole reaction, everything joined to it by pluses and '
-            'arrows, so it all stays joined; Shift turns snapping off, so '
-            'it all lands just where it\'s dropped. A plus joining nothing '
-            'moves alone, as when held first.',
+        'Moves what it joins and everything joined to that by other '
+            'pluses, as all of a + b + c. Arrows joined to them stay put at '
+            'their other end, stretching and turning to stay joined. Shift '
+            'turns snapping off, so it all lands just where it\'s dropped. '
+            'A plus joining nothing moves alone, as when held first.',
       ),
       (
         'Hold a plus, then drag',

@@ -124,7 +124,7 @@ void main() {
     expect(modelToPage(editor.molecule.atoms[2]!.position).y, closeTo(5, 1e-9));
   });
 
-  test('dragging a plus moves its whole reaction; held first, the plus '
+  test('dragging a plus moves what it joins; held first, the plus '
       'alone', () {
     final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
     final id = plusIn(editor);
@@ -156,7 +156,7 @@ void main() {
     expect(editor.document.texts[id]!.plusAfter, isNull);
   });
 
-  test('with Shift, dragging a plus still moves its whole reaction, '
+  test('with Shift, dragging a plus still moves what it joins, '
       'landing where dropped', () {
     final editor = editorWith(twoEthanes)..placePlus(const Point2(50, 3));
     final id = plusIn(editor);
@@ -591,6 +591,48 @@ void main() {
         modelToPage(arrow.head).x,
         closeTo(modelToPage(arrow.tail).x, 1e-6),
       );
+    });
+
+    test('dragging the plus takes what it joins but leaves the arrow\'s '
+        'product, stretching and turning the arrow', () {
+      final editor = scheme(37.2);
+      final id = plusIn(editor);
+      final plus = editor.pageAnchorOf(id);
+      final before = editor.molecule;
+      final arrowBefore = editor.document.arrows.values.single;
+      final length = modelToPage(
+        arrowBefore.tail,
+      ).distanceTo(modelToPage(arrowBefore.head));
+
+      editor
+        ..clearSelection()
+        ..snaps = false
+        ..press(plus)
+        ..move(plus + const Point2(60, -40))
+        ..release(plus + const Point2(60, -40));
+
+      for (final atomId in [0, 1, 2, 3]) {
+        expectPage(
+          modelToPage(editor.molecule.atoms[atomId]!.position),
+          modelToPage(before.atoms[atomId]!.position) + const Point2(60, -40),
+        );
+      }
+      for (final atomId in [4, 5]) {
+        expectPage(
+          modelToPage(editor.molecule.atoms[atomId]!.position),
+          modelToPage(before.atoms[atomId]!.position),
+        );
+      }
+      expectPage(editor.pageAnchorOf(id), plus + const Point2(60, -40));
+      final arrow = editor.document.arrows.values.single;
+      expect(arrow.from, ItemRef.text(id));
+      expect(arrow.to, const ItemRef.atom(4));
+      final tail = modelToPage(arrow.tail);
+      final head = modelToPage(arrow.head);
+      expect(tail.distanceTo(head), greaterThan(length + 20));
+      // It slants from the plus, now up and to the right, down to the
+      // product.
+      expect(tail.x - head.x, greaterThan(30));
     });
 
     test('dragged further, it lands where it is dropped', () {
