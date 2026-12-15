@@ -171,6 +171,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 
 ### Tuesday, 15 December 2026
 
+- [x] Popups go below everything highlighted with them, so an arrow's popup stands below the structures it joins, which stay in view while it's edited, rather than covering them
 - [x] An arrow placed or dropped between the pluses of two rows, A + B over C + D, joins both pluses rather than the structures beside it, which are often nearer
 - [x] Signs on arrows before their reagents: a + or − placed beside an arrow with no reagent after it is written on the arrow alone, centred, following it and deleted with it, and the structure or text placed after it next takes it as its sign, so − then H₂O can be written in either order
 

@@ -2095,6 +2095,45 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     List<int>? editedRing,
     ({Point2 topLeft, Point2 bottomRight})? selectionBounds,
   ) {
+    // Made before the popups, which go below what it highlights.
+    final painter = _painter = DrawingPainter(
+      _withoutRecordedFrame(
+        editedAtomId != null
+            ? _editor.editingLabelOf(editedAtomId, _labelController.text)
+            : _textAnchor != null
+            ? _editor.editingTextOf(
+                _editedTextId,
+                _textAnchor!,
+                _textController.shown.toRuns(),
+              )
+            : _editedArrowId != null
+            ? _editor.highlighting(arrowId: _editedArrowId, shapesArrow: true)
+            : _editedBracketId != null
+            ? _editor.highlighting(bracketId: _editedBracketId)
+            : _editedFrame != null
+            ? _editor.highlighting(frameId: _editedFrame!.id)
+            : _editsMark
+            ? _editor.highlighting(
+                chargeAtomId: _editedChargeAtomId,
+                electronMark: _editedElectronMark,
+              )
+            : _fixedTextId != null
+            ? _editor.highlighting(textId: _fixedTextId)
+            : editedBondId != null
+            ? _editor.highlighting(bondId: editedBondId)
+            : editedRing != null
+            ? _editor.highlighting(ring: editedRing)
+            : _editedCycle != null
+            ? _editor.highlighting(
+                cycle: _editedCycle!.cycle,
+                cycleHandleNear: _editedCycle!.at,
+              )
+            : _editor.drawing,
+      ),
+      _pixelsPerPoint,
+      origin: _editor.view.origin,
+      handleScale: _editor.view.handleScale,
+    );
     final layers = Stack(
       children: [
         DragTarget<Document>(
@@ -2150,50 +2189,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 child: ColoredBox(
                   color: Colors.white,
                   child: CustomPaint(
-                    painter: _painter = DrawingPainter(
-                      _withoutRecordedFrame(
-                      editedAtomId != null
-                          ? _editor.editingLabelOf(
-                              editedAtomId,
-                              _labelController.text,
-                            )
-                          : _textAnchor != null
-                          ? _editor.editingTextOf(
-                              _editedTextId,
-                              _textAnchor!,
-                              _textController.shown.toRuns(),
-                            )
-                          : _editedArrowId != null
-                          ? _editor.highlighting(
-                              arrowId: _editedArrowId,
-                              shapesArrow: true,
-                            )
-                          : _editedBracketId != null
-                          ? _editor.highlighting(bracketId: _editedBracketId)
-                          : _editedFrame != null
-                          ? _editor.highlighting(frameId: _editedFrame!.id)
-                          : _editsMark
-                          ? _editor.highlighting(
-                              chargeAtomId: _editedChargeAtomId,
-                              electronMark: _editedElectronMark,
-                            )
-                          : _fixedTextId != null
-                          ? _editor.highlighting(textId: _fixedTextId)
-                          : editedBondId != null
-                          ? _editor.highlighting(bondId: editedBondId)
-                          : editedRing != null
-                          ? _editor.highlighting(ring: editedRing)
-                          : _editedCycle != null
-                          ? _editor.highlighting(
-                              cycle: _editedCycle!.cycle,
-                              cycleHandleNear: _editedCycle!.at,
-                            )
-                          : _editor.drawing,
-                      ),
-                      _pixelsPerPoint,
-                      origin: _editor.view.origin,
-                      handleScale: _editor.view.handleScale,
-                    ),
+                    painter: painter,
                     child: const SizedBox.expand(),
                   ),
                 ),
@@ -2415,6 +2411,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         Point2((bounds.topLeft.x + bounds.bottomRight.x) / 2, bottom),
       ),
       _popupGap(HighlightLayout.bandWidth / 2),
+      // What's hovered is highlighted beside the selection.
+      belowHighlights: false,
       [
         // The clipboard's icons, which every program shows.
         _button(PopupButtons.copy, widget.onCopy),
@@ -2517,7 +2515,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// beside it, with the keys that place them at the pointer in their
   /// tooltips.
   Widget _pasteActions(Point2 position) =>
-      _actionBar(_toScreen(position), _popupGap(0), [
+      _actionBar(_toScreen(position), _popupGap(0), belowHighlights: false, [
         _button(
           PopupButtons.paste,
           _canPaste ? () => _pasteHere(position) : null,
@@ -2574,6 +2572,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     return _actionBar(
       _toScreen(at),
       _popupGap(FrameLayout.bandWidth / 2),
+      belowHighlights: false,
       [
         _selectAction(() {
           _stopEditing();
@@ -3372,6 +3371,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [_deleteAction(() => _deleteArrowPoint(arrowId, index))],
       takesFocus: true,
       top: point.y,
+      belowHighlights: false,
     );
   }
 
@@ -3526,6 +3526,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       top: handle == null
           ? null
           : math.min(at.y, handle.y - _handleRadius),
+      belowHighlights: false,
       [
         _selectAction(
           () => _selectItems(
@@ -3648,6 +3649,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// bar leaves focus to the label field. [top], on the page, is the top of
   /// what it acts on, when that isn't level with [anchor]. [moreRows] go below the
   /// actions, for bars too wide for one row; empty ones are left out.
+  /// [belowHighlights] keeps it clear of everything highlighted, below or
+  /// above it all, as with an arrow's popup the structures it joins, which
+  /// belong to it and are dragged off it there; popups opened at a point
+  /// rather than below an item leave it out.
   Widget _actionBar(
     Offset anchor,
     double gap,
@@ -3655,42 +3660,58 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     List<List<Widget>> moreRows = const [],
     bool takesFocus = false,
     double? top,
-  }) => Positioned.fill(
-    child: CustomSingleChildLayout(
-      delegate: _ActionBarLayout(
-        anchor,
-        gap,
-        top: top == null ? null : _toScreen(Point2(0, top)).dy,
-        sides: widget.popupMargins,
-      ),
-      child: Focus(
-        autofocus: takesFocus,
-        canRequestFocus: takesFocus,
-        skipTraversal: !takesFocus,
-        onKeyEvent: _closeOnEscape,
-        child: _floating(
-          Colors.white,
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Wraps onto another line in windows too narrow for it.
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: actions,
-              ),
-              for (final row in moreRows)
-                if (row.isNotEmpty)
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: row,
-                  ),
-            ],
+    bool belowHighlights = true,
+  }) {
+    // Where the bar's top goes below, and its bottom above.
+    var below = anchor.dy + gap;
+    var above = (top == null ? anchor.dy : _toScreen(Point2(0, top)).dy) - gap;
+    if (_painter?.highlightBounds case final bounds? when belowHighlights) {
+      below = math.max(
+        below,
+        _toScreen(Point2(0, bounds.bottom)).dy + _popupRoom,
+      );
+      above = math.min(
+        above,
+        _toScreen(Point2(0, bounds.top)).dy - _popupRoom,
+      );
+    }
+    return Positioned.fill(
+      child: CustomSingleChildLayout(
+        delegate: _ActionBarLayout(
+          Offset(anchor.dx, below),
+          0,
+          top: above,
+          sides: widget.popupMargins,
+        ),
+        child: Focus(
+          autofocus: takesFocus,
+          canRequestFocus: takesFocus,
+          skipTraversal: !takesFocus,
+          onKeyEvent: _closeOnEscape,
+          child: _floating(
+            Colors.white,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Wraps onto another line in windows too narrow for it.
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
+                for (final row in moreRows)
+                  if (row.isNotEmpty)
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: row,
+                    ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 
   static const _selectedActionBackground = Color(0xFFE4E4E4);
 

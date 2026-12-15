@@ -391,17 +391,46 @@ class DrawingPainter extends CustomPainter {
     }
   }
 
-  static void _paintFrame(Canvas canvas, AtomFrame frame, Paint fill) {
-    final position = _offset(frame.position);
-    final rect = switch (frame.label) {
-      null => Rect.fromCircle(
-        center: position,
-        radius: HighlightLayout.unlabelledHalfSize,
-      ),
-      _ => _frameBox(frame).inflate(HighlightLayout.padding),
-    };
-    canvas.drawRRect(RRect.fromRectAndRadius(rect, _cornerRadius), fill);
+  /// The box on the page around the highlights drawn: of atoms, bonds,
+  /// texts, arrows and rings, not selections or warnings. With a popup
+  /// open, they're what it acts on and what belongs to it, such as the
+  /// structures an arrow joins, so the popup goes below them all.
+  Rect? get highlightBounds {
+    Rect? bounds;
+    void take(Rect rect) => bounds = bounds?.expandToInclude(rect) ?? rect;
+    for (final op in ops) {
+      switch (op) {
+        case AtomHighlightOp(:final frame):
+          take(_frameRect(frame));
+        case BondHighlightOp(:final from, :final to, :final width):
+          take(
+            Rect.fromPoints(_offset(from), _offset(to)).inflate(width / 2),
+          );
+        case TextHighlightOp(:final text):
+          take(_textBox(text).inflate(HighlightLayout.padding));
+        case RingHighlightOp(:final points):
+          for (final point in points) {
+            take(Rect.fromPoints(_offset(point), _offset(point)));
+          }
+        default:
+      }
+    }
+    return bounds;
   }
+
+  static void _paintFrame(Canvas canvas, AtomFrame frame, Paint fill) =>
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(_frameRect(frame), _cornerRadius),
+        fill,
+      );
+
+  static Rect _frameRect(AtomFrame frame) => switch (frame.label) {
+    null => Rect.fromCircle(
+      center: _offset(frame.position),
+      radius: HighlightLayout.unlabelledHalfSize,
+    ),
+    _ => _frameBox(frame).inflate(HighlightLayout.padding),
+  };
 
   /// The label's box, with the hydrogens above or below it taken in.
   static Rect _frameBox(AtomFrame frame) {

@@ -10,6 +10,7 @@ import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/frames.dart';
+import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart' show renderText;
 import 'package:chemkova/src/editor/session.dart';
 import 'package:chemkova/src/editor/view.dart';
@@ -41,6 +42,7 @@ import 'package:chemkova_core/chemkova_core.dart'
         BracketKind,
         ChemicalElement,
         Document,
+        ItemRef,
         Molecule,
         Point2,
         Radical,
@@ -3794,6 +3796,59 @@ void main() {
       await tester.tap(find.byTooltip(out), warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(arrow().isBranched, isFalse);
+    });
+
+    testWidgets('its popup goes below the structures it joins, which are '
+        'highlighted with it', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await placeArrow(tester, centre, 'Reaction arrow (A)');
+      final editor = editorOf(tester);
+      final MapEntry(key: id, value: arrow) =
+          editor.document.arrows.entries.single;
+      final head = modelToPage(arrow.head);
+      // An upright chain after the head, reaching far below the arrow.
+      var molecule = editor.molecule;
+      int? previous;
+      for (final dy in [-15.0, -1.0, 13.0, 27.0, 41.0]) {
+        final int atom;
+        (molecule, atom) = molecule.addAtom(
+          Atom(
+            ChemicalElement.parse('C'),
+            position: pageToModel(Point2(head.x + 10, head.y + dy)),
+          ),
+        );
+        if (previous != null) {
+          (molecule, _) = molecule.addBond(Bond(previous, atom));
+        }
+        previous = atom;
+      }
+      editor.load(
+        editor.document
+            .withMolecule(molecule)
+            .replaceArrow(id, arrow.joiningItems(const [], [ItemRef.atom(0)])),
+      );
+      await tester.pumpAndSettle();
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      Offset onScreen(Point2 page) {
+        final screen = editor.view.toScreen(page);
+        return origin + Offset(screen.x, screen.y);
+      }
+
+      final shown = editor.document.arrows[id]!;
+      await click(
+        tester,
+        onScreen((modelToPage(shown.tail) + modelToPage(shown.head)) * 0.5),
+      );
+      await tester.pumpAndSettle();
+
+      final lowest = editor.molecule.atoms.values
+          .map((atom) => onScreen(modelToPage(atom.position)).dy)
+          .reduce((a, b) => a > b ? a : b);
+      final kinds = find.byTooltip(
+        PopupButtons.arrow(ArrowKind.equilibrium).tooltip,
+      );
+      expect(tester.getRect(kinds).top, greaterThan(lowest));
     });
 
     testWidgets('its popup\'s trash can deletes it', (tester) async {
