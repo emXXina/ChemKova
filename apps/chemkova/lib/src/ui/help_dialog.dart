@@ -371,6 +371,14 @@ const List<HelpSection> helpSections = [
             'Buttons names each picture.',
       ),
       (
+        'Mirror in its popup (⟵|⟶)',
+        'Reflects it left to right. A label whose bonds don\'t say which '
+            'way round it reads, without bonds, with a bond straight up or '
+            'down or with bonds on both sides, switches too: OH₂ to H₂O, '
+            'OMe to MeO, LₙPd to PdLₙ. Select just the atom to switch its '
+            'label alone.',
+      ),
+      (
         'Align pictures in its popup',
         'Line up what it touches by left edges, centres, right edges, tops, '
             'middles or bottoms. A group, a definition with its fragments, or '

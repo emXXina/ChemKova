@@ -329,6 +329,153 @@ void main() {
     expect(samplesInBox(text), 0);
   });
 
+  test('from a bond onto its own atom it curves to the side clear of an '
+      'arrow before it', () {
+    // A phenol's O attacking the C=O of an acetyl ester, and the C–O to its
+    // leaving O breaking onto that O.
+    var molecule = Molecule();
+    int add(ChemicalElement element, double x, double y, {double? pair}) {
+      final int id;
+      (molecule, id) = molecule.addAtom(
+        Atom(
+          element,
+          position: Point2(x, y),
+          electronPairs: [if (pair != null) ElectronPair(angle: pair)],
+        ),
+      );
+      return id;
+    }
+
+    final ring = add(carbon, 5.0435, -4.8248);
+    final phenolO = add(oxygen, 6.3425, -4.0748, pair: -75);
+    final c93 = add(carbon, 11.2137, -5.4030);
+    final c94 = add(carbon, 12.5128, -4.6530);
+    final leaving = add(oxygen, 13.8118, -5.4030);
+    final carbonyl = add(carbon, 15.1108, -4.6530);
+    final methyl = add(carbon, 16.4099, -5.4030);
+    final o98 = add(oxygen, 12.5128, -3.1530);
+    final o99 = add(oxygen, 15.1108, -3.1530);
+    for (final (a, b) in [
+      (ring, phenolO),
+      (c93, c94),
+      (c94, leaving),
+      (carbonyl, methyl),
+    ]) {
+      (molecule, _) = molecule.addBond(Bond(a, b));
+    }
+    final int breaking;
+    (molecule, breaking) = molecule.addBond(Bond(leaving, carbonyl));
+    (molecule, _) = molecule.addBond(
+      Bond(c94, o98, order: BondOrder.double),
+    );
+    (molecule, _) = molecule.addBond(
+      Bond(carbonyl, o99, order: BondOrder.double),
+    );
+    final attack = freeArrow().anchoring(
+      ArrowPart.electron(phenolO, 0),
+      ArrowPart.atom(carbonyl),
+    );
+    final breakingArrow = freeArrow().anchoring(
+      ArrowPart.bond(breaking),
+      ArrowPart.atom(leaving),
+    );
+    final editor = Editor();
+    Document laidOut(Map<int, Arrow> arrows) => laidOutAnchoredArrows(
+      Document(molecule: molecule, arrows: arrows),
+      editor.metrics,
+    );
+    double apart(Arrow a, Arrow b) {
+      final (pathA, pathB) = (ArrowPath(a), ArrowPath(b));
+      var nearest = double.infinity;
+      for (var i = 0; i <= 200; i++) {
+        for (var j = 0; j <= 200; j++) {
+          nearest = math.min(
+            nearest,
+            pathA
+                .at(pathA.length * i / 200)
+                .distanceTo(pathB.at(pathB.length * j / 200)),
+          );
+        }
+      }
+      return nearest;
+    }
+
+    final alone = laidOut({1: breakingArrow});
+    final both = laidOut({0: attack, 1: breakingArrow});
+    // On its own it would take the side the attacking arrow comes in on.
+    expect(apart(both.arrows[0]!, alone.arrows[1]!), lessThan(1));
+    expect(apart(both.arrows[0]!, both.arrows[1]!), greaterThan(2));
+  });
+
+  test('two arrows curving into the same corner are drawn a little smaller '
+      'to give each other room, and laying out again changes nothing', () {
+    // An ester's C–O breaking onto its O and an O⁻ pushing back into its
+    // C=O, both curving into the V above the ester's O.
+    var molecule = Molecule();
+    int add(ChemicalElement element, double x, double y) {
+      final int id;
+      (molecule, id) = molecule.addAtom(Atom(element, position: Point2(x, y)));
+      return id;
+    }
+
+    final c94 = add(carbon, 12.5128, -4.6530);
+    final esterO = add(oxygen, 13.8118, -5.4030);
+    final carbonyl = add(carbon, 15.1108, -4.6530);
+    final methyl = add(carbon, 16.4099, -5.4030);
+    final o99 = add(oxygen, 15.1108, -3.1530);
+    (molecule, _) = molecule.addBond(Bond(c94, esterO));
+    (molecule, _) = molecule.addBond(Bond(carbonyl, methyl));
+    final int breaking;
+    (molecule, breaking) = molecule.addBond(Bond(esterO, carbonyl));
+    final int cO;
+    (molecule, cO) = molecule.addBond(
+      Bond(carbonyl, o99, order: BondOrder.double),
+    );
+    final arrows = {
+      // Both on the side facing the other, the first as it is clear of a
+      // phenol's O attacking the C=O.
+      0: freeArrow()
+          .anchoring(ArrowPart.bond(breaking), ArrowPart.atom(esterO))
+          .copyWith(otherSide: true),
+      1: freeArrow()
+          .anchoring(ArrowPart.atom(o99), ArrowPart.bond(cO))
+          .copyWith(otherSide: true),
+    };
+    final metrics = Editor().metrics;
+    final both = laidOutAnchoredArrows(
+      Document(molecule: molecule, arrows: arrows),
+      metrics,
+    );
+    double gap(Arrow a, Arrow b) {
+      final (pathA, pathB) = (ArrowPath(a), ArrowPath(b));
+      var nearest = double.infinity;
+      for (var i = 0; i <= 200; i++) {
+        for (var j = 0; j <= 200; j++) {
+          nearest = math.min(
+            nearest,
+            pathA
+                .at(pathA.length * i / 200)
+                .distanceTo(pathB.at(pathB.length * j / 200)),
+          );
+        }
+      }
+      return nearest;
+    }
+
+    for (final id in [0, 1]) {
+      final alone = laidOutAnchoredArrows(
+        Document(molecule: molecule, arrows: {id: arrows[id]!}),
+        metrics,
+      ).arrows[id]!;
+      final shrunk = both.arrows[id]!;
+      expect(shrunk.tailReach!, lessThan(alone.tailReach!));
+      expect(shrunk.headReach!, lessThan(alone.headReach!));
+      expect(shrunk.tailReach!, greaterThan(0.65 * alone.tailReach!));
+    }
+    expect(gap(both.arrows[0]!, both.arrows[1]!), greaterThan(2.4));
+    expect(identical(laidOutAnchoredArrows(both, metrics), both), isTrue);
+  });
+
   test('from a lone pair facing away across its own structure it loops '
       'round the structure where every shorter curve runs through it', () {
     // Ethyl acetate's C(=O)–CH₃ end, the carbonyl O above the chain with a

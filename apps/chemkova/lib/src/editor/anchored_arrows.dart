@@ -400,25 +400,202 @@ Document withLiveArrowParts(Document document, LabelMetrics metrics) {
 /// [document] with every arrow anchored to parts of structures placed and
 /// shaped by them ([anchoredShape]). An end anchored to nothing stays where
 /// it is; arrows anchored to a structure that's moved are moved with it.
+/// Each is shaped in the document as the ones before it left it, as it
+/// keeps clear of them, and those crowding another are then drawn smaller
+/// ([_withRoom]). The document itself when that changes nothing, and each
+/// arrow itself where it stays as it was.
 Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
-  var result = document;
-  for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+  var shaped = document;
+  for (final id in document.arrows.keys.toList()..sort()) {
+    final arrow = document.arrows[id]!;
     if (!arrow.isAnchored) continue;
-    final shaped = anchoredShape(document, arrow, metrics);
-    if (shaped == null ||
-        (modelToPage(shaped.tail).distanceTo(modelToPage(arrow.tail)) <
-                1e-9 &&
-            modelToPage(shaped.head).distanceTo(modelToPage(arrow.head)) <
-                1e-9 &&
-            (shaped.tailAngle - arrow.tailAngle).abs() < 1e-12 &&
-            (shaped.headAngle - arrow.headAngle).abs() < 1e-12 &&
-            shaped.tailReach == arrow.tailReach &&
-            shaped.headReach == arrow.headReach)) {
-      continue;
+    if (anchoredShape(shaped, arrow, metrics, id: id) case final placed?) {
+      shaped = shaped.replaceArrow(id, placed);
     }
-    result = result.replaceArrow(id, shaped);
+  }
+  final roomy = _withRoom(shaped, metrics);
+  var result = document;
+  for (final MapEntry(key: id, value: arrow) in roomy.arrows.entries) {
+    if (!_sameShape(arrow, document.arrows[id]!)) {
+      result = result.replaceArrow(id, arrow);
+    }
   }
   return result;
+}
+
+bool _sameShape(Arrow a, Arrow b) {
+  bool same(double? x, double? y) =>
+      x == y || x != null && y != null && (x - y).abs() < 1e-12;
+  return identical(a, b) ||
+      modelToPage(a.tail).distanceTo(modelToPage(b.tail)) < 1e-9 &&
+          modelToPage(a.head).distanceTo(modelToPage(b.head)) < 1e-9 &&
+          same(a.tailAngle, b.tailAngle) &&
+          same(a.headAngle, b.headAngle) &&
+          same(a.tailReach, b.tailReach) &&
+          same(a.headReach, b.headReach);
+}
+
+/// How close two arrows may come before the anchored ones among them are
+/// drawn smaller, in points, how much smaller at most, as a share of their
+/// tangents, and in what steps.
+const _arrowRoom = 2.5;
+const _smallestShare = 0.7;
+const _shareStep = 0.05;
+
+/// [document] with each anchored arrow ChemKova shapes alone that comes
+/// within [_arrowRoom] of another arrow drawn smaller, its tangents shorter
+/// by [_shareStep] at a time down to [_smallestShare], until it keeps that
+/// room, so two arrows curving into the same corner, such as into the V of
+/// an ester's C–O–C, give each other room. Each is judged against the
+/// others as the layout shaped them, taking those it crowds that are
+/// shrunk too as shrunk as much, so two crowding each other shrink alike,
+/// whichever comes first. It shrinks no further than it can without
+/// running through more labels and bonds than before.
+Document _withRoom(Document document, LabelMetrics metrics) {
+  bool shrinks(Arrow arrow) =>
+      arrow.isAnchored &&
+      arrow.points.isEmpty &&
+      arrow.tailTurn == 0 &&
+      arrow.headTurn == 0 &&
+      arrow.tailStretch == 1 &&
+      arrow.headStretch == 1;
+  final shrinking = {
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+      if (shrinks(arrow)) id,
+  };
+  if (shrinking.isEmpty || document.arrows.length < 2) return document;
+  Arrow smaller(Arrow arrow, double share) => arrow.copyWith(
+    tailReach: () =>
+        (arrow.tailReach ?? defaultArrowReach(arrow.tailAngle)) * share,
+    headReach: () =>
+        (arrow.headReach ?? defaultArrowReach(arrow.headAngle)) * share,
+  );
+  final samples = {
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
+      id: _samplesOf(ArrowPath(arrow)),
+  };
+  final molecule = document.molecule;
+  var result = document;
+  for (final id in shrinking.toList()..sort()) {
+    final arrow = document.arrows[id]!;
+    final crowded = [
+      for (final other in document.arrows.keys)
+        if (other != id && _gap(samples[id]!, samples[other]!) < _arrowRoom)
+          other,
+    ];
+    if (crowded.isEmpty) continue;
+    final own = {
+      for (final part in [?arrow.tailPart, ?arrow.headPart])
+        ..._atomsOf(molecule, part),
+    };
+    final through = _crossingsOf(document, own, metrics);
+    final before = through(ArrowPath(arrow));
+    double? share;
+    for (
+      var next = 1 - _shareStep;
+      next >= _smallestShare - 1e-9;
+      next -= _shareStep
+    ) {
+      final path = ArrowPath(smaller(arrow, next));
+      if (through(path) > before) break;
+      share = next;
+      final mine = _samplesOf(path);
+      final roomy = crowded.every(
+        (other) =>
+            _gap(
+              mine,
+              shrinking.contains(other)
+                  ? _samplesOf(
+                      ArrowPath(smaller(document.arrows[other]!, next)),
+                    )
+                  : samples[other]!,
+            ) >=
+            _arrowRoom,
+      );
+      if (roomy) break;
+    }
+    if (share != null) result = result.replaceArrow(id, smaller(arrow, share));
+  }
+  return result;
+}
+
+/// Points along [path] on the page, [_sampleStep] apart.
+List<Point2> _samplesOf(ArrowPath path) {
+  final steps = math.max(1, (path.length / _sampleStep).ceil());
+  return [for (var i = 0; i <= steps; i++) path.at(path.length * i / steps)];
+}
+
+/// How close two sampled curves come, or infinity when the boxes round
+/// them lie further apart than [_arrowRoom].
+double _gap(List<Point2> a, List<Point2> b) {
+  Box around(List<Point2> points) => (
+    topLeft: Point2(
+      points.map((p) => p.x).reduce(math.min) - _arrowRoom,
+      points.map((p) => p.y).reduce(math.min) - _arrowRoom,
+    ),
+    bottomRight: Point2(
+      points.map((p) => p.x).reduce(math.max) + _arrowRoom,
+      points.map((p) => p.y).reduce(math.max) + _arrowRoom,
+    ),
+  );
+  final (boxA, boxB) = (around(a), around(b));
+  if (boxA.bottomRight.x < boxB.topLeft.x ||
+      boxB.bottomRight.x < boxA.topLeft.x ||
+      boxA.bottomRight.y < boxB.topLeft.y ||
+      boxB.bottomRight.y < boxA.topLeft.y) {
+    return double.infinity;
+  }
+  var nearest = double.infinity;
+  for (final p in a) {
+    for (final q in b) {
+      nearest = math.min(nearest, p.distanceTo(q));
+    }
+  }
+  return nearest;
+}
+
+/// How many points along a curve, away from its ends, lie in the label of
+/// an atom of [document] other than those in [own], or on a bond's line.
+int Function(ArrowPath) _crossingsOf(
+  Document document,
+  Set<int> own,
+  LabelMetrics metrics,
+) {
+  final molecule = document.molecule;
+  final boxes = [
+    for (final id in molecule.atoms.keys)
+      if (!own.contains(id)) atomBox(molecule, id, metrics, withCharges: false),
+  ];
+  final lines = [
+    for (final id in molecule.bonds.keys)
+      visibleBondEnds(molecule, id, metrics.widthOf),
+  ];
+  const halfLine = AcsStyle.lineWidth / 2;
+  return (path) {
+    var crossings = 0;
+    final steps = math.max(1, (path.length / _sampleStep).ceil());
+    for (var i = 0; i <= steps; i++) {
+      final s = path.length * i / steps;
+      if (s < _endClearance || path.length - s < _endClearance) continue;
+      final point = path.at(s);
+      final inBox = boxes.any(
+        (box) =>
+            point.x >= box.topLeft.x &&
+            point.x <= box.bottomRight.x &&
+            point.y >= box.topLeft.y &&
+            point.y <= box.bottomRight.y,
+      );
+      if (inBox ||
+          lines.any(
+            (line) =>
+                distanceToSegment(point, line.$1, line.$2) <
+                halfLine + _crossingMargin,
+          )) {
+        crossings++;
+      }
+    }
+    return crossings;
+  };
 }
 
 /// [arrow], anchored to parts of [document]'s structures, with its ends at
@@ -451,12 +628,15 @@ Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
 /// a mechanism arrow is never a straight line, and the tail bends rather
 /// than the head, so the arrowhead sits on a straight run. Of the curves
 /// that gives, ChemKova takes the clearest ([_clearest]), or with
-/// [Arrow.otherSide] the clearest of the other side.
+/// [Arrow.otherSide] the clearest of the other side, keeping clear of the
+/// other arrows that come before it ([_arrowsBefore]); [id] is the arrow's
+/// own, or null for one not in [document] yet.
 Arrow? anchoredShape(
   Document document,
   Arrow arrow,
   LabelMetrics metrics, {
   bool turned = true,
+  int? id,
 }) {
   final molecule = document.molecule;
   final tailPart = arrow.tailPart;
@@ -715,6 +895,7 @@ Arrow? anchoredShape(
     metrics,
     other: arrow.otherSide,
     widen: ownAtom == null,
+    arrows: _arrowsBefore(document, id),
   );
   if (shaped == null) return null;
   final ownChordDirection = (shaped.head - shaped.tail).unit;
@@ -838,12 +1019,18 @@ bool _settledAt(Point2 before, Point2 after) =>
 /// It isn't for an arrow from an electron pair or radical electron to an
 /// atom, a charge or nothing, which always leaves along its mark and comes
 /// in straight or bent to the clearer side.
-bool hasOtherSide(Document document, Arrow arrow, LabelMetrics metrics) {
-  final own = anchoredShape(document, arrow, metrics);
+bool hasOtherSide(
+  Document document,
+  Arrow arrow,
+  LabelMetrics metrics, {
+  int? id,
+}) {
+  final own = anchoredShape(document, arrow, metrics, id: id);
   final other = anchoredShape(
     document,
     arrow.copyWith(otherSide: !arrow.otherSide),
     metrics,
+    id: id,
   );
   if (own == null || other == null) return false;
   return !_settledAt(modelToPage(own.tail), modelToPage(other.tail)) ||
@@ -890,8 +1077,9 @@ Arrow? anchoredEndShaped(
   required Point2 target,
   required bool snaps,
   Arrow? lastShaped,
+  int? id,
 }) {
-  final own = anchoredShape(document, arrow, metrics, turned: false);
+  final own = anchoredShape(document, arrow, metrics, turned: false, id: id);
   if (own == null) return null;
   final ownChord = modelToPage(own.head) - modelToPage(own.tail);
   if (ownChord.length < 1e-9) return null;
@@ -927,7 +1115,8 @@ Arrow? anchoredEndShaped(
   }
   final toOwn = _signedAngle(way, ownWay).abs() < ownSnap;
   if (toOwn) way = ownWay;
-  var placed = anchoredShape(document, lastShaped ?? arrow, metrics) ?? arrow;
+  var placed =
+      anchoredShape(document, lastShaped ?? arrow, metrics, id: id) ?? arrow;
   final current = tail ? placed.tailAngle : placed.headAngle;
   var shaped = arrow;
   double? lastTurn;
@@ -952,7 +1141,7 @@ Arrow? anchoredEndShaped(
         : arrow.copyWith(headTurn: turn);
     if (lastTurn != null && (turn - lastTurn).abs() < 1e-9) break;
     lastTurn = turn;
-    placed = anchoredShape(document, shaped, metrics) ?? shaped;
+    placed = anchoredShape(document, shaped, metrics, id: id) ?? shaped;
   }
   final end = modelToPage(tail ? placed.tail : placed.head);
   // Measured against ChemKova's tangent, as long as it is, as the end may
@@ -1349,6 +1538,38 @@ const _ownMargin = -1.0;
 const _endClearance = 2.0;
 const _sampleStep = 1.0;
 
+/// Points along the other arrows of [document] that an anchored arrow,
+/// [id], or a new one with null, keeps clear of, each with how close to it
+/// counts as running through that arrow: those not anchored, which are
+/// laid out before anchored ones, and anchored ones with a lower id, which
+/// are shaped before it, so two arrows never each move for the other and
+/// swap sides on every layout. Near an arrow's head its width counts.
+List<({Point2 at, double radius})> _arrowsBefore(Document document, int? id) {
+  const head = ArrowLayout.headLength;
+  final result = <({Point2 at, double radius})>[];
+  for (final MapEntry(key: otherId, value: other) in document.arrows.entries) {
+    if (otherId == id) continue;
+    if (other.isAnchored && id != null && otherId > id) continue;
+    final path = ArrowPath(other);
+    final double line = switch (other.kind) {
+      ArrowKind.equilibrium || ArrowKind.retrosynthesis =>
+        ArrowLayout.lineGap / 2 + AcsStyle.lineWidth,
+      _ => AcsStyle.lineWidth / 2,
+    };
+    final steps = math.max(1, (path.length / _sampleStep).ceil());
+    for (var i = 0; i <= steps; i++) {
+      final s = path.length * i / steps;
+      result.add((
+        at: path.at(s),
+        radius: path.length - s < head
+            ? math.max(line, ArrowLayout.headHalfWidth)
+            : line,
+      ));
+    }
+  }
+  return result;
+}
+
 /// How far a curve widened to loop round a structure keeps from the labels,
 /// texts and bonds it goes round, in points.
 const _wideClearance = 0.2 * AcsStyle.bondLength;
@@ -1370,6 +1591,7 @@ _Shape? _clearest(
   LabelMetrics metrics, {
   required bool other,
   bool widen = false,
+  List<({Point2 at, double radius})> arrows = const [],
 }) {
   final molecule = document.molecule;
   final parts = [?arrow.tailPart, ?arrow.headPart];
@@ -1425,6 +1647,14 @@ _Shape? _clearest(
     const halfLine = AcsStyle.lineWidth / 2;
     for (final (from, to) in lines) {
       if (distanceToSegment(point, from, to) < halfLine + _crossingMargin) {
+        return true;
+      }
+    }
+    // Other arrows are sampled a step apart, so half a step more keeps a
+    // curve crossing between two samples from slipping through.
+    for (final (:at, :radius) in arrows) {
+      if (point.distanceTo(at) <
+          halfLine + radius + _crossingMargin + _sampleStep / 2) {
         return true;
       }
     }

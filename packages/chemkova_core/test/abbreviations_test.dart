@@ -65,6 +65,50 @@ Molecule between(String label) => Molecule(
 );
 
 void main() {
+  test('a label reads the way its bonds lean, and where they leave that '
+      'open, the way it was reflected', () {
+    Molecule labelled(List<Point2> neighbours, {bool reflected = false}) =>
+        Molecule(
+          atoms: {
+            0: Atom(carbon, alias: 'CO2', hydrogensFirst: reflected),
+            for (final (i, at) in neighbours.indexed)
+              i + 1: Atom(carbon, position: at),
+          },
+          bonds: {
+            for (var i = 0; i < neighbours.length; i++) i: Bond(0, i + 1),
+          },
+        );
+
+    for (final reflected in [false, true]) {
+      // The bonds decide: one to the right turns it round, one to the left
+      // doesn't.
+      for (final (at, backwards) in const [
+        (Point2(1.5, 0), true),
+        (Point2(-1.5, 0), false),
+      ]) {
+        expect(
+          labelWrittenBackwards(labelled([at], reflected: reflected), 0),
+          backwards,
+        );
+      }
+      // They leave it open: none, straight up, and a link in a chain.
+      for (final neighbours in const [
+        <Point2>[],
+        [Point2(0, 1.5)],
+        [Point2(-1.5, 0), Point2(1.5, 0)],
+        [Point2(-1.3, 0.75), Point2(1.5, 0), Point2(1.3, 0.75)],
+      ]) {
+        final molecule = labelled(neighbours, reflected: reflected);
+        expect(labelWrittenBackwards(molecule, 0), reflected);
+      }
+    }
+
+    // The link's onward bond is the one its label reads towards.
+    const chain = [Point2(-1.5, 0), Point2(1.5, 0)];
+    expect(onwardBond(labelled(chain), 0), 1);
+    expect(onwardBond(labelled(chain, reflected: true), 0), 0);
+  });
+
   test('knows groups written either way round, with their charges', () {
     expect(findAbbreviation('OMe')!.reversed, 'MeO');
     expect(findAbbreviation('MeO')!.name, 'OMe');

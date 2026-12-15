@@ -1801,6 +1801,7 @@ final class Editor {
         pagePosition + shaping.grabbed,
         track: shaping.track,
         lastShaped: shaping.shaped,
+        id: shaping.arrowId,
       ),
     );
   }
@@ -2034,7 +2035,9 @@ final class Editor {
   bool canTurnArrowOver(int arrowId) {
     final arrow = _document.arrows[arrowId];
     if (arrow == null) return false;
-    if (arrow.isAnchored) return hasOtherSide(_document, arrow, metrics);
+    if (arrow.isAnchored) {
+      return hasOtherSide(_document, arrow, metrics, id: arrowId);
+    }
     return !arrow.isStraight || arrow.isBranched;
   }
 
@@ -2195,6 +2198,7 @@ final class Editor {
     Point2 target, {
     ArrowPath? track,
     Arrow? lastShaped,
+    int? id,
   }) {
     final chord = arrow.head - arrow.tail;
     final length = chord.length;
@@ -2324,6 +2328,7 @@ final class Editor {
                 target: target,
                 snaps: snaps,
                 lastShaped: lastShaped,
+                id: id,
               ) ??
               arrow;
         }
@@ -4289,6 +4294,7 @@ final class Editor {
     List<ElectronPair>? electronPairs,
     Radical? radical,
     List<double?>? radicalAngles,
+    bool? hydrogensFirst,
   }) => Atom(
     atom.element,
     position: position ?? atom.position,
@@ -4300,7 +4306,7 @@ final class Editor {
     chargeAngle: chargeAngle,
     electronPairs: electronPairs ?? atom.electronPairs,
     radicalAngles: radicalAngles ?? atom.radicalAngles,
-    hydrogensFirst: atom.hydrogensFirst,
+    hydrogensFirst: hydrogensFirst ?? atom.hydrogensFirst,
   );
 
   /// Deletes an atom with its bonds. Neighbours left without bonds stay, for
@@ -4664,30 +4670,50 @@ final class Editor {
   /// moves along as the label grows or shrinks, keeping that bond's length
   /// and angle. A ring through the label can't move apart, so there the
   /// bond changes instead.
+  ///
+  /// A metal written with its ligands or state, such as LₙPd⁽ᴵᴵ⁾, has every
+  /// bond go to its symbol and start where it leaves the label
+  /// ([metalLabelRoom]), so what's beyond each of its bonds moves out or in
+  /// along that bond by as much as the label reaches further or less far
+  /// that way than before.
   Molecule _withRoomForLabel(Molecule before, Molecule after, int atomId) {
     var result = after;
-    for (final (bondOf, offsetOf) in [
-      (farBond, farLabelOffset),
-      (farLeftBond, farLeftLabelOffset),
-    ]) {
-      final shift =
-          offsetOf(result, atomId, spanWidth) -
-          offsetOf(before, atomId, spanWidth);
-      final bondId = bondOf(result, atomId) ?? bondOf(before, atomId);
-      if (shift.abs() < 1e-6 || bondId == null) continue;
-      result = _movedAlong(
+    final shift =
+        farLabelOffset(result, atomId, spanWidth) -
+        farLabelOffset(before, atomId, spanWidth);
+    final bondId = farBond(result, atomId) ?? farBond(before, atomId);
+    if (shift.abs() >= 1e-6 && bondId != null) {
+      result = _movedBy(
         result,
         _beyond(result, atomId, result.bonds[bondId]!.otherAtom(atomId)),
-        shift,
+        Point2(shift, 0),
       );
+    }
+    final at = modelToPage(after.atoms[atomId]!.position);
+    final moves = <(int, Point2)>[];
+    for (final bondId in after.bondIdsOf(atomId)) {
+      final other = after.bonds[bondId]!.otherAtom(atomId);
+      final towards = modelToPage(after.atoms[other]!.position) - at;
+      if (towards.length == 0) continue;
+      final room =
+          metalLabelRoom(after, atomId, towards, spanWidth) -
+          metalLabelRoom(before, atomId, towards, spanWidth);
+      if (room.abs() >= 1e-6) moves.add((other, towards.unit * room));
+    }
+    for (final (other, move) in moves) {
+      result = _movedBy(result, _beyond(result, atomId, other), move);
     }
     return result;
   }
 
   /// A bond drawn out from a label past its end, such as a second bond
-  /// from COOH or one from [Pdᴵᴵ], starts at the label's far letter, as it
-  /// would had it been there when the label was typed, so its new atom
-  /// moves along and the bond keeps its length.
+  /// from COOH, starts at the label's far letter, as it would had it been
+  /// there when the label was typed, so its new atom moves along and the
+  /// bond keeps its length. One drawn out from a metal written with its
+  /// ligands or state starts where it leaves the label, so its new atom
+  /// moves out along the bond by as far as the label reaches that way
+  /// ([metalLabelRoom]), and the bond is as long from there as any other
+  /// rather than hidden under the label.
   Molecule _withRoomForNewBonds(Molecule before, Molecule after) {
     var result = after;
     for (final MapEntry(key: bondId, value: bond) in after.bonds.entries) {
@@ -4698,21 +4724,36 @@ final class Editor {
             before.atoms.containsKey(other)) {
           continue;
         }
+        final towards =
+            modelToPage(result.atoms[other]!.position) -
+            modelToPage(result.atoms[atomId]!.position);
+        final room = metalLabelRoom(result, atomId, towards, spanWidth);
+        if (room > 0) {
+          result = _movedBy(
+            result,
+            _beyond(result, atomId, other),
+            towards.unit * room,
+          );
+          continue;
+        }
         final shift = farBond(result, atomId) == bondId
             ? farLabelOffset(result, atomId, spanWidth)
-            : farLeftBond(result, atomId) == bondId
-            ? farLeftLabelOffset(result, atomId, spanWidth)
             : 0.0;
         if (shift == 0) continue;
-        result = _movedAlong(result, _beyond(result, atomId, other), shift);
+        result = _movedBy(
+          result,
+          _beyond(result, atomId, other),
+          Point2(shift, 0),
+        );
       }
     }
     return result;
   }
 
-  /// [molecule] with the atoms of [side] moved [shift] points to the right.
-  static Molecule _movedAlong(Molecule molecule, Set<int> side, double shift) {
-    final dx = pageToModel(Point2(shift, 0)).x;
+  /// [molecule] with the atoms of [side] moved by [shift], in points on the
+  /// page.
+  static Molecule _movedBy(Molecule molecule, Set<int> side, Point2 shift) {
+    final by = pageToModel(shift) - pageToModel(const Point2(0, 0));
     var result = molecule;
     for (final id in side) {
       final atom = result.atoms[id]!;
@@ -4721,7 +4762,7 @@ final class Editor {
         _copyAtom(
           atom,
           chargeAngle: atom.chargeAngle,
-          position: Point2(atom.position.x + dx, atom.position.y),
+          position: atom.position + by,
         ),
       );
     }
@@ -5052,6 +5093,10 @@ final class Editor {
         chargeAngle: chargeAngle,
         electronPairs: atom.electronPairs,
         radicalAngles: atom.radicalAngles,
+        // Free text reflected the other way round stays so when it's
+        // typed again or changed, while an element's side, which says
+        // where its hydrogens were typed, means nothing for free text.
+        hydrogensFirst: atom.alias != null && atom.hydrogensFirst,
       );
     } else {
       // Where the bonds decide the side, the typed order only says what's
@@ -8269,17 +8314,35 @@ final class Editor {
       final pointing = end - anchor;
       if (pointing.length == 0) continue;
       // Measured from a bond that stays, so the angles fit drawings that
-      // aren't lined up with the page, such as ones from molfiles.
+      // aren't lined up with the page, such as ones from molfiles. A metal
+      // written with its ligands or state is measured from the page, as
+      // its label lies along it: from another of its bonds, two bonds
+      // placed a little off by hand kept each other off, at 32° and −28°,
+      // and so at different lengths, as the label reaches less far along
+      // the steeper one.
       final reference =
-          _neighbours(outside)
-              .where((id) => !selected.contains(id))
-              .map((id) => (_molecule.atoms[id]!.position - anchor).angle)
-              .firstOrNull ??
-          0.0;
+          placeholderOf(_molecule.atoms[outside]!)?.kind ==
+              PlaceholderKind.metal
+          ? 0.0
+          : _neighbours(outside)
+                    .where((id) => !selected.contains(id))
+                    .map((id) => (_molecule.atoms[id]!.position - anchor).angle)
+                    .firstOrNull ??
+                0.0;
       final angle =
           reference +
           ((pointing.angle - reference) / _angleStep).round() * _angleStep;
-      final target = anchor + unitAt(angle) * modelBondLength;
+      // A metal written with its ligands or state at either end has the
+      // bond start where it leaves the label, so it's as long from there.
+      final along = modelToPage(unitAt(angle)) - modelToPage(const Point2(0, 0));
+      final room = pageToModel(
+        Point2(
+          metalLabelRoom(_molecule, outside, along, spanWidth) +
+              metalLabelRoom(_molecule, inside, along * -1, spanWidth),
+          0,
+        ),
+      ).x;
+      final target = anchor + unitAt(angle) * (modelBondLength + room);
       final distance = target.distanceTo(end);
       if (distance < nearest) {
         nearest = distance;
@@ -8370,7 +8433,11 @@ final class Editor {
   /// Charges turned by hand turn with their atoms; ones placed automatically
   /// find their place again. Texts stay upright, so only their places move;
   /// arrows turn. When [move] [reflects] left to right, charges and the
-  /// second lines of double bonds are mirrored with it.
+  /// second lines of double bonds are mirrored with it, and so is the side
+  /// a label is written to where its bonds leave that open
+  /// ([Atom.hydrogensFirst]): hydrogens, as H₂O for OH₂, a group, as MeO
+  /// for OMe, and a metal's ligands, as PdLₙ for LₙPd. Where the bonds
+  /// decide, they're reflected too, so the label follows them anyway.
   Document _transformed(
     Document document,
     _Parts parts,
@@ -8398,6 +8465,7 @@ final class Editor {
             for (final angle in atom.radicalAngles)
               _turnedAngle(angle, turn, reflects: reflects),
           ],
+          hydrogensFirst: reflects ? !atom.hydrogensFirst : null,
         ),
       );
     }
@@ -8481,10 +8549,18 @@ final class Editor {
   /// Reflects the selection left to right across the middle of its box, in
   /// one undo step, keeping it on the page in view. Wedges and hashes stay
   /// as they are, so stereocentres invert and it becomes its mirror image,
-  /// as reflecting it in a mirror would. Returns whether it reflected.
+  /// as reflecting it in a mirror would. A single atom is reflected where it
+  /// is rather than across its label's box, so its bonds stay as they are
+  /// and only its label switches sides. Returns whether it reflected.
   bool reflectSelection() {
     if (!canReflectSelection) return false;
-    final mirror = _selectionCentre()!.x * 2;
+    final only =
+        _selectedParts.atoms.length == 1 &&
+            _selectedParts.texts.isEmpty &&
+            _selectedParts.arrows.isEmpty
+        ? _molecule.atoms[_selectedParts.atoms.single]
+        : null;
+    final mirror = (only?.position ?? _selectionCentre()!).x * 2;
     final placement = _keptInView((
       move: (point) => Point2(mirror - point.x, point.y),
       turn: 0,
@@ -9334,9 +9410,13 @@ final class Editor {
       return _document.withMolecule(_pendingElectronMark(_molecule, gesture));
     }
     final end = gesture.end;
+    // With the room the bond gets once it's dropped, so a bond dragged from
+    // COOH, CO₂ or a metal's label looks as it will and doesn't jump.
     return end == null
         ? _document
-        : _document.withMolecule(_withBond(gesture, end));
+        : _document.withMolecule(
+            _withRoomForNewBonds(_molecule, _withBond(gesture, end)),
+          );
   }
 
   /// Turns the charge, electron pair or radical electron of [atomId] that

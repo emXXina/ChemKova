@@ -9,7 +9,14 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart'
-    show bondEndLabels, dashedLineSide, drawnDoubleBondSide, placeholderSpans;
+    show
+        bondEndLabels,
+        dashedLineSide,
+        drawnDoubleBondSide,
+        fullLabel,
+        metalLabelRoom,
+        placeholderSpans,
+        visibleBondEnds;
 import 'package:chemkova/src/editor/warnings.dart' show placeholderName;
 import 'package:chemkova/src/editor/settings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -943,30 +950,419 @@ void main() {
       expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
     });
 
-    test('a metal in brackets moves even its one bond along', () {
+    group('a metal written with its ligands or state', () {
       final carbon = ChemicalElement.parse('C');
+
+      /// The metal [label] at the origin, bonded to an atom at each of
+      /// [neighbours], labelled with [labels] where given.
+      Editor metal(
+        String label,
+        List<Point2> neighbours, {
+        List<String?> labels = const [],
+      }) => Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, alias: label),
+                for (final (i, at) in neighbours.indexed)
+                  i + 1: Atom(
+                    carbon,
+                    position: at,
+                    alias: i < labels.length ? labels[i] : null,
+                  ),
+              },
+              bonds: {
+                for (var i = 0; i < neighbours.length; i++) i: Bond(0, i + 1),
+              },
+            ),
+          ),
+        );
+
+      List<String> written(Editor editor) => [
+        for (final span in fullLabel(editor.molecule, 0).spans) span.text,
+      ];
+
+      (Point2, Point2) drawn(Editor editor, int bondId) =>
+          visibleBondEnds(editor.molecule, bondId, editor.spanWidth);
+
+      test('has bonds that mirror each other point at its symbol at mirrored '
+          'angles, each stopping at the letters it passes', () {
+        final editor = metal(
+          'L_{(n-1)}Pd^{(II)}',
+          const [Point2(2.1, 1.2), Point2(2.1, -1.2)],
+          labels: ['R^1', 'R^2'],
+        );
+        final at = modelToPage(origin);
+        final (upFrom, upTo) = drawn(editor, 0);
+        final (downFrom, downTo) = drawn(editor, 1);
+
+        // Only the upper one passes the raised state, so the lower one runs
+        // on to the d, rather than stopping in the white below the state.
+        expect(
+          downFrom.distanceTo(at),
+          lessThan(upFrom.distanceTo(at) - 2),
+        );
+        expect(upTo.x, closeTo(downTo.x, 1e-9));
+        expect(upTo.y - at.y, closeTo(at.y - downTo.y, 1e-9));
+        for (final (from, to, other) in [
+          (upFrom, upTo, modelToPage(const Point2(2.1, 1.2))),
+          (downFrom, downTo, modelToPage(const Point2(2.1, -1.2))),
+        ]) {
+          expect((to - from).unit.cross((other - at).unit), closeTo(0, 1e-9));
+          expect((from - at).unit.cross((other - at).unit), closeTo(0, 1e-9));
+        }
+      });
+
+      test('a labelled atom dragged onto its labelled neighbour, before '
+          'they merge, still draws', () {
+        for (final label in ['L_nPd^{(II)}', 'B(R)2', 'OMe']) {
+          final editor = metal(
+            label,
+            const [Point2(-1.5, 0), Point2(0, -1.5)],
+            labels: ['RO', 'OR'],
+          );
+          editor.select(atoms: {1});
+          editor
+            ..press(modelToPage(const Point2(-1.5, 0)))
+            ..move(modelToPage(origin));
+
+          final drawing = editor.drawing;
+          expect(
+            drawing.whereType<LabelOp>().where(
+              (op) => op.anchor.distanceTo(modelToPage(origin)) < 1e-6,
+            ),
+            hasLength(2),
+            reason: label,
+          );
+          for (final line in drawing.whereType<LineOp>()) {
+            for (final value in [
+              line.from.x,
+              line.from.y,
+              line.to.x,
+              line.to.y,
+            ]) {
+              expect(value.isFinite, isTrue, reason: label);
+            }
+          }
+        }
+      });
+
+      test('keeps a bond as it is while the atom of another moves', () {
+        final editor = metal('L_{(n-1)}Pd^{(II)}', const [
+          Point2(2.1, 1.2),
+          Point2(2.1, -1.2),
+        ]);
+        final before = drawn(editor, 1);
+
+        // Past the other bond's angle either way, and in and out, which
+        // made the other bond the one leaving from the label's last letter.
+        for (final to in const [
+          Point2(2.3, 0.4),
+          Point2(1.2, 2.1),
+          Point2(3.5, 2),
+          Point2(1.3, 0.75),
+        ]) {
+          editor.select(atoms: {1});
+          editor.snaps = false;
+          drag(editor, positionOf(editor, 1), to);
+          expectPoint(positionOf(editor, 1), to);
+          final after = drawn(editor, 1);
+          expectPoint(after.$1, before.$1);
+          expectPoint(after.$2, before.$2);
+        }
+      });
+
+      test('writes its ligands on the side away from its bonds, and as '
+          'typed where they leave it open', () {
+        const typed = ['L', 'n', 'Pd', '(II)'];
+        const after = ['Pd', '(II)', 'L', 'n'];
+        for (final (neighbours, spans) in [
+          (const <Point2>[], typed),
+          (const [Point2(1.5, 0)], typed),
+          (const [Point2(1.3, 0.75), Point2(1.3, -0.75)], typed),
+          (const [Point2(-1.5, 0)], after),
+          (const [Point2(-1.3, 0.75), Point2(-1.3, -0.75)], after),
+          (const [Point2(0, 1.5)], typed),
+          (const [Point2(-1.5, 0), Point2(1.5, 0)], typed),
+        ]) {
+          final editor = metal('L_nPd^{(II)}', neighbours);
+          expect(written(editor), spans, reason: '$neighbours');
+          expect(editor.labelLead(0), 'Pd', reason: '$neighbours');
+        }
+        expect(written(metal('[L_2Ni^0]', const [Point2(-1.5, 0)])), [
+          '[',
+          'Ni',
+          '0',
+          'L',
+          '2',
+          ']',
+        ]);
+      });
+
+      test('gives a bond drawn from it the room its label takes along it, so '
+          'mirrored bonds end at mirrored atoms', () {
+        final editor = metal('L_nPd^{(II)}', const []);
+        drag(editor, origin, const Point2(1.299, 0.75));
+        drag(editor, origin, const Point2(1.299, -0.75));
+        final up = positionOf(editor, 1);
+        final down = positionOf(editor, 2);
+
+        expect(up.x, closeTo(down.x, 1e-9));
+        expect(up.y, closeTo(-down.y, 1e-9));
+        // Still at 30°, further out than a bond length by the label's room.
+        expect(up.y / up.x, closeTo(0.75 / 1.299, 1e-3));
+        final room = metalLabelRoom(
+          editor.molecule,
+          0,
+          modelToPage(up) - modelToPage(origin),
+          editor.spanWidth,
+        );
+        expect(room, greaterThan(3));
+        expect(
+          modelToPage(up).distanceTo(modelToPage(origin)),
+          closeTo(AcsStyle.bondLength + room, 1e-6),
+        );
+
+        // Straight up it only passes the symbol, as from any other label.
+        drag(editor, origin, const Point2(0, 1.5));
+        expectPoint(positionOf(editor, 3), const Point2(0, 1.5));
+      });
+
+      test('shows a bond dragged from it, or from COOH or CO₂, as it is '
+          'once dropped', () {
+        List<String> lines(Editor editor) => [
+          for (final op in editor.drawing.whereType<LineOp>())
+            '${op.from.x.toStringAsFixed(6)} ${op.from.y.toStringAsFixed(6)} '
+                '${op.to.x.toStringAsFixed(6)} ${op.to.y.toStringAsFixed(6)}',
+        ];
+
+        for (final label in ['L_nPd^{(II)}', 'COOH', 'CO2']) {
+          for (final to in const [Point2(1.299, 0.75), Point2(1.5, 0)]) {
+            final editor = metal(label, const [Point2(-1.299, 0.75)]);
+            editor
+              ..press(modelToPage(origin))
+              ..move(modelToPage(to));
+            final dragged = lines(editor);
+            editor.release(modelToPage(to));
+
+            expect(dragged, hasLength(2), reason: '$label $to');
+            expect(dragged, lines(editor), reason: '$label $to');
+            expect(
+              positionOf(editor, 2).x,
+              greaterThan(to.x + 0.2),
+              reason: '$label $to',
+            );
+          }
+        }
+      });
+
+      test('typed onto an atom, moves what is beyond each bond out along '
+          'it, and an element moves it back', () {
+        final editor = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(carbon),
+                  1: Atom(carbon, position: const Point2(1.299, 0.75)),
+                  2: Atom(carbon, position: const Point2(1.299, -0.75)),
+                },
+                bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
+              ),
+            ),
+          );
+
+        editor.setAtomLabel(0, '[Pd^{II}]');
+        expect(editor.molecule.atoms[0]!.alias, '[Pd^{II}]');
+        expect(editor.labelLead(0), 'Pd');
+        final up = positionOf(editor, 1);
+        final down = positionOf(editor, 2);
+        expect(up.x, greaterThan(1.299 + 0.3));
+        expect(up.y / up.x, closeTo(0.75 / 1.299, 1e-3));
+        expect(down.x, closeTo(up.x, 1e-9));
+        expect(down.y, closeTo(-up.y, 1e-9));
+        expectPoint(positionOf(editor, 0), origin);
+
+        editor.setAtomLabel(0, 'C');
+        expect(positionOf(editor, 1).x, closeTo(1.299, 1e-9));
+        expect(positionOf(editor, 1).y, closeTo(0.75, 1e-9));
+        expect(positionOf(editor, 2).y, closeTo(-0.75, 1e-9));
+      });
+
+      test('snaps an atom moved beside it to a bond length from where the '
+          'bond leaves its label', () {
+        final editor = metal('L_nPd^{(II)}', const [Point2(3, 0.2)]);
+        editor.select(atoms: {1});
+        drag(editor, positionOf(editor, 1), const Point2(2.2, 1.2));
+
+        final at = positionOf(editor, 1);
+        // The nearest 15° step, 30°.
+        expect(at.y / at.x, closeTo(math.tan(math.pi / 6), 1e-6));
+        final room = metalLabelRoom(
+          editor.molecule,
+          0,
+          modelToPage(at) - modelToPage(origin),
+          editor.spanWidth,
+        );
+        expect(
+          modelToPage(at).distanceTo(modelToPage(origin)),
+          closeTo(AcsStyle.bondLength + room, 1e-6),
+        );
+      });
+    });
+
+    test('an atom moved beside a metal written with its ligands snaps to '
+        'steps from the page, not from another bond placed a little off', () {
+      final carbon = ChemicalElement.parse('C');
+      // The lower bond at −28°, from which 60° would be 32°.
+      final lower = Point2(
+        2.3 * math.cos(-28 * math.pi / 180),
+        2.3 * math.sin(-28 * math.pi / 180),
+      );
       final editor = Editor()
         ..load(
           Document(
             molecule: Molecule(
               atoms: {
-                0: Atom(carbon),
-                1: Atom(carbon, position: const Point2(1.299, 0.75)),
+                0: Atom(carbon, alias: 'L_nPd^{(II)}'),
+                1: Atom(carbon, position: const Point2(3.5, 0.4)),
+                2: Atom(carbon, position: lower),
               },
-              bonds: {0: const Bond(0, 1)},
+              bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
             ),
           ),
         );
+      editor.select(atoms: {1});
+      drag(editor, positionOf(editor, 1), const Point2(2.05, 1.2));
+      final upper = positionOf(editor, 1);
+      expect(upper.y / upper.x, closeTo(math.tan(math.pi / 6), 1e-6));
 
-      editor.setAtomLabel(0, '[Pd^{II}]');
-      expect(editor.molecule.atoms[0]!.alias, '[Pd^{II}]');
-      expect(editor.labelLead(0), 'Pd');
-      expect(editor.molecule.atoms[1]!.position.x, greaterThan(1.299 + 0.5));
+      editor.select(atoms: {2});
+      drag(editor, positionOf(editor, 2), const Point2(3.5, -0.4));
+      editor.select(atoms: {2});
+      drag(editor, positionOf(editor, 2), const Point2(2.05, -1.2));
 
-      // A bond drawn out to the left leaves from the [, its atom moved out.
-      drag(editor, origin, const Point2(-1.299, -0.75));
-      final added = editor.molecule.atoms.keys.firstWhere((id) => id > 1);
-      expect(positionOf(editor, added).x, lessThan(-1.299 - 0.1));
+      expect(positionOf(editor, 2).x, closeTo(upper.x, 1e-9));
+      expect(positionOf(editor, 2).y, closeTo(-upper.y, 1e-9));
+    });
+
+    group('Mirror switches the side a label is written to', () {
+      final carbon = ChemicalElement.parse('C');
+
+      List<String> written(Editor editor, int atomId) => [
+        for (final span in fullLabel(editor.molecule, atomId).spans) span.text,
+      ];
+
+      Editor alone(Atom atom) => Editor()
+        ..load(Document(molecule: Molecule(atoms: {0: atom})))
+        ..selectAll();
+
+      test('for hydrogens without bonds, as H₂O for OH₂', () {
+        final editor = alone(Atom(ChemicalElement.parse('O')));
+        expect(written(editor, 0), ['O', 'H', '2']);
+
+        expect(editor.reflectSelection(), isTrue);
+        expect(written(editor, 0), ['H', '2', 'O']);
+        expect(editor.reflectSelection(), isTrue);
+        expect(written(editor, 0), ['O', 'H', '2']);
+
+        editor.undo();
+        expect(written(editor, 0), ['H', '2', 'O']);
+      });
+
+      test('for a group without bonds, as MeO for OMe', () {
+        final editor = alone(Atom(carbon, alias: 'OMe'));
+        expect(written(editor, 0).join(), 'OMe');
+
+        editor.reflectSelection();
+        expect(written(editor, 0).join(), 'MeO');
+        // Typed again, it stays the way it was reflected.
+        editor.setAtomLabel(0, 'OMe');
+        expect(written(editor, 0).join(), 'MeO');
+        editor.reflectSelection();
+        expect(written(editor, 0).join(), 'OMe');
+      });
+
+      test('for a metal without bonds, as PdLₙ for LₙPd', () {
+        final editor = alone(Atom(carbon, alias: 'L_nPd^{(0)}'));
+        expect(written(editor, 0), ['L', 'n', 'Pd', '(0)']);
+
+        editor.reflectSelection();
+        expect(written(editor, 0), ['Pd', '(0)', 'L', 'n']);
+        expect(editor.labelLead(0), 'Pd');
+        editor.reflectSelection();
+        expect(written(editor, 0), ['L', 'n', 'Pd', '(0)']);
+      });
+
+      test('with a bond straight up or bonds on both sides, where the '
+          'bonds leave it open', () {
+        Editor bonded(Atom atom, List<Point2> neighbours) => Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: atom,
+                  for (final (i, at) in neighbours.indexed)
+                    i + 1: Atom(carbon, position: at),
+                },
+                bonds: {
+                  for (var i = 0; i < neighbours.length; i++)
+                    i: Bond(0, i + 1),
+                },
+              ),
+            ),
+          )
+          ..select(atoms: {0});
+
+        final hydroxyl = bonded(Atom(ChemicalElement.parse('O')), const [
+          Point2(0, -1.5),
+        ]);
+        expect(written(hydroxyl, 0), ['O', 'H']);
+        hydroxyl.reflectSelection();
+        expect(written(hydroxyl, 0), ['H', 'O']);
+
+        final link = bonded(Atom(carbon, alias: 'CO2'), const [
+          Point2(-1.5, 0),
+          Point2(1.5, 0),
+        ]);
+        expect(written(link, 0).join(), 'CO2');
+        link.reflectSelection();
+        expect(written(link, 0).join(), 'O2C');
+
+        final palladium = bonded(Atom(carbon, alias: 'L_nPd^{(II)}'), const [
+          Point2(-1.5, 0),
+          Point2(1.5, 0),
+        ]);
+        expect(written(palladium, 0), ['L', 'n', 'Pd', '(II)']);
+        palladium.reflectSelection();
+        expect(written(palladium, 0), ['Pd', '(II)', 'L', 'n']);
+      });
+
+      test('but not where a bond off to one side decides it', () {
+        final editor = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(ChemicalElement.parse('O')),
+                  1: Atom(carbon, position: const Point2(1.5, 0)),
+                  2: Atom(carbon, alias: 'OMe', position: const Point2(0, 5)),
+                  3: Atom(carbon, position: const Point2(1.5, 5)),
+                },
+                bonds: {0: const Bond(0, 1), 1: const Bond(2, 3)},
+              ),
+            ),
+          )
+          ..select(atoms: {0, 2});
+        expect(written(editor, 0), ['H', 'O']);
+        expect(written(editor, 2).join(), 'MeO');
+
+        editor.reflectSelection();
+
+        expect(written(editor, 0), ['H', 'O']);
+        expect(written(editor, 2).join(), 'MeO');
+      });
     });
 
     test('a metal after its ligands sits on its symbol and has no warning', () {

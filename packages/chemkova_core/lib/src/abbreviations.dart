@@ -1018,10 +1018,13 @@ Set<int> _side(Molecule molecule, int atomId, int start) {
 
 /// Whether [atomId]'s free-text label is written the other way round,
 /// ending at its atom, as MeO for OMe: when its bonds lean to the right.
-/// A label with two bonds or more, such as a link in a chain like CO₂,
-/// with one off to its left always reads left to right, so moving what
-/// comes after it to make room can't turn it round. The drawing and
-/// exports both follow this, so they agree.
+/// Where they leave the side open, without bonds, straight up or down or
+/// balanced, it's written as [Atom.hydrogensFirst] says, which reflecting
+/// it left to right switches, and so is a label with two bonds or more,
+/// such as a link in a chain like CO₂, with one off to its left, which
+/// reads left to right until it's reflected, so moving what comes after it
+/// to make room can't turn it round. The drawing and exports both follow
+/// this, so they agree.
 bool labelWrittenBackwards(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   final link = atom.alias != null && molecule.bondIdsOf(atomId).length >= 2;
@@ -1033,11 +1036,12 @@ bool labelWrittenBackwards(Molecule molecule, int atomId) {
     final dy = other.y - atom.position.y;
     final length = math.sqrt(dx * dx + dy * dy);
     if (length == 0) continue;
-    if (link && dx / length < -0.3) return false;
+    if (link && dx / length < -0.3) return atom.hydrogensFirst;
     lean += dx / length;
   }
   // Leaves out rounding noise from bonds drawn straight up or down.
-  return lean > 1e-6;
+  if (lean.abs() <= 1e-6) return atom.hydrogensFirst;
+  return lean > 0;
 }
 
 /// A group's atoms, its first the one it's bonded through, and for a link

@@ -103,8 +103,11 @@ final class Atom {
   final List<double?> radicalAngles;
 
   /// Whether the label was typed with its hydrogens first, as H₂O, so they
-  /// stay before the symbol where no bonds decide their side. Only layout,
-  /// like [chargeAngle].
+  /// stay before the symbol where no bonds decide their side. For free
+  /// text, whether it's written the other way round there instead, as
+  /// reflecting it left to right leaves it: a group ending at its atom, as
+  /// MeO for OMe, or a metal with its ligands after it, as PdLₙ for LₙPd.
+  /// Only layout, like [chargeAngle].
   final bool hydrogensFirst;
 
 
