@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:chemkova/main.dart';
+import 'package:chemkova/src/ui/drawing_canvas.dart';
 import 'package:chemkova/src/ui/presentation.dart';
 import 'package:chemkova/src/ui/recording/recording_scope.dart';
 import 'package:chemkova/src/ui/recording/window_capture.dart';
 import 'package:chemkova/src/ui/template_panel.dart';
+import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart'
@@ -124,6 +126,27 @@ void main() {
     await gesture.moveBy(const Offset(30, 0));
     await tester.pump();
     expect(find.text('Drag'), findsOneWidget);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await togglePresentationMode(tester);
+  });
+
+  testWidgets('a drag after holding what it moves shows as a long drag', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await togglePresentationMode(tester);
+    final at = tester.getCenter(find.byType(DrawingCanvas));
+    await tester.tapAt(at);
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(at);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await gesture.moveBy(const Offset(30, 0));
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    expect(find.text('Long drag'), findsOneWidget);
+    expect(find.text('Drag'), findsNothing);
     await gesture.up();
     await tester.pumpAndSettle();
     await togglePresentationMode(tester);

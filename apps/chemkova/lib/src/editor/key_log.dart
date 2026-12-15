@@ -160,7 +160,8 @@ final class KeyLog {
         last.pointer != null &&
         _sameKeys(last.keys, held) &&
         _isRecent(last, at) &&
-        (last.pointer == what || _becomes[last.pointer] == what)) {
+        (last.pointer == what ||
+            (_becomes[last.pointer]?.contains(what) ?? false))) {
       last.pointer = what;
       last.updated = at;
       return;
@@ -243,11 +244,12 @@ final class KeyLog {
     }
   }
 
-  /// What a click turns into when the pointer moves or clicks again.
+  /// What a click turns into when the pointer moves, a click held long
+  /// enough to pick something up into a long drag.
   static const _becomes = {
-    'click': 'drag',
-    'right-click': 'right-drag',
-    'middle-click': 'middle-drag',
+    'click': {'drag', 'long drag'},
+    'right-click': {'right-drag'},
+    'middle-click': {'middle-drag'},
   };
 
   static bool _sameKeys(List<String> a, List<String> b) {

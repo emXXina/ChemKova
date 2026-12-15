@@ -244,6 +244,14 @@ class PresentationController extends ChangeNotifier {
     }
   }
 
+  /// The press going on was held long enough to pick up what's under it,
+  /// so its drag moves that, and shows as Long drag, as a plain drag from
+  /// there would do something else, such as draw a bond.
+  void pickedUp() {
+    if (_downAt == null || _dragging) return;
+    _downWord = 'long-press';
+  }
+
   void _moved(PointerMoveEvent event, DateTime now) {
     final downAt = _downAt;
     if (downAt == null) return;
@@ -254,6 +262,7 @@ class PresentationController extends ChangeNotifier {
     final word = switch (_downWord) {
       'right-click' => 'right-drag',
       'middle-click' => 'middle-drag',
+      'long-press' => 'long drag',
       _ => 'drag',
     };
     log.pointer(word, _held, now);

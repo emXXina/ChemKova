@@ -85,7 +85,14 @@ class DrawingCanvas extends StatefulWidget {
     this.sideMargins = EdgeInsets.zero,
     this.popupMargins = EdgeInsets.zero,
     this.recordedFrame,
+    this.onLongPressMoves,
   });
+
+  /// Called when a press held long enough picks up what's under it, so a
+  /// drag from then on moves it, such as a structure held by its bond or a
+  /// caption moved alone, which presentation mode's key caps name Long
+  /// drag. Not for empty canvas, where a drag still selects.
+  final VoidCallback? onLongPressMoves;
 
   /// Room kept at the canvas's left and right sides by Fit, the zoom and
   /// the arrows, more than usual, as Shorts keep their sides clear where
@@ -899,6 +906,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             onLetGo: opens,
           );
           _editor.liftPress();
+          widget.onLongPressMoves?.call();
           widget.onChanged();
         } else {
           _editor.cancel();
@@ -919,6 +927,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             onLetGo: onLetGo,
           );
           _editor.startMoving(atomIds, _toPage(event.localPosition));
+          widget.onLongPressMoves?.call();
           widget.onChanged();
         }
       });

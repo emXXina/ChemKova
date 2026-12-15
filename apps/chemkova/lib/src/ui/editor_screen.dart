@@ -2848,6 +2848,7 @@ class _EditorScreenState extends State<EditorScreen> {
     sideMargins: _canvasEdges,
     popupMargins: EdgeInsets.symmetric(horizontal: _shortsMargin),
     recordedFrame: _frameBeingRecorded,
+    onLongPressMoves: () => _presentation?.pickedUp(),
     editor: _editor,
     onChanged: () => setState(() {}),
     isInputBlocked: () => _menuOpen,

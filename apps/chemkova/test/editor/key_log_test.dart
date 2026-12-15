@@ -99,6 +99,15 @@ void main() {
     expect(_shown(log), ['Shift + drag']);
   });
 
+  test('a click held to pick something up turns into a long drag', () {
+    final log = KeyLog()
+      ..modifierDown(['Shift'], _at(0))
+      ..pointer('click', ['Shift'], _at(100))
+      ..pointer('long drag', ['Shift'], _at(700))
+      ..pointer('long drag', ['Shift'], _at(750));
+    expect(_shown(log), ['Shift + long drag']);
+  });
+
   test('different keys make different strokes, the oldest going first', () {
     final log = KeyLog(limit: 3)
       ..pressed(['Enter'], _at(0))
