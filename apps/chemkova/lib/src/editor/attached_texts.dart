@@ -41,6 +41,11 @@ abstract final class CaptionLayout {
   /// middle for texts to attach, so a small one such as H₂O can still get
   /// a caption.
   static const minHalfWidth = AcsStyle.bondLength;
+
+  /// How far above or below another structure's caption a caption still
+  /// comes level with it when dropped, as from one line to the middle
+  /// between two.
+  static const levelReach = TextLayout.lineHeight / 2;
 }
 
 abstract final class ArrowTextLayout {
@@ -324,9 +329,13 @@ bool _joinsPlus(Document document) => document.arrows.values.any(
 );
 
 /// [document] with every caption centred under its structure, stacked in
-/// the order they're in from top to bottom. The first captions of
-/// structures side by side share a line below the lowest of them, so
-/// compound numbers line up under structures of different heights. A
+/// the order they're in from top to bottom. Captions of structures side
+/// by side share lines ([_sharedLines]), the first below the lowest of
+/// them, so compound numbers line up under structures of different
+/// heights, and a structure without equivalents leaves a gap. A link by
+/// hand ([TextItem.levelWith]) the lines can't keep, such as one that
+/// would cross another or one between structures no longer in one row, is
+/// dropped, so a link is either kept or gone, never waiting unseen. A
 /// reagent's stand [ArrowTextLayout.spacing] below it, as a text's number
 /// does, so NH₃ drawn on an arrow and NH₃ typed on one look alike.
 Document _laidOutCaptions(Document document, LabelMetrics metrics) {
@@ -371,30 +380,236 @@ Document _laidOutCaptions(Document document, LabelMetrics metrics) {
     }
   }
   final withFormulas = result;
-  for (final (i, structure) in structures.indexed) {
-    final captions = [...structure.captions]
-      ..sort((a, b) {
-        final byHeight = document.texts[a]!.position.y.compareTo(
-          document.texts[b]!.position.y,
+  final rows = <int, List<int>>{};
+  for (var i = 0; i < structures.length; i++) {
+    rows.putIfAbsent(onArrow(i) ? -1 - i : rowOf(i), () => []).add(i);
+  }
+  for (final members in rows.values) {
+    final stacks = [
+      for (final i in members)
+        [...structures[i].captions]..sort((a, b) {
+          final byHeight = document.texts[a]!.position.y.compareTo(
+            document.texts[b]!.position.y,
+          );
+          return byHeight != 0 ? -byHeight : a.compareTo(b);
+        }),
+    ];
+    final stackOf = {
+      for (final (s, stack) in stacks.indexed)
+        for (final id in stack) id: s,
+    };
+    final first = members.first;
+    final start =
+        rowBottom[rowOf(first)]! +
+        (onArrow(first) ? ArrowTextLayout.spacing : CaptionLayout.gap);
+    final tops = List.filled(stacks.length, start);
+    final (:lines, :linked) = _sharedLines(stacks, withFormulas.texts);
+    for (final id in stackOf.keys) {
+      if (withFormulas.texts[id]!.levelWith != null && !linked.contains(id)) {
+        result = result.replaceText(
+          id,
+          result.texts[id]!.levelingWith(null),
         );
-        return byHeight != 0 ? -byHeight : a.compareTo(b);
-      });
-    final middle = structure.middle;
-    var top =
-        rowBottom[rowOf(i)]! +
-        (onArrow(i) ? ArrowTextLayout.spacing : CaptionLayout.gap);
-    for (final id in captions) {
-      final text = withFormulas.texts[id]!;
-      final anchor = Point2(middle, top + AcsStyle.fontSize / 2);
-      final placed = text.movedTo(pageToModel(anchor));
-      final (_, bottomRight) = metrics.textBox(id, placed);
-      top = bottomRight.y + CaptionLayout.spacing;
-      if (modelToPage(text.position).distanceTo(anchor) > 1e-6) {
-        result = result.replaceText(id, placed);
+      }
+    }
+    for (final line in lines) {
+      final top = line.map((id) => tops[stackOf[id]!]).reduce(math.max);
+      for (final id in line) {
+        final s = stackOf[id]!;
+        final text = result.texts[id]!;
+        final anchor = Point2(
+          structures[members[s]].middle,
+          top + AcsStyle.fontSize / 2,
+        );
+        final placed = text.movedTo(pageToModel(anchor));
+        final (_, bottomRight) = metrics.textBox(id, placed);
+        tops[s] = bottomRight.y + CaptionLayout.spacing;
+        if (modelToPage(text.position).distanceTo(anchor) > 1e-6) {
+          result = result.replaceText(id, placed);
+        }
       }
     }
   }
   return result;
+}
+
+final _amount = RegExp(r'\d+(?:[.,]\d+)?');
+final _numberWithLetter = RegExp(r'^\d+[a-z]?$');
+final _spaces = RegExp(r'\s+');
+
+/// What a caption is, for lining it up with captions of the same kind
+/// under other structures: a formula, a compound number such as 3, 3a or
+/// IV, or else its text with every number in it as #, decimals included,
+/// so (1.0 equiv.), (1.1 equiv.) and (2 equiv.) are the same kind.
+String _captionKind(TextItem text) {
+  if (text.showsFormula) return '\u0000formula';
+  final written = text.text.trim();
+  if (_numberWithLetter.hasMatch(written) || romanValue(written) != null) {
+    return '\u0000number';
+  }
+  return written.replaceAll(_amount, '#').replaceAll(_spaces, ' ');
+}
+
+/// The lines the captions of one row stand on, from top to bottom, each
+/// with the captions sharing it, given each structure's captions in
+/// [stacks] from top to bottom.
+///
+/// A caption level with another structure's by hand ([TextItem.levelWith])
+/// shares its line. The others share lines by kind ([_captionKind]), the
+/// first number with the first number and so on, so a structure without
+/// equivalents leaves a gap on their line. What's left shares lines by
+/// where it stands among those: the captions right after the same line,
+/// such as names under the formulas, share the next one. Each structure's
+/// order stays, so a line that would cross another or take two captions
+/// of one structure isn't shared. Also the captions whose link by hand
+/// holds and matters, as the layout drops the others ([_laidOutCaptions]):
+/// a link the lines come out the same without, such as one made while the
+/// captions that line it up by kind weren't there yet, is dropped, so a
+/// link is only kept while it does something.
+({List<List<int>> lines, Set<int> linked}) _sharedLines(
+  List<List<int>> stacks,
+  Map<int, TextItem> texts,
+) {
+  Map<int, int> lineOf(List<List<int>> lines) => {
+    for (final line in lines)
+      for (final id in line) id: line.reduce(math.min),
+  };
+  bool same(Map<int, int> a, Map<int, int> b) =>
+      a.entries.every((entry) => b[entry.key] == entry.value);
+
+  final ignored = <int>{};
+  var shared = _linesSharing(stacks, texts, ignored);
+  for (final id in [...shared.linked]) {
+    final without = _linesSharing(stacks, texts, {...ignored, id});
+    if (same(lineOf(without.lines), lineOf(shared.lines))) {
+      ignored.add(id);
+      shared = without;
+    }
+  }
+  return shared;
+}
+
+/// [_sharedLines], leaving out the links of the captions [ignored].
+({List<List<int>> lines, Set<int> linked}) _linesSharing(
+  List<List<int>> stacks,
+  Map<int, TextItem> texts,
+  Set<int> ignored,
+) {
+  final stackOf = {
+    for (final (s, stack) in stacks.indexed)
+      for (final id in stack) id: s,
+  };
+  final rank = {
+    for (final stack in stacks)
+      for (final (k, id) in stack.indexed) id: k,
+  };
+  final parent = {for (final id in stackOf.keys) id: id};
+  int find(int id) {
+    var root = id;
+    while (parent[root] != root) {
+      root = parent[root]!;
+    }
+    return root;
+  }
+
+  List<List<int>>? ordered() {
+    final lines = <int, List<int>>{};
+    for (final stack in stacks) {
+      for (final id in stack) {
+        final line = lines.putIfAbsent(find(id), () => []);
+        if (line.any((other) => stackOf[other] == stackOf[id])) return null;
+        line.add(id);
+      }
+    }
+    final after = {for (final root in lines.keys) root: <int>{}};
+    final before = {for (final root in lines.keys) root: 0};
+    for (final stack in stacks) {
+      for (var k = 0; k + 1 < stack.length; k++) {
+        if (after[find(stack[k])]!.add(find(stack[k + 1]))) {
+          before.update(find(stack[k + 1]), (count) => count + 1);
+        }
+      }
+    }
+    int highest(int root) => lines[root]!.map((id) => rank[id]!).reduce(
+      math.min,
+    );
+    final result = <List<int>>[];
+    final ready = [
+      for (final MapEntry(key: root, value: count) in before.entries)
+        if (count == 0) root,
+    ];
+    while (ready.isNotEmpty) {
+      final next = ready.reduce((a, b) => highest(b) < highest(a) ? b : a);
+      ready.remove(next);
+      result.add(lines[next]!);
+      for (final later in after[next]!) {
+        if (before.update(later, (count) => count - 1) == 0) ready.add(later);
+      }
+    }
+    return result.length == lines.length ? result : null;
+  }
+
+  bool share(int a, int b) {
+    final (rootA, rootB) = (find(a), find(b));
+    if (rootA == rootB) return true;
+    parent[rootB] = rootA;
+    if (ordered() != null) return true;
+    parent[rootB] = rootB;
+    return false;
+  }
+
+  final linked = <int>{};
+  for (final stack in stacks) {
+    for (final id in stack) {
+      if (texts[id]!.levelWith case final target?
+          when !ignored.contains(id) &&
+              stackOf.containsKey(target) &&
+              stackOf[target] != stackOf[id] &&
+              share(target, id)) {
+        linked.add(id);
+      }
+    }
+  }
+
+  final byKind = <(String, int), List<int>>{};
+  for (final stack in stacks) {
+    final counts = <String, int>{};
+    for (final id in stack) {
+      if (linked.contains(id)) continue;
+      final kind = _captionKind(texts[id]!);
+      final count = counts[kind] = (counts[kind] ?? -1) + 1;
+      byKind.putIfAbsent((kind, count), () => []).add(id);
+    }
+  }
+  for (final same in byKind.values) {
+    for (final id in same.skip(1)) {
+      share(same.first, id);
+    }
+  }
+
+  final sizes = <int, int>{};
+  for (final id in stackOf.keys) {
+    sizes.update(find(id), (size) => size + 1, ifAbsent: () => 1);
+  }
+  final byPlace = <(int, int), List<int>>{};
+  for (final stack in stacks) {
+    var after = -1;
+    var count = 0;
+    for (final id in stack) {
+      if (sizes[find(id)]! > 1) {
+        after = find(id);
+        count = 0;
+      } else {
+        byPlace.putIfAbsent((after, count++), () => []).add(id);
+      }
+    }
+  }
+  for (final same in byPlace.values) {
+    for (final id in same.skip(1)) {
+      share(same.first, id);
+    }
+  }
+  return (lines: ordered()!, linked: linked);
 }
 
 /// A formula caption's text: the formula with its counts as subscripts and
@@ -1232,6 +1447,72 @@ Document withTextsAttachedWhereDropped(
     }
     result = result.replaceText(id, attached);
   }
+  return attaches ? _withLevelLinks(result, textIds, metrics) : result;
+}
+
+/// [document] with the captions among [textIds] level with the caption of
+/// another structure whose line they're dropped on, within
+/// [CaptionLayout.levelReach], where the layout ([_laidOutCaptions])
+/// wouldn't put them anyway; the nearest one wins. A caption dropped
+/// elsewhere, or where that line can't be shared, such as across another
+/// caption level with one by hand, is level with none in particular, and
+/// the captions linked to it let go of it unless it's dropped back on
+/// their line, as a link looks the same from either end.
+Document _withLevelLinks(
+  Document document,
+  Iterable<int> textIds,
+  LabelMetrics metrics,
+) {
+  final dropped = textIds.toSet();
+  var result = document;
+  for (final id in dropped) {
+    final text = result.texts[id];
+    final atomId = text?.captionOf;
+    if (text == null || atomId == null) continue;
+    final molecule = result.molecule;
+    if (!molecule.atoms.containsKey(atomId)) continue;
+    final own = structureOf(molecule, atomId);
+    final at = modelToPage(text.position);
+    // A link has no direction to see, so the captions level with this one
+    // let go of it unless it's dropped back on their line.
+    for (final MapEntry(key: otherId, value: other) in result.texts.entries) {
+      if (other.levelWith == id &&
+          !dropped.contains(otherId) &&
+          (modelToPage(other.position).y - at.y).abs() >
+              CaptionLayout.levelReach) {
+        result = result.replaceText(otherId, other.levelingWith(null));
+      }
+    }
+    int? target;
+    var nearest = (double.infinity, double.infinity);
+    for (final MapEntry(key: otherId, value: other) in result.texts.entries) {
+      final otherAtom = other.captionOf;
+      if (dropped.contains(otherId) ||
+          otherAtom == null ||
+          own.contains(otherAtom) ||
+          !molecule.atoms.containsKey(otherAtom)) {
+        continue;
+      }
+      final offset = modelToPage(other.position) - at;
+      final distance = (offset.y.abs(), offset.x.abs());
+      if (distance.$1 > CaptionLayout.levelReach) continue;
+      if (distance.$1 < nearest.$1 ||
+          (distance.$1 == nearest.$1 && distance.$2 < nearest.$2)) {
+        (target, nearest) = (otherId, distance);
+      }
+    }
+    final unlinked = result.replaceText(id, text.levelingWith(null));
+    bool level(Document laidOut) =>
+        (laidOut.texts[id]!.position.y - laidOut.texts[target]!.position.y)
+            .abs() <
+        1e-9;
+    if (target == null || level(_laidOutCaptions(unlinked, metrics))) {
+      result = text.levelWith == null ? result : unlinked;
+      continue;
+    }
+    final linked = result.replaceText(id, text.levelingWith(target));
+    result = level(_laidOutCaptions(linked, metrics)) ? linked : unlinked;
+  }
   return result;
 }
 
@@ -1243,7 +1524,9 @@ Document withTextsAttachedWhereDropped(
 /// their texts. Texts naming an atom, arrow, bracket or text [before]
 /// didn't have either, as a damaged file might, are freed, as are numbers
 /// of texts that went to a structure or bracket or became numbers
-/// themselves, which a number can't name. Pluses keep what they stand
+/// themselves, which a number can't name. Captions level with one that's
+/// gone or no caption any more are level with none in particular. Pluses
+/// keep what they stand
 /// between as far as it's left, and signs go with their reagents
 /// ([withLivePluses]).
 Document withLiveAttachedTexts(Document before, Document document) {
@@ -1293,8 +1576,14 @@ Document withLiveAttachedTexts(Document before, Document document) {
         id,
         coefficient
             ? text.coefficientFor(ItemRef.atom(kept))
-            : text.captioning(kept),
+            : text.captioning(kept).levelingWith(text.levelWith),
       );
+    }
+  }
+  for (final MapEntry(key: id, value: text) in result.texts.entries) {
+    if (text.levelWith case final target?
+        when target == id || result.texts[target]?.captionOf == null) {
+      result = result.replaceText(id, text.levelingWith(null));
     }
   }
   // After the rest, which may have deleted the texts they're numbers of.

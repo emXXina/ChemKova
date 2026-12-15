@@ -184,10 +184,8 @@ void main() {
     final id = editor.setText(null, const Point2(7, 25), one)!;
     final at = editor.pageAnchorOf(id);
 
-    // Held first, as a plain drag moves its structure along.
     editor
       ..press(at)
-      ..liftPress()
       ..move(at + const Point2(0, 80))
       ..release(at + const Point2(0, 80));
     expect(editor.document.texts[id]!.captionOf, isNull);
@@ -219,23 +217,43 @@ void main() {
     expect(editor.document.texts[id]!.captionOf, isNull);
   });
 
-  test('dragging a caption moves its structure along, still attached', () {
+  test('dragging a caption moves it alone, leaving its structure', () {
     final editor = editorWith(ethane);
     final id = editor.setText(null, const Point2(7, 25), one)!;
     final at = editor.pageAnchorOf(id);
 
     editor
       ..press(at)
-      ..move(at + const Point2(50, 20))
-      ..release(at + const Point2(50, 20));
+      ..move(at + const Point2(50, 80))
+      ..release(at + const Point2(50, 80));
 
-    expect(editor.document.texts[id]!.captionOf, isNotNull);
-    expectPage(editor.pagePositionOf(0), const Point2(50, 20));
-    expectPage(editor.pageAnchorOf(id), at + const Point2(50, 20));
+    expect(editor.document.texts[id]!.captionOf, isNull);
+    expectPage(editor.pagePositionOf(0), const Point2(0, 0));
+    expectPage(editor.pageAnchorOf(id), at + const Point2(50, 80));
   });
 
-  test('with Shift, dragging a caption still moves its structure, landing '
-      'where dropped', () {
+  test('a caption dragged below the next one goes after it in the stack', () {
+    final editor = editorWith(ethane);
+    final first = editor.setText(null, const Point2(7, 25), one)!;
+    final second = editor.setText(null, const Point2(7, 45), one)!;
+    final firstAt = editor.pageAnchorOf(first);
+    final secondAt = editor.pageAnchorOf(second);
+    expect(firstAt.y, lessThan(secondAt.y));
+
+    final below = secondAt + const Point2(0, 8);
+    editor
+      ..press(firstAt)
+      ..move(below)
+      ..release(below);
+
+    expect(editor.document.texts[first]!.captionOf, isNotNull);
+    expect(editor.document.texts[second]!.captionOf, isNotNull);
+    expectPage(editor.pagePositionOf(0), const Point2(0, 0));
+    expectPage(editor.pageAnchorOf(second), firstAt);
+    expectPage(editor.pageAnchorOf(first), secondAt);
+  });
+
+  test('with Shift, a caption dropped under its structure comes free', () {
     final editor = editorWith(ethane);
     final id = editor.setText(null, const Point2(7, 25), one)!;
     final at = editor.pageAnchorOf(id);
@@ -243,12 +261,204 @@ void main() {
       ..extendsSelection = true
       ..snaps = false
       ..press(at)
-      ..move(at + const Point2(51, 21))
-      ..release(at + const Point2(51, 21));
+      ..move(at + const Point2(3, 10))
+      ..release(at + const Point2(3, 10));
 
-    expect(editor.document.texts[id]!.captionOf, isNotNull);
-    expectPage(editor.pagePositionOf(0), const Point2(51, 21));
-    expectPage(editor.pageAnchorOf(id), at + const Point2(51, 21));
+    expect(editor.document.texts[id]!.captionOf, isNull);
+    expectPage(editor.pagePositionOf(0), const Point2(0, 0));
+    expectPage(editor.pageAnchorOf(id), at + const Point2(3, 10));
+  });
+
+  group('captions in a row', () {
+    /// Ethane at x 0, 50 and 100, with the captions of [stacks] under
+    /// them, each stack from top to bottom, laid out. Ids count up through
+    /// the stacks in order, from 1.
+    Editor rowWith(List<List<TextItem Function(int atomId)>> stacks) {
+      var molecule = ethane;
+      molecule = chain(const [Point2(50, 0), Point2(64.4, 0)], onto: molecule);
+      molecule = chain(const [
+        Point2(100, 0),
+        Point2(114.4, 0),
+      ], onto: molecule);
+      var (document, unused) = Document(
+        molecule: molecule,
+      ).addText(TextItem(one, position: const Point2(0, 0)));
+      document = document.removeText(unused);
+      for (final (s, stack) in stacks.indexed) {
+        for (final (k, caption) in stack.indexed) {
+          final text = caption(2 * s);
+          (document, _) = document.addText(
+            text.movedTo(pageToModel(Point2(7.2 + 50 * s, 20.0 + 15 * k))),
+          );
+        }
+      }
+      final editor = Editor()..load(document);
+      return editor..load(laidOutAttachedTexts(document, editor.metrics));
+    }
+
+    TextItem Function(int) caption(String written, {int? levelWith}) =>
+        (atomId) => TextItem(
+          [TextRun(written)],
+          position: const Point2(0, 0),
+          captionOf: atomId,
+          levelWith: levelWith,
+        );
+    TextItem formula(int atomId) => TextItem(
+      const [TextRun('C2H6')],
+      position: const Point2(0, 0),
+      captionOf: atomId,
+      showsFormula: true,
+    );
+
+    double y(Editor editor, int id) => editor.pageAnchorOf(id).y;
+
+    test('captions of the same kind share a line, leaving gaps', () {
+      final editor = rowWith([
+        [caption('(1.0 equiv.)'), caption('1'), formula, caption('acid')],
+        [caption('(1.1 equiv.)'), caption('2'), formula, caption('anhydride')],
+        [caption('3'), formula, caption('aspirin')],
+      ]);
+
+      expect(y(editor, 1), closeTo(firstLine(bareAtomHalfSize), 1e-9));
+      expect(y(editor, 5), closeTo(y(editor, 1), 1e-9));
+      for (final (number, formula, name) in [(6, 7, 8), (9, 10, 11)]) {
+        expect(y(editor, number), closeTo(y(editor, 2), 1e-9));
+        expect(y(editor, formula), closeTo(y(editor, 3), 1e-9));
+        expect(y(editor, name), closeTo(y(editor, 4), 1e-9));
+      }
+      expect(y(editor, 2), greaterThan(y(editor, 1)));
+    });
+
+    test('numbers with or without decimals are the same kind', () {
+      final editor = rowWith([
+        [caption('(1.0 equiv.)'), caption('1')],
+        [caption('(2 equiv.)'), caption('2')],
+        [caption('3')],
+      ]);
+
+      expect(y(editor, 3), closeTo(y(editor, 1), 1e-9));
+      expect(y(editor, 5), closeTo(y(editor, 2), 1e-9));
+      expect(y(editor, 4), closeTo(y(editor, 2), 1e-9));
+    });
+
+    Iterable<int?> highlighted(Editor editor) =>
+        editor.drawing.whereType<TextHighlightOp>().map((op) => op.text.textId);
+
+    test('a caption dragged onto another line comes level with it, its line '
+        'shown while it is dragged', () {
+      final editor = rowWith([
+        [caption('(1.0 equiv.)'), caption('1')],
+        [caption('(1.1 equiv.)'), caption('2')],
+        [caption('3')],
+      ]);
+      expect(y(editor, 5), closeTo(y(editor, 2), 1e-9));
+      editor.hover(editor.pageAnchorOf(5));
+      expect(highlighted(editor), isNot(contains(2)));
+
+      final at = editor.pageAnchorOf(5);
+      final target = Point2(at.x, y(editor, 1) + 2);
+      editor
+        ..press(at)
+        ..move(target);
+      expect(highlighted(editor), containsAll([1, 3]));
+      editor.release(target);
+
+      // The nearer of the two on that line.
+      expect(editor.document.texts[5]!.levelWith, 3);
+      expect(editor.document.texts[5]!.captionOf, isNotNull);
+      expect(y(editor, 5), closeTo(y(editor, 1), 1e-9));
+
+      editor.hover(editor.pageAnchorOf(3));
+      expect(highlighted(editor), containsAll([1, 5]));
+
+      final back = Point2(at.x, y(editor, 2));
+      editor
+        ..press(editor.pageAnchorOf(5))
+        ..move(back)
+        ..release(back);
+      expect(editor.document.texts[5]!.levelWith, isNull);
+      expect(y(editor, 5), closeTo(y(editor, 2), 1e-9));
+    });
+
+    test('dragging the caption a link points to lets go of it, unless it '
+        'stays on its line', () {
+      final editor = rowWith([
+        [caption('(1.0 equiv.)'), caption('1')],
+        [caption('3', levelWith: 1)],
+      ]);
+      expect(y(editor, 3), closeTo(y(editor, 1), 1e-9));
+
+      final at = editor.pageAnchorOf(1);
+      final along = at + const Point2(2, 2);
+      editor
+        ..press(at)
+        ..move(along)
+        ..release(along);
+      expect(editor.document.texts[3]!.levelWith, 1);
+
+      final below = Point2(at.x, y(editor, 2) + 10);
+      editor
+        ..press(editor.pageAnchorOf(1))
+        ..move(below)
+        ..release(below);
+      expect(editor.document.texts[3]!.levelWith, isNull);
+      expect(y(editor, 3), closeTo(y(editor, 2), 1e-9));
+    });
+
+    test('a link the lines come out the same without is dropped', () {
+      final editor = rowWith([
+        [caption('(1.0 equiv.)'), caption('1')],
+        [caption('(1.1 equiv.)'), caption('2', levelWith: 2)],
+      ]);
+
+      expect(editor.document.texts[4]!.levelWith, isNull);
+      expect(y(editor, 4), closeTo(y(editor, 2), 1e-9));
+    });
+
+    test('a link the lines cannot keep is dropped', () {
+      final editor = rowWith([
+        [caption('x'), caption('y')],
+        [caption('p', levelWith: 2), caption('q', levelWith: 1)],
+      ]);
+
+      expect(editor.document.texts[3]!.levelWith, 2);
+      expect(editor.document.texts[4]!.levelWith, isNull);
+      expect(y(editor, 3), closeTo(y(editor, 2), 1e-9));
+    });
+
+    test('a link that would cross another is not made', () {
+      final editor = rowWith([
+        [caption('x'), caption('y')],
+        [caption('p', levelWith: 2), caption('q')],
+      ]);
+      expect(y(editor, 3), closeTo(y(editor, 2), 1e-9));
+
+      final at = editor.pageAnchorOf(4);
+      final target = Point2(at.x, y(editor, 1));
+      editor
+        ..press(at)
+        ..move(target)
+        ..release(target);
+
+      expect(editor.document.texts[4]!.levelWith, isNull);
+      expect(y(editor, 3), closeTo(y(editor, 2), 1e-9));
+    });
+
+    test('links are saved, and freed when their caption goes', () {
+      final editor = rowWith([
+        [caption('(1.0 equiv.)'), caption('1')],
+        [caption('3', levelWith: 1)],
+      ]);
+      final read = chemKovaDocumentFromJson(
+        chemKovaDocumentToJson(editor.document),
+      );
+      expect(read.texts[3]!.levelWith, 1);
+
+      editor
+        ..hover(editor.pageAnchorOf(1))
+        ..deleteHovered();
+      expect(editor.document.texts[3]!.levelWith, isNull);
+    });
   });
 
   test('a held caption shows lifted until it moves', () {

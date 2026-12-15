@@ -430,14 +430,25 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a text',
-        'Moves it. A caption or coefficient takes its structure along, '
-            'with everything joined to it by pluses and arrows; Shift '
-            'turns snapping off, so it all lands just where it\'s dropped.',
+        'Moves it. A caption moves alone: dropped elsewhere in its '
+            'structure\'s captions it goes there, dropped away it\'s free, '
+            'and with Shift it\'s free wherever it lands. A coefficient '
+            'takes its structure along, with everything joined to it by '
+            'pluses and arrows; Shift turns snapping off, so it all lands '
+            'just where it\'s dropped.',
+      ),
+      (
+        'Drag a caption level with another structure\'s caption',
+        'Keeps the two on one line from then on; every caption on it '
+            'highlights while you drag, and when you point at either. '
+            'Captions of the same kind, such as numbers, formulas or '
+            'equivalents, share lines by themselves; this is for when they '
+            'don\'t. Dragging either of the two elsewhere undoes it.',
       ),
       (
         'Hold a text, then drag',
-        'Moves only the text, such as a caption away from its structure or '
-            'a definition\'s text away from its fragments.',
+        'Moves only the text, such as a coefficient away from its '
+            'structure or a definition\'s text away from its fragments.',
       ),
       ('Shift+Enter', 'Starts a new line.'),
       ('Enter, or click elsewhere', 'Applies the text.'),

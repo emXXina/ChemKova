@@ -59,6 +59,7 @@ final class TextItem {
     List<TextRun> runs, {
     required this.position,
     this.captionOf,
+    this.levelWith,
     this.coefficientOf,
     this.onArrow,
     this.onBracket,
@@ -81,6 +82,11 @@ final class TextItem {
   /// compound number, or null for free text. Any atom of it will do, as
   /// for groups, so atoms drawn onto the structure later count too.
   final int? captionOf;
+
+  /// For a caption, another structure's caption it stands level with, as
+  /// the user lined them up by hand, or null to leave its line to the
+  /// layout. An editor drops it once the two can't share a line.
+  final int? levelWith;
 
   /// What this text is the coefficient of, such as the 2 of 2 H₂O, standing
   /// before it: a structure, by any of its atoms, as for [captionOf], or a
@@ -122,6 +128,7 @@ final class TextItem {
     runs,
     position: position,
     captionOf: captionOf,
+    levelWith: levelWith,
     coefficientOf: coefficientOf,
     onArrow: onArrow,
     onBracket: onBracket,
@@ -142,6 +149,7 @@ final class TextItem {
     runs,
     position: position,
     captionOf: captionOf,
+    levelWith: levelWith,
     coefficientOf: coefficientOf,
     onArrow: onArrow,
     onBracket: onBracket,
@@ -152,8 +160,20 @@ final class TextItem {
     autoFormat: autoFormat ?? this.autoFormat,
   );
 
+  /// Level with caption [textId], or with no caption in particular for
+  /// null.
+  TextItem levelingWith(int? textId) => TextItem(
+    runs,
+    position: position,
+    captionOf: captionOf,
+    levelWith: textId,
+    showsFormula: showsFormula,
+    autoFormat: autoFormat,
+  );
+
   /// A caption of the structure of [atomId], off any arrow or bracket, or
-  /// free for null. A formula stays one while it's a caption.
+  /// free for null, level with no caption in particular. A formula stays
+  /// one while it's a caption.
   TextItem captioning(int? atomId) => TextItem(
     runs,
     position: position,

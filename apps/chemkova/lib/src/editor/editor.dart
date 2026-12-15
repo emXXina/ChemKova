@@ -979,8 +979,10 @@ final class Editor {
   ];
 
   /// Highlights showing what the texts [textIds] belong to, as
-  /// [_definitionLinks] does for definitions: a caption's structure, the
-  /// arrow a text is on or the text a number is the number of, the
+  /// [_definitionLinks] does for definitions: a caption's structure and,
+  /// once it's linked by hand, the line it keeps to ([_levelCaptions]), the
+  /// arrow a text
+  /// is on or the text a number is the number of, the
   /// reagent a sign stands before, and the structures and texts the
   /// arrows [highlightedArrows] join, and the arrow a structure among the
   /// atoms [highlighted] is written on, leaving out those atoms and arrows
@@ -1030,6 +1032,8 @@ final class Editor {
         if (!textIds.contains(neighbour))
           if (document.texts[neighbour] case final named?)
             TextHighlightOp(metrics.text(neighbour, named)),
+      for (final level in _levelCaptions(document, textIds))
+        TextHighlightOp(metrics.text(level, document.texts[level]!)),
       for (final id in textIds)
         if (document.texts[id]?.onArrow case final arrowId?
             when !highlightedArrows.contains(arrowId))
@@ -1052,6 +1056,29 @@ final class Editor {
       for (final id in atoms)
         if (!highlighted.contains(id)) atomHighlight(molecule, id),
     ];
+  }
+
+  /// For each caption among [textIds] linked by hand ([TextItem.levelWith]),
+  /// either way round, every caption on its line in [document], so it's
+  /// clear which line it keeps to, leaving out [textIds]. The layout keeps
+  /// only links that hold, so linked captions stand on one line.
+  static Set<int> _levelCaptions(Document document, Set<int> textIds) {
+    final linked = {
+      for (final text in document.texts.values)
+        if (text.captionOf != null) ...[?text.levelWith],
+      for (final MapEntry(key: id, value: text) in document.texts.entries)
+        if (text.captionOf != null && text.levelWith != null) id,
+    };
+    return {
+      for (final id in textIds)
+        if (linked.contains(id))
+          if (document.texts[id] case final text? when text.captionOf != null)
+            for (final MapEntry(key: otherId, value: other)
+                in document.texts.entries)
+              if (other.captionOf != null &&
+                  (other.position.y - text.position.y).abs() < 1e-9)
+                otherId,
+    }.difference(textIds);
   }
 
   /// Highlights on what bracket [bracketId] encloses whenever it's
@@ -5213,10 +5240,10 @@ final class Editor {
   /// without any, so it lines up with the other definitions. Null for a
   /// text or arrow moving alone, and for everything else. With Shift
   /// ([extending]), a drag from a bond moves its structure freely, one
-  /// from a caption, a joined plus or a joined arrow still takes its whole
-  /// reaction, and one from a definition's text its fragments, only placed
-  /// freely, as Shift turns snapping off and holding first is what moves
-  /// them alone; one from anything else does what it would without the
+  /// from a coefficient, a joined plus or a joined arrow still takes its
+  /// whole reaction, and one from a definition's text its fragments, only
+  /// placed freely, as Shift turns snapping off and holding first is what
+  /// moves them alone; one from anything else does what it would without the
   /// structure, such as selecting from inside a ring, as from empty space.
   _Parts? _dragMovesFrom(_Item item, Point2 position, bool extending) {
     final atomId = switch (item) {
@@ -5263,12 +5290,13 @@ final class Editor {
         : null;
   }
 
-  /// What a drag from a caption, a reaction plus or an arrow joined to
+  /// What a drag from a coefficient, a reaction plus or an arrow joined to
   /// something takes along, so everything stays joined: its whole reaction
-  /// ([reactionParts]), with a caption's structure, or null for anything
-  /// else, such as a reagent's sign, which moves alone as texts on arrows
-  /// do. Holding it first moves it alone (see [liftPress]); Shift only
-  /// turns the move's snapping off.
+  /// ([reactionParts]), with a coefficient's structure, or null for
+  /// anything else, such as a caption, which moves alone so it can come
+  /// free or go elsewhere in its stack, or a reagent's sign, which moves
+  /// alone as texts on arrows do. Holding it first moves it alone (see
+  /// [liftPress]); Shift only turns the move's snapping off.
   _Parts? _reactionMovedBy(_Item item) {
     if (item.textId case final textId?) {
       final text = _document.texts[textId]!;
@@ -5277,7 +5305,7 @@ final class Editor {
               _document.texts.containsKey(namedId)) {
         return reactionParts(_document, textIds: {namedId, textId});
       }
-      if (text.captionOf ?? text.coefficientOf?.atomId case final atomId?
+      if (text.coefficientOf?.atomId case final atomId?
           when _molecule.atoms.containsKey(atomId)) {
         return reactionParts(
           _document,
@@ -6839,6 +6867,16 @@ final class Editor {
         _ => moved,
       });
       textIds[id] = newId;
+    }
+    for (final MapEntry(key: id, value: text) in part.texts.entries) {
+      if (text.levelWith case final target?
+          when text.captionOf != null && textIds.containsKey(target)) {
+        final newId = textIds[id]!;
+        document = document.replaceText(
+          newId,
+          document.texts[newId]!.levelingWith(textIds[target]),
+        );
+      }
     }
     Set<int> mapped(Set<int> old, Map<int, int> newIds) => {
       for (final id in old) ?newIds[id],
