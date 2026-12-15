@@ -714,6 +714,7 @@ Arrow? anchoredShape(
     candidates,
     metrics,
     other: arrow.otherSide,
+    widen: ownAtom == null,
   );
   if (shaped == null) return null;
   final ownChordDirection = (shaped.head - shaped.tail).unit;
@@ -1348,20 +1349,27 @@ const _ownMargin = -1.0;
 const _endClearance = 2.0;
 const _sampleStep = 1.0;
 
+/// How far a curve widened to loop round a structure keeps from the labels,
+/// texts and bonds it goes round, in points.
+const _wideClearance = 0.2 * AcsStyle.bondLength;
+
 /// Of the [candidates] for [arrow]'s curve, the clearest: the one running
 /// through the fewest labels and bonds, then turning the least
 /// ([_Candidate.turning]), then the one fewer atoms and bonds crowd,
 /// leaving out the atoms the arrow is anchored at, or with both as clear,
 /// the one whose middle lies further from the middle of its structures;
-/// with [other], the clearest of the other groups. Candidates as clear as
-/// each other keep the first, as round a symmetric structure, rather than
-/// rounding errors picking one, which change as the structure is dragged.
+/// with [other], the clearest of the other groups. With [widen], where
+/// every candidate runs through something, the least widened of them that
+/// loops clear instead. Candidates as clear as each other keep the first,
+/// as round a symmetric structure, rather than rounding errors picking
+/// one, which change as the structure is dragged.
 _Shape? _clearest(
   Document document,
   Arrow arrow,
   List<_Candidate> candidates,
   LabelMetrics metrics, {
   required bool other,
+  bool widen = false,
 }) {
   final molecule = document.molecule;
   final parts = [?arrow.tailPart, ?arrow.headPart];
@@ -1423,7 +1431,44 @@ _Shape? _clearest(
     return false;
   }
 
-  (int, double) scored(_Shape shape) {
+  // A curve widened to loop round a structure keeps well clear of what it
+  // goes round, other than the atoms it's anchored at and their bonds,
+  // which it starts and ends by.
+  final aroundBoxes = [
+    for (final id in molecule.atoms.keys)
+      if (!own.contains(id) && !atAtoms.contains(id))
+        grown(
+          atomBox(molecule, id, metrics, withCharges: false),
+          _wideClearance,
+        ),
+    for (final MapEntry(key: id, value: text) in document.texts.entries)
+      if (metrics.textBox(id, text) case (final topLeft, final bottomRight))
+        grown((topLeft: topLeft, bottomRight: bottomRight), _wideClearance),
+  ];
+  final aroundLines = [
+    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+      if (!own.contains(bond.begin) &&
+          !own.contains(bond.end) &&
+          !atAtoms.contains(bond.begin) &&
+          !atAtoms.contains(bond.end))
+        visibleBondEnds(molecule, id, metrics.widthOf),
+  ];
+  bool near(Point2 point) {
+    for (final (:topLeft, :bottomRight) in aroundBoxes) {
+      if (point.x >= topLeft.x &&
+          point.x <= bottomRight.x &&
+          point.y >= topLeft.y &&
+          point.y <= bottomRight.y) {
+        return true;
+      }
+    }
+    for (final (from, to) in aroundLines) {
+      if (distanceToSegment(point, from, to) < _wideClearance) return true;
+    }
+    return false;
+  }
+
+  (int, double) scored(_Shape shape, {bool wide = false}) {
     final path = ArrowPath.between(
       shape.tail,
       shape.head,
@@ -1442,7 +1487,7 @@ _Shape? _clearest(
       final point = path.at(s);
       if (s >= _endClearance &&
           path.length - s >= _endClearance &&
-          through(point)) {
+          (through(point) || wide && near(point))) {
         crossings++;
       }
       for (final crowder in crowders) {
@@ -1459,36 +1504,101 @@ _Shape? _clearest(
   final scores = <_Scored>[
     for (final candidate in candidates)
       if (candidate.shape case final shape?)
-        (candidate: candidate, score: scored(shape)),
+        (candidate: candidate, score: scored(shape), widening: 0.0),
   ];
   bool clearer(_Scored a, _Scored b) {
     final (aCrossings, aCrowding) = a.score;
     final (bCrossings, bCrowding) = b.score;
     if (aCrossings != bCrossings) return aCrossings < bCrossings;
+    if ((a.widening - b.widening).abs() > 1e-9) {
+      return a.widening < b.widening;
+    }
     if (a.candidate.turning != b.candidate.turning) {
       return a.candidate.turning < b.candidate.turning;
     }
     return aCrowding < bCrowding - 1e-9;
   }
 
-  _Scored? best;
-  for (final entry in scores) {
-    if (best == null || clearer(entry, best)) best = entry;
-  }
-  if (best == null) return null;
-  if (other) {
-    _Scored? bestOther;
-    for (final entry in scores) {
-      if (entry.candidate.group == best.candidate.group) continue;
-      if (bestOther == null || clearer(entry, bestOther)) bestOther = entry;
+  _Scored? clearestOf(Iterable<_Scored> entries) {
+    _Scored? best;
+    for (final entry in entries) {
+      if (best == null || clearer(entry, best)) best = entry;
     }
-    best = bestOther ?? best;
+    return best;
+  }
+
+  var best = clearestOf(scores);
+  if (best == null) return null;
+  // Where every curve runs through something, such as from a lone pair
+  // facing away from where the electrons go, across its own structure,
+  // the same ways with longer tangents may loop round it; only those that
+  // run clear are kept, the least widened first.
+  if (widen && best.score.$1 > 0) {
+    final wide = <_Scored>[];
+    for (final entry in [...scores]) {
+      final shape = entry.candidate.shape!;
+      final length = shape.tail.distanceTo(shape.head);
+      if (length < 1e-9) continue;
+      final ownTail =
+          (shape.tailReach ?? defaultArrowReach(shape.tailAngle)) * length;
+      final ownHead =
+          (shape.headReach ?? defaultArrowReach(shape.headAngle)) * length;
+      for (final tailReach in [ownTail, ..._wideReaches]) {
+        for (final headReach in [ownHead, ..._wideReaches]) {
+          if (tailReach <= ownTail && headReach <= ownHead) continue;
+          final widened = (
+            tail: shape.tail,
+            head: shape.head,
+            tailAngle: shape.tailAngle,
+            headAngle: shape.headAngle,
+            tailReach: math.max(tailReach, ownTail) / length,
+            headReach: math.max(headReach, ownHead) / length,
+          );
+          final score = scored(widened, wide: true);
+          if (score.$1 > 0) continue;
+          wide.add((
+            candidate: (
+              shape: widened,
+              group: entry.candidate.group,
+              turning: entry.candidate.turning,
+            ),
+            score: score,
+            widening:
+                math.max(tailReach - ownTail, 0) +
+                math.max(headReach - ownHead, 0),
+          ));
+        }
+      }
+    }
+    scores.addAll(wide);
+    best = clearestOf(wide) ?? best;
+  }
+  if (other) {
+    final group = best.candidate.group;
+    best =
+        clearestOf(scores.where((entry) => entry.candidate.group != group)) ??
+        best;
   }
   return best.candidate.shape;
 }
 
-/// A candidate with its crossings of labels and bonds and its crowding.
-typedef _Scored = ({_Candidate candidate, (int, double) score});
+/// A candidate with its crossings of labels and bonds and its crowding,
+/// and how much longer, in points, its tangents reach than ChemKova's own
+/// for its ways.
+typedef _Scored = ({
+  _Candidate candidate,
+  (int, double) score,
+  double widening,
+});
+
+/// How far the tangents of an arrow running through something may reach
+/// instead, in points, so it loops round what's in the way.
+const _wideReaches = [
+  1.5 * AcsStyle.bondLength,
+  2 * AcsStyle.bondLength,
+  3 * AcsStyle.bondLength,
+  4 * AcsStyle.bondLength,
+];
 
 /// A way an end may leave or arrive, as the direction it travels on the
 /// page there.

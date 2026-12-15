@@ -329,6 +329,86 @@ void main() {
     expect(samplesInBox(text), 0);
   });
 
+  test('from a lone pair facing away across its own structure it loops '
+      'round the structure where every shorter curve runs through it', () {
+    // Ethyl acetate's C(=O)–CH₃ end, the carbonyl O above the chain with a
+    // pair up and to the right, and an H⁺ well below the chain, as when
+    // the O is protonated.
+    var molecule = Molecule();
+    final ids = <int>[];
+    for (final (x, y) in const [
+      (12.5128, 5.6316),
+      (13.8118, 4.8816),
+      (15.1108, 5.6316),
+      (16.4099, 4.8816),
+      (12.5128, 7.1316),
+    ]) {
+      final int id;
+      (molecule, id) = molecule.addAtom(
+        Atom(
+          ids.length == 1 ? oxygen : carbon,
+          position: Point2(x, y),
+        ),
+      );
+      ids.add(id);
+    }
+    final int o;
+    (molecule, o) = molecule.addAtom(
+      Atom(
+        oxygen,
+        position: const Point2(15.1108, 7.1316),
+        electronPairs: const [ElectronPair(angle: 41)],
+      ),
+    );
+    final int h;
+    (molecule, h) = molecule.addAtom(
+      Atom(
+        ChemicalElement.parse('H'),
+        position: const Point2(11.284, 0.7304),
+        charge: 1,
+      ),
+    );
+    for (final (a, b) in [(0, 1), (1, 2), (2, 3)]) {
+      (molecule, _) = molecule.addBond(Bond(ids[a], ids[b]));
+    }
+    (molecule, _) = molecule.addBond(
+      Bond(ids[0], ids[4], order: BondOrder.double),
+    );
+    (molecule, _) = molecule.addBond(
+      Bond(ids[2], o, order: BondOrder.double),
+    );
+    final editor = editorWith(
+      molecule,
+      freeArrow().anchoring(ArrowPart.electron(o, 0), ArrowPart.atom(h)),
+    );
+    relayOut(editor);
+
+    final path = ArrowPath(editor.document.arrows[0]!);
+    for (final id in editor.molecule.bonds.keys) {
+      final (from, to) = visibleBondEnds(
+        editor.molecule,
+        id,
+        editor.metrics.widthOf,
+      );
+      for (var i = 0; i <= 400; i++) {
+        final point = path.at(path.length * i / 400);
+        expect(distanceToSegment(point, from, to), greaterThan(1));
+      }
+    }
+    // It goes round the CH₃ end, a gap right of it.
+    var right = double.negativeInfinity;
+    for (var i = 0; i <= 400; i++) {
+      right = math.max(right, path.at(path.length * i / 400).x);
+    }
+    expect(
+      right,
+      greaterThan(
+        modelToPage(molecule.atoms[ids[3]]!.position).x +
+            0.2 * AcsStyle.bondLength,
+      ),
+    );
+  });
+
   test('from a lone pair it leaves along the pair even with its head almost '
       'straight behind it', () {
     final parts = formaldehyde();
