@@ -1,0 +1,1094 @@
+/* SPDX-FileCopyrightText: 2026 M. Pauline Peters */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+.roadmap {
+  padding: 2.5rem 0 4rem;
+}
+
+.embed .roadmap {
+  padding-top: 1rem;
+}
+
+.roadmap .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.5rem;
+}
+
+/* Only the page title is in the serif; the headings inside stay in the body font. */
+.roadmap h2,
+.roadmap h3 {
+  font-family: inherit;
+}
+
+.roadmap h1 {
+  margin: 0 0 0.25rem;
+  font-size: clamp(2rem, 4.5vw, 2.5rem);
+  line-height: 1.15;
+}
+
+.roadmap .head p {
+  margin: 0;
+  max-width: 38rem;
+  color: var(--muted);
+}
+
+.roadmap .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tabs a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--green);
+}
+
+.tabs .count {
+  font-weight: 400;
+}
+
+.tabs .search {
+  margin: 0 0 0.5rem auto;
+  width: 18rem;
+  max-width: 100%;
+}
+
+.roadmap input,
+.roadmap textarea,
+.roadmap select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.roadmap input[type="checkbox"] {
+  width: auto;
+}
+
+.roadmap textarea {
+  resize: vertical;
+}
+
+.roadmap .columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem 2.5rem;
+}
+
+.roadmap .groups {
+  flex: 999 1 34rem;
+  min-width: 0;
+}
+
+.milestone {
+  margin-bottom: 2rem;
+}
+
+.milestone h2,
+.children h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.milestone h2 small,
+.children h2 small {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.roadmap .note,
+.roadmap .empty {
+  margin-top: 0;
+  color: var(--muted);
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.items li {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.items .n {
+  width: 1.5rem;
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.items.plain .n {
+  display: none;
+}
+
+.vote {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 4rem;
+  min-height: 2.25rem;
+  padding: 0 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vote.static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-style: dashed;
+  color: var(--muted);
+  cursor: default;
+}
+
+.vote.big {
+  width: auto;
+  min-width: 5.5rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-size: 1rem;
+}
+
+.vote[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--background);
+}
+
+.vote:disabled {
+  opacity: 0.7;
+}
+
+.items .title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.items .title:hover {
+  text-decoration: underline;
+}
+
+.label {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.label.muted {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.label.warn {
+  background: #fdf0d5;
+  color: #7a4b00;
+}
+
+.items .type {
+  width: 7rem;
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+.bar {
+  flex: none;
+  width: 4rem;
+  height: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+  appearance: none;
+}
+
+.bar::-webkit-progress-bar {
+  background: var(--surface);
+}
+
+.bar::-webkit-progress-value {
+  background: var(--green);
+}
+
+.bar::-moz-progress-bar {
+  background: var(--green);
+}
+
+.move {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.move form {
+  margin: 0;
+}
+
+.move button {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--background);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.jump {
+  flex: 1 1 13rem;
+  max-width: 16rem;
+  font-size: 0.9375rem;
+}
+
+.jump h2 {
+  margin: 0 0 0.5rem;
+  font-family: inherit;
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.jump ul {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.jump li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.125rem 0;
+}
+
+.jump p {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.results {
+  font-size: 1.125rem;
+}
+
+/* Item pages */
+
+.crumb {
+  margin: 0 0 1.5rem;
+  font-size: 0.9375rem;
+}
+
+.crumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.crumb a:hover {
+  color: var(--text);
+}
+
+.crumb a:hover span {
+  text-decoration: underline;
+}
+
+.item {
+  max-width: 46rem;
+}
+
+.item-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.item-head h1 {
+  overflow-wrap: anywhere;
+}
+
+.roadmap .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.roadmap .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 1.5rem;
+}
+
+.flags,
+.notes,
+.admin-edit,
+.notice {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.flags {
+  background: #fdf0d5;
+  border-color: #f0d9a8;
+  color: #5c3a00;
+}
+
+.flags p,
+.notice {
+  margin: 0;
+}
+
+.notes h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.notes .text {
+  margin: 0;
+}
+
+.declined {
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+}
+
+.merged {
+  margin: 0 0 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.merged h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.children {
+  margin: 0 0 2rem;
+}
+
+.discussion {
+  margin-top: 2.5rem;
+}
+
+.discussion > h2 {
+  font-size: 1.25rem;
+}
+
+.comments {
+  margin: 0 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.comments li {
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.comments li.owner {
+  padding: 1rem;
+  border: 1px solid var(--green);
+  border-radius: 0.625rem;
+  background: var(--green-soft);
+}
+
+.comments .text {
+  margin: 0.375rem 0 0;
+}
+
+.comment-form h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.comment-form textarea,
+.form-page textarea,
+.form-page input {
+  margin-bottom: 1rem;
+}
+
+.hint {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.hp {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.form-page {
+  max-width: 40rem;
+}
+
+.form-page.wide {
+  max-width: 46rem;
+}
+
+.form-page label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-weight: 600;
+}
+
+.form-page .inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 2rem;
+}
+
+.form-page .inline label,
+.form-page .inline input {
+  width: auto;
+  margin: 0;
+}
+
+.error {
+  padding: 0.75rem 1rem;
+  border-radius: 0.625rem;
+  background: #fde2e1;
+  color: #8a1c17;
+}
+
+.milestones {
+  margin: 0 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+.milestones li {
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.milestones h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+
+.milestones small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+/* Admin */
+
+.adminbar {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.9375rem;
+}
+
+.adminbar .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.adminbar form {
+  margin: 0;
+}
+
+.status {
+  flex: 1 1 20rem;
+  margin: 0;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.5rem;
+}
+
+.status.ok {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.status.warn {
+  background: #fdf0d5;
+  color: #5c3a00;
+}
+
+.status.error {
+  background: #fde2e1;
+  color: #8a1c17;
+}
+
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--green);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.admin-edit summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-edit .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.75rem 1rem;
+  margin: 1rem 0;
+}
+
+.admin-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.admin-edit label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.admin-edit .wide {
+  grid-column: 1 / -1;
+}
+
+.admin-actions {
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.admin-edit .admin-actions .button {
+  display: inline-flex;
+  margin: 0;
+  align-items: center;
+  height: 2.5rem;
+  padding: 0 1rem;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+.admin-actions .merge {
+  gap: 0.5rem;
+}
+
+.other-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.admin-actions .merge label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.admin-actions .merge select {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: 2.5rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.admin-actions .delete {
+  margin-left: auto;
+}
+
+.admin-actions .merge-note {
+  margin: 0.375rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.admin-actions form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.admin-actions input {
+  width: 5rem;
+}
+
+@media (max-width: 40rem) {
+  .items .type,
+  .items .n,
+  .bar {
+    display: none;
+  }
+
+  .tabs .search {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .jump {
+    max-width: none;
+  }
+}
+
+.admin-actions label {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+/* Epics: a stack of layers before the title, and how many of their parts are done */
+
+.items li.epic .title {
+  font-weight: 600;
+}
+
+.epic-icon {
+  margin-right: 0.375rem;
+  color: var(--green);
+  vertical-align: -0.15em;
+}
+
+.progress {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* An idea that's part of an epic names it under its title */
+
+.items .what {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.items .parent {
+  align-self: flex-start;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-decoration: none;
+}
+
+.items .parent:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.items .parent .epic-icon {
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: 0.25rem;
+}
+
+/* A search can be cleared with the × in its field */
+
+.tabs .search {
+  position: relative;
+}
+
+.tabs .search input {
+  padding-right: 2.25rem;
+}
+
+.tabs .search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.tabs .search .clear {
+  position: absolute;
+  top: 50%;
+  right: 0.375rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-top: -0.875rem;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.tabs .search .clear:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+
+.form-page [data-copy] {
+  margin-top: 0.75rem;
+}
+
+/* Buttons in forms look like the links styled as buttons */
+.roadmap button.button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.roadmap .actions form {
+  margin: 0;
+}
+
+/* The edit panel in two parts: what the owner keeps up to date, and what was sent */
+
+.admin-edit fieldset {
+  margin: 1rem 0;
+  padding: 1rem 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.admin-edit legend {
+  padding-right: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-edit label small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.admin-edit form > .button {
+  margin-bottom: 1rem;
+}
+
+.button.danger,
+button.link.danger {
+  color: #b42318;
+  border-color: #b42318;
+}
+
+.button.danger:not(.secondary) {
+  background: #b42318;
+  color: #fff;
+}
+
+.comment-actions {
+  display: flex;
+  gap: 1rem;
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.comment-actions form,
+.file-actions form {
+  margin: 0;
+}
+
+/* A text field with a copy icon in its upper right corner */
+
+.copyable {
+  position: relative;
+}
+
+.copyable textarea {
+  padding-right: 2.75rem;
+}
+
+.copy {
+  position: absolute;
+  top: 0.375rem;
+  right: 0.375rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--background);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.copy:hover {
+  color: var(--text);
+}
+
+.copy.done {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+/* Attached files */
+
+.files {
+  margin: 0 0 1.5rem;
+}
+
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pictures li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+}
+
+.pictures li {
+  width: 16rem;
+}
+
+.pictures img {
+  display: block;
+  width: 16rem;
+  height: 9rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.pictures .note {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.milestone .check-h,
+.check-h {
+  margin: 2.5rem 0 1rem;
+  font-size: 1.125rem;
+}
+
+/* Pictures placed in the text */
+
+.inline-pic {
+  display: block;
+  width: fit-content;
+  margin: 0.5rem 0;
+}
+
+.inline-pic img {
+  display: block;
+  max-width: min(100%, 36rem);
+  max-height: 28rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.inline-pic.unshown img {
+  opacity: 0.6;
+}
+
+.pictures li.unshown img {
+  opacity: 0.6;
+}
+
+.file-actions {
+  display: inline-flex;
+  gap: 0.75rem;
+  margin-left: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.pictures .file-actions {
+  margin-left: 0;
+}
+
+.chemkova-files {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chemkova-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.chemkova-files .file-actions {
+  margin-left: auto;
+}
+
+/* The question before something is deleted, in the page's own style */
+
+.confirm {
+  max-width: 26rem;
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--background);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 18%);
+}
+
+.confirm::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.confirm p {
+  margin: 0 0 1.25rem;
+}
+
+.confirm .actions {
+  justify-content: flex-end;
+}
+
+.confirm .button {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.form-page input[type="file"] {
+  padding: 0.375rem;
+}
+
+/* Declined items, folded away under the open ones */
+
+.declined-list {
+  margin-top: 1.5rem;
+}
+
+.declined-list summary {
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.declined-list .items {
+  margin-top: 0.5rem;
+}
+
+.merged-h {
+  margin: 1.5rem 0 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 1rem;
+}
+
+.comment-form label[for="files"] {
+  display: block;
+  margin: 0.25rem 0 0.375rem;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  .label.warn,
+  .status.warn,
+  .flags {
+    border-color: #5a4520;
+    background: #3a2e17;
+    color: #f3d38f;
+  }
+
+  .error,
+  .status.error {
+    background: #3d1d1b;
+    color: #f4a9a4;
+  }
+
+  .button.danger,
+  button.link.danger {
+    color: #f4a9a4;
+    border-color: #f4a9a4;
+  }
+}

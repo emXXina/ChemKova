@@ -1,0 +1,659 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { OPEN, TYPES, EDIT_STATUSES, semverCompare } from './db.js';
+import { strings } from './i18n.js';
+import { sign, verify, formToken, holdReasons, suspicion, VOTER, RATE_WINDOW_MS } from './guard.js';
+import * as views from './views.js';
+import { MAX_UPLOAD_BYTES, checkFiles, parseMultipart, removeFiles, safeName, storeFile } from './files.js';
+
+const STATIC = {
+  'roadmap.css': ['text/css; charset=utf-8', new URL('../public/roadmap.css', import.meta.url)],
+  'roadmap.js': ['text/javascript; charset=utf-8', new URL('../public/roadmap.js', import.meta.url)],
+};
+const ADMIN_DAYS = 180;
+const MAX_BODY = 64 * 1024;
+
+function parseCookies(header) {
+  const out = {};
+  for (const part of String(header || '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0) out[part.slice(0, at).trim()] = decodeURIComponent(part.slice(at + 1).trim());
+  }
+  return out;
+}
+
+// Reads the whole body; one that's too large is read to its end and dropped, so the
+// browser still gets the page that says so.
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) chunks = null;
+      else if (chunks) chunks.push(c);
+    });
+    req.on('end', () => resolve(chunks ? Buffer.concat(chunks) : null));
+    req.on('error', reject);
+  });
+}
+
+// The form's fields, with its files in _files; _tooLarge when the body was dropped.
+async function parseBody(req, limit = MAX_BODY) {
+  const type = String(req.headers['content-type'] || '');
+  const buffer = await readBody(req, type.startsWith('multipart/form-data') ? limit : MAX_BODY);
+  if (!buffer) return { _files: [], _tooLarge: true };
+  if (type.startsWith('application/json')) {
+    try { return JSON.parse(buffer.toString('utf8') || '{}'); } catch { return {}; }
+  }
+  const boundary = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(type);
+  if (type.startsWith('multipart/form-data') && boundary) {
+    const { fields, files } = parseMultipart(buffer, boundary[1] || boundary[2]);
+    return { ...fields, _files: files };
+  }
+  return { ...Object.fromEntries(new URLSearchParams(buffer.toString('utf8'))), _files: [] };
+}
+
+const clean = (value, max) => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max + 1);
+
+export function createApp({ store, config, now = () => new Date(), fetchImpl = fetch, kickMail = () => {} }) {
+  const statics = Object.fromEntries(Object.entries(STATIC).map(([k, [type, url]]) => [k, [type, readFileSync(url)]]));
+  // Each page links the files with their content's hash, so a browser fetches a changed file at once.
+  const assets = Object.fromEntries(Object.entries(statics).map(([k, [, body]]) => [
+    k, `/roadmap/static/${k}?v=${createHash('sha256').update(body).digest('hex').slice(0, 10)}`,
+  ]));
+  const iso = () => now().toISOString();
+  const cookieFlags = `; Path=/; HttpOnly; SameSite=Lax${config.secureCookies === false ? '' : '; Secure'}`;
+  const filesDir = config.filesDir;
+
+  // Saves a form's checked files. The owner's pictures show at once; everyone else's wait for her.
+  function saveFiles(files, { itemId, commentId = null, byOwner }) {
+    for (const f of files) {
+      store.addAttachment({
+        item_id: itemId, comment_id: commentId, kind: f.type.kind, name: safeName(f.filename),
+        mime: f.type.mime, size: f.data.length, file: storeFile(filesDir, f.data, f.type.ext),
+        shown: byOwner && f.type.kind === 'image' ? 1 : 0,
+      }, iso());
+    }
+  }
+
+  function adminCookie() {
+    const exp = now().getTime() + ADMIN_DAYS * 86400e3;
+    return `${exp}.${sign(config.secret, `admin:${exp}`)}`;
+  }
+
+  function isSignedIn(cookies) {
+    const [exp, sig] = String(cookies.ck_admin || '').split('.');
+    return Boolean(exp) && Number(exp) > now().getTime() && verify(config.secret, `admin:${exp}`, sig);
+  }
+
+  function status() {
+    const messages = [];
+    let level = 'ok';
+    const raise = (l) => { if (l === 'error' || level === 'ok') level = l; };
+    const waiting = store.unsentMail().length;
+    const mailError = store.getMeta('mail_error');
+    if (!config.smtpUser || !config.smtpPass) {
+      raise('warn');
+      messages.push('Email isn\'t set up (SMTP_USER and SMTP_PASS), so you get no alerts.');
+    } else if (mailError) {
+      raise('error');
+      messages.push(`Sending email fails: ${mailError.replace(/^\S+ /, '')} ${waiting} ${waiting === 1 ? 'email waits' : 'emails wait'} and go out once it works again. If Gmail rejects the login, the app password may have been revoked: make a new one and put it in SMTP_PASS.`);
+    } else if (waiting) {
+      raise('warn');
+      messages.push(`${waiting} ${waiting === 1 ? 'email is' : 'emails are'} waiting to be sent.`);
+    }
+    const { items } = store.allItems();
+    const held = items.filter((i) => i.hidden && i.hold_reason && OPEN.includes(i.status)).length
+      + store.heldComments().filter((c) => c.hold_reason).length;
+    if (held) {
+      raise('warn');
+      messages.push(`${held} held ${held === 1 ? 'submission waits' : 'submissions wait'} for your check under Hidden.`);
+    }
+    const pictures = store.unshownPictures();
+    if (pictures) {
+      raise('warn');
+      messages.push(`${pictures} ${pictures === 1 ? 'screenshot waits' : 'screenshots wait'} for your check under Hidden.`);
+    }
+    if (!messages.length) messages.push('Everything works.');
+    return { level, messages, toCheck: Boolean(held || pictures) };
+  }
+
+  function context(req, url) {
+    const lang = url.pathname.startsWith('/de/roadmap') ? 'de' : 'en';
+    const base = lang === 'de' ? '/de/roadmap' : '/roadmap';
+    const cookies = parseCookies(req.headers.cookie);
+    const signedIn = isSignedIn(cookies);
+    const embed = url.searchParams.get('embed') === '1';
+    const ctx = {
+      lang, base, t: strings[lang], cookies, signedIn, embed, assets,
+      admin: signedIn && cookies.ck_view !== 'public',
+      path: url.pathname + url.search,
+      rest: url.pathname.slice(base.length).replace(/\/$/, ''),
+      query: Object.fromEntries(url.searchParams),
+      formToken: formToken(config.secret, now().getTime()),
+      url(path, params = {}) {
+        const p = new URLSearchParams({ ...params, ...(embed ? { embed: '1' } : {}) }).toString();
+        return `${base}${path}${p ? `?${p}` : ''}`;
+      },
+    };
+    if (signedIn) ctx.status = status();
+    return ctx;
+  }
+
+  function visible(ctx, item) {
+    return item && item.status !== 'duplicate' && (ctx.admin || !item.hidden);
+  }
+
+  function votable(item) {
+    return item.type !== 'task' && OPEN.includes(item.status);
+  }
+
+  function flagSuspicious(items) {
+    for (const item of items) {
+      if (item.votes < 5) continue;
+      const s = suspicion(store.votesWithVoters(item.id));
+      item.suspicious = s.reasons;
+      item.freshVoters = s.fresh;
+    }
+  }
+
+  function byVotes(a, b) {
+    return b.votes - a.votes || b.created_at.localeCompare(a.created_at);
+  }
+
+  function overviewData(ctx) {
+    const { items } = store.allItems();
+    // A search narrows every tab, so it stays on the tab it was made from.
+    const q = (ctx.query.q || '').trim().toLowerCase();
+    const matches = (i) => !q || `${i.title}\n${i.body}`.toLowerCase().includes(q);
+    const shown = items.filter((i) => visible(ctx, i) && matches(i));
+    const byId = new Map(items.map((i) => [i.id, i]));
+    for (const i of shown) {
+      const parent = byId.get(i.parent_id);
+      if (parent && visible(ctx, parent)) i.parent = parent;
+    }
+    if (ctx.admin) flagSuspicious(shown);
+    const order = (a, b) => a.sort_order - b.sort_order;
+    const planned = shown.filter((i) => ['planned', 'progress'].includes(i.status));
+    const open = store.openMilestones();
+    const sections = open.map((m, n) => ({
+      id: n === 0 ? 'next' : `v${m.version.replace(/\./g, '-')}`,
+      title: n === 0 ? ctx.t.next : m.version,
+      note: n === 0 ? m.version : '',
+      items: planned.filter((i) => i.milestone_id === m.id).sort(order),
+    }));
+    const openIds = new Set(open.map((m) => m.id));
+    sections.push({
+      id: 'later', title: ctx.t.later, note: ctx.t.laterNote,
+      items: planned.filter((i) => !openIds.has(i.milestone_id)).sort(order),
+    });
+    const roadmap = sections.filter((s) => s.items.length);
+    const ideas = shown.filter((i) => ['feature', 'improvement', 'epic'].includes(i.type)
+      && OPEN.includes(i.status)).sort(byVotes);
+    const bugs = shown.filter((i) => i.type === 'bug' && OPEN.includes(i.status)).sort(byVotes);
+    const done = shown.filter((i) => i.status === 'done');
+    const tasks = ctx.admin ? shown.filter((i) => i.type === 'task' && OPEN.includes(i.status)).sort((a, b) => a.sort_order - b.sort_order) : [];
+    const declinedIdeas = shown.filter((i) => ['feature', 'improvement', 'epic'].includes(i.type) && i.status === 'declined');
+    const declinedBugs = shown.filter((i) => i.type === 'bug' && i.status === 'declined');
+    const hidden = ctx.admin ? items.filter((i) => i.hidden && i.type !== 'task' && i.status !== 'duplicate' && matches(i))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)) : [];
+    const heldComments = ctx.admin ? store.heldComments().filter((c) => !q || c.body.toLowerCase().includes(q)) : [];
+    const waitingPictures = ctx.admin ? store.waitingPictures().filter((p) => !q || p.title.toLowerCase().includes(q)) : [];
+    return {
+      shown, roadmap, ideas, bugs, done, hidden, heldComments, waitingPictures, tasks, declinedIdeas, declinedBugs,
+      counts: {
+        roadmap: roadmap.reduce((n, s) => n + s.items.length, 0),
+        ideas: ideas.length, bugs: bugs.length, done: done.length,
+        hidden: hidden.length + heldComments.length + waitingPictures.length,
+        tasks: tasks.length,
+      },
+    };
+  }
+
+  function overview(ctx) {
+    const data = overviewData(ctx);
+    const tab = ['ideas', 'bugs', 'done', 'hidden', 'tasks'].includes(ctx.query.tab) && (!['hidden', 'tasks'].includes(ctx.query.tab) || ctx.admin)
+      ? ctx.query.tab : 'roadmap';
+    let sections;
+    if (tab === 'roadmap') sections = data.roadmap;
+    else if (tab === 'ideas') sections = [{ note: ctx.t.ideasNote, items: data.ideas, extra: views.declinedList(ctx, data.declinedIdeas) }];
+    else if (tab === 'bugs') sections = [{ note: ctx.t.bugsNote, items: data.bugs, extra: views.declinedList(ctx, data.declinedBugs) }];
+    else if (tab === 'tasks') sections = [{ note: 'Your own work, in your order. Only you see this.', items: data.tasks }];
+    else if (tab === 'hidden') {
+      sections = [{
+        note: 'Held and hidden items to check, newest first. Your tasks are under Tasks. Only you see this.',
+        items: data.hidden, extra: views.waitingPictures(ctx, data.waitingPictures) + views.heldComments(ctx, data.heldComments),
+      }];
+    } else {
+      const versions = [...new Set(data.done.map((i) => i.done_version || ''))]
+        .sort((a, b) => (a && b ? semverCompare(b, a) : a ? -1 : 1));
+      const closed = new Map(store.milestones().map((m) => [m.version, m.closed_at]));
+      const month = (iso) => new Date(iso).toLocaleDateString(ctx.lang === 'de' ? 'de-DE' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/Berlin' });
+      sections = versions.map((v) => ({
+        id: v ? `v${v.replace(/\./g, '-')}` : 'other',
+        title: v || ctx.t.doneNoVersion,
+        note: v && closed.get(v) ? ctx.t.released(month(closed.get(v))) : '',
+        items: data.done.filter((i) => (i.done_version || '') === v).sort((a, b) => a.sort_order - b.sort_order),
+      }));
+    }
+    return views.overview(ctx, { tab, sections, counts: data.counts });
+  }
+
+  function itemData(ctx, item) {
+    const { byId, items } = store.allItems();
+    const full = byId.get(item.id);
+    if (ctx.admin) flagSuspicious([full]);
+    const merged = store.mergedInto(item.id);
+    return {
+      full,
+      parent: full.parent_id && visible(ctx, byId.get(full.parent_id)) ? byId.get(full.parent_id) : null,
+      children: items.filter((c) => c.parent_id === item.id && visible(ctx, c)).sort((a, b) => a.sort_order - b.sort_order),
+      merged,
+      hasChildren: store.children(item.id).length > 0,
+      files: store.attachments([item.id, ...merged.map((m) => m.id)]),
+      comments: labelComments([item, ...merged], store.comments([item.id, ...merged.map((m) => m.id)])),
+      epics: items.filter((i) => i.type === 'epic'),
+      others: items.filter((i) => i.id !== item.id && i.status !== 'duplicate')
+        .sort((a, b) => a.title.localeCompare(b.title, ctx.lang)),
+      milestones: store.milestones(),
+    };
+  }
+
+  // Tells commenters apart on one item by their browser's ID, without showing it: the person
+  // who sent the item, then Person A, B, … in order of their first comment. The letters start
+  // again on every item, so nobody can be followed from one item to the next. A comment sent
+  // without an ID gets a letter of its own.
+  function labelComments(items, comments) {
+    const submitters = new Map(items.map((i) => [i.id, i.submitter]));
+    const letters = new Map();
+    for (const c of comments) {
+      if (c.by_owner) c.who = { owner: true };
+      else if (c.voter && c.voter === submitters.get(c.item_id)) c.who = { author: true };
+      else {
+        const key = c.voter || `comment ${c.id}`;
+        if (!letters.has(key)) letters.set(key, letters.size);
+        const n = letters.get(key);
+        c.who = { letter: n < 26 ? String.fromCharCode(65 + n) : String(n + 1) };
+      }
+    }
+    return comments;
+  }
+
+  function alertOwner(subject, lines) {
+    if (!config.ownerEmail) return;
+    store.queueMail(config.ownerEmail, subject, lines.join('\n'), iso());
+    kickMail();
+  }
+
+  function send(res, { status = 200, html, headers = {} }) {
+    res.writeHead(status, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'Cache-Control': 'no-store',
+      ...headers,
+    });
+    res.end(html);
+  }
+
+  function redirect(res, location, headers = {}) {
+    res.writeHead(303, { Location: location, 'Cache-Control': 'no-store', ...headers });
+    res.end();
+  }
+
+  function json(res, status, value) {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(value));
+  }
+
+  function sameOrigin(req) {
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    if (origin === 'null') return false;
+    return new URL(origin).host === req.headers.host || origin === new URL(config.publicUrl).origin;
+  }
+
+  async function submitNew(ctx, req, res) {
+    const form = await parseBody(req, MAX_UPLOAD_BYTES);
+    const bug = form.type === 'bug';
+    const template = bug ? ctx.t.bugTemplate : ctx.t.ideaTemplate;
+    const title = clean(form.title, 200);
+    let body = clean(form.body, 20000);
+    const version = clean(form.version, 200);
+    const values = { title, body: form.body, version, type: form.type };
+    if (!title) return send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error: ctx.t.titleMissing }));
+    if (title.length > 200 || body.length > 20000 || version.length > 200) {
+      return send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error: ctx.t.tooLong }));
+    }
+    const files = form._tooLarge ? null : checkFiles(form._files);
+    if (!files) return send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error: ctx.t.fileError }));
+    if (body === template.trim() || body === strings.en[bug ? 'bugTemplate' : 'ideaTemplate'].trim()) body = '';
+    if (ctx.admin) {
+      const type = TYPES.includes(form.type) ? form.type : 'feature';
+      const id = store.createItem({
+        type, title, body, version, lang: ctx.lang, source: 'own', status: 'considering',
+        hidden: type === 'task' ? 1 : 0,
+      }, iso());
+      saveFiles(files, { itemId: id, byOwner: true });
+      return redirect(res, ctx.url(`/${id}`));
+    }
+    const voter = VOTER.test(form.voter || '') ? form.voter : null;
+    const since = new Date(now().getTime() - RATE_WINDOW_MS).toISOString();
+    const reasons = holdReasons({
+      secret: config.secret, text: `${title}\n${body}\n${version}`, honeypot: form.website,
+      token: form.t, nowMs: now().getTime(), recent: voter ? store.recentSubmissions(voter, since) : 0,
+    });
+    const id = store.createItem({
+      type: bug ? 'bug' : 'feature', title, body, version, lang: ctx.lang, submitter: voter,
+      hidden: reasons.length ? 1 : 0, hold_reason: reasons.length ? reasons.join(',') : null,
+    }, iso());
+    saveFiles(files, { itemId: id, byOwner: false });
+    if (voter && !reasons.length) store.vote(id, voter, true, iso());
+    const held = reasons.length ? ` (held: it ${reasons.map((r) => strings.en.held[r]).join(', and ')})` : '';
+    alertOwner(`${bug ? 'New bug' : 'New idea'}${held ? ' (held)' : ''}: ${title}`, [
+      `${bug ? 'A new bug report' : 'A new idea'} on chemkova.com${held}:`, '', title, '', body, version ? `\nVersion and system: ${version}` : '',
+      files.length ? `\n${files.length} ${files.length === 1 ? 'file' : 'files'} attached: ${files.map((f) => safeName(f.filename)).join(', ')}` : '',
+      '', `${config.publicUrl}/roadmap/${id}`,
+    ]);
+    return redirect(res, reasons.length ? ctx.url('/thanks') : ctx.url(`/${id}`));
+  }
+
+  async function submitComment(ctx, req, res, item) {
+    const form = await parseBody(req, MAX_UPLOAD_BYTES);
+    const body = clean(form.body, 5000);
+    const files = form._tooLarge ? null : checkFiles(form._files);
+    if (!files) return redirect(res, `${ctx.url(`/${item.id}`, { fileError: '1' })}#comments-h`);
+    if (!body || body.length > 5000) return redirect(res, `${ctx.url(`/${item.id}`)}#comments-h`);
+    if (ctx.admin) {
+      const cid = store.addComment({ item_id: item.id, body, by_owner: 1 }, iso());
+      saveFiles(files, { itemId: item.id, commentId: cid, byOwner: true });
+      return redirect(res, `${ctx.url(`/${item.id}`)}#c${cid}`);
+    }
+    const voter = VOTER.test(form.voter || '') ? form.voter : null;
+    const since = new Date(now().getTime() - RATE_WINDOW_MS).toISOString();
+    const reasons = holdReasons({
+      secret: config.secret, text: body, honeypot: form.website, token: form.t,
+      nowMs: now().getTime(), recent: voter ? store.recentSubmissions(voter, since) : 0,
+    });
+    const cid = store.addComment({
+      item_id: item.id, body, voter,
+      hidden: reasons.length ? 1 : 0, hold_reason: reasons.length ? reasons.join(',') : null,
+    }, iso());
+    saveFiles(files, { itemId: item.id, commentId: cid, byOwner: false });
+    alertOwner(`New comment${reasons.length ? ' (held)' : ''} on #${item.id}: ${item.title}`, [
+      `A new comment on “${item.title}”${reasons.length ? ` (held: it ${reasons.map((r) => strings.en.held[r]).join(', and ')})` : ''}:`,
+      '', body, files.length ? `\n${files.length} ${files.length === 1 ? 'file' : 'files'} attached: ${files.map((f) => safeName(f.filename)).join(', ')}` : '',
+      '', `${config.publicUrl}/roadmap/${item.id}#c${cid}`,
+    ]);
+    return redirect(res, reasons.length ? `${ctx.url(`/${item.id}`, { held: '1' })}#comments-h` : `${ctx.url(`/${item.id}`)}#c${cid}`);
+  }
+
+  async function adminItem(ctx, req, res, item, action) {
+    const form = await parseBody(req);
+    const back = ctx.url(`/${item.id}`);
+    if (action === 'edit') {
+      // A project with items stays a project, and a project is never part of another.
+      let type = TYPES.includes(form.type) ? form.type : item.type;
+      if (item.type === 'epic' && store.children(item.id).length) type = 'epic';
+      if (type === 'epic' && item.parent_id && item.type !== 'epic') type = item.type;
+      const parent = form.parent_id ? store.item(Number(form.parent_id)) : null;
+      const fields = {
+        title: clean(form.title, 200).slice(0, 200) || item.title,
+        body: clean(form.body, 40000).slice(0, 40000),
+        type,
+        status: EDIT_STATUSES.includes(form.status) ? form.status : item.status,
+        milestone_id: form.milestone_id ? Number(form.milestone_id) : null,
+        parent_id: type !== 'epic' && parent && parent.type === 'epic' && parent.id !== item.id ? parent.id : null,
+        hidden: form.hidden ? 1 : 0,
+        hold_reason: form.hidden ? item.hold_reason : null,
+        version: clean(form.version, 200).slice(0, 200),
+        declined_reason: clean(form.declined_reason, 300).slice(0, 300),
+        notes: clean(form.notes, 20000).slice(0, 20000),
+      };
+      if (fields.milestone_id && fields.milestone_id !== item.milestone_id && ['new', 'considering'].includes(fields.status)) {
+        fields.status = 'planned';
+      }
+      if (['done', 'declined'].includes(fields.status) && !['done', 'declined'].includes(item.status)) {
+        removeFiles(filesDir, store.pruneFiles([item.id, ...store.mergedInto(item.id).map((m) => m.id)]));
+      }
+      if (fields.status === 'done' && !item.done_version && fields.milestone_id) {
+        fields.done_version = store.milestones().find((m) => m.id === fields.milestone_id)?.version ?? null;
+      }
+      store.updateItem(item.id, fields, iso());
+    } else if (action === 'hide') {
+      store.updateItem(item.id, { hidden: 1 }, iso());
+    } else if (action === 'unhide') {
+      store.updateItem(item.id, { hidden: 0, hold_reason: null }, iso());
+    } else if (action === 'merge') {
+      const into = store.item(Number(form.into));
+      if (into && into.id !== item.id && into.status !== 'duplicate') {
+        store.merge(item.id, into.id, iso(), views.mergedText);
+        return redirect(res, ctx.url(`/${into.id}`));
+      }
+    } else if (action === 'move') {
+      const list = String(form.list || '').split(',').map(Number).filter(Boolean);
+      store.move(item.id, list, form.dir === 'down' ? 'down' : 'up');
+      const referer = req.headers.referer;
+      return redirect(res, referer && referer.includes('/roadmap') ? new URL(referer).pathname + new URL(referer).search : ctx.url(''));
+    } else if (action === 'delete') {
+      removeFiles(filesDir, store.deleteItem(item.id));
+      return redirect(res, ctx.url(''));
+    } else if (action === 'clean-votes') {
+      const s = suspicion(store.votesWithVoters(item.id));
+      store.removeVotes(item.id, s.fresh);
+    }
+    return redirect(res, back);
+  }
+
+  async function signIn(ctx, req, res, url) {
+    if (!config.githubClientId || !config.githubClientSecret || !config.adminGithubId) {
+      return send(res, { status: 503, html: 'GitHub sign-in isn\'t set up: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and ADMIN_GITHUB_ID are missing.', headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+    const redirectUri = `${config.publicUrl}/roadmap/admin/callback`;
+    if (ctx.rest === '/admin') {
+      if (ctx.signedIn) return redirect(res, '/roadmap');
+      const state = randomBytes(18).toString('base64url');
+      const target = new URL('https://github.com/login/oauth/authorize');
+      target.search = new URLSearchParams({ client_id: config.githubClientId, redirect_uri: redirectUri, state, allow_signup: 'false' });
+      return redirect(res, target.toString(), { 'Set-Cookie': `ck_state=${state}${cookieFlags}; Max-Age=600` });
+    }
+    const state = url.searchParams.get('state');
+    const code = url.searchParams.get('code');
+    const fail = (why) => send(res, { status: 403, html: `Sign-in failed: ${why}`, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Set-Cookie': `ck_state=${cookieFlags}; Max-Age=0` } });
+    if (!state || !code || state !== ctx.cookies.ck_state) return fail('the sign-in link expired or came from somewhere else. Open /roadmap/admin again.');
+    try {
+      const tokenRes = await fetchImpl('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: config.githubClientId, client_secret: config.githubClientSecret, code, redirect_uri: redirectUri }),
+      });
+      const token = (await tokenRes.json()).access_token;
+      if (!token) return fail('GitHub gave no token.');
+      const userRes = await fetchImpl('https://api.github.com/user', {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chemkova-roadmap' },
+      });
+      const user = await userRes.json();
+      if (String(user.id) !== String(config.adminGithubId)) return fail('this GitHub account isn\'t the owner\'s.');
+    } catch (err) {
+      return fail(`GitHub couldn't be reached (${err.message}).`);
+    }
+    return redirect(res, '/roadmap', {
+      'Set-Cookie': [`ck_admin=${adminCookie()}${cookieFlags}; Max-Age=${ADMIN_DAYS * 86400}`, `ck_state=${cookieFlags}; Max-Age=0`],
+    });
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    if (!/^\/(de\/)?roadmap(\/|$)/.test(url.pathname)) return send(res, { status: 404, html: 'Not found' });
+    const ctx = context(req, url);
+    const { rest } = ctx;
+    const post = req.method === 'POST';
+    if (post && !sameOrigin(req)) return send(res, { status: 403, html: 'Forbidden', headers: { 'Content-Type': 'text/plain' } });
+
+    const file = rest.match(/^\/static\/([a-z.]+)$/);
+    if (file && statics[file[1]]) {
+      const current = url.search === new URL(assets[file[1]], 'http://localhost').search;
+      res.writeHead(200, { 'Content-Type': statics[file[1]][0], 'Cache-Control': current ? 'public, max-age=31536000, immutable' : 'no-cache' });
+      return res.end(statics[file[1]][1]);
+    }
+
+    if (rest === '/api/mine' && !post) {
+      const voter = url.searchParams.get('voter') || '';
+      const item = store.item(Number(url.searchParams.get('item')));
+      if (!VOTER.test(voter) || !item) return json(res, 200, { comments: [] });
+      const ids = [item.id, ...store.mergedInto(item.id).map((m) => m.id)];
+      return json(res, 200, { comments: store.comments(ids).filter((c) => c.voter === voter && !c.by_owner).map((c) => c.id) });
+    }
+    if (rest === '/api/voted' && !post) {
+      const voter = url.searchParams.get('voter') || '';
+      return json(res, 200, { items: VOTER.test(voter) ? store.votedBy(voter) : [] });
+    }
+    if (rest === '/api/vote' && post) {
+      const body = await parseBody(req);
+      const item = store.item(Number(body.item));
+      if (!VOTER.test(String(body.voter || '')) || !item || !visible({ admin: false }, item) || !votable(item)) {
+        return json(res, 400, { error: 'invalid' });
+      }
+      store.vote(item.id, body.voter, Boolean(body.on), iso());
+      const votes = store.allItems().byId.get(item.id).votes;
+      return json(res, 200, { votes, voted: Boolean(body.on) });
+    }
+
+    if (rest === '/admin' || rest === '/admin/callback') return signIn(ctx, req, res, url);
+    if (rest === '/admin/logout' && post) {
+      return redirect(res, ctx.base, { 'Set-Cookie': [`ck_admin=${cookieFlags}; Max-Age=0`, `ck_view=${cookieFlags}; Max-Age=0`] });
+    }
+    if (rest === '/admin/view' && post && ctx.signedIn) {
+      const back = req.headers.referer && new URL(req.headers.referer).pathname.includes('/roadmap') ? new URL(req.headers.referer).pathname : ctx.base;
+      return redirect(res, back, { 'Set-Cookie': ctx.admin ? `ck_view=public${cookieFlags}; Max-Age=${ADMIN_DAYS * 86400}` : `ck_view=${cookieFlags}; Max-Age=0` });
+    }
+
+    if (rest === '' && !post) return send(res, overview(ctx));
+    if (rest === '/new') {
+      if (post) return submitNew(ctx, req, res);
+      return send(res, views.newPage(ctx, {
+        type: ctx.query.type === 'bug' ? 'bug' : 'idea',
+        values: { version: clean(ctx.query.version, 200).slice(0, 200), title: clean(ctx.query.title, 200).slice(0, 200) },
+      }));
+    }
+    if (rest === '/thanks' && !post) return send(res, views.thanksPage(ctx));
+
+    if (ctx.admin) {
+      if (rest === '/milestones') {
+        if (post) {
+          const form = await parseBody(req);
+          if (/^\d+\.\d+\.\d+$/.test(form.version || '')) store.addMilestone(form.version);
+          return redirect(res, ctx.url('/milestones'));
+        }
+        const counts = new Map();
+        for (const i of store.allItems().items) if (i.milestone_id) counts.set(i.milestone_id, (counts.get(i.milestone_id) || 0) + 1);
+        return send(res, views.milestonesPage(ctx, store.milestones(), counts));
+      }
+      const close = rest.match(/^\/milestones\/(\d+)\/close$/);
+      if (close) {
+        const milestone = store.milestones().find((m) => m.id === Number(close[1]));
+        if (!milestone || milestone.closed_at) return redirect(res, ctx.url('/milestones'));
+        if (post) {
+          const ids = store.allItems().items.filter((i) => i.milestone_id === milestone.id || store.item(i.duplicate_of ?? 0)?.milestone_id === milestone.id).map((i) => i.id);
+          store.closeMilestone(milestone.id, iso());
+          removeFiles(filesDir, store.pruneFiles(ids));
+          return redirect(res, ctx.url('/milestones'));
+        }
+        const items = store.allItems().items.filter((i) => i.milestone_id === milestone.id && !['duplicate', 'declined'].includes(i.status))
+          .sort((a, b) => a.sort_order - b.sort_order);
+        return send(res, views.closeMilestonePage(ctx, milestone, items));
+      }
+      if (rest === '/admin/test-mail' && post) {
+        alertOwner('Test email from the ChemKova roadmap', ['If you read this, email alerts from chemkova.com/roadmap work.']);
+        return redirect(res, ctx.url('/milestones'));
+      }
+      const commentAction = rest.match(/^\/comments\/(\d+)\/(hide|unhide|delete)$/);
+      if (commentAction && post) {
+        const c = store.comment(Number(commentAction[1]));
+        if (!c) return redirect(res, ctx.base);
+        if (commentAction[2] === 'delete') {
+          removeFiles(filesDir, store.deleteComment(c.id));
+          return redirect(res, `${ctx.url(`/${c.item_id}`)}#comments-h`);
+        }
+        store.setCommentHidden(c.id, commentAction[2] === 'hide');
+        return redirect(res, `${ctx.url(`/${c.item_id}`)}#c${c.id}`);
+      }
+      const fileAction = rest.match(/^\/files\/(\d+)\/(show|hide|delete)$/);
+      if (fileAction && post) {
+        const a = store.attachment(Number(fileAction[1]));
+        if (!a) return redirect(res, ctx.base);
+        if (fileAction[2] === 'delete') removeFiles(filesDir, store.deleteAttachment(a.id));
+        else store.setAttachmentShown(a.id, fileAction[2] === 'show');
+        const from = req.headers.referer && new URL(req.headers.referer);
+        if (from && from.searchParams.get('tab') === 'hidden') return redirect(res, from.pathname + from.search);
+        return redirect(res, `${ctx.url(`/${a.item_id}`)}${a.comment_id ? `#c${a.comment_id}` : ''}`);
+      }
+    }
+
+    // Pictures only once the owner has shown them; .chemkova files only ever to her.
+    const fileMatch = rest.match(/^\/files\/(\d+)$/);
+    if (fileMatch && !post) {
+      const a = store.attachment(Number(fileMatch[1]));
+      const item = a && store.item(a.item_id);
+      const comment = a?.comment_id ? store.comment(a.comment_id) : null;
+      const allowed = a && visible(ctx, item) && (ctx.admin || (a.kind === 'image' && a.shown && !comment?.hidden));
+      if (!allowed) return send(res, views.notFoundPage(ctx));
+      let data;
+      try { data = readFileSync(join(filesDir, a.file)); } catch { return send(res, views.notFoundPage(ctx)); }
+      res.writeHead(200, {
+        'Content-Type': a.mime,
+        'Content-Length': data.length,
+        'Content-Disposition': `${a.kind === 'image' ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'private, no-store',
+      });
+      return res.end(data);
+    }
+
+    const m = rest.match(/^\/(\d+)(?:\/([a-z-]+))?$/);
+    if (m) {
+      const item = store.item(Number(m[1]));
+      if (item && item.status === 'duplicate' && item.duplicate_of && !m[2]) return redirect(res, ctx.url(`/${item.duplicate_of}`));
+      if (!visible(ctx, item)) return send(res, views.notFoundPage(ctx));
+      if (!m[2] && !post) {
+        const data = itemData(ctx, item);
+        if (ctx.query.held === '1') data.notice = ctx.t.heldComment;
+        if (ctx.query.fileError === '1') data.notice = ctx.t.fileError;
+        return send(res, views.itemPage(ctx, data.full, data));
+      }
+      if (m[2] === 'comment' && post) return submitComment(ctx, req, res, item);
+      if (ctx.admin && m[2] === 'delete' && !post) {
+        const merged = store.mergedInto(item.id);
+        return send(res, views.deleteItemPage(ctx, item, {
+          merged: merged.length,
+          comments: store.comments([item.id, ...merged.map((x) => x.id)]).length,
+          files: store.attachments([item.id, ...merged.map((x) => x.id)]).length,
+          children: store.children(item.id).length,
+        }));
+      }
+      if (ctx.admin && post && ['edit', 'hide', 'unhide', 'merge', 'move', 'clean-votes', 'delete'].includes(m[2])) {
+        return adminItem(ctx, req, res, item, m[2]);
+      }
+    }
+    return send(res, views.notFoundPage(ctx));
+  }
+
+  return async (req, res) => {
+    try {
+      await handle(req, res);
+    } catch (err) {
+      if (!res.headersSent) {
+        res.writeHead(err.status || 500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(err.status === 413 ? 'Too large' : 'Something went wrong.');
+      }
+      if (!err.status) console.error(err);
+    }
+  };
+}

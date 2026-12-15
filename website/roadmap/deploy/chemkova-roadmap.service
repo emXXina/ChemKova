@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Copy to /etc/systemd/system/, then: systemctl daemon-reload && systemctl enable --now chemkova-roadmap
+
+[Unit]
+Description=ChemKova roadmap (chemkova.com/roadmap)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=chemkova-roadmap
+WorkingDirectory=/opt/chemkova-roadmap
+EnvironmentFile=/etc/chemkova-roadmap.env
+Environment=ROADMAP_DB=/var/lib/chemkova-roadmap/roadmap.sqlite
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target

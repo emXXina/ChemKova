@@ -1,0 +1,15 @@
+{
+  "name": "chemkova-roadmap",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "description": "Roadmap & Ideas for chemkova.com: anonymous voting, ideas and bug reports, and the owner's planning.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "node --watch --watch-path=src --watch-path=public --watch-path=dev.js --disable-warning=ExperimentalWarning dev.js",
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  }
+}

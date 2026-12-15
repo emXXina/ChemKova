@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 M. Pauline Peters
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Runs the roadmap on this computer with example items, beside the website's
+// own pages, for trying it out: node dev.js, then http://localhost:8710/roadmap.
+// /dev-admin signs in as the owner without GitHub. Never run this on the server.
+// npm run dev restarts it whenever a file changes; what you enter is kept in
+// data/dev.sqlite, so delete that file to start again from the examples.
+
+import http from 'node:http';
+import { mkdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDatabase } from './src/db.js';
+import { createApp } from './src/app.js';
+import { sign } from './src/guard.js';
+
+const secret = 'development-only-secret-development-only';
+const site = fileURLToPath(new URL('../public/', import.meta.url));
+const dbFile = process.env.ROADMAP_DB || fileURLToPath(new URL('./data/dev.sqlite', import.meta.url));
+mkdirSync(dirname(dbFile), { recursive: true });
+const store = openDatabase(dbFile);
+const t = (minutesAgo) => new Date(Date.now() - minutesAgo * 60e3).toISOString();
+
+if (!store.allItems().items.length) {
+  store.addMilestone('1.1.0');
+  store.addMilestone('1.2.0');
+  const [m11, m12] = store.milestones().map((m) => m.id);
+  const office = store.createItem({ title: 'Office add-in', type: 'epic', status: 'planned', source: 'own', body: 'Edit structures in Word, PowerPoint and LibreOffice by double-clicking them.' }, t(9000));
+  const add = (fields, votes = 0, ago = 5000) => {
+    const id = store.createItem(fields, t(ago));
+    for (let i = 0; i < votes; i++) store.vote(id, `example${String(id).padStart(4, '0')}${String(i).padStart(8, '0')}`, true, t(ago - i));
+    return id;
+  };
+  add({ title: 'Edit structures in Word', status: 'progress', milestone_id: m11, parent_id: office }, 37);
+  add({ title: 'Edit structures in PowerPoint', status: 'planned', milestone_id: m11, parent_id: office }, 31);
+  add({ title: 'Pasting from another editor loses charges', type: 'bug', status: 'planned', milestone_id: m11, version: '1.0.0 on Windows 11' }, 3);
+  add({ title: 'Name to structure lookup', status: 'planned', milestone_id: m12, body: 'What I want to do:\nType “aspirin” and get the structure.' }, 42);
+  add({ title: 'LibreOffice add-in', status: 'planned', parent_id: office }, 12);
+  add({ title: 'Dark canvas option', type: 'improvement', status: 'considering' }, 5);
+  add({ title: 'Export and import settings and library', status: 'new' }, 1, 30);
+  add({ title: 'Arrows snap to the wrong atom when zoomed out', type: 'bug', status: 'new', version: '1.0.0 on Linux' }, 2, 60);
+  store.addMilestone('1.0.0');
+  store.addMilestone('1.0.1');
+  const m100 = store.milestones().find((m) => m.version === '1.0.0').id;
+  const m101 = store.milestones().find((m) => m.version === '1.0.1').id;
+  add({ title: 'Fishhook arrows', status: 'planned', milestone_id: m100 }, 8);
+  add({ title: 'Frames to lay out pages', status: 'planned', milestone_id: m100 }, 4);
+  add({ title: 'Isotopes in labels', type: 'improvement', status: 'planned', milestone_id: m101 }, 2);
+  add({ title: 'Crash when undoing a merge', type: 'bug', status: 'planned', milestone_id: m101 }, 1);
+  store.closeMilestone(m100, t(8000));
+  store.closeMilestone(m101, t(10));
+  add({ title: 'Built-in chat with other chemists', status: 'declined', declined_reason: 'ChemKova is meant for drawing; there are good chat tools already.' }, 2);
+  add({ title: 'Release 1.1.0', type: 'task', status: 'planned', milestone_id: m11, hidden: 1, source: 'own' });
+  add({ title: 'Buy cheap pills', status: 'new', hidden: 1, hold_reason: 'link,fast' }, 0, 10);
+}
+
+const app = createApp({
+  store,
+  config: {
+    secret, publicUrl: 'http://localhost:8710', secureCookies: false, ownerEmail: 'owner@example.com',
+    filesDir: join(dirname(dbFile), 'files'),
+  },
+});
+
+const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.json': 'application/json' };
+
+http.createServer(async (req, res) => {
+  const path = new URL(req.url, 'http://localhost').pathname;
+  if (/^\/(de\/)?roadmap(\/|$)/.test(path)) return app(req, res);
+  if (/^\/dev-admin\W*$/.test(path)) {
+    const exp = Date.now() + 86400e3;
+    res.writeHead(303, { Location: '/roadmap', 'Set-Cookie': `ck_admin=${exp}.${sign(secret, `admin:${exp}`)}; Path=/; HttpOnly` });
+    return res.end();
+  }
+  const file = normalize(join(site, path.endsWith('/') ? `${path}index.html` : path));
+  if (!file.startsWith(site)) { res.writeHead(404); return res.end(); }
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream' });
+    res.end(body);
+  } catch {
+    res.writeHead(404);
+    res.end('Not found');
+  }
+}).listen(8710, '127.0.0.1', () => console.log('http://localhost:8710/roadmap (sign in: http://localhost:8710/dev-admin)'));

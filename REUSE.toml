@@ -32,3 +32,12 @@ path = [
   "apps/chemkova/windows/runner/resources/*.ico",
 ]
 SPDX-FileCopyrightText = "2026 M. Pauline Peters"
+
+# IBM Plex Serif, unchanged, with its license beside it.
+[[annotations]]
+path = [
+  "website/public/assets/fonts/IBMPlexSerif-SemiBold.woff2",
+  "website/public/assets/fonts/LICENSE.txt",
+]
+SPDX-FileCopyrightText = "2017 IBM Corp."
+SPDX-License-Identifier = "OFL-1.1"
