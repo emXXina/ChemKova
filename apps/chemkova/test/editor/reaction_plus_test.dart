@@ -545,6 +545,66 @@ void main() {
     expect(editor.document.texts[id]!.plusBefore, const ItemRef.atom(2));
   });
 
+  group('an arrow down from a plus', () {
+    /// [twoEthanes] joined by a plus, a third ethane below from
+    /// ([productX], 80), and an arrow from the plus down to it, laid out.
+    Editor scheme(double productX) {
+      final molecule = chain([
+        Point2(productX, 80),
+        Point2(productX + 14.4, 80),
+      ], onto: twoEthanes);
+      final (withPlus, plus) = Document(molecule: molecule).addText(
+        TextItem(
+          plusRuns,
+          position: pageToModel(const Point2(47.2, 0)),
+          plusAfter: const ItemRef.atom(0),
+          plusBefore: const ItemRef.atom(2),
+        ),
+      );
+      final (document, _) = withPlus.addArrow(
+        Arrow(
+          pageToModel(const Point2(47.2, 10)),
+          pageToModel(Point2(productX + 7.2, 70)),
+        ).joiningItems([ItemRef.text(plus)], [const ItemRef.atom(4)]),
+      );
+      final editor = Editor()..load(document);
+      return editor..load(laidOutAttachedTexts(document, editor.metrics));
+    }
+
+    /// How far the plus stands beside straight above the product's middle.
+    double offset(Editor editor) =>
+        (editor.pageAnchorOf(plusIn(editor)).x - 44.4).abs();
+
+    test('dragging a structure the plus joins snaps the arrow upright', () {
+      final editor = scheme(37.2);
+      expect(offset(editor), closeTo(2.8, 1e-6));
+
+      editor
+        ..press(const Point2(7.2, 0))
+        ..move(const Point2(2.7, 0))
+        ..release(const Point2(2.7, 0));
+
+      expect(offset(editor), closeTo(0, 1e-6));
+      expect(editor.pageAnchorOf(plusIn(editor)).y, closeTo(0, 1e-6));
+      final arrow = editor.document.arrows.values.single;
+      expect(
+        modelToPage(arrow.head).x,
+        closeTo(modelToPage(arrow.tail).x, 1e-6),
+      );
+    });
+
+    test('dragged further, it lands where it is dropped', () {
+      final editor = scheme(37.2);
+
+      editor
+        ..press(const Point2(7.2, 0))
+        ..move(const Point2(-20, 0))
+        ..release(const Point2(-20, 0));
+
+      expect(offset(editor), greaterThan(10));
+    });
+  });
+
   group('spacing to the reaction\'s gap', () {
     double plusHalfWidth(Editor editor, int id) {
       final (topLeft, bottomRight) = editor.metrics.textBox(

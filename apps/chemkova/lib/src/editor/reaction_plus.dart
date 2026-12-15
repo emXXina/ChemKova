@@ -122,22 +122,31 @@ double? plusGap(
 /// its item and more that the line leaves, but not ones around both, so a
 /// plus after a brace around resonance forms stands clear of the brace,
 /// and one between forms inside it clear of each form.
+///
+/// [afterShift] and [beforeShift] are how far, on the page, each item has
+/// been moved from where it stands in [document], so its brackets go with
+/// it, as when finding where a plus would go while an item is dragged.
 (Point2, Point2, Point2) _between(
   Document document,
   JoinedItem after,
   JoinedItem before,
-  LabelMetrics metrics,
-) {
+  LabelMetrics metrics, {
+  Point2 afterShift = const Point2(0, 0),
+  Point2 beforeShift = const Point2(0, 0),
+}) {
   final between = before.middle - after.middle;
   final d = between.length < 1e-9 ? const Point2(1, 0) : between.unit;
-  Box boxOf(JoinedItem item, JoinedItem other, Point2 way) => _bracketsApart(
-    document,
-    item,
-    item.middle,
-    way,
-    metrics,
-    other: other,
-  ).fold(item.box, _around);
+  Box boxOf(JoinedItem item, JoinedItem other, Point2 way) {
+    final shift = identical(item, after) ? afterShift : beforeShift;
+    return _bracketsApart(
+      document,
+      item,
+      item.middle - shift,
+      way,
+      metrics,
+      other: other,
+    ).map((frame) => shiftedBox(frame, shift)).fold(item.box, _around);
+  }
   return (
     after.middle +
         d * exitDistance(boxOf(after, before, d), after.middle, d),
@@ -145,6 +154,64 @@ double? plusGap(
         d * exitDistance(boxOf(before, after, d * -1), before.middle, d * -1),
     d,
   );
+}
+
+/// [box] moved by [shift].
+Box shiftedBox(Box box, Point2 shift) =>
+    (topLeft: box.topLeft + shift, bottomRight: box.bottomRight + shift);
+
+JoinedItem _shiftedItem(JoinedItem item, Point2 shift) => (
+  ref: item.ref,
+  box: shiftedBox(item.box, shift),
+  letters: shiftedBox(item.letters, shift),
+  middle: item.middle + shift,
+);
+
+/// Where reaction plus [id], between two items, would stand on the page
+/// once the one of them among [movingAtoms], moved whole, or
+/// [movingTexts] is moved on the page by the shift given, while the other
+/// stays, as the layout ([laidOutPluses]) would put it; null when the plus
+/// itself moves, or not exactly one of its two items moves whole. So an
+/// arrow from the plus can be lined up while one item is dragged.
+Point2 Function(Point2)? plusFollowing(
+  Document document,
+  int id,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+  LabelMetrics metrics,
+) {
+  final text = document.texts[id];
+  if (text == null || !isReactionPlus(text) || movingTexts.contains(id)) {
+    return null;
+  }
+  final after = joinedItem(document, text.plusAfter, metrics);
+  final before = joinedItem(document, text.plusBefore, metrics);
+  if (after == null || before == null) return null;
+  final afterMoves = movesWith(document, after.ref, movingAtoms, movingTexts);
+  final beforeMoves = movesWith(
+    document,
+    before.ref,
+    movingAtoms,
+    movingTexts,
+  );
+  if (afterMoves == null ||
+      beforeMoves == null ||
+      afterMoves == beforeMoves) {
+    return null;
+  }
+  return (shift) {
+    final afterShift = afterMoves ? shift : const Point2(0, 0);
+    final beforeShift = beforeMoves ? shift : const Point2(0, 0);
+    final (start, end, _) = _between(
+      document,
+      _shiftedItem(after, afterShift),
+      _shiftedItem(before, beforeShift),
+      metrics,
+      afterShift: afterShift,
+      beforeShift: beforeShift,
+    );
+    return (start + end) * 0.5;
+  };
 }
 
 /// The frames of the brackets around [item] and more that a plus going

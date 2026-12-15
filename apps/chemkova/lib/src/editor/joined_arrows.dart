@@ -1097,8 +1097,10 @@ LineSnap? angleStepShift(Point2 anchor, Point2 middle) {
 /// step, such as level, so the arrow is too. Only whole structures moved
 /// count, as a structure partly moved changes shape. Of several items an
 /// end joins as one, some may move while the rest stay
-/// ([_partlyMovedShift]). Every such shift within [distance], except along
-/// [skippedArrows].
+/// ([_partlyMovedShift]), and a plus an end joins may stay while one of
+/// the items it stands between moves, so it follows by half
+/// ([_plusFollowingShift]). Every such shift within [distance], except
+/// along [skippedArrows].
 List<LineSnap> joinedArrowShift(
   Document document,
   Point2 Function(Point2) placed,
@@ -1126,7 +1128,19 @@ List<LineSnap> joinedArrowShift(
           pageToModel(fixed.middle),
           placed(pageToModel(moved.middle)),
         ),
-        _ => _partlyMovedShift(
+        false => switch (movedRefs) {
+          [ItemRef(:final textId?)] => _plusFollowingShift(
+            document,
+            placed,
+            textId,
+            fixed.middle,
+            movingAtoms,
+            movingTexts,
+            metrics,
+          ),
+          _ => null,
+        },
+        null => _partlyMovedShift(
           document,
           placed,
           movedRefs,
@@ -1191,7 +1205,19 @@ LineSnap? _partlyMovedShift(
     return Point2((minX + maxX) / 2, (minY + maxY) / 2);
   }
 
-  final from = pageToModel(anchor);
+  return _followingShift(pageToModel(anchor), middleWith);
+}
+
+/// [angleStepShift] for a middle that moves by only a part of the shift
+/// given to [middleWith], in molfile coordinates, such as that of several
+/// items some of which move, or of a plus between an item that moves and
+/// one that stays: how far to shift the movers so the middle is in a 15°
+/// step from [from]. Found by secants on how the middle answers; null when
+/// it doesn't.
+LineSnap? _followingShift(
+  Point2 from,
+  Point2 Function(Point2 shift) middleWith,
+) {
   final step = angleStepShift(from, middleWith(const Point2(0, 0)));
   if (step == null) return null;
   final across = Point2(-step.along.y, step.along.x);
@@ -1211,6 +1237,39 @@ LineSnap? _partlyMovedShift(
     t -= offAt / slope;
   }
   return null;
+}
+
+/// [angleStepShift] for an arrow's end joining reaction plus [plusId] that
+/// stays, between an item that moves whole and one that stays, so the
+/// plus follows by half: how far to shift the movers, once [placed], so
+/// the plus, where the layout would then put it ([plusFollowing]), is in a
+/// 15° step from [anchor], a point on the page, such as straight above the
+/// product the arrow goes down to. Null for anything else.
+LineSnap? _plusFollowingShift(
+  Document document,
+  Point2 Function(Point2) placed,
+  int plusId,
+  Point2 anchor,
+  Set<int> movingAtoms,
+  Set<int> movingTexts,
+  LabelMetrics metrics,
+) {
+  final plusAt = plusFollowing(
+    document,
+    plusId,
+    movingAtoms,
+    movingTexts,
+    metrics,
+  );
+  if (plusAt == null) return null;
+  final origin = pageToModel(const Point2(0, 0));
+  final moved = placed(origin);
+  return _followingShift(
+    pageToModel(anchor),
+    (shift) => pageToModel(
+      plusAt(modelToPage(moved + shift) - modelToPage(origin)),
+    ),
+  );
 }
 
 /// The free ends of [arrow], joined to nothing and anchored to nothing:

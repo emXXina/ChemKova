@@ -570,7 +570,9 @@ const List<HelpSection> helpSections = [
         'Drag a structure or text a plus joins',
         'Snaps it level, or at a 15° step, with the item on the plus\'s '
             'other side, and as far from the plus as the reaction\'s other '
-            'pluses are from theirs; Shift turns snapping off.',
+            'pluses are from theirs. With an arrow from the plus, it also '
+            'snaps where the plus, halfway between, puts the arrow upright, '
+            'level or at a 15° step. Shift turns snapping off.',
       ),
       (
         'Drag a structure or text up to a plus',
