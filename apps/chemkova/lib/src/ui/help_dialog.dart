@@ -730,7 +730,9 @@ const List<HelpSection> helpSections = [
         'Drag an arrow\'s end up to a plus, or place an arrow beside one',
         'Joins the plus, as an arrow leaving the + between two starting '
             'materials says they react together: it stands the reaction\'s '
-            'gap from the plus and follows it as they move.',
+            'gap from the plus and follows it as they move. An arrow placed '
+            'or dropped between the pluses of two rows, A + B over C + D, '
+            'joins both pluses, even where the structures are nearer.',
       ),
       (
         'Drag an arrow\'s end onto an atom, bond, electron pair, radical '

@@ -672,8 +672,11 @@ double _segmentsApart(Point2 a, Point2 b, Point2 p, Point2 q) {
 /// The two of [near] that [at] stands between, in reading order by their
 /// middles: one is drawn within [betweenTolerance] of straight away from
 /// where the other comes nearest, as a bent or slanting structure may come
-/// nearest off to the side, the pair coming nearest in all. Null when no
-/// two are.
+/// nearest off to the side, the pair coming nearest in all. Two reaction
+/// pluses with nothing else of [near] drawn between [at] and either win
+/// over nearer items, as an arrow dropped between the pluses of two rows,
+/// A + B over C + D, means the pluses rather than the structures beside
+/// it. Null when no two are.
 (Nearby, Nearby)? pairAround(
   Document document,
   List<Nearby> near,
@@ -682,15 +685,33 @@ double _segmentsApart(Point2 a, Point2 b, Point2 p, Point2 q) {
 ) {
   (Nearby, Nearby)? pair;
   var nearest = double.infinity;
+  var ofPluses = false;
+  bool isPlus(Nearby n) => switch (document.texts[n.item.ref.textId]) {
+    final text? => isReactionPlus(text),
+    null => false,
+  };
+  bool clear(Nearby one, Nearby other) => !near.any(
+    (n) =>
+        n.item.ref != one.item.ref &&
+        n.item.ref != other.item.ref &&
+        (liesAcross(document, n.item, at, one.point, metrics) ||
+            liesAcross(document, n.item, at, other.point, metrics)),
+  );
   for (final (i, a) in near.indexed) {
     for (final b in near.skip(i + 1)) {
       for (final (one, other) in [(a, b), (b, a)]) {
-        if (one.distance + other.distance >= nearest) continue;
+        final pluses = isPlus(one) && isPlus(other);
+        if (ofPluses && !pluses) continue;
+        final beats = pluses && !ofPluses;
+        if (!beats && one.distance + other.distance >= nearest) continue;
         final away = (at - one.point).unit;
         final ahead = nearbyAhead(document, other.item, at, away, metrics);
-        if (ahead == null || one.distance + ahead.distance >= nearest) {
+        if (ahead == null ||
+            (!beats && one.distance + ahead.distance >= nearest) ||
+            (pluses && !clear(one, ahead))) {
           continue;
         }
+        ofPluses = pluses;
         nearest = one.distance + ahead.distance;
         pair = readsBefore(a.item.middle, b.item.middle) ? (a, b) : (b, a);
       }

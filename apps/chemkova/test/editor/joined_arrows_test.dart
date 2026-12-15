@@ -1608,6 +1608,45 @@ void main() {
       expect(editor.document.arrows[id]!.from, isNull);
     });
 
+    /// Ethanes standing upright at [xs], their middles at height [y], with
+    /// a plus placed between each two.
+    Editor uprightRow(Editor editor, List<double> xs, double y) {
+      var molecule = editor.document.molecule;
+      for (final x in xs) {
+        molecule = chain([Point2(x, y - 20), Point2(x, y + 20)], onto: molecule);
+      }
+      editor.load(editor.document.withMolecule(molecule));
+      for (var i = 1; i < xs.length; i++) {
+        editor.placePlus(Point2((xs[i - 1] + xs[i]) / 2, y));
+      }
+      return editor;
+    }
+
+    test('an arrow placed between the pluses of two rows joins the pluses, '
+        'though the structures are nearer', () {
+      final editor = uprightRow(uprightRow(Editor(), [0, 44], 0), [0, 44], 80);
+      final pluses = editor.document.texts.keys.toList()..sort();
+      expect(pluses, hasLength(2));
+
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(22, 40));
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.from, ItemRef.text(pluses[0]));
+      expect(arrow.to, ItemRef.text(pluses[1]));
+      expect(headOf(editor, id).y, greaterThan(tailOf(editor, id).y));
+    });
+
+    test('an arrow placed in a row between two structures joins them, not '
+        'the pluses beyond them', () {
+      final editor = uprightRow(Editor(), [0, 44, 120, 164], 0);
+
+      final id = editor.addArrow(ArrowKind.reaction, at: const Point2(82, 0));
+
+      final arrow = editor.document.arrows[id]!;
+      expect(arrow.from?.atomId, isNotNull);
+      expect(arrow.to?.atomId, isNotNull);
+    });
+
     test('a plus doesn\'t join another plus', () {
       final (editor, _, b, _) = aPlusB();
 
