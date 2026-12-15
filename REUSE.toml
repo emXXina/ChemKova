@@ -23,6 +23,7 @@ path = [
   "website/public/assets/apple-touch-icon.png",
   "website/public/assets/preview.png",
   "design/icon/**",
+  "design/YouTube channel banner@1x.png",
   "apps/chemkova/linux/icons/hicolor/**",
   "apps/chemkova/macos/Runner/Assets.xcassets/AppIcon.appiconset/*.png",
   "apps/chemkova/windows/runner/resources/*.ico",
