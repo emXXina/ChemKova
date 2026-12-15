@@ -163,12 +163,43 @@ class YouTube(unittest.TestCase):
         page = update_stats.render_page(stats)
         self.assertIn(f'{update_stats._number(1700)}</b> views so far', page)
         self.assertIn('1 video<', page)
-        self.assertIn('15 Dec 2026: 200', page)
+        # Read just after midnight on the 15th, so they came on the 14th.
+        self.assertIn('14 Dec 2026: 200', page)
+        self.assertNotIn('15 Dec 2026: ', page)
         self.assertIn('Draw &lt;b&gt;', page)
         self.assertIn('watch?v=a', page)
         self.assertIn('12 subscribers', update_stats.render_page(
             update_stats.update({}, [], '2026-12-14',
                                 youtube=(_CHANNEL, []))))
+
+
+    def test_a_run_during_the_day_shows_its_total_and_keeps_the_nights(self):
+        def channel(views):
+            return ({'statistics': {'viewCount': str(views)}}, [])
+
+        stats = update_stats.update({}, [], '2026-12-14',
+                                    youtube=channel(100))
+        stats = update_stats.update(stats, [], '2026-12-15',
+                                    youtube=channel(300))
+        stats = update_stats.update(stats, [], '2026-12-15',
+                                    youtube=channel(350))
+        self.assertEqual(stats['youtube']['2026-12-15']['views'], 300)
+        page = update_stats.render_page(stats)
+        self.assertIn('350</b> views so far', page)
+        self.assertIn('14 Dec 2026: 200', page)
+        stats = update_stats.update(stats, [], '2026-12-16',
+                                    youtube=channel(400))
+        self.assertIn('15 Dec 2026: 100', update_stats.render_page(stats))
+
+    def test_sums_the_videos_while_the_channels_count_lags(self):
+        stats = update_stats.update(
+            {}, [], '2026-12-15',
+            youtube=({'statistics': {'viewCount': '0'}},
+                     [_video('a', 'One', '2026-12-14', 32),
+                      _video('b', 'Two', '2026-12-14', 122)]),
+        )
+        self.assertIn('154</b> views so far',
+                      update_stats.render_page(stats))
 
 
 class Page(unittest.TestCase):

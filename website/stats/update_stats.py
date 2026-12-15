@@ -18,6 +18,11 @@ Debian and Ubuntu, a member of the group adm) and write into the clone:
 The logs go back two weeks, and every run counts all the whole days in
 them, so nights it didn't run are filled in by the next one that does.
 
+It can be run by hand at any time as well, to try a change: GitHub's and
+YouTube's totals on the page are then the newest, while each day's first
+reading, the night's, stays the one the charts of new downloads and views
+are counted from.
+
   --logs GLOB   the access logs, rotated and gzipped ones too
                 (default /var/log/apache2/chemkova-access.log*)
   --out DIR     where stats.json and index.html go
@@ -414,26 +419,38 @@ def _sum_of(days, key):
     return total
 
 
-def _new_since(readings, key):
-    """How far [key] grew since the reading before, for each day with a
-    reading after the first."""
+def _new_since(readings, total):
+    """How far [total] of a reading grew since the reading before, for each
+    reading after the first. A reading is taken just after midnight, so
+    what's new since the last one came on the day before it."""
     new = {}
     before = None
     for date, counts in sorted(readings.items()):
         if before is not None:
-            new[date] = max(counts.get(key, 0) - before, 0)
-        before = counts.get(key, 0)
+            day = _date(date) - datetime.timedelta(days=1)
+            new[day.isoformat()] = max(total(counts) - before, 0)
+        before = total(counts)
     return new
 
 
-def _youtube_panel(youtube):
+def _views(reading):
+    """The channel's views. YouTube's own count for the channel lags its
+    videos' by days, so the videos' sum stands in while it's higher."""
+    return max(
+        reading.get('views', 0),
+        sum(video.get('views', 0) for video in reading.get('videos', ())),
+    )
+
+
+def _youtube_panel(youtube, latest=None):
     heading = (
         '<h2>Videos on <a href="https://www.youtube.com/@chemkova">YouTube</a>'
         '</h2>'
     )
     if not youtube:
         return f'<div>{heading}<p class="none">No numbers yet.</p></div>'
-    reading = youtube[max(youtube)]
+    reading = latest or youtube[max(youtube)]
+
     def counted(number, noun):
         return f'{_number(number)} {noun}{"" if number == 1 else "s"}'
 
@@ -459,10 +476,10 @@ def _youtube_panel(youtube):
     )
     return (
         f'<div>{heading}'
-        + _headline(_number(reading['views']), 'views so far', below)
+        + _headline(_number(_views(reading)), 'views so far', below)
         + '</div>'
         + bar_chart(
-            _new_since(youtube, 'views'), 'New views on YouTube each day',
+            _new_since(youtube, _views), 'New views on YouTube each day',
             width=600,
         )
         + table
@@ -481,7 +498,10 @@ def render_page(stats):
     downloads = stats.get('downloads', {})
     dates = sorted(days)
     week = [days[date] for date in dates[-7:]]
-    reading = downloads[max(downloads)] if downloads else None
+    latest = stats.get('latest', {})
+    reading = latest.get('downloads') or (
+        downloads[max(downloads)] if downloads else None
+    )
     over = (
         'on average over the '
         + ('last 7 days' if len(week) == 7 else 'days counted so far')
@@ -547,7 +567,7 @@ def render_page(stats):
             + _rows(by_platform, percent=False)
             + by_version
             + bar_chart(
-                _new_since(downloads, 'total'),
+                _new_since(downloads, lambda reading: reading.get('total', 0)),
                 'New downloads from GitHub each day',
             )
         )
@@ -611,7 +631,7 @@ def render_page(stats):
       </section>
 
       <section class="panel wide">
-        {_youtube_panel(stats.get('youtube', {}))}
+        {_youtube_panel(stats.get('youtube', {}), latest.get('youtube'))}
         <p class="how">As YouTube counts them and shows them publicly, read each night, so they lag YouTube Studio by a day or so. New views a day are charted from the second night on.</p>
       </section>
     </div>
@@ -650,13 +670,20 @@ def update(stats, lines, today, releases=None, youtube=None):
     """[stats] with the days in [lines] before [today] added, and today's
     reading of GitHub's download counts if [releases] were fetched, and of
     YouTube's if [youtube], the channel and its videos, was."""
+    # A day keeps its first reading, the night's, so a run during the day
+    # doesn't move what's charted as new each day; 'latest' holds the
+    # newest for the totals.
+    latest = dict(stats.get('latest', {}))
     downloads = dict(stats.get('downloads', {}))
     if releases is not None:
-        downloads[today] = count_downloads(releases)
+        latest['downloads'] = count_downloads(releases)
+        downloads.setdefault(today, latest['downloads'])
     readings = dict(stats.get('youtube', {}))
     if youtube is not None:
-        readings[today] = count_youtube(*youtube)
+        latest['youtube'] = count_youtube(*youtube)
+        readings.setdefault(today, latest['youtube'])
     return {
+        'latest': latest,
         'format': 'chemkova-stats',
         'version': 1,
         'updated': stats.get('updated', today) if lines is None else today,
