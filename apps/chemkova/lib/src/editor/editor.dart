@@ -7125,6 +7125,10 @@ final class Editor {
   double get rotationHandleGrabRadius =>
       (RotationHandleOp.discRadius + 0.5) * view.handleScale;
 
+  /// How far above the selection the rotation handle's disc reaches, in
+  /// points at full handle size.
+  static const rotationHandleRoom = 2 * RotationHandleOp.discRadius + 1.5;
+
   /// Where the selection's rotation handle is while nothing is pressed, in
   /// page coordinates, so the canvas can name it in a tooltip.
   Point2? get restingRotationHandle => _gesture == null

@@ -62,6 +62,10 @@ final class CanvasView {
   /// How much of the room left over around a shown drawing goes above it.
   static const _shareAbove = 0.4;
 
+  /// Pixels between the canvas's top and handles above a drawing shown
+  /// with room for them.
+  static const _handleGap = 4.0;
+
   double get pixelsPerPoint => zoom * pixelsPerPointAtPrintSize;
 
   /// How large handles, such as an arrow's or the rotation handle, are
@@ -69,7 +73,10 @@ final class CanvasView {
   /// they stay as large on screen as at 100%, as popups do, so they don't
   /// cover a curve looked at closely; zoomed out, they shrink with the
   /// drawing, so they don't swamp it.
-  double get handleScale => math.min(1, defaultZoom / zoom);
+  double get handleScale => handleScaleAt(zoom);
+
+  /// [handleScale] at [zoom].
+  static double handleScaleAt(double zoom) => math.min(1, defaultZoom / zoom);
 
   /// The zoom as the scale in the corner shows it, relative to the
   /// default, so 100% is the size people draw at and print size is 50%.
@@ -118,17 +125,31 @@ final class CanvasView {
   /// a little above centre where there's room, zoomed so all of it fits but
   /// no further than [upTo], so a lone ring isn't blown up. The default view
   /// for an empty drawing.
+  ///
+  /// With [handleRoom], the room in points that handles above the drawing
+  /// need, such as the rotation handle, the drawing goes just below the top
+  /// instead, that far down at the zoom's handle size, as in Shorts, where
+  /// the top of the canvas is just below the caption. [left] and [right]
+  /// are pixels kept clear at the sides besides the margin, as Shorts keep
+  /// their sides clear, and the drawing is centred between them.
   static CanvasView showing(
     PageBox? drawing,
     Point2 screenSize, {
     double upTo = defaultZoom,
+    double? handleRoom,
+    double left = 0,
+    double right = 0,
   }) {
     if (drawing == null) return const CanvasView();
     final width = drawing.bottomRight.x - drawing.topLeft.x;
     final height = drawing.bottomRight.y - drawing.topLeft.y;
+    // Handles are never larger on screen than at the default zoom.
+    final mostAbove = handleRoom == null
+        ? _margin
+        : handleRoom * defaultZoom * pixelsPerPointAtPrintSize + _handleGap;
     final room = Point2(
-      math.max(1, screenSize.x - 2 * _margin),
-      math.max(1, screenSize.y - 2 * _margin),
+      math.max(1, screenSize.x - 2 * _margin - left - right),
+      math.max(1, screenSize.y - _margin - mostAbove),
     );
     var zoom = upTo;
     if (width > 0) {
@@ -141,13 +162,15 @@ final class CanvasView {
     final pixelsPerPoint = zoom * pixelsPerPointAtPrintSize;
     final spare = screenSize.y - height * pixelsPerPoint;
     // Exactly centred looks low, as the eye takes the middle to be higher.
-    final above = spare > 2 * _margin
+    final above = handleRoom != null
+        ? handleRoom * handleScaleAt(zoom) * pixelsPerPoint + _handleGap
+        : spare > 2 * _margin
         ? _margin + (spare - 2 * _margin) * _shareAbove
         : spare / 2;
     return CanvasView(
       origin: Point2(
         (drawing.topLeft.x + drawing.bottomRight.x) / 2 -
-            screenSize.x / 2 / pixelsPerPoint,
+            (left + (screenSize.x - left - right) / 2) / pixelsPerPoint,
         drawing.topLeft.y - above / pixelsPerPoint,
       ),
       zoom: zoom,

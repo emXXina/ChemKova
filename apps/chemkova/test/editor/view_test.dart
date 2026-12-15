@@ -137,6 +137,45 @@ void main() {
       );
     });
 
+    test('shows a drawing just below the top, with room for handles', () {
+      const drawing = (
+        topLeft: Point2(1000, 1000),
+        bottomRight: Point2(1050, 1020),
+      );
+      final view = CanvasView.showing(drawing, screen, handleRoom: 10);
+      final top = view.toScreen(drawing.topLeft).y;
+      expect(top, greaterThan(10 * view.pixelsPerPoint));
+      expect(top, lessThan(10 * view.pixelsPerPoint + 8));
+
+      final zoomedIn = CanvasView.showing(
+        drawing,
+        screen,
+        upTo: 8,
+        handleRoom: 10,
+      );
+      final handles = 10 * zoomedIn.handleScale * zoomedIn.pixelsPerPoint;
+      expect(zoomedIn.toScreen(drawing.topLeft).y, greaterThan(handles));
+      expect(zoomedIn.toScreen(drawing.topLeft).y, lessThan(handles + 8));
+    });
+
+    test('keeps room for handles above a tall drawing', () {
+      const drawing = (topLeft: Point2(0, 0), bottomRight: Point2(10, 1000));
+      final view = CanvasView.showing(drawing, screen, handleRoom: 10);
+      final top = view.toScreen(drawing.topLeft).y;
+      expect(top, greaterThan(10 * view.handleScale * view.pixelsPerPoint));
+      expect(view.toScreen(drawing.bottomRight).y, lessThan(screen.y));
+    });
+
+    test('keeps clear of the sides it is given', () {
+      const drawing = (topLeft: Point2(0, 0), bottomRight: Point2(1000, 10));
+      final view = CanvasView.showing(drawing, screen, left: 100, right: 40);
+      final start = view.toScreen(drawing.topLeft).x;
+      final end = view.toScreen(drawing.bottomRight).x;
+      expect(start, greaterThanOrEqualTo(100));
+      expect(end, lessThanOrEqualTo(screen.x - 40));
+      expect((start + end) / 2, closeTo(100 + (screen.x - 140) / 2, 1e-9));
+    });
+
     test('gives the default view for an empty drawing', () {
       final view = CanvasView.showing(null, screen);
       expect(view.zoom, CanvasView.defaultZoom);

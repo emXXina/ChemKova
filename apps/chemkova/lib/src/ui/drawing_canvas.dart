@@ -83,6 +83,7 @@ class DrawingCanvas extends StatefulWidget {
     required this.onTemplateDropped,
     this.showsViewControls = true,
     this.sideMargins = EdgeInsets.zero,
+    this.fitsAtTop = false,
     this.popupMargins = EdgeInsets.zero,
     this.recordedFrame,
     this.onLongPressMoves,
@@ -95,9 +96,15 @@ class DrawingCanvas extends StatefulWidget {
   final VoidCallback? onLongPressMoves;
 
   /// Room kept at the canvas's left and right sides by Fit, the zoom and
-  /// the arrows, more than usual, as Shorts keep their sides clear where
-  /// they meet the window's.
+  /// the arrows, and by the drawing when it's fitted, more than usual, as
+  /// Shorts keep their sides clear where they meet the window's.
   final EdgeInsets sideMargins;
+
+  /// Whether Fit, opening a drawing and resizing the window show the
+  /// drawing just below the canvas's top, with room for the rotation
+  /// handle, rather than a little above centre, as in Shorts, where it then
+  /// sits just below presentation mode's caption.
+  final bool fitsAtTop;
 
   /// Room popups and warning cards keep at the canvas's left and right
   /// sides, more than usual, as in Shorts, from the window's sides and from
@@ -510,8 +517,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editor.drawingBounds,
       _canvasSize,
       upTo: keepZoom ? _editor.view.zoom : CanvasView.defaultZoom,
+      handleRoom: _handleRoom,
+      left: widget.sideMargins.left,
+      right: widget.sideMargins.right,
     ),
   );
+
+  /// Room for the rotation handle above a drawing shown at the top, for
+  /// [DrawingCanvas.fitsAtTop].
+  double? get _handleRoom =>
+      widget.fitsAtTop ? Editor.rotationHandleRoom : null;
 
   /// Adds a frame from File → Add Frame and brings all of it into view,
   /// zoomed out as needed but never in, as Fit does. Returns its id.
@@ -560,7 +575,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (!identical(_editor.view, _fittedOnResize)) {
       _zoomBeforeResize = _editor.view.zoom;
     }
-    final view = CanvasView.showing(bounds, size, upTo: _zoomBeforeResize);
+    final view = CanvasView.showing(
+      bounds,
+      size,
+      upTo: _zoomBeforeResize,
+      handleRoom: _handleRoom,
+      left: widget.sideMargins.left,
+      right: widget.sideMargins.right,
+    );
     _fittedOnResize = view;
     _editor.view = view;
     WidgetsBinding.instance.addPostFrameCallback((_) {

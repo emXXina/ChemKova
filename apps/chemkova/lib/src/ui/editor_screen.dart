@@ -2846,6 +2846,7 @@ class _EditorScreenState extends State<EditorScreen> {
     key: _canvasKey,
     showsViewControls: !_showsCaption,
     sideMargins: _canvasEdges,
+    fitsAtTop: _settings.recordingArea == RecordingArea.short,
     popupMargins: EdgeInsets.symmetric(horizontal: _shortsMargin),
     recordedFrame: _frameBeingRecorded,
     onLongPressMoves: () => _presentation?.pickedUp(),
