@@ -563,6 +563,12 @@ const List<HelpSection> helpSections = [
             'it\'s deleted with the reagent.',
       ),
       (
+        'Place a + or − beside an arrow, then the reagent after it',
+        'A sign beside an arrow with nothing after it yet stands on the '
+            'arrow alone, centred and moving with it. The structure or text '
+            'placed or typed right after it then takes it as its sign.',
+      ),
+      (
         'Drag a plus',
         'Moves its whole reaction, everything joined to it by pluses and '
             'arrows, so it all stays joined; Shift turns snapping off, so '

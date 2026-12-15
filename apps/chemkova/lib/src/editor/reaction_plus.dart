@@ -56,10 +56,18 @@ bool isMinusSign(TextItem text) =>
 bool isSignText(TextItem text) => isPlusSign(text) || isMinusSign(text);
 
 /// Whether [text] is a reaction plus between items. A + at a bracket's
-/// corner is the charge of what it encloses instead, and one before a
-/// reagent on an arrow its sign ([isReagentSign]), which the layout of
-/// pluses leaves alone, as it stands beside nothing it can join.
-bool isReactionPlus(TextItem text) => isPlusSign(text) && text.onBracket == null;
+/// corner is the charge of what it encloses instead, one before a reagent
+/// on an arrow its sign ([isReagentSign]), which the layout of pluses
+/// leaves alone, as it stands beside nothing it can join, and one written
+/// on an arrow alone a sign waiting for its reagent ([isLoneArrowSign]).
+bool isReactionPlus(TextItem text) =>
+    isPlusSign(text) && text.onBracket == null && text.onArrow == null;
+
+/// Whether [text] is a + or − written on an arrow before its reagent is,
+/// as when + is typed above an arrow first and H₂O after it, which then
+/// takes it as its sign ([withLoneSignsClaimed]).
+bool isLoneArrowSign(TextItem text) =>
+    isSignText(text) && text.onArrow != null;
 
 /// The items plus [plusId] stands between where it is, as an arrow there
 /// would join them: the nearest two drawn on opposite sides of it

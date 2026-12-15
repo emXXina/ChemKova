@@ -235,6 +235,87 @@ void main() {
     );
   });
 
+  test('a plus placed beside an empty arrow is written on it alone, '
+      'centred above it, and moves with it', () {
+    final editor = editorWithArrow()..placePlus(const Point2(10, -6));
+
+    final signId = editor.document.texts.keys.single;
+    final sign = editor.document.texts[signId]!;
+    expect(sign.onArrow, 0);
+    expect(sign.plusAfter, isNull);
+    expect(sign.plusBefore, isNull);
+    expect(isReactionPlus(sign), isFalse);
+    expect(isLoneArrowSign(sign), isTrue);
+    expect(editor.isSign(signId), isTrue);
+    final (_, signBottom) = LabelMetrics(widthOf).textBox(signId, sign);
+    expect(editor.pageAnchorOf(signId).x, closeTo(21.6, 1e-6));
+    expect(
+      signBottom.y,
+      closeTo(-ArrowLayout.headHalfWidth - ArrowTextLayout.gap, 1e-6),
+    );
+
+    editor
+      ..press(const Point2(30, 0))
+      ..move(const Point2(30, 50))
+      ..release(const Point2(30, 50));
+    expect(editor.document.texts[signId]!.onArrow, 0);
+    expect(editor.pageAnchorOf(signId).x, closeTo(21.6, 1e-6));
+    expect(editor.pageAnchorOf(signId).y, greaterThan(20));
+  });
+
+  test('a text typed after a plus alone on an arrow takes it as its sign',
+      () {
+    final editor = editorWithArrow()..placePlus(const Point2(21.6, -6));
+    final signId = editor.document.texts.keys.single;
+    final plusAt = editor.pageAnchorOf(signId);
+
+    final water = editor.setText(null, plusAt + const Point2(14, 0), const [
+      TextRun('H'),
+      TextRun('2', script: TextScript.subscript),
+      TextRun('O'),
+    ])!;
+
+    final sign = editor.document.texts[signId]!;
+    expect(editor.document.texts[water]!.onArrow, 0);
+    expect(sign.onArrow, isNull);
+    expect(sign.plusBefore, ItemRef.text(water));
+    expect(isReagentSign(editor.document, sign), isTrue);
+    expect(
+      editor.pageAnchorOf(signId).y,
+      closeTo(editor.pageAnchorOf(water).y, 1e-6),
+    );
+    expect(
+      editor.pageAnchorOf(signId).x,
+      lessThan(editor.pageAnchorOf(water).x),
+    );
+    editor.undo();
+    expect(editor.document.texts[signId]!.onArrow, 0);
+  });
+
+  test('a structure dropped after a minus alone on an arrow takes it as its '
+      'sign', () {
+    final editor = editorWithArrow()..placeMinus(const Point2(21.6, -6));
+    final signId = editor.document.texts.keys.single;
+    expect(editor.document.texts[signId]!.onArrow, 0);
+    final minusAt = editor.pageAnchorOf(signId);
+
+    dragEthane(editor, minusAt + const Point2(18, 0));
+
+    final sign = editor.document.texts[signId]!;
+    expect(editor.document.arrows[0]!.reagents, anyOf({0}, {1}));
+    expect(sign.onArrow, isNull);
+    expect(sign.plusBefore, const ItemRef.atom(0));
+    expect(editor.pageAnchorOf(signId).y, closeTo(atomAt(editor, 0).y, 1e-6));
+  });
+
+  test('a sign alone on an arrow is deleted with it', () {
+    final editor = editorWithArrow()..placePlus(const Point2(21.6, -6));
+
+    editor.deleteArrow(0);
+
+    expect(editor.document.texts, isEmpty);
+  });
+
   test('a minus away from any reagent stays free and joins nothing', () {
     final editor = editorWithArrow()..placeMinus(const Point2(60, 0));
 

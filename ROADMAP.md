@@ -169,6 +169,10 @@ The landing page in `website/public/`, in English and German, hosted on the proj
 
 Grouped by the day they were finished, newest first. A day ends at 5 am, so work after midnight counts for the evening before.
 
+### Tuesday, 15 December 2026
+
+- [x] Signs on arrows before their reagents: a + or − placed beside an arrow with no reagent after it is written on the arrow alone, centred, following it and deleted with it, and the structure or text placed after it next takes it as its sign, so − then H₂O can be written in either order
+
 ### Monday, 14 December 2026
 
 - [x] Recordings pause while a file dialog is open (Open, Save As, exports, the Library's folder), so the video goes straight from the menu to what was chosen rather than standing still behind a dialog it can't show, and presentation mode then shows a line such as Opened aspirin.chemkova

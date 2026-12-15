@@ -1316,8 +1316,10 @@ TextItem _onSideSnapped(
 /// false. Definitions such as R¹ = Me stay free, as their fragments are
 /// placed after them, and the fragments get no captions. A + or − away
 /// from brackets becomes the sign of a reagent on an arrow it's dropped
-/// before ([reagentSignTarget]), and a + elsewhere a reaction plus joining
-/// the items beside it ([plusNeighboursAt]); a − elsewhere stays free.
+/// before ([reagentSignTarget]), or else is written alone on the arrow
+/// it's beside, and a + elsewhere a reaction plus joining the items beside
+/// it ([plusNeighboursAt]); a − elsewhere stays free. A text written on an
+/// arrow takes a sign alone there before it ([withLoneSignsClaimed]).
 Document withTextsAttachedWhereDropped(
   Document document,
   Iterable<int> textIds,
@@ -1354,6 +1356,13 @@ Document withTextsAttachedWhereDropped(
       if (attaches) {
         if (reagentSignTarget(result, id, metrics) case final reagent?) {
           before = reagent;
+        } else if (_arrowTarget(result, id, metrics) case (final arrowId, _)) {
+          // Alone on the arrow until what it adds or removes comes after
+          // it ([withLoneSignsClaimed]).
+          if (text.onArrow != arrowId) {
+            result = result.replaceText(id, text.writtenOn(arrowId));
+          }
+          continue;
         } else if (isPlusSign(text)) {
           (after, before) = plusNeighboursAt(
             result,
@@ -1433,8 +1442,11 @@ Document withTextsAttachedWhereDropped(
       }
       attached = text.captioning(caption.$1);
     } else if (arrow != null) {
-      if (text.onArrow == arrow.$1) continue;
-      attached = text.writtenOn(arrow.$1);
+      if (text.onArrow != arrow.$1) {
+        result = result.replaceText(id, text.writtenOn(arrow.$1));
+      }
+      result = withLoneSignsClaimed(result, ItemRef.text(id), metrics);
+      continue;
     } else {
       if (text.captionOf == null &&
           text.coefficientOf == null &&

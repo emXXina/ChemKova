@@ -105,30 +105,12 @@ ItemRef? reagentSignTarget(
   int signId,
   LabelMetrics metrics,
 ) {
-  final (topLeft, bottomRight) = metrics.textBox(
-    signId,
-    document.texts[signId]!,
-  );
-  final centre = (topLeft + bottomRight) * 0.5;
-  final half = (bottomRight - topLeft) * 0.5;
+  final sign = _signBox(document, signId, metrics);
   ItemRef? nearest;
   var nearestDistance = double.infinity;
   void consider(ItemRef ref, Box box) {
-    final boxCentre = (box.topLeft + box.bottomRight) * 0.5;
-    if (centre.x >= boxCentre.x) return;
-    final boxHalf = (box.bottomRight - box.topLeft) * 0.5;
-    final dx = math.max(
-      0.0,
-      (centre.x - boxCentre.x).abs() - half.x - boxHalf.x,
-    );
-    final dy = math.max(
-      0.0,
-      (centre.y - boxCentre.y).abs() - half.y - boxHalf.y,
-    );
-    final distance = math.sqrt(dx * dx + dy * dy);
-    if (distance > ReagentLayout.signReach || distance >= nearestDistance) {
-      return;
-    }
+    final distance = _signDistance(sign, box);
+    if (distance == null || distance >= nearestDistance) return;
     final taken = signOf(document, ref);
     if (taken != null && taken != signId) return;
     nearest = ref;
@@ -158,6 +140,79 @@ ItemRef? reagentSignTarget(
     }
   }
   return nearest;
+}
+
+Box _signBox(Document document, int signId, LabelMetrics metrics) {
+  final (topLeft, bottomRight) = metrics.textBox(
+    signId,
+    document.texts[signId]!,
+  );
+  return (topLeft: topLeft, bottomRight: bottomRight);
+}
+
+/// How far the box of a sign, [sign], is from the box of a reagent, [box],
+/// or null when it's further than [ReagentLayout.signReach] or not left of
+/// the reagent's middle, so it can't stand before it.
+double? _signDistance(Box sign, Box box) {
+  final centre = (sign.topLeft + sign.bottomRight) * 0.5;
+  final half = (sign.bottomRight - sign.topLeft) * 0.5;
+  final boxCentre = (box.topLeft + box.bottomRight) * 0.5;
+  if (centre.x >= boxCentre.x) return null;
+  final boxHalf = (box.bottomRight - box.topLeft) * 0.5;
+  final dx = math.max(
+    0.0,
+    (centre.x - boxCentre.x).abs() - half.x - boxHalf.x,
+  );
+  final dy = math.max(
+    0.0,
+    (centre.y - boxCentre.y).abs() - half.y - boxHalf.y,
+  );
+  final distance = math.sqrt(dx * dx + dy * dy);
+  return distance > ReagentLayout.signReach ? null : distance;
+}
+
+/// [document] with reagent [reagent], a structure or text just written on
+/// an arrow, taking as its sign the nearest + or − written on that arrow
+/// alone ([isLoneArrowSign]) that stands before it as a sign dropped there
+/// would ([reagentSignTarget]), so a sign can be placed on an arrow first
+/// and what it adds or removes after it. The document itself when there's
+/// none, or the reagent has a sign already.
+Document withLoneSignsClaimed(
+  Document document,
+  ItemRef reagent,
+  LabelMetrics metrics,
+) {
+  final arrowId = arrowOfReagent(document, reagent);
+  if (arrowId == null || signOf(document, reagent) != null) return document;
+  final Box box;
+  if (reagent.atomId case final atomId?) {
+    box = structureBounds(
+      document,
+      structureOf(document.molecule, atomId),
+      metrics,
+    );
+  } else {
+    final textId = reagent.textId!;
+    final (topLeft, bottomRight) = metrics.textBox(
+      textId,
+      document.texts[textId]!,
+    );
+    box = (topLeft: topLeft, bottomRight: bottomRight);
+  }
+  int? nearest;
+  var nearestDistance = double.infinity;
+  for (final MapEntry(key: id, value: text) in document.texts.entries) {
+    if (text.onArrow != arrowId || !isLoneArrowSign(text)) continue;
+    final distance = _signDistance(_signBox(document, id, metrics), box);
+    if (distance == null || distance >= nearestDistance) continue;
+    nearest = id;
+    nearestDistance = distance;
+  }
+  if (nearest == null) return document;
+  return document.replaceText(
+    nearest,
+    document.texts[nearest]!.joiningPlus(null, reagent),
+  );
 }
 
 /// [document] with the structures among [atoms] moved whole written on
@@ -202,6 +257,13 @@ Document withStructuresAttachedWhereDropped(
       }
     }
     result = _writtenOn(result, structure, arrowId);
+    if (arrowId != null) {
+      result = withLoneSignsClaimed(
+        result,
+        ItemRef.atom(structure.reduce(math.min)),
+        metrics,
+      );
+    }
   }
   return result;
 }
