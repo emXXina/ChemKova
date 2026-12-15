@@ -56,9 +56,10 @@ header.top {
 
 header.top .wrap {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 1.75rem;
   padding-top: 0.875rem;
   padding-bottom: 0.875rem;
 }
@@ -73,10 +74,54 @@ header.top .wrap {
   text-decoration: none;
 }
 
+nav.main {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  gap: 0.25rem 1.5rem;
+}
+
+nav.main a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+nav.main a:hover,
+nav.main a[aria-current="page"] {
+  text-decoration: underline;
+  text-decoration-color: var(--green);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.35em;
+}
+
+header.top .ext {
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 0.25em;
+  vertical-align: -0.05em;
+  color: var(--muted);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 nav.top {
   display: flex;
-  gap: 1.25rem;
+  align-items: center;
+  gap: 1rem;
   font-size: 0.9375rem;
+}
+
+nav.top .divider {
+  width: 1px;
+  height: 1.125rem;
+  background: var(--border);
 }
 
 nav.top a {
@@ -91,6 +136,7 @@ nav.top a[aria-current="true"] {
 
 .hero {
   padding: 4rem 0 3rem;
+  text-align: center;
 }
 
 .hero h1 {
@@ -100,17 +146,20 @@ nav.top a[aria-current="true"] {
   letter-spacing: -0.01em;
 }
 
+.hero h1 {
+  hyphens: manual;
+}
+
+/* The headline's last words stay together on one line. */
+.hero h1 .keep {
+  white-space: nowrap;
+}
+
 .hero .lead {
-  margin: 0 0 1rem;
+  margin: 0 auto 1.75rem;
   max-width: 40rem;
   font-size: 1.25rem;
   color: var(--muted);
-}
-
-.tagline {
-  margin: 0 0 2rem;
-  color: var(--green);
-  font-weight: 600;
 }
 
 .actions {
@@ -118,14 +167,6 @@ nav.top a[aria-current="true"] {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-}
-
-.actions .support-link {
-  margin-left: 0.5rem;
-  color: var(--green);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 }
 
 .button {
@@ -137,6 +178,11 @@ nav.top a[aria-current="true"] {
   color: var(--background);
   font-weight: 600;
   text-decoration: none;
+}
+
+.button.big {
+  padding: 0.8rem 1.75rem;
+  font-size: 1.125rem;
 }
 
 .button.secondary {
@@ -190,6 +236,35 @@ nav.top a[aria-current="true"] {
   color: var(--muted);
 }
 
+.prompts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  gap: 1rem;
+  padding: 2.5rem 0 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  background: var(--surface);
+}
+
+.prompt h2 {
+  margin: 0 0 0.375rem;
+  font-size: 1.5rem;
+}
+
+.prompt p {
+  flex: 1 0 auto;
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+}
+
 .start {
   padding: 3rem 0;
   border-top: 1px solid var(--border);
@@ -206,20 +281,57 @@ nav.top a[aria-current="true"] {
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+  grid-template-columns: 1fr;
   gap: 1rem;
 }
 
+/* Two platforms in a row, with the third centred below them. The cards share
+   their rows (subgrid), so titles, descriptions and buttons line up. */
+@media (min-width: 44rem) {
+  .cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .cards .card {
+    grid-column: span 2;
+  }
+
+  .cards .card:nth-child(3) {
+    grid-column: 2 / span 2;
+  }
+}
+
+@media (min-width: 64rem) {
+  .cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cards .card,
+  .cards .card:nth-child(3) {
+    grid-column: auto;
+  }
+}
+
 .card {
-  padding: 1.25rem;
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  align-items: start;
+  padding: 1.5rem;
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   background: var(--surface);
+}
+
+.card .button {
+  margin: 0 0 1rem;
+  text-align: center;
 }
 
 .card h3 {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: 1.375rem;
 }
 
 .card .needs {
@@ -247,6 +359,7 @@ code {
 
 .hero figure {
   margin-top: 3rem;
+  text-align: initial;
 }
 
 figure {
@@ -283,79 +396,47 @@ figure video {
   }
 }
 
-.status {
-  padding: 3rem 0 4rem;
+.start .rule {
+  margin: 2.5rem 0;
+  border: 0;
   border-top: 1px solid var(--border);
 }
 
-.status .box {
-  padding: 1.75rem;
-  border-radius: 0.75rem;
-  background: var(--green-soft);
-}
-
-.status h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.5rem;
-}
-
-.status p {
-  margin: 0 0 0.75rem;
-  max-width: 44rem;
-}
-
-.status p:last-child {
-  margin-bottom: 0;
-}
-
-.support {
-  padding: 3rem 0 4rem;
-  border-top: 1px solid var(--border);
-}
-
-.support .box {
+.start .support {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem 3rem;
-  padding: 1.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--surface);
+  gap: 1rem 2rem;
+  padding: 1.5rem 1.75rem;
+  border: 1px solid color-mix(in srgb, var(--green) 30%, transparent);
+  border-radius: 0.875rem;
+  background: var(--green-soft);
 }
 
-.support .box > div {
-  flex: 1 1 28rem;
+.start .support > div {
+  flex: 1 1 24rem;
 }
 
-.support h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.5rem;
+.start .support h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.125rem;
+  color: var(--green);
 }
 
-.support p {
+.start .support p {
   margin: 0;
   max-width: 50rem;
 }
 
-.support .button {
+.start .support .invoice {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.start .support .button {
   white-space: nowrap;
-}
-
-.reuse {
-  padding: 3rem 0 4rem;
-  border-top: 1px solid var(--border);
-}
-
-.reuse h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.5rem;
-}
-
-.reuse p {
-  margin: 0 0 0.75rem;
-  max-width: 44rem;
 }
 
 footer {
@@ -373,6 +454,11 @@ footer .wrap {
   padding-bottom: 2rem;
 }
 
+footer .thanks {
+  flex-basis: 100%;
+  order: 3;
+}
+
 footer nav {
   display: flex;
   flex-wrap: wrap;
@@ -383,6 +469,229 @@ footer a {
   color: var(--muted);
 }
 
+/* roadmap.html */
+.roadmap {
+  padding: 2.5rem 0 4rem;
+}
+
+.roadmap .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.5rem;
+}
+
+.roadmap h1 {
+  margin: 0 0 0.25rem;
+  font-size: clamp(2rem, 4.5vw, 2.5rem);
+  line-height: 1.15;
+}
+
+.roadmap .head p {
+  margin: 0;
+  max-width: 38rem;
+  color: var(--muted);
+}
+
+.mock {
+  margin: 0 0 1.5rem;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tabs a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--green);
+}
+
+.tabs .count {
+  font-weight: 400;
+}
+
+.tabs input {
+  margin: 0 0 0.5rem auto;
+  width: 18rem;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.roadmap .columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem 2.5rem;
+}
+
+.roadmap .groups {
+  flex: 999 1 34rem;
+  min-width: 0;
+}
+
+.milestone {
+  margin-bottom: 2rem;
+}
+
+.milestone h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.milestone h2 small {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.items li {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.items .n {
+  width: 1.5rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.vote {
+  flex: 0 0 auto;
+  width: 4rem;
+  min-height: 2.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vote[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--background);
+}
+
+.items .title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.items .title:hover {
+  text-decoration: underline;
+}
+
+.label {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.items .type {
+  width: 6rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
+.more {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.jump {
+  flex: 1 1 13rem;
+  max-width: 16rem;
+  font-size: 0.9375rem;
+}
+
+.jump h2 {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.jump ul {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.jump li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.125rem 0;
+}
+
+.jump p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 40rem) {
+  .items .type,
+  .items .n {
+    display: none;
+  }
+}
+
 .legal {
   max-width: 44rem;
   padding: 3rem 1rem 4rem;
@@ -390,6 +699,13 @@ footer a {
 
 .legal h1 {
   margin-top: 0;
+}
+
+/* Long German words such as Datenschutzerklärung would run off a phone's screen. */
+h1,
+h2 {
+  hyphens: auto;
+  overflow-wrap: break-word;
 }
 
 /* The page website/stats/update_stats.py writes. */

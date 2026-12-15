@@ -98,7 +98,7 @@ You need a free GitHub account to write, and you can write in English or German.
 <h1 align="center">ChemKova</h1>
 
 <p align="center">
-  <b>Chemische Strukturen zeichnen, sofort.</b><br>
+  <b>Chemische Strukturen zeichnen. Einfach loslegen.</b><br>
   Ein kostenloses Open-Source-Programm für Strukturen und Reaktionsschemata im Stil der American Chemical Society.
 </p>
 

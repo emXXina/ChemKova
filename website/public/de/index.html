@@ -7,9 +7,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ChemKova: Strukturformel-Editor</title>
-  <meta name="description" content="ChemKova zeichnet chemische Strukturen im ACS-Stil. Freie Software für Windows, macOS und Linux, in Entwicklung.">
+  <meta name="description" content="Chemische Strukturen im ACS-Stil zeichnen. Einfach loslegen. Ein kostenloser Open-Source-Editor für Windows, macOS und Linux.">
   <meta property="og:title" content="ChemKova: Strukturformel-Editor">
-  <meta property="og:description" content="Chemische Strukturen im ACS-Stil zeichnen, sofort. Freie Software, in Entwicklung.">
+  <meta property="og:description" content="Chemische Strukturen im ACS-Stil zeichnen. Einfach loslegen. Ein kostenloser Open-Source-Editor für Windows, macOS und Linux.">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="de_DE">
   <meta property="og:image" content="https://chemkova.com/assets/preview.png">
@@ -28,9 +28,16 @@
   <header class="top">
     <div class="wrap">
       <a class="brand" href="index.html"><img src="../assets/icon.svg" alt="" width="28" height="28">ChemKova</a>
+      <nav class="main" aria-label="Hauptmenü">
+        <a href="#start">Loslegen</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://www.youtube.com/@chemkova">Videos<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="visually-hidden"> (YouTube)</span></a>
+      </nav>
       <nav class="top" aria-label="Sprache">
-        <a href="../index.html" hreflang="en" lang="en">English</a>
-        <a href="index.html" aria-current="true">Deutsch</a>
+        <a href="https://github.com/emXXina/ChemKova">GitHub<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <span class="divider" aria-hidden="true"></span>
+        <a href="../index.html" hreflang="en" lang="en">EN</a>
+        <a href="index.html" aria-current="true">DE</a>
       </nav>
     </div>
   </header>
@@ -38,16 +45,10 @@
   <main>
     <section class="hero">
       <div class="wrap">
-        <h1>Chemische Strukturen zeichnen, sofort.</h1>
-        <p class="lead">ChemKova ist ein freies Open-Source-Programm, das Strukturen, Reaktionsschemata, Mechanismen und Katalysezyklen im Stil der American Chemical Society zeichnet. Einfach loslegen: Klicken setzt Atome, Ziehen zeichnet Bindungen, und schon geht es weiter.</p>
-        <p class="tagline">Kovalenz: Elektronen teilen. ChemKova: Code teilen.</p>
-        <div class="actions">
-          <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Herunterladen</a>
-          <a class="button secondary" href="https://github.com/emXXina/ChemKova">Auf GitHub ansehen</a>
-          <a class="button secondary" href="https://www.youtube.com/@chemkova">Auf YouTube ansehen</a>
-          <a class="support-link" href="https://ko-fi.com/chemkova">Spenden</a>
-        </div>
-        <p class="platforms">Für Windows, macOS und Linux, kostenlos. Ohne Installation.</p>
+        <h1>Chemische Strukturen zeichnen. <span class="keep">Einfach loslegen.</span></h1>
+        <p class="lead">Ein kostenloser Open-Source-Editor für Strukturen, Reaktionsschemata, Mechanismen und Katalysezyklen im Stil der American Chemical Society. Klicken setzt Atome, Ziehen zeichnet Bindungen, und schon geht es weiter.</p>
+        <a class="button big" href="#start">Herunterladen</a>
+        <p class="platforms">Kostenlos für Windows, macOS und Linux. Ohne Installation.</p>
         <figure><img src="../assets/hero.png" width="1920" height="1020" alt="Das ChemKova-Fenster mit dem Katalysezyklus der Suzuki-Kupplung auf der Zeichenfläche"></figure>
       </div>
     </section>
@@ -134,83 +135,85 @@
           </div>
           <figure><img src="../assets/exports.png" width="755" height="753" alt="Das Fenster Export As von ChemKova, mit Bildformaten für Dokumente und Folien sowie SMILES und Molfiles für Chemieprogramme"></figure>
         </article>
+
+        <div class="prompts">
+          <div class="prompt">
+            <h2>Lust auf mehr?</h2>
+            <p>Jeden Dienstag und Freitag ein neues kurzes Video, je eine Funktion. Abonnieren, und ein Like hilft anderen Chemikerinnen und Chemikern, ChemKova zu finden.</p>
+            <a class="button secondary" href="https://www.youtube.com/@chemkova">Auf YouTube ansehen</a>
+          </div>
+          <div class="prompt">
+            <h2>Fehlt etwas?</h2>
+            <p>Eine Idee vorschlagen oder für das abstimmen, was als Nächstes kommen soll. Ohne Konto, und jede Stimme hilft mir zu entscheiden, was ich baue.</p>
+            <a class="button secondary" href="roadmap.html">Roadmap &amp; Ideen</a>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="start" aria-labelledby="start">
+    <section class="start" id="start" aria-labelledby="start-h">
       <div class="wrap">
-        <h2 id="start">Loslegen</h2>
-        <p>Herunterladen, entpacken und loszeichnen. ChemKova sagt selbst Bescheid, wenn eine neue Version erscheint.</p>
+        <h2 id="start-h">Loslegen</h2>
+        <p>System wählen, entpacken und loszeichnen. ChemKova sagt selbst Bescheid, wenn eine neue Version erscheint.</p>
         <div class="cards">
           <div class="card">
             <h3>Windows</h3>
             <p class="needs">64 Bit, Windows 10 oder neuer</p>
-            <ol>
-              <li><code>chemkova-…-windows-x64.zip</code> aus dem <a href="https://github.com/emXXina/ChemKova/releases/latest">neuesten Release</a> herunterladen.</li>
-              <li>Irgendwohin entpacken, etwa in die Dokumente.</li>
-              <li><code>chemkova.exe</code> doppelklicken.</li>
-            </ol>
-            <p class="note">Windows meldet vielleicht, es habe „den PC geschützt“, da ChemKova noch nicht signiert ist. Auf Weitere Informationen klicken, dann auf Trotzdem ausführen. Das fragt Windows nur beim ersten Mal.</p>
+            <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Für Windows herunterladen</a>
+            <div class="steps">
+              <ol>
+                <li><code>chemkova-…-windows-x64.zip</code> irgendwohin entpacken, etwa in die Dokumente.</li>
+                <li><code>chemkova.exe</code> doppelklicken.</li>
+              </ol>
+              <p class="note">Windows meldet vielleicht, es habe „den PC geschützt“, da ChemKova noch nicht signiert ist. Auf Weitere Informationen klicken, dann auf Trotzdem ausführen. Das fragt Windows nur beim ersten Mal.</p>
+            </div>
           </div>
           <div class="card">
             <h3>macOS</h3>
             <p class="needs">macOS 12 oder neuer, Apple Silicon oder Intel</p>
-            <ol>
-              <li><code>chemkova-…-macos-universal.zip</code> aus dem <a href="https://github.com/emXXina/ChemKova/releases/latest">neuesten Release</a> herunterladen.</li>
-              <li>Zum Entpacken doppelklicken und <code>ChemKova.app</code> in den Programme-Ordner schieben, oder irgendwohin sonst.</li>
-              <li><code>ChemKova.app</code> doppelklicken.</li>
-            </ol>
-            <p class="note">macOS meldet, es könne ChemKova nicht überprüfen, da ChemKova noch nicht signiert ist. Auf Fertig klicken, Systemeinstellungen → Datenschutz &amp; Sicherheit öffnen und dort neben dem Hinweis zu ChemKova auf Dennoch öffnen klicken. Das fragt macOS nur beim ersten Mal.</p>
+            <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Für macOS herunterladen</a>
+            <div class="steps">
+              <ol>
+                <li><code>chemkova-…-macos-universal.zip</code> zum Entpacken doppelklicken und <code>ChemKova.app</code> in den Programme-Ordner schieben, oder irgendwohin sonst.</li>
+                <li><code>ChemKova.app</code> doppelklicken.</li>
+              </ol>
+              <p class="note">macOS meldet, es könne ChemKova nicht überprüfen, da ChemKova noch nicht signiert ist. Auf Fertig klicken, Systemeinstellungen → Datenschutz &amp; Sicherheit öffnen und dort neben dem Hinweis zu ChemKova auf Dennoch öffnen klicken. Das fragt macOS nur beim ersten Mal.</p>
+            </div>
           </div>
           <div class="card">
             <h3>Linux</h3>
             <p class="needs">64 Bit, Ubuntu 22.04 oder neuer, oder eine ähnlich aktuelle Distribution</p>
-            <ol>
-              <li><code>chemkova-…-linux-x64.tar.gz</code> aus dem <a href="https://github.com/emXXina/ChemKova/releases/latest">neuesten Release</a> herunterladen.</li>
-              <li>Entpacken, etwa mit <code>tar xzf chemkova-*-linux-x64.tar.gz</code>.</li>
-              <li><code>chemkova</code> im entpackten Ordner starten.</li>
-            </ol>
+            <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Für Linux herunterladen</a>
+            <div class="steps">
+              <ol>
+                <li>Entpacken, etwa mit <code>tar xzf chemkova-*-linux-x64.tar.gz</code>.</li>
+                <li><code>chemkova</code> im entpackten Ordner starten.</li>
+              </ol>
+            </div>
           </div>
         </div>
-      </div>
-    </section>
 
-    <section class="status">
-      <div class="wrap">
-        <div class="box">
-          <h2>In Entwicklung</h2>
-          <p>ChemKova entsteht als Alternative zu ChemDraw für eine chemische Fakultät einer Universität. Windows, macOS und Linux kommen zuerst, Handys, Tablets und das Web sind geplant.</p>
-          <p>Was daraus wird, hängt von den Menschen ab, die es nutzen, und um zu helfen, muss man nicht programmieren können. Fehler und fehlende Funktionen gern als <a href="https://github.com/emXXina/ChemKova/issues">Issues auf GitHub</a> melden, Fragen, Ideen oder eigene Zeichnungen in den <a href="https://github.com/emXXina/ChemKova/discussions">Discussions</a> teilen.</p>
-          <p>Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</p>
-        </div>
-      </div>
-    </section>
+        <hr class="rule">
 
-    <section class="support" aria-labelledby="support">
-      <div class="wrap">
-        <div class="box">
+        <div class="support" aria-labelledby="support">
           <div>
-            <h2 id="support">ChemKova unterstützen</h2>
-            <p>ChemKova ist kostenlos und Open-Source und bleibt es. Eine Spende hilft, es zum besten Strukturformel‑Editor zu machen, für alle, die Moleküle, Reaktionen und Mechanismen zeichnen.</p>
+            <h2 id="support">Hat ChemKova dir Zeit gespart?</h2>
+            <p>Eine Spende macht die nächste Version noch besser. Ich entwickle ChemKova in meiner Freizeit. Die Unterstützung bezahlt Entwicklungszeit und Werkzeuge.</p>
+            <p class="invoice">ChemKova im Institut oder Unternehmen im Einsatz? <a href="mailto:mpaulinepeters@gmail.com?subject=Rechnung%20f%C3%BCr%20die%20Unterst%C3%BCtzung%20von%20ChemKova&amp;body=Einrichtung%20oder%20Unternehmen%3A%0ARechnungsadresse%3A%0ABetrag%3A%0ABestell-%20oder%20Referenznummer%20%28falls%20n%C3%B6tig%29%3A%0AUSt-IdNr.%20%28falls%20vorhanden%29%3A%0AWof%C3%BCr%20die%20Zahlung%20ist%3A%0A">Für eine Rechnung einfach melden.</a></p>
           </div>
-          <a class="button" href="https://ko-fi.com/chemkova">Auf Ko-fi spenden</a>
+          <a class="button" href="https://ko-fi.com/chemkova">Auf Ko-fi unterstützen</a>
         </div>
       </div>
     </section>
 
-    <section class="reuse" aria-labelledby="reuse">
-      <div class="wrap">
-        <h2 id="reuse">Bilder verwenden</h2>
-        <p>Die Screenshots und Videos auf dieser Seite dürfen gern verwendet werden, etwa in Vorlesungen, Skripten, Abschlussarbeiten oder auf Postern. Sie stehen unter der Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a> und dürfen daher ohne Nachfrage kopiert, verändert und weitergegeben werden, auch kommerziell, solange die Quelle genannt wird, zum Beispiel „Screenshot: M. Pauline Peters, chemkova.com, CC BY 4.0“. Die Dateien liegen im <a href="https://github.com/emXXina/ChemKova/tree/main/website/public/assets">Ordner der Website auf GitHub</a>.</p>
-        <p>Der Name ChemKova und sein Logo fallen nicht unter diese Lizenz. Das Logo bleibt urheberrechtlich geschützt, alle Rechte vorbehalten, und der Name steht allein für dieses Projekt. ChemKova zu nennen oder sein Logo zu zeigen, wenn man darüber schreibt oder lehrt, ist in Ordnung; nur nicht für andere Software.</p>
-      </div>
-    </section>
   </main>
 
   <footer>
     <div class="wrap">
-      <span>© 2026 M. Pauline Peters · ChemKova steht unter der <a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">GPL-3.0-or-later</a> · Screenshots und Videos: <a href="#reuse">CC BY 4.0</a></span>
+      <span>© 2026 M. Pauline Peters · ChemKova steht unter der <a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">GPL-3.0-or-later</a> · Screenshots und Videos: <a href="pictures.html">CC BY 4.0</a></span>
+      <span class="thanks">Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</span>
       <nav aria-label="Rechtliches">
+        <a href="pictures.html">Bilder verwenden</a>
         <a href="../impressum.html">Impressum</a>
         <a href="../datenschutz.html">Datenschutz</a>
       </nav>
