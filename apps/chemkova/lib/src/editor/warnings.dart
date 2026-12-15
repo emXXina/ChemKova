@@ -524,6 +524,9 @@ AtomWarning? _atomWarning(
       atomId,
       '$subject has ${_uses(bonds, radical: atom.radical)}, but can form '
           'at most ${valences.last}.',
+      // An N with four bonds is often drawn before its +, so it waits when
+      // a charge would allow the bonds.
+      unfinished: _chargeWouldAllow(atom.element, used),
     );
   }
   if (molecule.hasTooManyElectronPairs(atomId)) {
@@ -548,6 +551,11 @@ AtomWarning? _atomWarning(
   }
   return null;
 }
+
+bool _chargeWouldAllow(ChemicalElement element, int used) => [
+  for (var charge = -3; charge <= 3; charge++)
+    if (charge != 0) maximumValence(element, charge),
+].any((maximum) => maximum != null && used <= maximum);
 
 /// For a circled ring that Hückel's rule only makes aromatic with [charge]
 /// on one of its carbons, or with charges on several, for 0.

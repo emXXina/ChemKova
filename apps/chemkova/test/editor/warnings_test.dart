@@ -21,6 +21,20 @@ void main() {
 
     expect(warning.atomId, 0);
     expect(warning.message, 'C has 5 bonds, but can form at most 4.');
+    expect(warning.unfinished, isFalse);
+  });
+
+  test('holds too many bonds a charge would allow', () {
+    final nitrogen = Atom(ChemicalElement.parse('N'));
+    final molecule = Molecule(
+      atoms: {0: nitrogen, for (var i = 1; i < 5; i++) i: carbon},
+      bonds: {for (var i = 1; i < 5; i++) i: Bond(0, i)},
+    );
+
+    final warning = findWarnings(molecule).single;
+
+    expect(warning.message, 'N has 4 bonds, but can form at most 3.');
+    expect(warning.unfinished, isTrue);
   });
 
   test('explains too many electron pairs', () {
@@ -264,7 +278,7 @@ void main() {
     final overloaded = Molecule(
       atoms: {
         0: carbon,
-        1: Atom(ChemicalElement.parse('F'), position: const Point2(1.5, 0)),
+        1: Atom(ChemicalElement.parse('H'), position: const Point2(1.5, 0)),
         2: Atom(element, position: const Point2(3, 0)),
       },
       bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},

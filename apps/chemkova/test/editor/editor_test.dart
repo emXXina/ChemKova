@@ -479,8 +479,8 @@ void main() {
     });
 
     test('leaves out the warning of the atom being typed', () {
-      final chain = chainOfThree()..setAtomLabel(1, 'F');
-      // F with two bonds has a warning, sized for its old label.
+      final chain = chainOfThree()..setAtomLabel(1, 'H');
+      // H with two bonds has a warning, sized for its old label.
       expect(chain.drawing.whereType<ValenceWarningOp>(), hasLength(1));
 
       final typing = chain.editingLabelOf(1, 'CH');
@@ -3326,11 +3326,11 @@ void main() {
       editor.settleWarnings();
       expect(editor.warnings.single.message, contains('neighbouring groups'));
 
-      // Too many bonds show before the drop.
+      // Too many bonds no charge would allow show before the drop.
       editor
-        ..press(modelToPage(positionOf(editor, 1)))
-        ..move(modelToPage(const Point2(1.5, 2.5)));
-      expect(editor.warnings.map((warning) => warning.atomId), contains(1));
+        ..press(modelToPage(positionOf(editor, 3)))
+        ..move(modelToPage(const Point2(2.6, 0)));
+      expect(editor.warnings.map((warning) => warning.atomId), contains(3));
       editor.cancel();
       expect(editor.warnings.map((warning) => warning.atomId), [0]);
     });
