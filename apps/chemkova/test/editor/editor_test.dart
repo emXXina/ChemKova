@@ -14,7 +14,7 @@ import 'package:chemkova/src/editor/renderer.dart'
         dashedLineSide,
         drawnDoubleBondSide,
         fullLabel,
-        metalLabelRoom,
+        labelRoom,
         placeholderSpans,
         visibleBondEnds;
 import 'package:chemkova/src/editor/warnings.dart' show placeholderName;
@@ -1112,7 +1112,7 @@ void main() {
         expect(up.y, closeTo(-down.y, 1e-9));
         // Still at 30°, further out than a bond length by the label's room.
         expect(up.y / up.x, closeTo(0.75 / 1.299, 1e-3));
-        final room = metalLabelRoom(
+        final room = labelRoom(
           editor.molecule,
           0,
           modelToPage(up) - modelToPage(origin),
@@ -1199,7 +1199,7 @@ void main() {
         final at = positionOf(editor, 1);
         // The nearest 15° step, 30°.
         expect(at.y / at.x, closeTo(math.tan(math.pi / 6), 1e-6));
-        final room = metalLabelRoom(
+        final room = labelRoom(
           editor.molecule,
           0,
           modelToPage(at) - modelToPage(origin),
@@ -1245,6 +1245,50 @@ void main() {
 
       expect(positionOf(editor, 2).x, closeTo(upper.x, 1e-9));
       expect(positionOf(editor, 2).y, closeTo(-upper.y, 1e-9));
+    });
+
+    test('a bond past the raised number of R¹ gets the room the number '
+        'takes, drawn or snapped, and one off to the left none', () {
+      final carbon = ChemicalElement.parse('C');
+      Editor lone() => Editor()
+        ..load(
+          Document(
+            molecule: Molecule(atoms: {0: Atom(carbon, alias: 'R^1')}),
+          ),
+        );
+
+      final right = lone();
+      drag(right, origin, const Point2(1.5, 0));
+      final (from, to) = visibleBondEnds(right.molecule, 0, right.spanWidth);
+      // As much shows as of a bond from a single letter to a bare atom.
+      expect(
+        to.distanceTo(from),
+        closeTo(AcsStyle.bondLength - 5.2, 0.05),
+      );
+      expect(positionOf(right, 1).x, greaterThan(1.5 + 0.3));
+      expect(positionOf(right, 1).y, closeTo(0, 1e-9));
+
+      final left = lone();
+      drag(left, origin, const Point2(-1.5, 0));
+      expectPoint(positionOf(left, 1), const Point2(-1.5, 0));
+
+      // R² moved to the right of R¹ snaps as far out as a bond drawn there.
+      final snapped = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, alias: 'R^1'),
+                1: Atom(carbon, alias: 'R^2', position: const Point2(4, 1)),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ),
+        )
+        ..select(atoms: {1});
+      drag(snapped, const Point2(4, 1), const Point2(2, 0.1));
+      expect(positionOf(snapped, 1).x, closeTo(positionOf(right, 1).x, 1e-6));
+      expect(positionOf(snapped, 1).y, closeTo(0, 1e-9));
     });
 
     group('Mirror switches the side a label is written to', () {

@@ -4671,11 +4671,12 @@ final class Editor {
   /// and angle. A ring through the label can't move apart, so there the
   /// bond changes instead.
   ///
-  /// A metal written with its ligands or state, such as LₙPd⁽ᴵᴵ⁾, has every
-  /// bond go to its symbol and start where it leaves the label
-  /// ([metalLabelRoom]), so what's beyond each of its bonds moves out or in
-  /// along that bond by as much as the label reaches further or less far
-  /// that way than before.
+  /// Other bonds of free text start where they leave the label, and where
+  /// that's past more than the letter on the atom, as for a metal written
+  /// with its ligands or state, such as LₙPd⁽ᴵᴵ⁾, or R¹ with a bond off to
+  /// the right, past its raised number ([labelRoom]), what's beyond the bond
+  /// moves out or in along it by as much as the label reaches further or
+  /// less far that way than before.
   Molecule _withRoomForLabel(Molecule before, Molecule after, int atomId) {
     var result = after;
     final shift =
@@ -4696,8 +4697,8 @@ final class Editor {
       final towards = modelToPage(after.atoms[other]!.position) - at;
       if (towards.length == 0) continue;
       final room =
-          metalLabelRoom(after, atomId, towards, spanWidth) -
-          metalLabelRoom(before, atomId, towards, spanWidth);
+          labelRoom(after, atomId, towards, spanWidth, bondId: bondId) -
+          labelRoom(before, atomId, towards, spanWidth, bondId: bondId);
       if (room.abs() >= 1e-6) moves.add((other, towards.unit * room));
     }
     for (final (other, move) in moves) {
@@ -4709,11 +4710,12 @@ final class Editor {
   /// A bond drawn out from a label past its end, such as a second bond
   /// from COOH, starts at the label's far letter, as it would had it been
   /// there when the label was typed, so its new atom moves along and the
-  /// bond keeps its length. One drawn out from a metal written with its
-  /// ligands or state starts where it leaves the label, so its new atom
-  /// moves out along the bond by as far as the label reaches that way
-  /// ([metalLabelRoom]), and the bond is as long from there as any other
-  /// rather than hidden under the label.
+  /// bond keeps its length. Another bond drawn out past more of the free
+  /// text than the letter on the atom, as from a metal written with its
+  /// ligands or state, or from R¹ to the right, starts where it leaves the
+  /// label, so its new atom moves out along the bond by as far as the
+  /// label reaches that way ([labelRoom]), and the bond is as long from
+  /// there as any other rather than hidden under the label.
   Molecule _withRoomForNewBonds(Molecule before, Molecule after) {
     var result = after;
     for (final MapEntry(key: bondId, value: bond) in after.bonds.entries) {
@@ -4727,7 +4729,13 @@ final class Editor {
         final towards =
             modelToPage(result.atoms[other]!.position) -
             modelToPage(result.atoms[atomId]!.position);
-        final room = metalLabelRoom(result, atomId, towards, spanWidth);
+        final room = labelRoom(
+          result,
+          atomId,
+          towards,
+          spanWidth,
+          bondId: bondId,
+        );
         if (room > 0) {
           result = _movedBy(
             result,
@@ -8303,7 +8311,20 @@ final class Editor {
   Point2? _attachmentShift(Point2 Function(Point2) placed, Set<int> selected) {
     Point2? shift;
     var nearest = snapDistance;
-    for (final bond in _molecule.bonds.values) {
+    var here = _molecule;
+    for (final id in selected) {
+      final atom = _molecule.atoms[id];
+      if (atom == null) continue;
+      here = here.replaceAtom(
+        id,
+        _copyAtom(
+          atom,
+          chargeAngle: atom.chargeAngle,
+          position: placed(atom.position),
+        ),
+      );
+    }
+    for (final MapEntry(key: bondId, value: bond) in _molecule.bonds.entries) {
       final beginSelected = selected.contains(bond.begin);
       if (beginSelected == selected.contains(bond.end)) continue;
       final (inside, outside) = beginSelected
@@ -8332,13 +8353,16 @@ final class Editor {
       final angle =
           reference +
           ((pointing.angle - reference) / _angleStep).round() * _angleStep;
-      // A metal written with its ligands or state at either end has the
-      // bond start where it leaves the label, so it's as long from there.
+      // Free text at either end that the bond passes more of than a single
+      // letter, such as a metal's ligands or the raised number of R¹, has
+      // the bond start where it leaves the label, so it's as long from
+      // there. Judged where the selection is now, as a label is written
+      // the way its bonds lean.
       final along = modelToPage(unitAt(angle)) - modelToPage(const Point2(0, 0));
       final room = pageToModel(
         Point2(
-          metalLabelRoom(_molecule, outside, along, spanWidth) +
-              metalLabelRoom(_molecule, inside, along * -1, spanWidth),
+          labelRoom(here, outside, along, spanWidth, bondId: bondId) +
+              labelRoom(here, inside, along * -1, spanWidth, bondId: bondId),
           0,
         ),
       ).x;

@@ -525,8 +525,9 @@ Map<int, Point2> _endsOf(
   return ends;
 }
 
-/// How far from [at] towards [other] the label of the metal [atomId]
-/// reaches along a bond or along its mirror image top to bottom, whichever
+/// How far from [at] towards [other] the label of [atomId], a metal or
+/// other free text, reaches along a bond or along its mirror image top to
+/// bottom, whichever
 /// is further ([_labelExit]): the room both get, so two bonds that mirror
 /// each other, such as to R¹ above and R² below, end at mirrored atoms,
 /// though only the upper one passes the raised state and the lower one is
@@ -548,20 +549,26 @@ double _metalExit(
   ),
 );
 
-/// How much further, in points, the label of the metal [atomId] reaches
-/// along a bond leaving it in [direction] on the page than a single letter
-/// would ([_labelClearance]), or 0 for other atoms: the room a bond drawn
-/// from it gets, so as much of it shows as of a bond from any other label,
-/// rather than it being hidden under the ligands or the state. A bond
-/// straight up or down, which only passes the symbol, gets none.
-double metalLabelRoom(
+/// How much further, in points, the free text of [atomId] reaches along a
+/// bond leaving it in [direction] on the page than a single letter would
+/// ([_labelClearance]): the room a bond drawn from it gets, so as much of
+/// it shows as of a bond from any other label, rather than it being hidden
+/// under a metal's ligands or state, or under the raised number of R¹ when
+/// the bond goes off to the right. A bond that only passes the letter on
+/// the atom gets none, and neither do elements, whose bonds keep the ACS
+/// length whatever their labels, nor [bondId] where it's the label's
+/// [farBond], which starts at the far letter and has its own room
+/// ([farLabelOffset]).
+double labelRoom(
   Molecule molecule,
   int atomId,
   Point2 direction,
-  SpanWidth widthOf,
-) {
+  SpanWidth widthOf, {
+  int? bondId,
+}) {
   final atom = molecule.atoms[atomId];
-  if (atom == null || !_isMetal(atom) || direction.length == 0) return 0;
+  if (atom == null || atom.alias == null || direction.length == 0) return 0;
+  if (bondId != null && farBond(molecule, atomId) == bondId) return 0;
   final at = modelToPage(atom.position);
   // Far enough out that the bond's own length doesn't cut the room short.
   final other = at + direction.unit * (100 * AcsStyle.bondLength);
