@@ -510,14 +510,15 @@ Map<int, Point2> _endsOf(
         continue;
       }
     }
-    // Otherwise from where it leaves the label's box, or for other bonds
-    // its letters with the margin, where that differs from the usual
-    // clearance, which the bond is then drawn from: the end stands that
-    // much before where the bond starts, behind the atom for a letter
-    // narrower than the clearance.
+    // Otherwise from where it leaves the label's line of capitals, and for
+    // any bond the letters it passes, with the margin, where that differs
+    // from the usual clearance, which the bond is then drawn from: the end
+    // stands that much before where the bond starts, behind the atom for a
+    // letter narrower than the clearance.
+    final letters = _labelExit(molecule, atomId, at, other, widthOf);
     final exit = far
-        ? _boxExit(molecule, atomId, at, other, widthOf)
-        : _labelExit(molecule, atomId, at, other, widthOf);
+        ? math.max(letters, _boxExit(molecule, atomId, at, other, widthOf))
+        : letters;
     if ((exit - _labelClearance).abs() < 1e-9) continue;
     final direction = (other - at).unit;
     ends[atomId] = at + direction * (exit - _labelClearance);
@@ -600,8 +601,13 @@ Point2 _fromBracket(Point2 start, Point2 other, double width) {
   return start + direction * (exit - _labelClearance);
 }
 
-/// How far from [at] towards [other] a line leaves the box around
-/// [atomId]'s label, with the ACS margin around its letters.
+/// How far from [at] towards [other] a line leaves the box around the
+/// capitals of [atomId]'s label, with the ACS margin around them.
+/// Subscripts below the line aren't part of it: [_labelExit] keeps a bond
+/// clear of the ones it passes, while a count at the label's other end, as
+/// the 2 of B(R)₂, is nowhere near a bond going straight down from the B,
+/// which the box's bottom with the subscripts' drop cut 2.5 pt shorter
+/// than one going up.
 double _boxExit(
   Molecule molecule,
   int atomId,
@@ -619,11 +625,8 @@ double _boxExit(
   final left = lefts.first - margin;
   final right = spansRight(lefts, widths) + margin;
   const halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
-  final drop = label.spans.any((span) => span.subscript)
-      ? LabelLayout.subscriptDrop * AcsStyle.fontSize
-      : 0.0;
   final top = at.y - halfCap - margin;
-  final bottom = at.y + halfCap + drop + margin;
+  final bottom = at.y + halfCap + margin;
   final direction = (other - at).unit;
   var exit = double.infinity;
   if (direction.x > 0) exit = math.min(exit, (right - at.x) / direction.x);

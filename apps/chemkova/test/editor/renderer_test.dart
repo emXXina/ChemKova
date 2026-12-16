@@ -747,6 +747,35 @@ void main() {
       expect(withBondUp('OMe').lead.text, 'O');
     });
 
+    test('a link\'s onward bond straight down is as long as one straight '
+        'up, though the count at its label\'s other end drops below', () {
+      // A borate, B(R)₂⁻ with two bonds, as in RO–B(R)₂–OR.
+      double drawn(double y) {
+        final other = modelToPage(Point2(0, y));
+        final line =
+            renderMolecule(
+                  Molecule(
+                    atoms: {
+                      0: Atom(carbon, alias: 'B(R)2', charge: -1),
+                      1: Atom(carbon, position: const Point2(-1.5, 0)),
+                      2: Atom(carbon, position: Point2(0, y)),
+                    },
+                    bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
+                  ),
+                )
+                .whereType<LineOp>()
+                .singleWhere(
+                  (line) =>
+                      line.to.distanceTo(other) < 1e-6 ||
+                      line.from.distanceTo(other) < 1e-6,
+                );
+        return line.from.distanceTo(line.to);
+      }
+
+      expect(drawn(-1.5), closeTo(drawn(1.5), 1e-6));
+      expect(drawn(-1.5), closeTo(AcsStyle.bondLength - 5.2, 1e-6));
+    });
+
     test('a link in a chain is placed as a known one is', () {
       // Ethyl–Pol–methyl, zigzagging as drawn.
       final molecule = Molecule(
