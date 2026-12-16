@@ -6993,6 +6993,27 @@ final class Editor {
         ),
       );
     }
+    // Branches join the copies too, or nothing where what they joined
+    // wasn't copied: with the ids they came with, they'd join whatever has
+    // those ids here, such as the originals the copy was made from.
+    for (final MapEntry(key: id, value: arrow) in part.arrows.entries) {
+      if (arrow.branchOut?.joins == null && arrow.branchIn?.joins == null) {
+        continue;
+      }
+      final newId = arrowIds[id]!;
+      document = document.replaceArrow(
+        newId,
+        branchJoining(
+          branchJoining(
+            document.arrows[newId]!,
+            pasted(arrow.branchOut?.joins),
+            out: true,
+          ),
+          pasted(arrow.branchIn?.joins),
+          out: false,
+        ),
+      );
+    }
     final frameIds = <int>{};
     for (final frame in part.frames.values) {
       final int newId;

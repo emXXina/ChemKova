@@ -1292,6 +1292,69 @@ void main() {
     expect(editor.selectedAtomIds, containsAll([arrow.fromAtom, arrow.toAtom]));
   });
 
+  test('a copied arrow\'s branches join the copies, not the originals, and '
+      'nothing where what they joined was left out', () {
+    Document branched() {
+      final molecule = chain(
+        const [Point2(70, 60), Point2(84.4, 60)],
+        onto: twoEthanes,
+      );
+      final document = Document(
+        molecule: molecule,
+        texts: {
+          0: TextItem(
+            const [TextRun('HX')],
+            position: pageToModel(const Point2(40, 60)),
+          ),
+        },
+      );
+      return document.addArrow(
+        Arrow(
+          pageToModel(const Point2(25, 0)),
+          pageToModel(const Point2(90, 0)),
+          fromItems: const [ItemRef.atom(0)],
+          toItems: const [ItemRef.atom(2)],
+          branchIn: const ArrowBranch(
+            junction: 0.4,
+            along: -1,
+            across: -4,
+            angle: 100,
+            joins: ItemRef.text(0),
+          ),
+          branchOut: const ArrowBranch(
+            junction: 0.6,
+            along: 1,
+            across: -4,
+            angle: 80,
+            joins: ItemRef.atom(4),
+          ),
+        ),
+      ).$1;
+    }
+
+    final editor = Editor()..load(branched());
+    final originalAtoms = editor.molecule.atoms.keys.toSet();
+    editor.selectAll();
+    editor.paste(editor.selectedPart!, at: const Point2(60, 300));
+
+    final arrow = editor.document.arrows[editor.selectedArrowIds.single]!;
+    final text = arrow.branchIn!.joins!.textId!;
+    final atom = arrow.branchOut!.joins!.atomId!;
+    expect(text, isNot(0));
+    expect(editor.selectedTextIds, contains(text));
+    expect(originalAtoms, isNot(contains(atom)));
+    expect(editor.selectedAtomIds, contains(atom));
+
+    // Without the text and the third structure, the branches join nothing.
+    final alone = Editor()..load(branched());
+    final arrowId = alone.document.arrows.keys.single;
+    alone.select(atoms: {0, 1, 2, 3}, arrows: {arrowId});
+    alone.paste(alone.selectedPart!, at: const Point2(60, 300));
+    final free = alone.document.arrows[alone.selectedArrowIds.single]!;
+    expect(free.branchIn!.joins, isNull);
+    expect(free.branchOut!.joins, isNull);
+  });
+
   group('down to a second row', () {
     /// Ethane, with one below it, joined by an arrow down between them.
     Editor column() {
