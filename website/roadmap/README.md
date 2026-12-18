@@ -14,7 +14,7 @@ It needs Node.js 22.13 or newer and nothing else: the database is Node's built-i
 
 ## On the server
 
-1. Install Node.js 22.13 or newer (`node --version`).
+1. Install Node.js 22.13 or newer for it alone in `/opt/node-24`, the official build unpacked there, so other sites on the server keep the Node.js they have; the service file starts `/opt/node-24/bin/node`.
 2. Copy this folder to `/opt/chemkova-roadmap`, without `data/` and `node_modules/`.
 3. Create a GitHub OAuth App at github.com/settings/developers, with the homepage `https://chemkova.com/roadmap` and the callback URL `https://chemkova.com/roadmap/admin/callback`.
 4. In the ChemKova Gmail account, make an app password (myaccount.google.com/apppasswords).
@@ -25,7 +25,7 @@ It needs Node.js 22.13 or newer and nothing else: the database is Node's built-i
 
 The database is `/var/lib/chemkova-roadmap/roadmap.sqlite`, and uploaded files are in `/var/lib/chemkova-roadmap/files/` (`ROADMAP_FILES` can name another folder). To back up both while it runs: `sqlite3 /var/lib/chemkova-roadmap/roadmap.sqlite ".backup /root/roadmap-backup.sqlite"` and copy the `files` folder.
 
-To update, copy the folder again and `systemctl restart chemkova-roadmap`.
+To update, run `~/ChemKova/website/update_server.sh` on the server: it pulls the repository, copies this folder to `/opt/chemkova-roadmap` (leaving out `data/` and `node_modules/`), installs a changed service file, restarts the service and checks that it answers. The database and uploads in `/var/lib/chemkova-roadmap` stay as they are.
 
 ## What it does so far
 

@@ -15,7 +15,8 @@ StateDirectory=chemkova-roadmap
 WorkingDirectory=/opt/chemkova-roadmap
 EnvironmentFile=/etc/chemkova-roadmap.env
 Environment=ROADMAP_DB=/var/lib/chemkova-roadmap/roadmap.sqlite
-ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server.js
+# Its own Node.js in /opt/node-24, so the server's other sites keep theirs.
+ExecStart=/opt/node-24/bin/node --disable-warning=ExperimentalWarning server.js
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
