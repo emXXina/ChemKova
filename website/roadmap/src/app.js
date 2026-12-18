@@ -485,8 +485,10 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_id: config.githubClientId, client_secret: config.githubClientSecret, code, redirect_uri: redirectUri }),
       });
-      const token = (await tokenRes.json()).access_token;
-      if (!token) return fail('GitHub gave no token.');
+      const answer = await tokenRes.json().catch(() => ({}));
+      const token = answer.access_token;
+      // GitHub names what went wrong, such as incorrect_client_credentials for a wrong secret.
+      if (!token) return fail(`GitHub gave no token (${answer.error_description || answer.error || `HTTP ${tokenRes.status}`}).`);
       const userRes = await fetchImpl('https://api.github.com/user', {
         headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'chemkova-roadmap' },
       });
