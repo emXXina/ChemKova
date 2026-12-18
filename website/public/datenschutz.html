@@ -62,7 +62,7 @@
     <h2>Roadmap &amp; Ideen</h2>
     <p>Unter chemkova.com/roadmap lassen sich ohne Konto Ideen vorschlagen, Fehler melden, Beiträge kommentieren und für Ideen abstimmen. Was dort eingegeben wird (Titel, Beschreibung, Kommentar und, wenn angegeben, Version und System), wird mit dem Zeitpunkt auf diesem Server gespeichert und öffentlich angezeigt. Bitte tragen Sie dort keine Namen, E-Mail-Adressen oder anderen personenbezogenen Daten ein. Die Roadmap selbst speichert keine IP-Adressen; für die Logs des Webservers gilt „Aufruf der Website“ oben. Über neue Vorschläge und Kommentare wird die Verantwortliche per E-Mail benachrichtigt, mit dem eingegebenen Text; diese E-Mails laufen über Gmail (siehe „Kontakt per E-Mail“).</p>
     <p>An Vorschläge, Fehlermeldungen und Kommentare lassen sich Screenshots (PNG, JPG) und .chemkova-Dateien anhängen, höchstens drei Dateien mit je 2 MB. Sie werden auf diesem Server gespeichert. Screenshots erscheinen öffentlich erst, wenn die Verantwortliche sie geprüft und freigegeben hat. .chemkova-Dateien kann nur die Verantwortliche öffnen; sie werden nie öffentlich gezeigt, da Zeichnungen unveröffentlichte Forschung enthalten können. Bitte hängen Sie trotzdem nur an, was Sie weitergeben dürfen, und achten Sie darauf, dass Screenshots keine Namen oder andere personenbezogenen Daten zeigen. Sobald ein Eintrag erledigt oder abgelehnt ist, werden seine .chemkova-Dateien und alle nicht freigegebenen Screenshots automatisch gelöscht. Freigegebene Screenshots bleiben als Teil des Eintrags sichtbar, bis der Eintrag gelöscht wird; auf Wunsch werden sie jederzeit gelöscht.</p>
-    <p>Beim ersten Abstimmen (▲) oder beim ersten Absenden eines Vorschlags oder Kommentars erzeugt der Browser eine zufällige Kennung und legt sie im lokalen Speicher des Browsers (localStorage) ab, nicht in einem Cookie. Sie wird mit jeder Stimme, jedem Vorschlag und jedem Kommentar übertragen. So zählt jede Stimme nur einmal, sie lässt sich zurücknehmen, Massenabstimmungen und Spam lassen sich erkennen, und die Kommentare derselben Person werden auf einer Seite mit demselben Namen gekennzeichnet („Person A“, „Hat das eingereicht“), ohne die Kennung zu zeigen. Die Buchstaben beginnen auf jeder Seite neu, sodass sich niemand über mehrere Seiten verfolgen lässt. Der Server speichert die Kennung mit den Stimmen, Vorschlägen und Kommentaren und dem Zeitpunkt, zu dem sie zum ersten Mal abgestimmt hat. Sie enthält keine Angaben über das Gerät oder die Person. Wer nur liest, bekommt keine Kennung. Sie lässt sich jederzeit entfernen, indem Sie die Websitedaten von chemkova.com im Browser löschen; abgegebene Stimmen zählen dann weiter.</p>
+    <p>Beim ersten Abstimmen (▲) oder beim ersten Absenden eines Vorschlags oder Kommentars erzeugt der Browser eine zufällige Kennung und legt sie im lokalen Speicher des Browsers (localStorage) ab, nicht in einem Cookie. Sie wird mit jeder Stimme, jedem Vorschlag und jedem Kommentar übertragen. So zählt jede Stimme nur einmal, sie lässt sich zurücknehmen, Massenabstimmungen und Spam lassen sich erkennen, und die Kommentare derselben Person werden auf einer Seite mit demselben Namen gekennzeichnet (wer den Eintrag eingereicht hat, ist „Person A“ mit dem Zusatz „Verfasser:in“, die anderen „Person B“, „Person C“ und so weiter), ohne die Kennung zu zeigen. Die Buchstaben beginnen auf jeder Seite neu, sodass sich niemand über mehrere Seiten verfolgen lässt. Der Server speichert die Kennung mit den Stimmen, Vorschlägen und Kommentaren und dem Zeitpunkt, zu dem sie zum ersten Mal abgestimmt hat. Sie enthält keine Angaben über das Gerät oder die Person. Wer nur liest, bekommt keine Kennung. Sie lässt sich jederzeit entfernen, indem Sie die Websitedaten von chemkova.com im Browser löschen; abgegebene Stimmen zählen dann weiter.</p>
     <p>Das Speichern der Kennung im Browser ist für diese gewünschten Funktionen unbedingt erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Rechtsgrundlage für die Verarbeitung ist Art. 6 Abs. 1 lit. f DSGVO. Das berechtigte Interesse liegt darin, Wünsche und Fehlermeldungen zu sammeln, Stimmen fair zu zählen und die Seite vor Missbrauch zu schützen.</p>
 
     <h2>Kontakt per E-Mail</h2>
@@ -87,13 +87,40 @@
 
   <footer>
     <div class="wrap">
-      <span>© 2026 M. Pauline Peters · ChemKova steht unter der <a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">GPL-3.0-or-later</a> · Screenshots und Videos: <a href="de/pictures.html">CC BY 4.0</a></span>
-      <span class="thanks">Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</span>
-      <nav aria-label="Rechtliches">
-        <a href="de/pictures.html">Bilder verwenden</a>
-        <a href="impressum.html">Impressum</a>
-        <a href="datenschutz.html">Datenschutz</a>
-      </nav>
+      <div class="cols">
+        <div class="about">
+          <a class="brand" href="de/index.html"><img src="assets/icon.svg" alt="" width="22" height="22">ChemKova</a>
+          <p>Ein kostenloser Open-Source-Editor für chemische Strukturen im ACS-Stil.</p>
+          <p>Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</p>
+        </div>
+        <nav aria-labelledby="f-chemkova">
+          <h2 id="f-chemkova">ChemKova</h2>
+          <ul>
+            <li><a href="de/index.html#start">Herunterladen</a></li>
+            <li><a href="de/roadmap">Roadmap &amp; Ideen</a></li>
+            <li><a href="https://www.youtube.com/@chemkova">Videos<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="visually-hidden"> (YouTube)</span></a></li>
+            <li><a href="https://github.com/emXXina/ChemKova">GitHub<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-help">
+          <h2 id="f-help">Hilfe</h2>
+          <ul>
+            <li><a href="de/roadmap/new?type=bug">Problem melden</a></li>
+            <li><a href="https://github.com/emXXina/ChemKova/releases">Was ist neu<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+            <li><a href="de/pictures.html">Bilder verwenden</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-legal">
+          <h2 id="f-legal">Rechtliches</h2>
+          <ul>
+            <li><a href="impressum.html">Impressum</a></li>
+            <li><a href="datenschutz.html">Datenschutz</a></li>
+            <li><a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">Lizenz (GPL-3.0-or-later)<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+            <li><a href="assets/fonts/LICENSE.txt">Schriftlizenz</a></li>
+          </ul>
+        </nav>
+      </div>
+      <p class="fine"><span>© 2026 M. Pauline Peters</span><span>Screenshots und Videos: <a href="de/pictures.html">CC BY 4.0</a></span></p>
     </div>
   </footer>
 </body>

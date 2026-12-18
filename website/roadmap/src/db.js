@@ -83,12 +83,21 @@ CREATE TABLE IF NOT EXISTS attachments (
   shown INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL REFERENCES items(id),
+  status TEXT,
+  milestone TEXT,
+  merged INTEGER,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
 );
 CREATE INDEX IF NOT EXISTS votes_by_voter ON votes(voter);
 CREATE INDEX IF NOT EXISTS comments_by_item ON comments(item_id);
+CREATE INDEX IF NOT EXISTS events_by_item ON events(item_id);
 `;
 
 export function semverCompare(a, b) {
@@ -106,6 +115,10 @@ export function openDatabase(path) {
   db.exec(SCHEMA);
   // Private and hidden were one thing to visitors, so they became one: hidden.
   db.exec('UPDATE items SET hidden = 1, is_public = 1 WHERE is_public = 0');
+  // Merges became events of their own.
+  if (!db.prepare('PRAGMA table_info(events)').all().some((c) => c.name === 'merged')) {
+    db.exec('ALTER TABLE events ADD COLUMN merged INTEGER');
+  }
   return new Store(db);
 }
 
@@ -181,18 +194,17 @@ export class Store {
     return this.q('SELECT * FROM items WHERE duplicate_of = ? ORDER BY id').all(id);
   }
 
-  // Moves the votes of `from` to `to`; someone who voted for both counts once.
-  merge(from, to, now, mergedText) {
+  // Moves the votes of `from` to `to`, where someone who voted for both counts once. The merged
+  // item keeps its text, files and comments, and shows in `to`'s timeline from the time of the merge.
+  merge(from, to, now) {
     this.transaction(() => {
-      const target = this.item(to);
-      const added = mergedText(this.item(from));
-      if (added) this.updateItem(to, { body: `${target.body.trim()}\n\n${added}`.trim() }, now);
-      this.q('UPDATE attachments SET item_id = ? WHERE item_id = ?').run(to, from);
       this.q(`INSERT OR IGNORE INTO votes (item_id, voter, created_at)
           SELECT ?, voter, created_at FROM votes WHERE item_id = ?`).run(to, from);
       this.q('DELETE FROM votes WHERE item_id = ?').run(from);
       this.q('UPDATE items SET duplicate_of = ? WHERE duplicate_of = ?').run(to, from);
+      this.q('UPDATE events SET item_id = ? WHERE item_id = ? AND merged IS NOT NULL').run(to, from);
       this.updateItem(from, { status: 'duplicate', duplicate_of: to }, now);
+      this.addEvent(to, { merged: from }, now);
     });
   }
 
@@ -247,6 +259,7 @@ export class Store {
       this.q(`DELETE FROM attachments WHERE item_id IN (${marks})`).run(...ids);
       this.q(`DELETE FROM votes WHERE item_id IN (${marks})`).run(...ids);
       this.q(`DELETE FROM comments WHERE item_id IN (${marks})`).run(...ids);
+      this.q(`DELETE FROM events WHERE item_id IN (${marks})`).run(...ids);
       this.q('UPDATE items SET parent_id = NULL WHERE parent_id = ?').run(id);
       this.q(`DELETE FROM items WHERE id IN (${marks})`).run(...ids.slice().reverse());
       return files;
@@ -337,6 +350,21 @@ export class Store {
         WHERE c.hidden = 1 ORDER BY c.created_at DESC`).all();
   }
 
+  // Events: the owner's changes of an item's status or milestone, and the items merged into it
+  // (merged, their ID), shown in its timeline.
+  // status is the new status, or null if it stayed; milestone the new version, '' when the
+  // item was taken off its milestone, or null if it stayed.
+
+  addEvent(itemId, { status = null, milestone = null, merged = null }, now) {
+    if (status === null && milestone === null && merged === null) return;
+    this.q('INSERT INTO events (item_id, status, milestone, merged, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(itemId, status, milestone, merged, now);
+  }
+
+  events(itemId) {
+    return this.q('SELECT * FROM events WHERE item_id = ? ORDER BY created_at, id').all(itemId);
+  }
+
   // Milestones
 
   milestones() {
@@ -365,7 +393,10 @@ export class Store {
       return lines.length ? `### ${titles[i]}\n\n${lines.join('\n')}` : '';
     }).filter(Boolean).join('\n\n');
     this.transaction(() => {
-      for (const it of items) this.updateItem(it.id, { status: 'done', done_version: m.version }, now);
+      for (const it of items) {
+        this.updateItem(it.id, { status: 'done', done_version: m.version }, now);
+        if (it.status !== 'done') this.addEvent(it.id, { status: 'done', milestone: m.version }, now);
+      }
       this.q('UPDATE milestones SET closed_at = ?, changelog = ? WHERE id = ?').run(now, changelog, id);
     });
   }

@@ -33,7 +33,16 @@ if (!store.allItems().items.length) {
     for (let i = 0; i < votes; i++) store.vote(id, `example${String(id).padStart(4, '0')}${String(i).padStart(8, '0')}`, true, t(ago - i));
     return id;
   };
-  add({ title: 'Edit structures in Word', status: 'progress', milestone_id: m11, parent_id: office }, 37);
+  const word = add({ title: 'Edit structures in Word', status: 'progress', milestone_id: m11, parent_id: office, submitter: 'exampleauthor000000000000000001',
+    body: 'hi, I write all my lab reports in Word and this is driving me crazy...\n\nwould be great if I could double-click a structure in Word and change it in ChemKova, like with ChemDraw. right now I paste a picture and when I find a mistake I have to draw the whole thing again!!\n\nWhat I do now:\n- keep the .chemkova file next to the report\n- change it, export again\n- delete the old picture in Word and paste the new one, then fix the size\n\nwe\'re 12 people in our group and everyone has this problem' }, 37, 8000);
+  store.addComment({ item_id: word, body: 'Same here. Our lab writes every protocol in Word, so this would save us a lot of time.', voter: 'exampleother0000000000000000001' }, t(7000));
+  store.addComment({ item_id: word, body: 'It would also be fine if it only worked for drawings that were copied from ChemKova in the first place.', voter: 'exampleauthor000000000000000001' }, t(6000));
+  store.addEvent(word, { status: 'progress', milestone: '1.1.0' }, t(5000));
+  store.addComment({ item_id: word, body: 'I\'ve started on it. It will work as an add-in for Word, and later PowerPoint and LibreOffice. Structures you paste from ChemKova will be editable with a double-click.', by_owner: 1 }, t(4990));
+  store.addComment({ item_id: word, body: 'Will it keep the size of the structure the same when I edit it?', voter: 'exampleother0000000000000000002' }, t(3000));
+  const dup = add({ title: 'ChemDraw-like OLE objects', submitter: 'exampleother0000000000000000003',
+    body: 'Please make structures in Word documents editable, like ChemDraw objects. Our theses are full of them.' }, 6, 2500);
+  store.merge(dup, word, t(2000));
   add({ title: 'Edit structures in PowerPoint', status: 'planned', milestone_id: m11, parent_id: office }, 31);
   add({ title: 'Pasting from another editor loses charges', type: 'bug', status: 'planned', milestone_id: m11, version: '1.0.0 on Windows 11' }, 3);
   add({ title: 'Name to structure lookup', status: 'planned', milestone_id: m12, body: 'What I want to do:\nType “aspirin” and get the structure.' }, 42);

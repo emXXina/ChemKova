@@ -15,12 +15,13 @@ export async function start({ fetchImpl, config = {} } = {}) {
   const store = openDatabase(':memory:');
   const clock = { ms: Date.parse('2026-12-15T12:00:00Z') };
   const now = () => new Date(clock.ms);
+  const filesDir = config.filesDir || mkdtempSync(join(tmpdir(), 'roadmap-files-'));
   const app = createApp({
     store, now, fetchImpl,
     config: {
       secret: SECRET, publicUrl: 'https://chemkova.com', secureCookies: false,
       githubClientId: 'cid', githubClientSecret: 'csecret', adminGithubId: '42',
-      ownerEmail: 'owner@example.com', filesDir: mkdtempSync(join(tmpdir(), 'roadmap-files-')), ...config,
+      ownerEmail: 'owner@example.com', ...config, filesDir,
     },
   });
   const server = http.createServer(app);
@@ -43,7 +44,7 @@ export async function start({ fetchImpl, config = {} } = {}) {
   });
   // A form token from a few seconds ago, as a person filling the form would send.
   const token = () => formToken(SECRET, clock.ms - 10000);
-  return { store, clock, req, adminCookie, token, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
+  return { store, clock, req, adminCookie, token, filesDir, close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
 }
 
 export const VOTER_A = 'a'.repeat(32);

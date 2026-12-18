@@ -20,6 +20,8 @@ function show(button, voted, votes) {
   if (votes !== undefined) {
     button.querySelector('.count').textContent = votes;
     button.setAttribute('aria-label', button.getAttribute('aria-label').replace(/\d+/, votes));
+    const unit = button.querySelector('.unit');
+    if (unit) unit.textContent = votes === 1 ? button.dataset.one : button.dataset.many;
   }
 }
 
@@ -97,6 +99,7 @@ function setUp(root) {
         return name;
       });
       input.files = all.files;
+      input.dispatchEvent(new Event('change'));
       // It stands in the text where it was pasted, and is shown there.
       const { selectionStart: from, selectionEnd: to, value } = text;
       const before = value.slice(0, from);
@@ -104,6 +107,13 @@ function setUp(root) {
       const inserted = `${before && !before.endsWith('\n') ? '\n' : ''}${names.map((n) => `[image: ${n}]`).join('\n')}${after.startsWith('\n') ? '' : '\n'}`;
       text.value = before + inserted + after;
       text.selectionStart = text.selectionEnd = before.length + inserted.length;
+    });
+  }
+
+  // The files chosen for a comment are named beside the link that chose them.
+  for (const input of root.querySelectorAll('.attach input[type="file"]')) {
+    input.addEventListener('change', () => {
+      input.parentElement.querySelector('.chosen').textContent = [...input.files].map((f) => f.name).join(', ');
     });
   }
 
@@ -116,13 +126,13 @@ function setUp(root) {
   }
 
   const item = root.querySelector('article.item[data-item]');
-  if (item && existing && item.querySelector('.comments')) {
+  if (item && existing && item.querySelector('.timeline li[id]')) {
     fetch(`${base}/api/mine?item=${item.dataset.item}&voter=${encodeURIComponent(existing)}`)
       .then((r) => r.json())
       .then(({ comments }) => {
         for (const id of comments) {
-          const who = item.querySelector(`#c${id} .who`);
-          if (who) who.insertAdjacentHTML('afterend', ` <span class="label">${item.dataset.you}</span>`);
+          const name = item.querySelector(`#c${id} .who strong`);
+          if (name) name.insertAdjacentHTML('afterend', `<span class="tag">${item.dataset.you}</span>`);
         }
       })
       .catch(() => {});

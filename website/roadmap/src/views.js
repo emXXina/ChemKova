@@ -40,20 +40,47 @@ function header(ctx) {
 }
 
 function footer(ctx) {
-  if (ctx.lang === 'de') {
-    return `<footer>
-    <div class="wrap">
-      <span>© 2026 M. Pauline Peters · ChemKova steht unter der <a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">GPL-3.0-or-later</a> · Screenshots und Videos: <a href="/de/pictures.html">CC BY 4.0</a></span>
-      <span class="thanks">Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</span>
-      <nav aria-label="Rechtliches"><a href="/de/pictures.html">Bilder verwenden</a> <a href="/impressum.html">Impressum</a> <a href="/datenschutz.html">Datenschutz</a></nav>
-    </div>
-  </footer>`;
-  }
+  const de = ctx.lang === 'de';
+  const home = de ? '/de/' : '/';
+  const T = (en, german) => (de ? german : en);
+  const gh = 'https://github.com/emXXina/ChemKova';
+  const impLang = de ? '' : ' lang="de"';
   return `<footer>
     <div class="wrap">
-      <span>© 2026 M. Pauline Peters · ChemKova is licensed under the <a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">GPL-3.0-or-later</a> · Screenshots and videos: <a href="/pictures.html">CC BY 4.0</a></span>
-      <span class="thanks">Thanks to W. Finn P. Peters (B.Sc. in Chemistry, TU Berlin) for advice on the chemistry.</span>
-      <nav aria-label="Legal"><a href="/pictures.html">Use the pictures</a> <a href="/impressum.html" lang="de">Impressum</a> <a href="/datenschutz.html" lang="de">Datenschutz</a></nav>
+      <div class="cols">
+        <div class="about">
+          <a class="brand" href="${home}index.html"><img src="/assets/icon.svg" alt="" width="22" height="22">ChemKova</a>
+          <p>${T('A free, open-source editor for chemical structures in ACS style.', 'Ein kostenloser Open-Source-Editor für chemische Strukturen im ACS-Stil.')}</p>
+          <p>${T('Thanks to W. Finn P. Peters (B.Sc. in Chemistry, TU Berlin) for advice on the chemistry.', 'Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.')}</p>
+        </div>
+        <nav aria-labelledby="f-chemkova">
+          <h2 id="f-chemkova">ChemKova</h2>
+          <ul>
+            <li><a href="${home}index.html#start">${T('Download', 'Herunterladen')}</a></li>
+            <li><a href="${home}roadmap">${T('Roadmap &amp; Ideas', 'Roadmap &amp; Ideen')}</a></li>
+            <li><a href="https://www.youtube.com/@chemkova">Videos${EXT}<span class="visually-hidden"> (YouTube)</span></a></li>
+            <li><a href="${gh}">GitHub${EXT}</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-help">
+          <h2 id="f-help">${T('Help', 'Hilfe')}</h2>
+          <ul>
+            <li><a href="${home}roadmap/new?type=bug">${T('Report a problem', 'Problem melden')}</a></li>
+            <li><a href="${gh}/releases">${T('What\'s new', 'Was ist neu')}${EXT}</a></li>
+            <li><a href="${home}pictures.html">${T('Use the pictures', 'Bilder verwenden')}</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-legal">
+          <h2 id="f-legal">${T('Legal', 'Rechtliches')}</h2>
+          <ul>
+            <li><a href="/impressum.html"${impLang}>Impressum</a></li>
+            <li><a href="/datenschutz.html"${impLang}>Datenschutz</a></li>
+            <li><a href="${gh}/blob/main/LICENSE">${T('Licence', 'Lizenz')} (GPL-3.0-or-later)${EXT}</a></li>
+            <li><a href="/assets/fonts/LICENSE.txt">${T('Font licence', 'Schriftlizenz')}</a></li>
+          </ul>
+        </nav>
+      </div>
+      <p class="fine"><span>© 2026 M. Pauline Peters</span><span>${T('Screenshots and videos', 'Screenshots und Videos')}: <a href="${home}pictures.html">CC BY 4.0</a></span></p>
     </div>
   </footer>`;
 }
@@ -101,14 +128,27 @@ ${body}
   return { status, html };
 }
 
-function voteButton(ctx, item, big = false) {
+function voteButton(ctx, item) {
   const { t } = ctx;
   const open = ['new', 'considering', 'planned', 'progress'].includes(item.status);
-  if (item.type === 'task' || !open) {
+  if (item.type === 'task' || item.type === 'epic' || !open) {
     return `<span class="vote static" title="${esc(t.votes(item.votes))}">${item.votes}</span>`;
   }
   const label = `${t.vote}, ${t.votes(item.votes)}`;
-  return `<button class="vote${big ? ' big' : ''}" type="button" data-item="${item.id}" aria-pressed="false" aria-label="${esc(label)}">▲ <span class="count">${item.votes}</span></button>`;
+  return `<button class="vote" type="button" data-item="${item.id}" aria-pressed="false" aria-label="${esc(label)}">▲ <span class="count">${item.votes}</span></button>`;
+}
+
+// The vote on an item's page: a square beside the title, with the word under the number.
+// A project adds up its items' votes and can't be voted for itself; a task has none.
+function bigVote(ctx, item) {
+  const { t } = ctx;
+  if (item.type === 'task') return '';
+  const open = ['new', 'considering', 'planned', 'progress'].includes(item.status);
+  const unit = `<span class="unit">${t.votesWord(item.votes)}</span>`;
+  if (item.type === 'epic' || !open) {
+    return `<div class="vote big static" title="${esc(t.votes(item.votes))}"><span class="count">${item.votes}</span>${unit}</div>`;
+  }
+  return `<button class="vote big" type="button" data-item="${item.id}" data-one="${esc(t.votesWord(1))}" data-many="${esc(t.votesWord(2))}" aria-pressed="false" aria-label="${esc(`${t.vote}, ${t.votes(item.votes)}`)}"><span aria-hidden="true">▲</span><span class="count">${item.votes}</span>${unit}</button>`;
 }
 
 function labels(ctx, item, showPlanned) {
@@ -225,15 +265,14 @@ export function heldComments(ctx, comments) {
 function commentForm(ctx, item) {
   const { t } = ctx;
   return `<form class="comment-form" method="post" action="${ctx.url(`/${item.id}/comment`)}" enctype="multipart/form-data">
-          <h3>${ctx.admin ? 'Reply' : t.addComment}</h3>
-          <label class="visually-hidden" for="comment">${t.commentLabel}</label>
+          <h3><label for="comment">${ctx.admin ? 'Reply' : t.addComment}</label></h3>
           <textarea id="comment" name="body" rows="4" maxlength="5000" required></textarea>
-          <label for="files">${t.filesLabel}</label>
-          <input id="files" name="files" type="file" multiple accept=".png,.jpg,.jpeg,.chemkova,image/png,image/jpeg">
-          <p class="hint">${t.filesHint}</p>
+          <div class="row">
+            <label class="attach">+ ${t.attach}<input name="files" type="file" multiple accept=".png,.jpg,.jpeg,.chemkova,image/png,image/jpeg"><span class="chosen" aria-live="polite"></span></label>
+            <button class="button" type="submit">${t.send}</button>
+          </div>
           ${ctx.admin ? '' : spamFields(ctx)}
-          ${ctx.admin ? '' : `<p class="hint">${t.publicNote}</p>`}
-          <button class="button secondary" type="submit">${t.send}</button>
+          <p class="hint">${ctx.admin ? '' : `${t.publicNote} `}${t.filesHint}</p>
         </form>`;
 }
 
@@ -251,9 +290,6 @@ export function copyable(id, text, rows) {
             <button class="copy" type="button" data-copy="${id}" aria-label="Copy" title="Copy" hidden>${COPY_ICON}</button>
           </div>`;
 }
-
-// A description holds the texts merged into it, each after a line "## #18: Its title".
-const MERGED_LINE = /^## #(\d+): (.*)$/;
 
 // A pasted picture stands in the text as "[image: its name]", and is shown right there.
 const PICTURE_TOKEN = /\[image: ([^\]\n]+)\]/g;
@@ -276,26 +312,8 @@ function textHtml(ctx, text, owner, files) {
 }
 
 function bodyHtml(ctx, text, owner, files = []) {
-  const parts = [];
-  let chunk = [];
-  const flush = () => {
-    const joined = chunk.join('\n').trim();
-    if (joined) parts.push(`<div class="text">${textHtml(ctx, joined, owner, files)}</div>`);
-    chunk = [];
-  };
-  for (const line of text.split('\n')) {
-    const m = line.match(MERGED_LINE);
-    if (m) {
-      flush();
-      parts.push(`<h3 class="merged-h">${ctx.t.mergedFrom(m[1])}: ${esc(m[2])}</h3>`);
-    } else chunk.push(line);
-  }
-  flush();
-  return parts.join('\n        ');
-}
-
-export function mergedText(item) {
-  return `## #${item.id}: ${item.title}\n${item.body.trim()}`.trim();
+  const trimmed = text.trim();
+  return trimmed ? `<div class="text">${textHtml(ctx, trimmed, owner, files)}</div>` : '';
 }
 
 function attachmentList(ctx, all, text = '') {
@@ -328,7 +346,7 @@ function adminItemForm(ctx, item, data) {
   const types = item.parent_id ? TYPES.filter((v) => v !== 'epic') : TYPES;
   const epics = data.epics.filter((e) => e.id !== item.id);
   return `<details class="admin-edit">
-        <summary>Edit</summary>
+        <summary>Edit <span class="id">#${item.id}</span></summary>
         <form method="post" action="${ctx.url(`/${item.id}/edit`)}">
           <fieldset class="grid">
             <legend>Yours to keep up to date</legend>
@@ -344,8 +362,7 @@ function adminItemForm(ctx, item, data) {
           <fieldset class="grid">
             <legend>As it was sent</legend>
             <label class="wide">Title <input name="title" value="${esc(item.title)}" maxlength="200" required></label>
-            <label class="wide">Description <textarea name="body" rows="10" maxlength="40000">${esc(item.body)}</textarea>
-              <small>A line “## #18: Its title” starts the text merged in from #18.</small></label>
+            <label class="wide">Description <textarea name="body" rows="10" maxlength="40000">${esc(item.body)}</textarea></label>
             <label>Version and system <input name="version" value="${esc(item.version)}" maxlength="200"></label>
           </fieldset>
           <button class="button" type="submit">Save</button>
@@ -366,61 +383,146 @@ function adminItemForm(ctx, item, data) {
       </details>`;
 }
 
-export function itemPage(ctx, item, data) {
+// The icon on the timeline beside an item's first entry, one per type
+const KIND_ICONS = {
+  feature: '<path d="M8 1.75a4.25 4.25 0 0 0-2.5 7.7V11h5V9.45A4.25 4.25 0 0 0 8 1.75ZM6 13h4M6.75 14.75h2.5"/>',
+  improvement: '<path d="M2 11.5 6 7.5l3 3 5-5M10 5.5h4v4"/>',
+  bug: '<path d="M8 5.25a3 3 0 0 0-3 3V10a3 3 0 0 0 6 0V8.25a3 3 0 0 0-3-3ZM6.5 4 5.25 2.75M9.5 4l1.25-1.25M5 8.25H2.5M11 8.25h2.5M5 11.25l-2 1M11 11.25l2 1M8 8v5"/>',
+  task: '<path d="M3 3h10v10H3ZM5.5 8l2 2 3-4"/>',
+  epic: '<path d="M8 1.75 14.25 5 8 8.25 1.75 5Z M1.75 8 8 11.25 14.25 8 M1.75 11 8 14.25 14.25 11"/>',
+};
+
+function kindIcon(type) {
+  return `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${KIND_ICONS[type] || KIND_ICONS.feature}</svg>`;
+}
+
+function dateText(ctx, iso) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', day: 'numeric', month: 'numeric', year: 'numeric' })
+    .formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
+  return ctx.t.date(parts.day, ctx.t.months[Number(parts.month) - 1], parts.year);
+}
+
+function time(ctx, iso) {
+  return `<time datetime="${esc(iso)}">${esc(dateText(ctx, iso))}</time>`;
+}
+
+function whoHtml(ctx, who) {
   const { t } = ctx;
-  const meta = [
-    `<span class="label${item.status === 'new' ? '' : ' muted'}">${t.statuses[item.status]}</span>`,
-    `<span>${t.types[item.type]}</span>`,
-    item.milestone ? `<span>${t.milestone} ${esc(item.milestone)}</span>` : '',
-    item.done_version ? `<span>${t.doneIn(esc(item.done_version))}</span>` : '',
-    data.parent ? `<span>${t.partOf} <a href="${ctx.url(`/${data.parent.id}`)}">${esc(data.parent.title)}</a></span>` : '',
-    `<span>#${item.id}</span>`,
-  ].filter(Boolean).join(' · ');
-  const flags = [];
-  if (ctx.admin && item.hold_reason) flags.push(`Held automatically: it ${esc(item.hold_reason.split(',').map((r) => t.held[r] || r).join(', and '))}.`);
-  if (ctx.admin && item.hidden && !item.hold_reason) flags.push('Hidden: only you see this.');
-  if (ctx.admin && item.suspicious?.length) flags.push(`Suspicious votes: ${esc(item.suspicious.map((s) => t.suspicious[s.code](s.count)).join('; '))}.`);
-  const children = data.children.length ? `<section class="children">
-          <h2>${t.includes}${item.children ? ` <small>${t.progress(item.children_done, item.children)}</small>` : ''}</h2>
-          ${itemList(ctx, data.children, { numbered: false, showPlanned: true })}
-        </section>` : '';
-  // Merges from before merged texts went into the description still show this way.
-  const merged = data.merged.filter((m) => m.body.trim() && !item.body.includes(`## #${m.id}:`)).map((m) => `<h3 class="merged-h">${t.mergedFrom(m.id)}: ${esc(m.title)}</h3>
-        <div class="text">${esc(m.body)}</div>`).join('');
-  const own = (f) => !f.comment_id;
-  const comments = data.comments.filter((c) => ctx.admin || !c.hidden);
-  const body = `      <p class="crumb"><a href="${ctx.url('')}"><span aria-hidden="true">←</span> <span>${t.back}</span></a></p>
-      <article class="item" data-item="${item.id}" data-you="${esc(t.you)}">
-        <div class="item-head">
-          ${voteButton(ctx, item, true)}
-          <div>
-            <h1>${esc(item.title)}</h1>
-            <p class="meta">${meta}</p>
-          </div>
-        </div>
-        ${flags.length ? `<div class="flags">${flags.map((f) => `<p>${f}</p>`).join('')}</div>` : ''}
-        ${item.status === 'declined' && item.declined_reason ? `<p class="declined"><strong>${t.declinedBecause}</strong> ${esc(item.declined_reason)}</p>` : ''}
-        ${bodyHtml(ctx, item.body, item.source === 'own', data.files.filter(own))}
-        ${merged}
-        ${item.type === 'bug' && item.version ? `<p class="meta">${t.platformVersion}: ${esc(item.version)}</p>` : ''}
-        ${attachmentList(ctx, data.files.filter(own), item.body)}
-        ${children}
-        ${ctx.admin && item.notes.trim() ? `<div class="notes"><h3>Private notes</h3><div class="text">${esc(item.notes)}</div></div>` : ''}
-        ${ctx.admin ? adminItemForm(ctx, item, data) : ''}
-        <section class="discussion" aria-labelledby="comments-h">
-          <h2 id="comments-h">${t.comments}</h2>
-          ${data.notice ? `<p class="notice" role="status">${esc(data.notice)}</p>` : ''}
-          ${comments.length ? `<ol class="comments">${comments.map((c) => `<li id="c${c.id}"${c.by_owner ? ' class="owner"' : ''}>
-            <p class="meta"><strong class="who">${c.who.owner ? t.owner : c.who.author ? t.author : t.person(c.who.letter)}</strong> · <time datetime="${esc(c.created_at)}">${esc(c.created_at.slice(0, 10))}</time>${ctx.admin && c.hidden ? ` · <span class="label warn">${t.hiddenLabel}</span>${c.hold_reason ? ` held: ${esc(c.hold_reason.split(',').map((r) => t.held[r] || r).join(', '))}` : ''}` : ''}</p>
-            <div class="text">${textHtml(ctx, c.body, c.by_owner, data.files.filter((f) => f.comment_id === c.id))}</div>
-            ${attachmentList(ctx, data.files.filter((f) => f.comment_id === c.id), c.body)}
+  if (who.owner) return `<strong>${t.owner}</strong><span class="tag dev">${t.developer}</span>`;
+  return `<strong>${t.person(who.letter)}</strong>${who.author ? `<span class="tag">${t.author}</span>` : ''}`;
+}
+
+const BADGE = { new: 'grey', considering: 'outline', planned: 'outline', progress: '', done: '', duplicate: 'grey', declined: 'grey' };
+
+function itemMeta(ctx, item, data) {
+  const { t } = ctx;
+  const badge = BADGE[item.status] ?? 'grey';
+  return [
+    `<li class="badge${badge ? ` ${badge}` : ''}"><span class="dot"></span>${t.statuses[item.status]}</li>`,
+    `<li>${t.types[item.type]}</li>`,
+    item.milestone && item.status !== 'done' ? `<li>${t.milestone} <b>${esc(item.milestone)}</b></li>` : '',
+    item.done_version ? `<li>${t.doneIn(`<b>${esc(item.done_version)}</b>`)}</li>` : '',
+    item.type === 'epic' && item.children ? `<li>${t.progress(item.children_done, item.children)}</li>` : '',
+    data.parent ? `<li>${EPIC_ICON}${t.partOf} <a href="${ctx.url(`/${data.parent.id}`)}">${esc(data.parent.title)}</a></li>` : '',
+  ].filter(Boolean).join('\n            ');
+}
+
+function partsList(ctx, children) {
+  const { t } = ctx;
+  if (!children.length) return '';
+  return `<h2 class="parts-h">${t.includes}</h2>
+            <ul class="parts">${children.map((c) => `<li><span class="st${c.status === 'progress' ? ' on' : ''}">${t.statuses[c.status]}</span><a href="${ctx.url(`/${c.id}`)}">${esc(c.title)}</a><span class="v">${t.votes(c.votes)}</span></li>`).join('')}</ul>`;
+}
+
+// An item merged into this one, as it was sent, from the time of the merge on.
+function mergedHtml(ctx, e, data) {
+  const { t } = ctx;
+  const m = data.merged.find((x) => x.id === e.merged);
+  if (!m) return '';
+  const files = data.files.filter((f) => f.item_id === m.id && !f.comment_id);
+  return `<li class="merge" id="m${m.id}"><p class="who"><strong>${t.owner}</strong> <span>${t.mergedIn}</span><span aria-hidden="true">·</span>${time(ctx, e.created_at)}</p>
+            <div class="merged">
+              <p class="merged-title">${esc(m.title)}</p>
+              <p class="who">${whoHtml(ctx, m.who)}<span aria-hidden="true">·</span>${time(ctx, m.created_at)}</p>
+              ${m.body.trim() ? bodyHtml(ctx, m.body, m.source === 'own', files) : ''}
+              ${m.type === 'bug' && m.version ? `<p class="platform">${t.platformVersion}: ${esc(m.version)}</p>` : ''}
+              ${attachmentList(ctx, files, m.body)}
+            </div>
+          </li>`;
+}
+
+function eventHtml(ctx, e, data) {
+  if (e.merged) return mergedHtml(ctx, e, data);
+  const { t } = ctx;
+  const text = t.event({
+    s: e.status ? `<b>${t.statuses[e.status] ?? esc(e.status)}</b>` : '',
+    m: e.milestone ? `<b>${esc(e.milestone)}</b>` : '',
+    done: e.status === 'done',
+    removed: e.milestone === '',
+  });
+  return `<li class="event"><p class="who"><strong>${t.owner}</strong> <span>${text}</span><span aria-hidden="true">·</span>${time(ctx, e.created_at)}</p></li>`;
+}
+
+function commentHtml(ctx, c, data) {
+  const { t } = ctx;
+  const files = data.files.filter((f) => f.comment_id === c.id);
+  return `<li id="c${c.id}"${c.by_owner ? ' class="dev"' : ''}>
+            <p class="who">${whoHtml(ctx, c.who)}<span aria-hidden="true">·</span>${time(ctx, c.created_at)}${ctx.admin && c.hidden ? `<span class="label warn">${t.hiddenLabel}</span>${c.hold_reason ? `<span>held: ${esc(c.hold_reason.split(',').map((r) => t.held[r] || r).join(', '))}</span>` : ''}` : ''}</p>
+            <div class="text">${textHtml(ctx, c.body, c.by_owner, files)}</div>
+            ${attachmentList(ctx, files, c.body)}
             ${ctx.admin ? `<div class="comment-actions">
               <form method="post" action="${ctx.url(`/comments/${c.id}/${c.hidden ? 'unhide' : 'hide'}`)}"><button class="link" type="submit">${c.hidden ? 'Show publicly' : 'Hide'}</button></form>
               <form method="post" action="${ctx.url(`/comments/${c.id}/delete`)}" data-confirm="Delete this comment? This can't be undone." data-yes="Delete" data-no="Cancel"><button class="link danger" type="submit">Delete</button></form>
             </div>` : ''}
-          </li>`).join('')}</ol>` : `<p class="empty">${t.noComments}</p>`}
-          ${commentForm(ctx, item)}
-        </section>
+          </li>`;
+}
+
+// One column, the same on a phone: the title with its vote and details, then a timeline that
+// starts with the text the item was sent with and goes on with the comments and the owner's
+// changes of its status, in the order they happened.
+export function itemPage(ctx, item, data) {
+  const { t } = ctx;
+  const flags = [];
+  if (ctx.admin && item.hold_reason) flags.push(`Held automatically: it ${esc(item.hold_reason.split(',').map((r) => t.held[r] || r).join(', and '))}.`);
+  if (ctx.admin && item.hidden && !item.hold_reason) flags.push('Hidden: only you see this.');
+  if (ctx.admin && item.suspicious?.length) flags.push(`Suspicious votes: ${esc(item.suspicious.map((s) => t.suspicious[s.code](s.count)).join('; '))}.`);
+  const own = (f) => !f.comment_id && f.item_id === item.id;
+  const by = item.source === 'own' ? { owner: true } : { letter: 'A', author: true };
+  const comments = data.comments.filter((c) => ctx.admin || !c.hidden);
+  const entries = [
+    ...comments.map((c) => ({ at: c.created_at, html: commentHtml(ctx, c, data) })),
+    ...data.events.map((e) => ({ at: e.created_at, html: eventHtml(ctx, e, data) })),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const vote = bigVote(ctx, item);
+  const body = `      <article class="item" data-item="${item.id}" data-you="${esc(t.you)}">
+        <p class="crumb"><a href="${ctx.url('')}"><span aria-hidden="true">←</span> <span>${t.back}</span></a></p>
+        <div class="item-head${vote ? '' : ' novote'}">
+          ${vote}
+          <div>
+            <h1>${esc(item.title)}</h1>
+            <ul class="meta">
+            ${itemMeta(ctx, item, data)}
+            </ul>
+          </div>
+        </div>
+        ${flags.length ? `<div class="flags">${flags.map((f) => `<p>${f}</p>`).join('')}</div>` : ''}
+        ${item.status === 'declined' && item.declined_reason ? `<p class="declined"><strong>${t.declinedBecause}</strong> ${esc(item.declined_reason)}</p>` : ''}
+        ${ctx.admin && item.notes.trim() ? `<div class="notes"><h3>Private notes</h3><div class="text">${esc(item.notes)}</div></div>` : ''}
+        ${ctx.admin ? adminItemForm(ctx, item, data) : ''}
+        <ol class="timeline">
+          <li class="op">
+            <span class="mark">${kindIcon(item.type)}</span>
+            <p class="kind">${t.kinds[item.type]}</p>
+            <p class="who">${whoHtml(ctx, by)}<span aria-hidden="true">·</span>${time(ctx, item.created_at)}</p>
+            ${bodyHtml(ctx, item.body, item.source === 'own', data.files.filter(own))}
+            ${item.type === 'bug' && item.version ? `<p class="platform">${t.platformVersion}: ${esc(item.version)}</p>` : ''}
+            ${attachmentList(ctx, data.files.filter(own), item.body)}
+            ${partsList(ctx, data.children)}
+          </li>
+          ${entries.map((e) => e.html).join('\n          ')}
+        </ol>
+        ${data.notice ? `<p class="notice" role="status">${esc(data.notice)}</p>` : ''}
+        ${commentForm(ctx, item)}
       </article>`;
   return layout(ctx, { title: item.title, body });
 }

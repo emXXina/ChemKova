@@ -40,18 +40,20 @@ const en = {
   milestone: 'Milestone',
   partOf: 'Part of',
   progress: (done, all) => `${done} of ${all} done`,
-  includes: 'Includes',
+  includes: 'In this project',
   declinedBecause: 'Declined:',
-  mergedFrom: (n) => `Merged from #${n}`,
+  mergedIn: 'merged in a duplicate',
   platformVersion: 'Version and system',
   comments: 'Comments',
   noComments: 'No comments yet.',
-  owner: 'Pauline, developer of ChemKova',
-  author: 'Submitted this',
+  owner: 'Pauline',
+  developer: 'Developer',
+  author: 'Author',
   person: (letter) => `Person ${letter}`,
   you: 'You',
   addComment: 'Add a comment',
   commentLabel: 'Comment',
+  attach: 'Attach screenshots or a .chemkova file',
   send: 'Send',
   heldComment: 'Thanks! Your comment will appear after a quick check.',
   back: 'All ideas and the roadmap',
@@ -84,6 +86,20 @@ const en = {
   notFoundTitle: 'Not found',
   tooLong: 'That\'s longer than I can store. Please shorten it.',
   titleMissing: 'Please enter a title.',
+  // What the first entry of an item's page is, above the text it was sent with
+  kinds: { feature: 'Idea', improvement: 'Improvement', bug: 'Bug report', task: 'Task', epic: 'Project' },
+  votesWord: (n) => (n === 1 ? 'vote' : 'votes'),
+  months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+  date: (d, m, y) => `${d} ${m} ${y}`,
+  // A change of status or milestone in the timeline, after the owner's name; m and s come as HTML.
+  event: ({ m, s, done, removed }) => {
+    if (done && m) return `marked it done in ${m}`;
+    if (m && s) return `planned it for ${m} and set it to ${s}`;
+    if (m) return `planned it for ${m}`;
+    if (removed && s) return `took it off its milestone and set it to ${s}`;
+    if (removed) return 'took it off its milestone';
+    return `set it to ${s}`;
+  },
   // Admin
   adminView: 'Admin view',
   publicView: 'Public view',
@@ -139,18 +155,20 @@ const de = {
   milestone: 'Version',
   partOf: 'Teil von',
   progress: (done, all) => `${done} von ${all} erledigt`,
-  includes: 'Umfasst',
+  includes: 'In diesem Projekt',
   declinedBecause: 'Abgelehnt:',
-  mergedFrom: (n) => `Zusammengeführt aus #${n}`,
+  mergedIn: 'hat ein Duplikat hierher übernommen',
   platformVersion: 'Version und System',
   comments: 'Kommentare',
   noComments: 'Noch keine Kommentare.',
-  owner: 'Pauline, Entwicklerin von ChemKova',
-  author: 'Hat das eingereicht',
+  owner: 'Pauline',
+  developer: 'Entwicklerin',
+  author: 'Verfasser:in',
   person: (letter) => `Person ${letter}`,
   you: 'Du',
   addComment: 'Kommentar schreiben',
   commentLabel: 'Kommentar',
+  attach: 'Screenshots oder eine .chemkova-Datei anhängen',
   send: 'Senden',
   heldComment: 'Danke! Dein Kommentar erscheint nach einer kurzen Prüfung.',
   back: 'Alle Ideen und die Roadmap',
@@ -183,6 +201,18 @@ const de = {
   notFoundTitle: 'Nicht gefunden',
   tooLong: 'Das ist länger, als ich speichern kann. Bitte kürzen.',
   titleMissing: 'Bitte einen Titel eingeben.',
+  kinds: { feature: 'Idee', improvement: 'Verbesserung', bug: 'Fehlermeldung', task: 'Aufgabe', epic: 'Projekt' },
+  votesWord: (n) => (n === 1 ? 'Stimme' : 'Stimmen'),
+  months: ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+  date: (d, m, y) => `${d}. ${m} ${y}`,
+  event: ({ m, s, done, removed }) => {
+    if (done && m) return `hat es in ${m} abgeschlossen`;
+    if (m && s) return `hat es für ${m} geplant und auf ${s} gesetzt`;
+    if (m) return `hat es für ${m} geplant`;
+    if (removed && s) return `hat es aus der Version genommen und auf ${s} gesetzt`;
+    if (removed) return 'hat es aus der Version genommen';
+    return `hat es auf ${s} gesetzt`;
+  },
   adminView: 'Admin-Ansicht',
   publicView: 'Öffentliche Ansicht',
   signOut: 'Abmelden',

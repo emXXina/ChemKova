@@ -23,6 +23,7 @@
   <link rel="icon" href="../assets/icon-32.png" type="image/png" sizes="32x32">
   <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
+  <script src="../download.js" defer></script>
 </head>
 <body>
   <header class="top">
@@ -48,10 +49,10 @@
         <h1>Chemische Strukturen zeichnen. <span class="keep">Einfach loslegen.</span></h1>
         <p class="lead">Ein kostenloser Open-Source-Editor für Strukturen, Reaktionsschemata, Mechanismen und Katalysezyklen im Stil der American Chemical Society. Klicken setzt Atome, Ziehen zeichnet Bindungen, und schon geht es weiter.</p>
         <div class="hero-actions">
-          <a class="button big" href="#start">Herunterladen</a>
-          <a class="button big secondary" href="https://ko-fi.com/chemkova">Spenden<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+          <a class="button big" href="#start" id="download" data-windows="Für Windows herunterladen" data-macos="Für macOS herunterladen" data-linux="Für Linux herunterladen">Herunterladen</a>
+          <a class="button big quiet" href="https://ko-fi.com/chemkova">Spenden<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
         </div>
-        <p class="platforms">Kostenlos für Windows, macOS und Linux. Ohne Installation.</p>
+        <p class="platforms"><span class="keep">Kostenlos für Windows, macOS und Linux<span class="sep" aria-hidden="true">·</span></span> <a href="#start">Für ein anderes System herunterladen</a></p>
         <figure><img src="../assets/hero.png" width="1920" height="1020" alt="Das ChemKova-Fenster mit dem Katalysezyklus der Suzuki-Kupplung auf der Zeichenfläche"></figure>
       </div>
     </section>
@@ -143,12 +144,12 @@
           <div class="prompt">
             <h2>Lust auf mehr?</h2>
             <p>Jeden Dienstag und Freitag ein neues kurzes Video, je eine Funktion. Abonnieren, und ein Like hilft anderen Chemikerinnen und Chemikern, ChemKova zu finden.</p>
-            <a class="button secondary" href="https://www.youtube.com/@chemkova">Auf YouTube ansehen<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+            <a class="more" href="https://www.youtube.com/@chemkova">Auf YouTube ansehen<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
           </div>
           <div class="prompt">
             <h2>Fehlt etwas?</h2>
             <p>Eine Idee vorschlagen oder für das abstimmen, was als Nächstes kommen soll. Ohne Konto, und jede Stimme hilft mir zu entscheiden, was ich baue.</p>
-            <a class="button secondary" href="roadmap">Roadmap &amp; Ideen</a>
+            <a class="more" href="roadmap">Roadmap &amp; Ideen →</a>
           </div>
         </div>
       </div>
@@ -157,12 +158,13 @@
     <section class="start" id="start" aria-labelledby="start-h">
       <div class="wrap">
         <h2 id="start-h">Loslegen</h2>
+        <p class="release"><span class="version">Version 1.0.2</span></p>
         <p>System wählen, entpacken und loszeichnen. ChemKova sagt selbst Bescheid, wenn eine neue Version erscheint.</p>
         <div class="cards">
           <div class="card">
             <h3>Windows</h3>
             <p class="needs">64 Bit, Windows 10 oder neuer</p>
-            <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Für Windows herunterladen</a>
+            <a class="button secondary" href="https://github.com/emXXina/ChemKova/releases/download/v1.0.2/chemkova-1.0.2-windows-x64.zip" data-system="windows">Für Windows herunterladen</a>
             <div class="steps">
               <ol>
                 <li><code>chemkova-…-windows-x64.zip</code> irgendwohin entpacken, etwa in die Dokumente.</li>
@@ -174,7 +176,7 @@
           <div class="card">
             <h3>macOS</h3>
             <p class="needs">macOS 12 oder neuer, Apple Silicon oder Intel</p>
-            <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Für macOS herunterladen</a>
+            <a class="button secondary" href="https://github.com/emXXina/ChemKova/releases/download/v1.0.2/chemkova-1.0.2-macos-universal.zip" data-system="macos">Für macOS herunterladen</a>
             <div class="steps">
               <ol>
                 <li><code>chemkova-…-macos-universal.zip</code> zum Entpacken doppelklicken und <code>ChemKova.app</code> in den Programme-Ordner schieben, oder irgendwohin sonst.</li>
@@ -186,7 +188,7 @@
           <div class="card">
             <h3>Linux</h3>
             <p class="needs">64 Bit, Ubuntu 22.04 oder neuer, oder eine ähnlich aktuelle Distribution</p>
-            <a class="button" href="https://github.com/emXXina/ChemKova/releases/latest">Für Linux herunterladen</a>
+            <a class="button secondary" href="https://github.com/emXXina/ChemKova/releases/download/v1.0.2/chemkova-1.0.2-linux-x64.tar.gz" data-system="linux">Für Linux herunterladen</a>
             <div class="steps">
               <ol>
                 <li>Entpacken, etwa mit <code>tar xzf chemkova-*-linux-x64.tar.gz</code>.</li>
@@ -195,8 +197,6 @@
             </div>
           </div>
         </div>
-
-        <hr class="rule">
 
         <div class="support" aria-labelledby="support">
           <div>
@@ -213,13 +213,40 @@
 
   <footer>
     <div class="wrap">
-      <span>© 2026 M. Pauline Peters · ChemKova steht unter der <a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">GPL-3.0-or-later</a> · Screenshots und Videos: <a href="pictures.html">CC BY 4.0</a></span>
-      <span class="thanks">Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</span>
-      <nav aria-label="Rechtliches">
-        <a href="pictures.html">Bilder verwenden</a>
-        <a href="../impressum.html">Impressum</a>
-        <a href="../datenschutz.html">Datenschutz</a>
-      </nav>
+      <div class="cols">
+        <div class="about">
+          <a class="brand" href="index.html"><img src="../assets/icon.svg" alt="" width="22" height="22">ChemKova</a>
+          <p>Ein kostenloser Open-Source-Editor für chemische Strukturen im ACS-Stil.</p>
+          <p>Danke an W. Finn P. Peters (B.Sc. Chemie, TU Berlin) für die Beratung in Chemie.</p>
+        </div>
+        <nav aria-labelledby="f-chemkova">
+          <h2 id="f-chemkova">ChemKova</h2>
+          <ul>
+            <li><a href="index.html#start">Herunterladen</a></li>
+            <li><a href="roadmap">Roadmap &amp; Ideen</a></li>
+            <li><a href="https://www.youtube.com/@chemkova">Videos<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="visually-hidden"> (YouTube)</span></a></li>
+            <li><a href="https://github.com/emXXina/ChemKova">GitHub<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-help">
+          <h2 id="f-help">Hilfe</h2>
+          <ul>
+            <li><a href="roadmap/new?type=bug">Problem melden</a></li>
+            <li><a href="https://github.com/emXXina/ChemKova/releases">Was ist neu<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+            <li><a href="pictures.html">Bilder verwenden</a></li>
+          </ul>
+        </nav>
+        <nav aria-labelledby="f-legal">
+          <h2 id="f-legal">Rechtliches</h2>
+          <ul>
+            <li><a href="../impressum.html">Impressum</a></li>
+            <li><a href="../datenschutz.html">Datenschutz</a></li>
+            <li><a href="https://github.com/emXXina/ChemKova/blob/main/LICENSE">Lizenz (GPL-3.0-or-later)<svg class="ext" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></li>
+            <li><a href="../assets/fonts/LICENSE.txt">Schriftlizenz</a></li>
+          </ul>
+        </nav>
+      </div>
+      <p class="fine"><span>© 2026 M. Pauline Peters</span><span>Screenshots und Videos: <a href="pictures.html">CC BY 4.0</a></span></p>
     </div>
   </footer>
 </body>

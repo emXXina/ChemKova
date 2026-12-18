@@ -256,7 +256,8 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       merged,
       hasChildren: store.children(item.id).length > 0,
       files: store.attachments([item.id, ...merged.map((m) => m.id)]),
-      comments: labelComments([item, ...merged], store.comments([item.id, ...merged.map((m) => m.id)])),
+      comments: labelComments(item, merged, store.comments([item.id, ...merged.map((m) => m.id)])),
+      events: store.events(item.id),
       epics: items.filter((i) => i.type === 'epic'),
       others: items.filter((i) => i.id !== item.id && i.status !== 'duplicate')
         .sort((a, b) => a.title.localeCompare(b.title, ctx.lang)),
@@ -265,21 +266,27 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
   }
 
   // Tells commenters apart on one item by their browser's ID, without showing it: the person
-  // who sent the item, then Person A, B, … in order of their first comment. The letters start
-  // again on every item, so nobody can be followed from one item to the next. A comment sent
-  // without an ID gets a letter of its own.
-  function labelComments(items, comments) {
-    const submitters = new Map(items.map((i) => [i.id, i.submitter]));
-    const letters = new Map();
-    for (const c of comments) {
-      if (c.by_owner) c.who = { owner: true };
-      else if (c.voter && c.voter === submitters.get(c.item_id)) c.who = { author: true };
-      else {
-        const key = c.voter || `comment ${c.id}`;
-        if (!letters.has(key)) letters.set(key, letters.size);
-        const n = letters.get(key);
-        c.who = { letter: n < 26 ? String.fromCharCode(65 + n) : String(n + 1) };
-      }
+  // who sent the item is Person A, the others B, C, … in order of their first comment. The
+  // letters start again on every item, so nobody can be followed from one item to the next. A
+  // comment sent without an ID gets a letter of its own. Whoever sent an item merged into this
+  // one is an author too.
+  function labelComments(item, merged, comments) {
+    const letters = new Map([[item.source === 'own' ? 'owner' : item.submitter || 'author', 0]]);
+    const authors = new Set([item, ...merged].map((i) => i.submitter).filter(Boolean));
+    const letter = (key) => {
+      if (!letters.has(key)) letters.set(key, letters.size);
+      const n = letters.get(key);
+      return n < 26 ? String.fromCharCode(65 + n) : String(n + 1);
+    };
+    // Who sent a merged item, by the time it was sent among the comments.
+    const sent = [
+      ...comments.map((c) => ({ at: c.created_at, c })),
+      ...merged.map((m) => ({ at: m.created_at, m })),
+    ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+    for (const { c, m } of sent) {
+      if (m) m.who = m.source === 'own' ? { owner: true } : { letter: letter(m.submitter || `item ${m.id}`), author: true };
+      else if (c.by_owner) c.who = { owner: true };
+      else c.who = { letter: letter(c.voter || `comment ${c.id}`), author: Boolean(c.voter && authors.has(c.voter)) };
     }
     return comments;
   }
@@ -426,6 +433,11 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         fields.done_version = store.milestones().find((m) => m.id === fields.milestone_id)?.version ?? null;
       }
       store.updateItem(item.id, fields, iso());
+      const version = (id) => store.milestones().find((m) => m.id === id)?.version ?? '';
+      store.addEvent(item.id, {
+        status: fields.status !== item.status ? fields.status : null,
+        milestone: fields.milestone_id !== item.milestone_id ? version(fields.milestone_id) : null,
+      }, iso());
     } else if (action === 'hide') {
       store.updateItem(item.id, { hidden: 1 }, iso());
     } else if (action === 'unhide') {
@@ -433,7 +445,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     } else if (action === 'merge') {
       const into = store.item(Number(form.into));
       if (into && into.id !== item.id && into.status !== 'duplicate') {
-        store.merge(item.id, into.id, iso(), views.mergedText);
+        store.merge(item.id, into.id, iso());
         return redirect(res, ctx.url(`/${into.id}`));
       }
     } else if (action === 'move') {
@@ -600,7 +612,9 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const fileMatch = rest.match(/^\/files\/(\d+)$/);
     if (fileMatch && !post) {
       const a = store.attachment(Number(fileMatch[1]));
-      const item = a && store.item(a.item_id);
+      // A merged item's files show on the item it was merged into.
+      const own = a && store.item(a.item_id);
+      const item = own?.status === 'duplicate' && own.duplicate_of ? store.item(own.duplicate_of) : own;
       const comment = a?.comment_id ? store.comment(a.comment_id) : null;
       const allowed = a && visible(ctx, item) && (ctx.admin || (a.kind === 'image' && a.shown && !comment?.hidden));
       if (!allowed) return send(res, views.notFoundPage(ctx));

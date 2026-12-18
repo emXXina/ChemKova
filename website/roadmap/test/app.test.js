@@ -3,6 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { start, VOTER_A, VOTER_B } from './helpers.js';
 
 test('an idea shows at once, with a vote from its author and an alert for the owner', async () => {
@@ -180,7 +182,7 @@ test('the owner edits, replies, and sees hidden items with their reasons', async
   await s.req('/roadmap/1/comment', { method: 'POST', form: { body: 'Planned for 1.2.0, see https://chemkova.com' }, cookie: s.adminCookie });
   const pub = await (await s.req('/roadmap/1')).text();
   assert.doesNotMatch(pub, /secret/);
-  assert.match(pub, /class="owner"/);
+  assert.match(pub, /<li id="c\d+" class="dev">/);
   assert.match(pub, /<a href="https:\/\/chemkova.com">/);
   await s.close();
 });
@@ -211,7 +213,7 @@ test('merging keeps every vote once and both texts, and the old address leads to
   assert.equal((await s.req(`/roadmap/${b}`)).headers.get('location'), `/roadmap/${a}`);
   const page = await (await s.req(`/roadmap/${a}`)).text();
   assert.match(page, /Text A/);
-  assert.match(page, /Merged from #2/);
+  assert.match(page, /merged in a duplicate/);
   assert.match(page, /Text B/);
   await s.close();
 });
@@ -298,13 +300,16 @@ test('comments name their writers per item, without showing their browser IDs', 
   await comment('Again from B', VOTER_B);
   await s.req('/roadmap/1/comment', { method: 'POST', form: { body: 'Thanks!' }, cookie: s.adminCookie });
   const page = await (await s.req('/roadmap/1')).text();
-  const who = [...page.matchAll(/<strong class="who">([^<]+)<\/strong>/g)].map((m) => m[1]);
-  assert.deepEqual(who, ['Person A', 'Submitted this', 'Person B', 'Person A', 'Pauline, developer of ChemKova']);
+  // The person who sent the idea is Person A, the first entry of the timeline.
+  const who = [...page.matchAll(/<p class="who"><strong>([^<]+)<\/strong>(<span class="tag[^"]*">([^<]+)<\/span>)?/g)]
+    .map((m) => (m[3] ? `${m[1]} (${m[3]})` : m[1]));
+  assert.deepEqual(who, ['Person A (Author)', 'Person B', 'Person A (Author)', 'Person C', 'Person B', 'Pauline (Developer)']);
   assert.doesNotMatch(page, new RegExp(VOTER_A));
   assert.deepEqual(await (await s.req(`/roadmap/api/mine?item=1&voter=${VOTER_B}`)).json(), { comments: [1, 4] });
   s.store.createItem({ title: 'Other' }, '2026-12-15T11:00:00Z');
   await s.req('/roadmap/2/comment', { method: 'POST', form: { body: 'Hi', t: s.token(), voter: VOTER_B } });
-  assert.match(await (await s.req('/roadmap/2')).text(), /<strong class="who">Person A<\/strong>/);
+  const other = await (await s.req('/roadmap/2')).text();
+  assert.match(other, /<li id="c\d+">\s*<p class="who"><strong>Person B<\/strong>/);
   await s.close();
 });
 
@@ -374,7 +379,7 @@ test('the owner deletes items, comments and files, and is asked first', async ()
   const project = s.store.createItem({ title: 'Office add-in', type: 'epic' }, t0);
   const word = s.store.createItem({ title: 'Word', parent_id: project }, t0);
   const dup = s.store.createItem({ title: 'Word again' }, t0);
-  s.store.merge(dup, word, t0, (await import('../src/views.js')).mergedText);
+  s.store.merge(dup, word, t0);
   s.store.vote(word, VOTER_A, true, t0);
   const cid = s.store.addComment({ item_id: word, body: 'Nice' }, t0);
   const ask = await (await s.req(`/roadmap/${word}/delete`, { cookie: s.adminCookie })).text();
@@ -390,7 +395,7 @@ test('the owner deletes items, comments and files, and is asked first', async ()
   await s.close();
 });
 
-test('a project with items keeps its type, and merged text becomes part of the description', async () => {
+test('a project with items keeps its type, and a merged item shows in the timeline', async () => {
   const s = await start();
   const t0 = '2026-12-15T11:00:00Z';
   const project = s.store.createItem({ title: 'Web version', type: 'epic', status: 'planned' }, t0);
@@ -400,14 +405,17 @@ test('a project with items keeps its type, and merged text becomes part of the d
   assert.equal(s.store.item(project).type, 'epic');
   const page = await (await s.req(`/roadmap/${project}`, { cookie: s.adminCookie })).text();
   assert.match(page, /<select name="type" disabled>/);
-  assert.match(page, /Login<\/a>.*<span class="label muted">Declined<\/span>/s);
+  assert.match(page, /<span class="st">Declined<\/span><a [^>]+>Login<\/a>/);
   assert.match(page, /0 of 1 done/);
   const a = s.store.createItem({ title: 'Name lookup', body: 'Mine' }, t0);
   const b = s.store.createItem({ title: 'Lookup by name', body: 'Theirs' }, t0);
   await s.req(`/roadmap/${b}/merge`, { method: 'POST', form: { into: String(a) }, cookie: s.adminCookie });
-  assert.equal(s.store.item(a).body, `Mine\n\n## #${b}: Lookup by name\nTheirs`);
+  // The merged text stays its own, and shows in the timeline from the merge on.
+  assert.equal(s.store.item(a).body, 'Mine');
   const merged = await (await s.req(`/roadmap/${a}`)).text();
-  assert.match(merged, new RegExp(`<h3 class="merged-h">Merged from #${b}: Lookup by name</h3>`));
+  assert.match(merged, new RegExp(`<li class="merge" id="m${b}"><p class="who"><strong>Pauline</strong> <span>merged in a duplicate</span>`));
+  assert.match(merged, /<p class="merged-title">Lookup by name<\/p>\s*<p class="who"><strong>Person B<\/strong><span class="tag">Author<\/span>/);
+  assert.match(merged, /<div class="text">Theirs<\/div>/);
   await s.close();
 });
 
@@ -542,5 +550,39 @@ test('every page renders in both languages', async () => {
   const embed = await (await s.req('/roadmap?embed=1')).text();
   assert.doesNotMatch(embed, /<header class="top">/);
   assert.match(embed, /href="\/roadmap\/new\?embed=1"/);
+  await s.close();
+});
+
+test('the owner\'s changes of status and milestone show in the timeline, in German too', async () => {
+  const s = await start();
+  const id = s.store.createItem({ title: 'Word add-in' }, '2026-12-15T11:00:00Z');
+  s.store.addMilestone('1.1.0');
+  const m = s.store.milestones()[0].id;
+  const edit = (form) => s.req(`/roadmap/${id}/edit`, { method: 'POST', form: { title: 'Word add-in', type: 'feature', ...form }, cookie: s.adminCookie });
+  await edit({ status: 'new', milestone_id: String(m) });
+  await edit({ status: 'progress', milestone_id: String(m) });
+  await edit({ status: 'progress', milestone_id: String(m), notes: 'Nothing that shows' });
+  const page = await (await s.req(`/roadmap/${id}`)).text();
+  const lines = [...page.matchAll(/<li class="event"><p class="who"><strong>Pauline<\/strong> <span>(.*?)<\/span>/g)].map((x) => x[1].replace(/<\/?b>/g, ''));
+  assert.deepEqual(lines, ['planned it for 1.1.0 and set it to Planned', 'set it to In progress']);
+  await s.req(`/roadmap/milestones/${m}/close`, { method: 'POST', cookie: s.adminCookie });
+  const de = await (await s.req(`/de/roadmap/${id}`)).text();
+  assert.match(de, /<strong>Pauline<\/strong> <span>hat es in <b>1\.1\.0<\/b> abgeschlossen<\/span>/);
+  await s.close();
+});
+
+test('a merged item\'s screenshots stay with its text, shown on the item it was merged into', async () => {
+  const s = await start();
+  const t0 = '2026-12-15T11:00:00Z';
+  const a = s.store.createItem({ title: 'Word add-in', body: 'Mine' }, t0);
+  const b = s.store.createItem({ title: 'Word plugin', body: 'Like this:\n[image: shot.png]' }, t0);
+  s.store.addAttachment({ item_id: b, kind: 'image', name: 'shot.png', mime: 'image/png', size: PNG_BYTES.length, file: 'shot-file.png', shown: 1 }, t0);
+  writeFileSync(join(s.filesDir, 'shot-file.png'), PNG_BYTES);
+  await s.req(`/roadmap/${b}/merge`, { method: 'POST', form: { into: String(a) }, cookie: s.adminCookie });
+  const page = await (await s.req(`/roadmap/${a}`)).text();
+  const entry = page.slice(page.indexOf(`id="m${b}"`));
+  assert.match(entry, /<a class="inline-pic" href="\/roadmap\/files\/(\d+)">/);
+  const id = entry.match(/files\/(\d+)/)[1];
+  assert.equal((await s.req(`/roadmap/files/${id}`)).status, 200);
   await s.close();
 });
