@@ -472,7 +472,25 @@ function pictureHtml(ctx, name, files) {
   const f = files.find((x) => x.kind === 'image' && x.name === name);
   if (!f) return null;
   if (!f.shown && !ctx.admin) return `<span class="note">(${ctx.t.pictureWaiting})</span>`;
-  return `<a class="inline-pic${f.shown ? '' : ' unshown'}" href="${ctx.url(`/files/${f.id}`)}"><img src="${ctx.url(`/files/${f.id}`)}" alt="${esc(ctx.t.pictureAlt(f.name))}" loading="lazy"></a>`;
+  const pic = `<a class="inline-pic${f.shown ? '' : ' unshown'}" href="${ctx.url(`/files/${f.id}`)}"><img src="${ctx.url(`/files/${f.id}`)}" alt="${esc(ctx.t.pictureAlt(f.name))}" loading="lazy"></a>`;
+  if (!ctx.admin) return pic;
+  return `${pic}<span class="file-actions in-text">${f.shown ? '' : `<span class="label warn">${ctx.t.hiddenLabel}</span>`}${fileButtons(ctx, f, true)}</span>`;
+}
+
+// The owner's Show publicly or Hide, and Delete. A picture in the text stands in a paragraph,
+// where a form can't, so its buttons send forms that follow the text (fileForms).
+function fileButtons(ctx, f, inText = false) {
+  const actions = [
+    ...(f.kind === 'image' ? [[f.shown ? 'hide' : 'show', 'link', f.shown ? 'Hide' : 'Show publicly', '']] : []),
+    ['delete', 'link danger', 'Delete', ` data-confirm="Delete ${esc(f.name)}? This can't be undone." data-yes="Delete" data-no="Cancel"`],
+  ];
+  return actions.map(([action, cls, label, confirm]) => (inText
+    ? `<button class="${cls}" type="submit" form="file-${f.id}-${action}">${label}</button>`
+    : `<form method="post" action="${ctx.url(`/files/${f.id}/${action}`)}" data-stay${confirm}><button class="${cls}" type="submit">${label}</button></form>`)).join('');
+}
+
+function fileForms(ctx, f) {
+  return [f.shown ? 'hide' : 'show', 'delete'].map((action) => `<form id="file-${f.id}-${action}" method="post" action="${ctx.url(`/files/${f.id}/${action}`)}" data-stay${action === 'delete' ? ` data-confirm="Delete ${esc(f.name)}? This can't be undone." data-yes="Delete" data-no="Cancel"` : ''} hidden></form>`).join('');
 }
 
 // Texts are Markdown (public/markdown.js); links work in the owner's own, and she ticks their
@@ -498,12 +516,10 @@ function attachmentList(ctx, all, text = '') {
   const pictures = files.filter((f) => f.kind === 'image' && (f.shown || ctx.admin));
   const others = files.filter((f) => f.kind === 'chemkova');
   const waiting = files.filter((f) => f.kind === 'image' && !f.shown).length;
-  if (!pictures.length && !others.length && !waiting) return '';
-  const adminButtons = (f) => (ctx.admin ? `<span class="file-actions">
-              ${f.kind === 'image' ? `<form method="post" action="${ctx.url(`/files/${f.id}/${f.shown ? 'hide' : 'show'}`)}" data-stay><button class="link" type="submit">${f.shown ? 'Hide' : 'Show publicly'}</button></form>` : ''}
-              <form method="post" action="${ctx.url(`/files/${f.id}/delete`)}" data-stay data-confirm="Delete ${esc(f.name)}? This can't be undone." data-yes="Delete" data-no="Cancel"><button class="link danger" type="submit">Delete</button></form>
-            </span>` : '');
-  return `<div class="files">
+  const forms = ctx.admin ? all.filter((f) => f.kind === 'image' && inText.has(f.name)).map((f) => fileForms(ctx, f)).join('') : '';
+  if (!pictures.length && !others.length && !waiting) return forms;
+  const adminButtons = (f) => (ctx.admin ? `<span class="file-actions">${fileButtons(ctx, f)}</span>` : '');
+  return `${forms}<div class="files">
           ${pictures.length ? `<ul class="pictures">${pictures.map((f) => `<li${f.shown ? '' : ' class="unshown"'}>
             <a href="${ctx.url(`/files/${f.id}`)}"><img src="${ctx.url(`/files/${f.id}`)}" alt="${esc(t.pictureAlt(f.name))}" loading="lazy"></a>
             ${ctx.admin && !f.shown ? `<span class="label warn">${t.hiddenLabel}</span>` : ''}${adminButtons(f)}

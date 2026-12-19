@@ -2415,6 +2415,11 @@ button.link.danger {
   margin-left: 0;
 }
 
+.file-actions.in-text {
+  align-items: baseline;
+  margin: 0 0 0.5rem;
+}
+
 .chemkova-files {
   margin: 0.5rem 0;
   padding: 0;

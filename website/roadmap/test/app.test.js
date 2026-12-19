@@ -987,6 +987,25 @@ test('a pasted picture shows where it stands in the text, once the owner shows i
   await s.close();
 });
 
+test('the owner shows or deletes a picture in the text right where it stands', async () => {
+  const s = await start();
+  const t0 = '2026-12-15T11:00:00Z';
+  const id = s.store.createItem({ title: 'Crash', body: 'Like this:\n[image: shot.png]\nThen it closes.' }, t0);
+  s.store.addAttachment({ item_id: id, kind: 'image', name: 'shot.png', mime: 'image/png', size: PNG_BYTES.length, file: 'shot-file.png' }, t0);
+  writeFileSync(join(s.filesDir, 'shot-file.png'), PNG_BYTES);
+  const [f] = s.store.attachments([id]);
+  let page = await (await s.req(`/roadmap/${id}`, { cookie: s.adminCookie })).text();
+  assert.match(page, new RegExp(`<a class="inline-pic unshown" href="/roadmap/files/${f.id}">.*?</a><span class="file-actions in-text"><span class="label warn">Hidden</span><button class="link" type="submit" form="file-${f.id}-show">Show publicly</button>`));
+  assert.match(page, new RegExp(`<form id="file-${f.id}-show" method="post" action="/roadmap/files/${f.id}/show" data-stay hidden></form>`));
+  assert.match(page, new RegExp(`<form id="file-${f.id}-delete" [^>]*data-confirm=`));
+  assert.doesNotMatch(await (await s.req(`/roadmap/${id}`)).text(), /file-actions|form="file-/);
+  await s.req(`/roadmap/files/${f.id}/show`, { method: 'POST', form: {}, cookie: s.adminCookie });
+  page = await (await s.req(`/roadmap/${id}`, { cookie: s.adminCookie })).text();
+  assert.match(page, new RegExp(`<span class="file-actions in-text"><button class="link" type="submit" form="file-${f.id}-hide">Hide</button>`));
+  assert.match(page, new RegExp(`<form id="file-${f.id}-hide" `));
+  await s.close();
+});
+
 test('text is escaped everywhere', async () => {
   const s = await start();
   await s.req('/roadmap/new', { method: 'POST', form: { type: 'feature', title: '<script>alert(1)</script>', body: '<b>hi</b>', t: s.token() } });
