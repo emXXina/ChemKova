@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+[Unit]
+Description=Nightly backup of the ChemKova roadmap
+
+[Timer]
+OnCalendar=*-*-* 03:30
+# Runs at the next start when the server was off at 3:30.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

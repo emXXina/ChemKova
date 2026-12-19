@@ -22,8 +22,18 @@ It needs Node.js 22.13 or newer and nothing else: the database is Node's built-i
 6. Copy `deploy/chemkova-roadmap.service` to `/etc/systemd/system/`, then `systemctl daemon-reload` and `systemctl enable --now chemkova-roadmap`. `journalctl -u chemkova-roadmap` shows its log.
 7. Add `deploy/apache-roadmap.conf` to chemkova.com's `<VirtualHost *:443>`, run `a2enmod proxy proxy_http`, and reload Apache.
 8. Open chemkova.com/roadmap/admin and sign in with GitHub. The bar at the top says whether everything works; Milestones → Send test email checks the alerts.
+9. Install the SQLite command-line tool for the backups (`sudo apt install sqlite3`), then run `~/ChemKova/website/update_server.sh` once, which installs the nightly backup (below).
 
-The database is `/var/lib/chemkova-roadmap/roadmap.sqlite`, and uploaded files are in `/var/lib/chemkova-roadmap/files/` (`ROADMAP_FILES` can name another folder). To back up both while it runs: `sqlite3 /var/lib/chemkova-roadmap/roadmap.sqlite ".backup /root/roadmap-backup.sqlite"` and copy the `files` folder.
+The database is `/var/lib/chemkova-roadmap/roadmap.sqlite`, and uploaded files are in `/var/lib/chemkova-roadmap/files/` (`ROADMAP_FILES` can name another folder, which the backup doesn't know of).
+
+## Backups
+
+`deploy/chemkova-roadmap-backup.sh` backs up both every night at 3:30, run by `chemkova-roadmap-backup.timer`, and `update_server.sh` installs and enables them, the script as `/usr/local/sbin/chemkova-roadmap-backup`. It copies the database with SQLite's `.backup`, which is safe while the server runs, checks the copy, and keeps 14 days in `/var/backups/chemkova-roadmap/<date>/`, readable by root only, as they hold hidden submissions, voter IDs and uploads only the owner may see. The privacy notice says that deleted data stays in them for up to 14 days, so change both together.
+
+- Run one now: `sudo systemctl start chemkova-roadmap-backup`, then `journalctl -u chemkova-roadmap-backup --no-pager -n 20`.
+- Next run: `systemctl list-timers chemkova-roadmap-backup`.
+- Restore: `sudo systemctl stop chemkova-roadmap`, copy a day's `roadmap.sqlite` and `files/` back into `/var/lib/chemkova-roadmap/`, and `sudo systemctl start chemkova-roadmap`; systemd hands its state folder to the service's user as it starts.
+- These backups stay on the server, so they don't help if the server is lost. Copy them off it now and then, to your own computer, as root.
 
 To update, run `~/ChemKova/website/update_server.sh` on the server: it pulls the repository, copies this folder to `/opt/chemkova-roadmap` (leaving out `data/` and `node_modules/`), installs a changed service file, restarts the service and checks that it answers. The database and uploads in `/var/lib/chemkova-roadmap` stay as they are.
 

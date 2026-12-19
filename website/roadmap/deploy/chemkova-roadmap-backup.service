@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Run by chemkova-roadmap-backup.timer; update_server.sh installs both.
+
+[Unit]
+Description=Back up the ChemKova roadmap database and uploads
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/chemkova-roadmap-backup

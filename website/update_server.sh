@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Brings chemkova.com up to date, on the server: pulls the repository, whose website/public
-# Apache serves as it is, copies the roadmap server to /opt/chemkova-roadmap and restarts it.
-# Its database and uploads stay in /var/lib/chemkova-roadmap, untouched.
+# Apache serves as it is, copies the roadmap server to /opt/chemkova-roadmap and restarts it,
+# and installs the roadmap's nightly backup. Its database and uploads stay in
+# /var/lib/chemkova-roadmap, untouched.
 #
 #   ~/ChemKova/website/update_server.sh
 #
@@ -16,13 +17,16 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 target=/opt/chemkova-roadmap
 service=chemkova-roadmap
 unit=/etc/systemd/system/$service.service
+backup=$service-backup
+units=/etc/systemd/system
 
 cat <<INFO
 This brings chemkova.com up to date:
   1. pulls $repo, which updates the website itself,
   2. copies the roadmap server to $target,
   3. installs its service file again if it changed,
-  4. restarts the roadmap and checks that it answers.
+  4. installs the nightly backup's script and timer again if they changed,
+  5. restarts the roadmap and checks that it answers.
 Its database and uploads in /var/lib/$service stay as they are.
 Copying into $target and restarting need your sudo password.
 
@@ -36,12 +40,30 @@ echo "Copying the roadmap to $target"
 sudo mkdir -p "$target"
 sudo rsync -a --delete --exclude data/ --exclude node_modules/ "$repo/website/roadmap/" "$target/"
 
-# A changed service file only counts once systemd has read it again.
+# A changed unit file only counts once systemd has read it again.
+reload=
 if ! sudo cmp -s "$target/deploy/$service.service" "$unit"; then
   echo "Installing the changed service file"
   sudo cp "$target/deploy/$service.service" "$unit"
+  reload=1
+fi
+
+if ! sudo cmp -s "$target/deploy/$backup.sh" "/usr/local/sbin/$backup"; then
+  echo "Installing the changed backup script"
+  sudo install -m 700 "$target/deploy/$backup.sh" "/usr/local/sbin/$backup"
+fi
+for kind in service timer; do
+  if ! sudo cmp -s "$target/deploy/$backup.$kind" "$units/$backup.$kind"; then
+    echo "Installing the changed $backup.$kind"
+    sudo cp "$target/deploy/$backup.$kind" "$units/$backup.$kind"
+    reload=1
+  fi
+done
+
+if [ -n "$reload" ]; then
   sudo systemctl daemon-reload
 fi
+sudo systemctl enable --quiet --now "$backup.timer"
 
 echo "Restarting $service"
 sudo systemctl restart "$service"
