@@ -602,12 +602,9 @@ class DrawingPainter extends CustomPainter {
       color.toARGB32(),
     );
     if (_spanPainters[key] case final painter?) return painter;
-    if (_spanPainters.length >= _maxRememberedWidths) {
-      for (final painter in _spanPainters.values) {
-        painter.dispose();
-      }
-      _spanPainters.clear();
-    }
+    // Forgotten without being disposed, as a label being painted may
+    // still hold some of them.
+    if (_spanPainters.length >= _maxRememberedWidths) _spanPainters.clear();
     return _spanPainters[key] = TextPainter(
       text: TextSpan(
         text: span.text,

@@ -258,10 +258,15 @@ final class Editor {
 
   bool get canRedo => _redoStack.isNotEmpty;
 
-  /// Also drops the bond being dragged, if any, and takes a template
-  /// being dragged out first, so it never gets into the history undropped.
+  /// Also drops the bond being dragged, if any. While a template is
+  /// dragged in, taking it out again is all undo and redo do, as for
+  /// [deleteSelection], so it never gets into the history undropped and
+  /// backing out of the drag takes no earlier change with it.
   void undo() {
-    if (_beforeTemplate != null) cancel();
+    if (_beforeTemplate != null) {
+      cancel();
+      return;
+    }
     cancelPreview();
     if (_undoStack.isEmpty) return;
     _redoStack.add(_document);
@@ -269,7 +274,10 @@ final class Editor {
   }
 
   void redo() {
-    if (_beforeTemplate != null) cancel();
+    if (_beforeTemplate != null) {
+      cancel();
+      return;
+    }
     cancelPreview();
     if (_redoStack.isEmpty) return;
     _undoStack.add(_document);

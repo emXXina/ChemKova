@@ -154,20 +154,24 @@ List<AtomWarning> _allAtOnce(_Found found) => [
   ...found.rings,
 ];
 
+/// Whether [a] and [b] hold the same warnings, in any order: the whole
+/// molecule's rings come in the order of its bonds, and those found
+/// structure by structure in the order of the structures' first atoms.
 bool _sameWarnings(List<AtomWarning> a, List<AtomWarning> b) {
   if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    if (a[i].atomId != b[i].atomId ||
-        a[i].message != b[i].message ||
-        a[i].bondIds.join(',') != b[i].bondIds.join(',')) {
-      return false;
-    }
+  List<String> sorted(List<AtomWarning> warnings) => [
+    for (final warning in warnings)
+      '${warning.atomId}\n${warning.message}\n${warning.bondIds.join(',')}',
+  ]..sort();
+  final theirs = sorted(b);
+  for (final (i, warning) in sorted(a).indexed) {
+    if (warning != theirs[i]) return false;
   }
   return true;
 }
 
-/// The warnings of each structure of [molecule], in the order they'd be
-/// found in for the whole molecule: atom by atom, then the rings.
+/// The warnings of each structure of [molecule]: atom by atom, then the
+/// rings, structure by structure.
 List<AtomWarning> _joinedWarnings(
   Molecule molecule,
   Set<String> defined,

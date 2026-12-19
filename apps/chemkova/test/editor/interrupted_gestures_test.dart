@@ -24,7 +24,7 @@ Document template() => Document(
 );
 
 void main() {
-  test('undo while a template is dragged takes the template out first', () {
+  test('undo while a template is dragged takes only the template out', () {
     final editor = Editor()
       ..press(const Point2(100, 100))
       ..release(const Point2(100, 100));
@@ -34,10 +34,26 @@ void main() {
       ..dragTemplate(template(), const Point2(200, 200))
       ..undo();
 
-    expect(editor.molecule.atoms, isEmpty);
-    editor.redo();
     expect(editor.molecule.atoms, hasLength(1));
     expect(editor.canRedo, isFalse);
+    editor.undo();
+    expect(editor.molecule.atoms, isEmpty);
+  });
+
+  test('redo while a template is dragged takes only the template out', () {
+    final editor = Editor()
+      ..press(const Point2(100, 100))
+      ..release(const Point2(100, 100))
+      ..undo();
+
+    editor
+      ..dragTemplate(template(), const Point2(200, 200))
+      ..redo();
+
+    expect(editor.molecule.atoms, isEmpty);
+    expect(editor.canRedo, isTrue);
+    editor.redo();
+    expect(editor.molecule.atoms, hasLength(1));
   });
 
   test('Delete while a template is dragged takes only the template out', () {
