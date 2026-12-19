@@ -1195,6 +1195,10 @@
   margin-bottom: 1rem;
 }
 
+.item-head h1[data-edit-on-click] {
+  cursor: text;
+}
+
 .hint {
   margin: 0 0 1rem;
   color: var(--muted);
@@ -1666,8 +1670,9 @@ button.link.danger {
 }
 
 /* Editing in place: the pencils beside the title and in the details, and their forms */
-/* While the details are edited, the vote stays beside the title instead of moving down */
-.item-head:has(.inline-edit:not([hidden])) {
+/* While the details are edited, the vote stays beside the title instead of moving down; the title's
+   own field is no taller than the title, so nothing moves for it */
+.item-head:has(.inline-edit:not([hidden]):not(.title-edit)) {
   align-items: start;
 }
 
@@ -1683,11 +1688,27 @@ button.link.danger {
   height: 1.125rem;
 }
 
+/* The title stays where it stood as it turns into a field: the same size and line, and the green
+   line hangs to the left of it instead of pushing it to the right */
+.inline-edit.title-edit:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 0.75rem calc(-0.75rem - 2px);
+}
+
+.inline-edit.title-edit .edit-actions {
+  flex: none;
+}
+
 .inline-edit.title-edit input {
   box-sizing: border-box;
-  width: 100%;
-  margin: 0 0 0.5rem;
-  padding: 0.125rem 0 0.125rem 0.75rem;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0 0 0 0.75rem;
   border: 0;
   border-left: 2px solid var(--green);
   border-radius: 0;
@@ -1695,7 +1716,7 @@ button.link.danger {
   color: var(--text);
   font: inherit;
   font-family: "IBM Plex Serif", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
-  font-size: 2rem;
+  font-size: clamp(1.5rem, 4vw, 1.875rem);
   font-weight: 600;
   line-height: 1.2;
 }

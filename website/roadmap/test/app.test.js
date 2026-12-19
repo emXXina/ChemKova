@@ -216,6 +216,14 @@ test('the owner picks a new item\'s status in its form', async () => {
   await s.close();
 });
 
+test('the owner clicks an item\'s title to edit it', async () => {
+  const s = await start();
+  const id = s.store.createItem({ title: 'Planned already' }, '2026-12-15T11:00:00Z');
+  assert.match(await (await s.req(`/roadmap/${id}`, { cookie: s.adminCookie })).text(), /<h1 data-view data-edit-on-click/);
+  assert.doesNotMatch(await (await s.req(`/roadmap/${id}`)).text(), /data-edit-on-click/);
+  await s.close();
+});
+
 test('the roadmap lists a milestone\'s items under their project, in each milestone they are in', async () => {
   const s = await start();
   const t = '2026-12-15T11:00:00Z';
@@ -383,7 +391,7 @@ test('the owner edits the title, details and text in place, each without touchin
   s.store.updateItem(id, { notes: 'Mine' }, t);
   const page = await (await s.req(`/roadmap/${id}`, { cookie: s.adminCookie })).text();
   assert.doesNotMatch(page, /admin-edit/);
-  assert.match(page, /<div class="title-box" data-editable>\s*<h1 data-view>Old title<button class="edit-pencil inline"/);
+  assert.match(page, /<div class="title-box" data-editable>\s*<h1 data-view data-edit-on-click title="Click to edit the title">Old title<button class="edit-pencil inline"/);
   assert.match(page, /<details class="pick">\s*<summary class="chip badge outline" title="Change the status"[^>]*><svg[^>]*><rect[^]*?<\/svg>Planned/);
   assert.match(page, /<button type="submit" name="status" value="planned" aria-current="true">/);
   assert.match(page, /<summary class="chip add" title="Add a milestone, a project, or hide it"/);

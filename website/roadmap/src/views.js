@@ -795,7 +795,7 @@ export function itemPage(ctx, item, data) {
           ${vote}
           <div>
             ${ctx.admin ? `<div class="title-box" data-editable>
-              <h1 data-view>${esc(item.title)}${editPencil('Edit the title', ' inline')}</h1>
+              <h1 data-view data-edit-on-click title="Click to edit the title">${esc(item.title)}${editPencil('Edit the title', ' inline')}</h1>
               ${titleEdit(ctx, item)}
             </div>
             <ul class="meta owner">

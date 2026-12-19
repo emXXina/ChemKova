@@ -15,6 +15,25 @@ function voterId(create) {
   return id;
 }
 
+// Where in an element's own text a click landed, counted in characters, leaving out the text of
+// buttons in it; undefined if the browser can't tell or the click missed the text.
+function caretIn(el, event) {
+  const pos = document.caretPositionFromPoint?.(event.clientX, event.clientY);
+  const range = pos ? null : document.caretRangeFromPoint?.(event.clientX, event.clientY);
+  const node = pos ? pos.offsetNode : range?.startContainer;
+  const offset = pos ? pos.offset : range?.startOffset;
+  if (!node || node.nodeType !== Node.TEXT_NODE || !el.contains(node) || node.parentElement.closest('button')) return undefined;
+  let n = 0;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (t) => (t.parentElement.closest('button') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+    if (t === node) return n + offset;
+    n += t.data.length;
+  }
+  return undefined;
+}
+
 function show(button, voted, votes) {
   button.setAttribute('aria-pressed', String(voted));
   if (votes !== undefined) {
@@ -320,19 +339,27 @@ function setUp(root) {
     const fields = [...form.querySelectorAll('input:not([type="hidden"]), select, textarea')];
     const area = form.querySelector('textarea');
     const fit = () => { if (area) { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; } };
-    const editing = (on) => {
+    const editing = (on, caret) => {
       for (const el of others) el.hidden = on;
       form.hidden = !on;
       if (on) {
         fit();
         const first = area || fields[0];
         first?.focus();
-        if (first?.setSelectionRange && first.type !== 'checkbox') first.setSelectionRange(first.value.length, first.value.length);
+        const at = caret ?? first?.value.length;
+        if (first?.setSelectionRange && first.type !== 'checkbox') first.setSelectionRange(at, at);
       } else {
         form.reset();
       }
     };
     button.addEventListener('click', () => editing(true));
+    // A click on the title edits it too, with the cursor where it was clicked, unless it ended a
+    // selection of its text.
+    const clickable = box.querySelector(':scope > [data-edit-on-click]');
+    clickable?.addEventListener('click', (event) => {
+      if (window.getSelection()?.toString()) return;
+      editing(true, caretIn(clickable, event));
+    });
     form.querySelector('[data-cancel]').addEventListener('click', () => editing(false));
     area?.addEventListener('input', fit);
     form.addEventListener('keydown', (event) => { if (event.key === 'Escape') editing(false); });
