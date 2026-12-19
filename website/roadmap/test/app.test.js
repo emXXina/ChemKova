@@ -28,6 +28,21 @@ test('an idea shows at once, with a vote from its author and an alert for the ow
   await s.close();
 });
 
+test("an item's back link returns to the tab and search it was opened from", async () => {
+  const s = await start();
+  await s.req('/roadmap/new', { method: 'POST', form: { title: 'Name to structure', body: 'Please', type: 'feature', t: s.token(), voter: VOTER_A } });
+  const crumb = async (path, referer) => (await (await s.req(path, referer ? { headers: { Referer: referer } } : {})).text()).match(/<p class="crumb"><a href="([^"]*)"/)[1];
+  assert.equal(await crumb('/roadmap/1'), '/roadmap');
+  assert.equal(await crumb('/roadmap/1', 'http://localhost/roadmap?tab=ideas'), '/roadmap?tab=ideas');
+  assert.equal(await crumb('/roadmap/1', 'http://localhost/roadmap?tab=bugs&q=crash'), '/roadmap?tab=bugs&amp;q=crash');
+  assert.equal(await crumb('/roadmap/1', 'http://localhost/roadmap'), '/roadmap');
+  assert.equal(await crumb('/roadmap/1', 'http://localhost/roadmap?tab=hidden&x=1'), '/roadmap?tab=hidden');
+  assert.equal(await crumb('/roadmap/1', 'http://localhost/roadmap/2?tab=ideas'), '/roadmap');
+  assert.equal(await crumb('/de/roadmap/1', 'http://localhost/de/roadmap/?tab=ideas'), '/de/roadmap?tab=ideas');
+  assert.equal(await crumb('/de/roadmap/1', 'http://localhost/roadmap?tab=ideas'), '/de/roadmap');
+  await s.close();
+});
+
 test('the template alone counts as no description', async () => {
   const s = await start();
   await s.req('/roadmap/new', { method: 'POST', form: { title: 'Crash', type: 'bug', body: '## What I did\n\n\n## What I expected\n\n\n## What happened instead\n\n\n## ChemKova version and system\n\n', t: s.token() } });

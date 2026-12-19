@@ -1,9 +1,30 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// The only thing kept in the browser: a random voter ID, made on the first vote.
+// Kept in the browser: a random voter ID, made on the first vote, and, for this tab only, the
+// overview's tab and search last shown (below).
 const KEY = 'chemkova-voter';
 const base = document.body.dataset.base;
+
+// An item's back link returns to the overview's tab and search it was opened from, also once a
+// comment or a change has loaded the item's page again. The server sees the tab only in the
+// referrer, which then names the item's page.
+const BACK = 'chemkova-back';
+const OVERVIEW = /^(\/de)?\/roadmap\/?$/;
+
+function rememberOverview() {
+  if (!OVERVIEW.test(window.location.pathname)) return;
+  try { sessionStorage.setItem(BACK, window.location.pathname + window.location.search); } catch { /* storage blocked */ }
+}
+
+function backToOverview(root) {
+  const link = root.querySelector('article.item > .crumb a');
+  if (!link) return;
+  let to = null;
+  try { to = sessionStorage.getItem(BACK); } catch { /* storage blocked */ }
+  const lang = (path) => path.match(/^(\/de)?/)[0];
+  if (to && OVERVIEW.test(to.split('?')[0]) && lang(to) === lang(window.location.pathname)) link.href = to;
+}
 
 function voterId(create) {
   let id = null;
@@ -45,6 +66,7 @@ function show(button, voted, votes) {
 }
 
 function setUp(root) {
+  backToOverview(root);
   const buttons = [...root.querySelectorAll('button.vote[data-item]')];
   const existing = voterId(false);
   if (existing && buttons.length) {
@@ -616,6 +638,7 @@ async function swapTo(url, push) {
   put(page, { keep: false });
   if (push) history.pushState({ swapped: true }, '', url);
   shown = window.location.pathname + window.location.search;
+  rememberOverview();
   document.querySelector('.tabs a[aria-current="page"]')?.focus({ preventScroll: true });
 }
 
@@ -652,4 +675,5 @@ document.addEventListener('click', (event) => {
   for (const menu of document.querySelectorAll('details.pick[open]')) if (!menu.contains(event.target)) menu.open = false;
 });
 
+rememberOverview();
 setUp(document);

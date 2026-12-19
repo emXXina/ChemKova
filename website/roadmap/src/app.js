@@ -161,6 +161,21 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     return ctx;
   }
 
+  // Opened from a tab of the overview, or from a search, an item's back link returns there. The
+  // tabs switch with pushState, so the referrer names the tab that was shown.
+  function overviewFrom(ctx, req) {
+    let from;
+    try { from = new URL(req.headers.referer); } catch { return null; }
+    if (from.pathname.replace(/\/$/, '') !== ctx.base) return null;
+    const tab = from.searchParams.get('tab');
+    const q = from.searchParams.get('q');
+    const params = {
+      ...(['ideas', 'bugs', 'tasks', 'done', 'hidden'].includes(tab) ? { tab } : {}),
+      ...(q ? { q: q.slice(0, 200) } : {}),
+    };
+    return Object.keys(params).length ? ctx.url('', params) : null;
+  }
+
   // The owner's texts on an item's page: her item, its private notes, her comments and her
   // items merged into it.
   function ownTexts(item) {
@@ -834,6 +849,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         const data = itemData(ctx, item);
         if (ctx.query.held === '1') data.notice = ctx.t.heldComment;
         if (ctx.query.fileError === '1') data.notice = ctx.t.fileError;
+        data.back = overviewFrom(ctx, req);
         return send(res, views.itemPage(ctx, data.full, data));
       }
       if (m[2] === 'comment' && post) return submitComment(ctx, req, res, item);

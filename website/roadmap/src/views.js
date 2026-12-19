@@ -812,7 +812,7 @@ export function itemPage(ctx, item, data) {
       : `<div class="sent unsent" data-editable><button class="link add-text" type="button" data-edit>+ Add a description</button>${sentEdit(ctx, item)}</div>`
     : sentParts.length ? `<div class="sent">${sentParts.join('\n            ')}</div>` : '';
   const body = `      <article class="item" data-item="${item.id}" data-you="${esc(t.you)}">
-        <p class="crumb"><a href="${ctx.url('')}"><span aria-hidden="true">←</span> <span>${t.back}</span></a></p>
+        <p class="crumb"><a href="${esc(data.back || ctx.url(''))}"><span aria-hidden="true">←</span> <span>${t.back}</span></a></p>
         <div class="item-head${vote ? '' : ' novote'}">
           ${vote}
           <div>
