@@ -86,14 +86,13 @@ test('voting toggles, counts each browser once, and refuses what isn\'t votable'
   assert.deepEqual(await (await vote(VOTER_A, true, bug)).json(), { votes: 1, voted: true });
   const epic = s.store.createItem({ title: 'Web version', type: 'epic', status: 'planned' }, '2026-12-15T11:00:00Z');
   s.store.createItem({ title: 'Part', status: 'planned', parent_id: epic }, '2026-12-15T11:00:00Z');
-  s.store.vote(epic + 1, VOTER_B, true, '2026-12-15T11:00:00Z');
-  assert.deepEqual(await (await vote(VOTER_A, true, epic)).json(), { votes: 2, voted: true });
+  assert.equal((await vote(VOTER_A, true, epic)).status, 400);
   const done = s.store.createItem({ title: 'Old', status: 'done' }, '2026-12-15T11:00:00Z');
   assert.equal((await vote(VOTER_A, true, done)).status, 400);
   await s.close();
 });
 
-test('an epic adds up its own votes and its children\'s, and shows progress', async () => {
+test('a project has no votes, stays out of Ideas, shows progress, and says on the roadmap how many items it has elsewhere', async () => {
   const s = await start();
   const t = '2026-12-15T11:00:00Z';
   const epic = s.store.createItem({ title: 'Office add-in', type: 'epic', status: 'planned' }, t);
@@ -102,20 +101,26 @@ test('an epic adds up its own votes and its children\'s, and shows progress', as
   s.store.vote(a, VOTER_A, true, t);
   s.store.vote(b, VOTER_A, true, t);
   s.store.vote(b, VOTER_B, true, t);
-  s.store.vote(epic, VOTER_B, true, t);
   const e = s.store.allItems().byId.get(epic);
-  assert.equal(e.votes, 4);
+  assert.equal(e.votes, 0);
   assert.equal(e.children, 2);
   assert.equal(e.children_done, 1);
   const page = await (await s.req(`/roadmap/${epic}`)).text();
   assert.match(page, /1 of 2 done/);
   assert.match(page, /<progress value="1" max="2">/);
+  assert.match(page, /class="item-head novote"/);
   const done = await (await s.req('/roadmap?tab=done')).text();
   assert.match(done, new RegExp(`<a class="parent" href="/roadmap/${epic}">.*Office add-in</a>`));
   const ideas = await (await s.req('/roadmap?tab=ideas')).text();
   assert.match(ideas, new RegExp(`<a class="title" href="/roadmap/${a}">Word</a><a class="parent" href="/roadmap/${epic}">.*Office add-in</a>`));
   assert.doesNotMatch(ideas, /<details open>|<ol class="items sub">|<progress/);
-  assert.doesNotMatch(await (await s.req('/roadmap')).text(), /<progress/);
+  assert.doesNotMatch(ideas, new RegExp(`<a class="title" href="/roadmap/${epic}"`));
+  const roadmap = await (await s.req('/roadmap')).text();
+  assert.doesNotMatch(roadmap, /<progress/);
+  assert.match(roadmap, new RegExp(`<li class="more">.*<a href="/roadmap/${epic}">Also in this project: 1 done</a></li>`));
+  assert.match(roadmap, new RegExp(`<span class="n">1</span><a class="title" href="/roadmap/${epic}"><svg class="epic-icon"`));
+  assert.match(roadmap, /<\/details>|<span class="vote none" aria-hidden="true"><\/span>/);
+  assert.match(roadmap, new RegExp(`<a class="title" href="/roadmap/${a}">Word</a>.*?<button class="vote" type="button" data-item="${a}"`));
   await s.close();
 });
 
@@ -161,7 +166,7 @@ test('a project lists its items in the owner\'s order, hidden ones by status alo
   assert.match(await (await s.req(`/roadmap/${word}`)).text(), new RegExp(`added it to the project <a href="/roadmap/${project}">Office add-in</a>`));
   const parts = async () => {
     const page = await (await s.req(`/roadmap/${project}`, { cookie: s.adminCookie })).text();
-    return page.slice(page.indexOf('<ul class="parts">'));
+    return page.slice(page.indexOf('<ul class="parts movable">'));
   };
   const admin = await parts();
   assert.ok(admin.indexOf('>Word<') < admin.indexOf('>Secret<'));
@@ -227,7 +232,9 @@ test('the new item form can drop its template text, the buttons above the list l
   assert.match(form, /## What happened instead\n\n\n## ChemKova version and system\n1\.0\.0 on Windows 11\n+<\/textarea>/);
   const list = await (await s.req('/roadmap')).text();
   assert.match(list, /<a class="button secondary" href="\/roadmap\/new\?type=bug">Report a bug<\/a>\s*<a class="button secondary" href="\/roadmap\/new">Suggest an idea<\/a>/);
-  assert.match(await (await s.req('/roadmap', { cookie: s.adminCookie })).text(), /<a class="button secondary" href="\/roadmap\/new">Suggest an idea<\/a>/);
+  const own = await (await s.req('/roadmap', { cookie: s.adminCookie })).text();
+  assert.match(own, /<div class="actions">\s*<a class="button secondary" href="\/roadmap\/new">New item<\/a>\s*<\/div>/);
+  assert.doesNotMatch(own, /Report a bug|Suggest an idea/);
   const r = await s.req('/roadmap/admin/view', { method: 'POST', form: {}, cookie: s.adminCookie, headers: { Referer: 'http://localhost/roadmap?tab=bugs' } });
   assert.equal(r.headers.get('location'), '/roadmap?tab=bugs');
   await s.close();
@@ -242,7 +249,9 @@ test('finished items stay on the roadmap until their milestone is closed, and on
   s.store.createItem({ title: 'Still to do', status: 'planned', milestone_id: m }, t);
   s.store.createItem({ title: 'Website fix', status: 'done' }, t);
   let roadmap = await (await s.req('/roadmap')).text();
-  assert.match(roadmap, /Finished early<\/a><span class="label">Done<\/span>/);
+  assert.match(roadmap, /Finished early<\/a><span class="labels"><span class="state s-done" title="Done">/);
+  assert.doesNotMatch(roadmap, /class="jump"|class="type"/);
+  assert.match(roadmap, /<span class="n">1<\/span>/);
   let done = await (await s.req('/roadmap?tab=done')).text();
   assert.doesNotMatch(done, /Finished early/);
   assert.match(done, /Website fix/);
@@ -287,7 +296,7 @@ test('the owner edits the title, details and text in place, each without touchin
   assert.match(page, /<button type="submit" name="status" value="planned" aria-current="true">/);
   assert.match(page, /<summary class="chip add" title="Add a milestone, a project, or hide it"/);
   assert.match(page, /<form class="inline-edit sent-edit"[^>]*>\s*<textarea name="body"[^>]*data-emoji="Add a smiley" data-md>The text<\/textarea>/);
-  assert.match(page, /<details class="admin-more">\s*<summary>Merge or delete<\/summary>/);
+  assert.match(page, /<details class="admin-more">\s*<summary>More actions<\/summary>/);
   await s.req(`/roadmap/${id}/edit`, { method: 'POST', form: { title: 'New title' }, cookie: s.adminCookie });
   let item = s.store.item(id);
   assert.deepEqual([item.title, item.body, item.milestone_id, item.status, item.notes], ['New title', 'The text', m, 'planned', 'Mine']);
@@ -513,6 +522,23 @@ test('the owner adds a task, which shows at once, and picks duplicates by title'
   await s.close();
 });
 
+test('the lists show only what their tab doesn\'t already say', async () => {
+  const s = await start();
+  const t = '2026-12-15T11:00:00Z';
+  s.store.createItem({ title: 'Crash on save', type: 'bug' }, t);
+  s.store.createItem({ title: 'Old fix', type: 'bug', status: 'done', done_version: '1.0.0' }, t);
+  const bugs = await (await s.req('/roadmap?tab=bugs')).text();
+  assert.doesNotMatch(bugs, /class="(type|labels|state)"/);
+  assert.match(bugs, /<span class="n">1<\/span>/);
+  assert.doesNotMatch(bugs, /<span class="label">New/);
+  assert.match(await (await s.req('/roadmap?tab=bugs', { cookie: s.adminCookie })).text(), /<span class="owner-labels"><span class="label pill new">New<\/span><\/span>/);
+  const done = await (await s.req('/roadmap?tab=done')).text();
+  assert.match(done, /Old fix<\/a><span class="type">Bug<\/span>/);
+  assert.doesNotMatch(done, /class="vote/);
+  assert.doesNotMatch(done, /<small>[^<]*items?<\/small>/);
+  await s.close();
+});
+
 test('the owner reorders the roadmap', async () => {
   const s = await start();
   const t = '2026-12-15T11:00:00Z';
@@ -521,6 +547,109 @@ test('the owner reorders the roadmap', async () => {
   await s.req(`/roadmap/${b}/move`, { method: 'POST', form: { dir: 'up', list: `${a},${b}` }, cookie: s.adminCookie });
   const page = await (await s.req('/roadmap')).text();
   assert.ok(page.indexOf('Second') < page.indexOf('First'));
+  const c = s.store.createItem({ title: 'Third', status: 'planned' }, t);
+  const admin = await (await s.req('/roadmap', { cookie: s.adminCookie })).text();
+  assert.match(admin, new RegExp(`<button class="drag" type="button" data-move="/roadmap/${c}/move" data-id="${c}"`));
+  assert.doesNotMatch(page, /class="drag"/);
+  await s.req(`/roadmap/${c}/move`, { method: 'POST', form: { order: `${c},${a},${b}` }, cookie: s.adminCookie });
+  const dragged = await (await s.req('/roadmap')).text();
+  assert.ok(dragged.indexOf('Third') < dragged.indexOf('First') && dragged.indexOf('First') < dragged.indexOf('Second'));
+  await s.close();
+});
+
+test('a deleted item leaves nothing in other timelines that a new item with its id would take for its own', async () => {
+  const s = await start();
+  const project = s.store.createItem({ title: 'Office add-in', type: 'epic', status: 'planned' }, '2026-12-15T11:00:00Z');
+  const make = (title) => s.req('/roadmap/new', { method: 'POST', form: { title, type: 'feature', body: '', parent_id: String(project) }, cookie: s.adminCookie });
+  const idOf = (title) => s.store.allItems().items.findLast((i) => i.title === title).id;
+  await make('Test1');
+  const first = idOf('Test1');
+  await s.req(`/roadmap/${first}/delete`, { method: 'POST', form: {}, cookie: s.adminCookie });
+  await make('Test2');
+  const second = idOf('Test2');
+  assert.equal(second, first);
+  const page = await (await s.req(`/roadmap/${project}`, { cookie: s.adminCookie })).text();
+  assert.equal(page.match(/added <a [^>]+>Test2<\/a> to this project/g).length, 1);
+  await s.close();
+});
+
+test('the owner changes the status of a project\'s items, takes them out and deletes them from its list', async () => {
+  const s = await start();
+  const t = '2026-12-15T11:00:00Z';
+  const project = s.store.createItem({ title: 'Office add-in', type: 'epic', status: 'planned' }, t);
+  const word = s.store.createItem({ title: 'Word', status: 'planned', parent_id: project }, t);
+  const excel = s.store.createItem({ title: 'Excel', status: 'planned', parent_id: project }, t);
+  const page = await (await s.req(`/roadmap/${project}`, { cookie: s.adminCookie })).text();
+  assert.match(page, new RegExp(`<form class="menu" method="post" action="/roadmap/${word}/edit" data-stay><input type="hidden" name="back" value="/roadmap/${project}">`));
+  assert.match(page, /aria-label="Take Word out of this project"/);
+  assert.match(page, /aria-label="Delete Word"/);
+  assert.doesNotMatch(await (await s.req(`/roadmap/${project}`)).text(), /row-actions|st-pick/);
+  const back = { back: `/roadmap/${project}` };
+  let r = await s.req(`/roadmap/${word}/edit`, { method: 'POST', form: { status: 'progress', ...back }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), `/roadmap/${project}`);
+  assert.equal(s.store.item(word).status, 'progress');
+  assert.equal(s.store.item(word).parent_id, project);
+  r = await s.req(`/roadmap/${word}/edit`, { method: 'POST', form: { parent_id: '', ...back }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), `/roadmap/${project}`);
+  assert.equal(s.store.item(word).parent_id, null);
+  r = await s.req(`/roadmap/${excel}/delete`, { method: 'POST', form: back, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), `/roadmap/${project}`);
+  assert.equal(s.store.item(excel), undefined);
+  r = await s.req(`/roadmap/${word}/edit`, { method: 'POST', form: { status: 'planned', back: 'https://example.com/' }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), `/roadmap/${word}`);
+  await s.close();
+});
+
+test('signed in, the owner is herself in the public view too, and can mark what she sent as a visitor as hers', async () => {
+  const s = await start();
+  const t = '2026-12-15T11:00:00Z';
+  const cookie = `${s.adminCookie}; ck_view=public`;
+  assert.doesNotMatch(await (await s.req('/roadmap', { cookie })).text(), /New item/);
+  const r = await s.req('/roadmap/new', { method: 'POST', form: { title: 'Sent in public view', type: 'bug', body: '' }, cookie });
+  const sent = s.store.allItems().items.find((i) => i.title === 'Sent in public view');
+  assert.equal(sent.source, 'own');
+  assert.equal(r.headers.get('location'), `/roadmap/${sent.id}`);
+  await s.req(`/roadmap/${sent.id}/comment`, { method: 'POST', form: { body: 'Me again' }, cookie });
+  assert.equal(s.store.comments([sent.id])[0].by_owner, 1);
+  const old = s.store.createItem({ title: 'Sent as a visitor', type: 'bug', submitter: VOTER_A }, t);
+  s.store.vote(old, VOTER_A, true, t);
+  const c = s.store.addComment({ item_id: old, body: 'Visitor words', voter: VOTER_A }, t);
+  const page = await (await s.req(`/roadmap/${old}`, { cookie: s.adminCookie })).text();
+  assert.match(page, new RegExp(`action="/roadmap/${old}/claim"`));
+  assert.match(page, new RegExp(`action="/roadmap/comments/${c}/claim"`));
+  await s.req(`/roadmap/${old}/claim`, { method: 'POST', form: {}, cookie: s.adminCookie });
+  await s.req(`/roadmap/comments/${c}/claim`, { method: 'POST', form: {}, cookie: s.adminCookie });
+  const after = s.store.allItems().byId.get(old);
+  assert.equal(after.source, 'own');
+  assert.equal(after.votes, 0);
+  assert.equal(s.store.comment(c).by_owner, 1);
+  const pub = await (await s.req(`/roadmap/${old}`)).text();
+  assert.doesNotMatch(pub, /Person A/);
+  assert.equal((await s.req(`/roadmap/${old}/claim`, { method: 'POST', form: {} })).status, 404);
+  await s.close();
+});
+
+test('the owner adds new and existing items to a project from its page', async () => {
+  const s = await start();
+  const t = '2026-12-15T11:00:00Z';
+  const project = s.store.createItem({ title: 'Office add-in', type: 'epic', status: 'planned' }, t);
+  const word = s.store.createItem({ title: 'Word', status: 'planned' }, t);
+  const page = await (await s.req(`/roadmap/${project}`, { cookie: s.adminCookie })).text();
+  assert.match(page, new RegExp(`<a class="button secondary" href="/roadmap/new\\?parent=${project}">\\+ New item in this project</a>`));
+  assert.match(page, new RegExp(`<option value="${word}">Word</option>`));
+  assert.doesNotMatch(await (await s.req(`/roadmap/${project}`)).text(), /parts-add/);
+  await s.req(`/roadmap/${project}/add-part`, { method: 'POST', form: { part: String(word) }, cookie: s.adminCookie });
+  assert.equal(s.store.item(word).parent_id, project);
+  assert.match(await (await s.req(`/roadmap/${project}`)).text(), new RegExp(`added <a href="/roadmap/${word}">Word</a> to this project`));
+  const form = await (await s.req(`/roadmap/new?parent=${project}`, { cookie: s.adminCookie })).text();
+  assert.match(form, new RegExp(`<input type="hidden" name="parent_id" value="${project}">`));
+  assert.match(form, /New item in “Office add-in”/);
+  assert.doesNotMatch(form, /<option value="epic"/);
+  const r = await s.req('/roadmap/new', { method: 'POST', form: { title: 'Excel', type: 'feature', body: '', parent_id: String(project) }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), `/roadmap/${project}`);
+  const excel = s.store.allItems().items.find((i) => i.title === 'Excel').id;
+  assert.equal(s.store.item(excel).parent_id, project);
+  assert.match(await (await s.req(`/roadmap/${project}`)).text(), new RegExp(`added <a href="/roadmap/${excel}">Excel</a> to this project`));
   await s.close();
 });
 
@@ -668,7 +797,7 @@ test('a project with items keeps its type, and a merged item shows in the timeli
   assert.equal(s.store.item(project).type, 'epic');
   const page = await (await s.req(`/roadmap/${project}`, { cookie: s.adminCookie })).text();
   assert.match(page, /<span class="chip still" title="A project with items stays a project/);
-  assert.match(page, /<li class="s-declined"><span class="st">.*?Declined<\/span><span class="what"><a [^>]+>Login<\/a>/);
+  assert.match(page, /<li class="s-declined"><details class="pick st-pick">\s*<summary class="st"[^>]*>.*?Declined<span class="chev"[\s\S]*?<\/details><span class="what"><a [^>]+>Login<\/a>/);
   assert.match(page, /0 of 1 done/);
   const a = s.store.createItem({ title: 'Name lookup', body: 'Mine' }, t0);
   const b = s.store.createItem({ title: 'Lookup by name', body: 'Theirs' }, t0);
@@ -776,7 +905,7 @@ test('ideas include planned ones, and a search can be cleared', async () => {
   s.store.createItem({ title: 'Shipped idea', status: 'done' }, '2026-12-15T11:00:00Z');
   const ideas = await (await s.req('/roadmap?tab=ideas')).text();
   assert.match(ideas, /Planned idea/);
-  assert.match(ideas, /Planned · 1.2.0/);
+  assert.match(ideas, /<span class="state s-planned" title="Planned · 1\.2\.0"><svg[^]*?<\/svg><span class="visually-hidden">Planned<\/span><span class="ver">1\.2\.0<\/span><\/span>/);
   assert.doesNotMatch(ideas, /Shipped idea/);
   const search = await (await s.req('/roadmap?q=idea')).text();
   assert.match(search, /<a class="clear" href="\/roadmap"/);

@@ -17,9 +17,11 @@ const en = {
   results: (n, q) => `${n} ${n === 1 ? 'result' : 'results'} for “${q}”`,
   next: 'Next',
   later: 'Later',
+  // What else a project holds, beside its items of one milestone on the roadmap.
+  alsoInProject: (bits) => `Also in this project: ${bits.map((b) => ({
+    version: `${b.n} in ${b.version}`, later: `${b.n} later`, done: `${b.n} done`, new: `${b.n} new`, considering: `${b.n} under consideration`, private: `${b.n} not public yet`,
+  })[b.kind]).join(', ')}`,
   laterNote: 'planned, no version yet',
-  items: (n) => `${n} ${n === 1 ? 'item' : 'items'}`,
-  jumpTo: 'Jump to',
   emptyRoadmap: 'Nothing is planned yet.',
   emptyList: 'Nothing here yet.',
   ideasNote: 'Every idea that isn\'t done yet, planned or not, the most wanted first.',
@@ -154,9 +156,10 @@ const de = {
   results: (n, q) => `${n} ${n === 1 ? 'Treffer' : 'Treffer'} für „${q}“`,
   next: 'Als Nächstes',
   later: 'Später',
+  alsoInProject: (bits) => `Außerdem in diesem Projekt: ${bits.map((b) => ({
+    version: `${b.n} in ${b.version}`, later: `${b.n} später`, done: `${b.n} fertig`, new: `${b.n} neu`, considering: `${b.n} in Prüfung`, private: `${b.n} noch nicht öffentlich`,
+  })[b.kind]).join(', ')}`,
   laterNote: 'geplant, noch ohne Version',
-  items: (n) => `${n} ${n === 1 ? 'Eintrag' : 'Einträge'}`,
-  jumpTo: 'Springen zu',
   emptyRoadmap: 'Noch ist nichts geplant.',
   emptyList: 'Hier ist noch nichts.',
   ideasNote: 'Alle Ideen, die noch nicht erledigt sind, ob geplant oder nicht, die meistgewünschten zuerst.',

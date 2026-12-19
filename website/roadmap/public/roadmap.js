@@ -178,6 +178,88 @@ function setUp(root) {
     });
   }
 
+  // The owner sorts a list by dragging the handle before an item, with a mouse, a pen or a
+  // finger, or with ↑ and ↓ on a focused handle. The row follows the pointer, the others make
+  // room for it, and the new order is saved in the background, one save after the other, without
+  // loading the page again.
+  for (const grip of root.querySelectorAll('button.drag[data-move]')) {
+    const li = grip.closest('li');
+    const rows = () => [...li.parentElement.children].filter((x) => gripOf(x));
+    const order = () => rows().map((x) => gripOf(x).dataset.id).join(',');
+    const done = (before) => {
+      const now = order();
+      if (now === before) return;
+      renumber(rows());
+      saveOrder(grip.dataset.move, now);
+    };
+    // Inside a project's summary, the click mustn't fold it.
+    grip.addEventListener('click', (event) => event.preventDefault());
+    grip.addEventListener('keydown', (event) => {
+      if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      const before = order();
+      const all = rows();
+      const other = all[all.indexOf(li) + (event.key === 'ArrowUp' ? -1 : 1)];
+      if (!other) return;
+      // The neighbour moves, not this row, so it keeps the focus.
+      slide(all, () => (event.key === 'ArrowUp' ? li.after(other) : li.before(other)));
+      grip.focus({ preventScroll: true });
+      done(before);
+    });
+    grip.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || li.classList.contains('dragging')) return;
+      event.preventDefault();
+      grip.setPointerCapture(event.pointerId);
+      const before = order();
+      // A project is dragged folded, so it's no taller than the rows it passes.
+      const details = li.querySelector(':scope > details');
+      const wasOpen = details?.open;
+      if (details) details.open = false;
+      li.classList.add('dragging');
+      li.style.transition = 'none';
+      const startY = event.pageY;
+      const startTop = li.offsetTop;
+      let lastY = startY;
+      const place = () => {
+        const top = startTop + (lastY - startY);
+        const bottom = top + li.offsetHeight;
+        const mid = (x) => x.offsetTop + x.offsetHeight / 2;
+        const sibling = (dir) => { let x = li[dir]; while (x && !gripOf(x)) x = x[dir]; return x; };
+        // The rows it passes move, not the dragged one: taking it out of the page, even for a
+        // moment, would make the browser let go of the pointer, and the drag would stop.
+        for (let next = sibling('nextElementSibling'); next && bottom > mid(next); next = sibling('nextElementSibling')) slide(rows(), () => li.before(next));
+        for (let prev = sibling('previousElementSibling'); prev && top < mid(prev); prev = sibling('previousElementSibling')) slide(rows(), () => li.after(prev));
+        li.style.transform = `translateY(${top - li.offsetTop}px)`;
+      };
+      const pointer = event.pointerId;
+      const move = (e) => {
+        if (e.pointerId !== pointer) return;
+        lastY = e.pageY;
+        place();
+        if (e.clientY < 48) window.scrollBy(0, -12);
+        else if (e.clientY > window.innerHeight - 48) window.scrollBy(0, 12);
+      };
+      const end = (e) => {
+        if (e.pointerId !== pointer) return;
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', end);
+        document.removeEventListener('pointercancel', end);
+        li.style.transition = 'transform 0.15s ease';
+        li.style.transform = '';
+        setTimeout(() => {
+          li.classList.remove('dragging');
+          li.style.transition = '';
+          if (details) details.open = wasOpen;
+        }, 150);
+        done(before);
+      };
+      // On the whole page, so the drag goes on even if the pointer gets away from the handle.
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', end);
+      document.addEventListener('pointercancel', end);
+    });
+  }
+
   // The template in a new item's text can be removed in one go, keeping what was written in it.
   for (const button of root.querySelectorAll('.clear-template')) {
     const text = document.getElementById(button.dataset.for);
@@ -355,6 +437,45 @@ function setUp(root) {
       swapTo(link.href, true);
     });
   }
+}
+
+// Moves rows by change() and lets the ones that weren't dragged glide to their new places.
+function slide(all, change) {
+  const moving = all.filter((x) => !x.classList.contains('dragging'));
+  const was = moving.map((x) => x.offsetTop);
+  change();
+  moving.forEach((x, i) => {
+    const by = was[i] - x.offsetTop;
+    if (!by) return;
+    x.style.transition = 'none';
+    x.style.transform = `translateY(${by}px)`;
+    x.getBoundingClientRect();
+    x.style.transition = 'transform 0.15s ease';
+    x.style.transform = '';
+  });
+}
+
+// The numbers before the rows of a list follow its new order.
+function renumber(all) {
+  all.forEach((x, i) => {
+    const n = [...x.querySelectorAll('.n')].find((s) => s.closest('li') === x);
+    if (n && n.textContent) n.textContent = String(i + 1);
+  });
+}
+
+// Orders are saved one after the other, so a quick second drag can't overtake the first.
+let saving = Promise.resolve();
+
+function saveOrder(url, order) {
+  saving = saving.then(async () => {
+    const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ order }) });
+    if (!r.ok) throw new Error(r.status);
+  }).catch(() => window.location.reload());
+}
+
+// An item's own handle, not one of the items in a project it heads.
+function gripOf(li) {
+  return [...li.querySelectorAll('button.drag')].find((g) => g.closest('li') === li);
 }
 
 // A visitor's own comment, for a few minutes after sending it: an Edit link that turns it into

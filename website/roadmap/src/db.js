@@ -179,7 +179,7 @@ export class Store {
     this.q(`UPDATE items SET ${sets}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => fields[k]), now, id);
   }
 
-  // Every item with its vote count; an epic adds up its own votes and its children's.
+  // Every item with its vote count, and for an epic how many items it has and how many are done.
   allItems() {
     const items = this.q(`SELECT i.*, m.version AS milestone, m.closed_at AS milestone_closed,
         (SELECT COUNT(*) FROM votes v WHERE v.item_id = i.id) AS votes
@@ -187,10 +187,9 @@ export class Store {
     const byId = new Map(items.map((i) => [i.id, i]));
     for (const epic of items.filter((i) => i.type === 'epic')) {
       const children = items.filter((c) => c.parent_id === epic.id && !['duplicate', 'declined'].includes(c.status));
+      epic.parts = children;
       epic.children = children.length;
       epic.children_done = children.filter((c) => c.status === 'done').length;
-      epic.own_votes = epic.votes;
-      epic.votes += children.reduce((n, c) => n + c.votes, 0);
     }
     return { items, byId };
   }
@@ -228,6 +227,15 @@ export class Store {
       this.q('UPDATE items SET sort_order = ? WHERE id = ?').run(b, id);
       this.q('UPDATE items SET sort_order = ? WHERE id = ?').run(a, other);
     });
+  }
+
+  // Gives the items of a list, in their new order, the places they held among themselves.
+  reorder(ids) {
+    const rows = ids.map((id) => this.item(id));
+    if (!rows.length || rows.some((r) => !r) || new Set(ids).size !== ids.length) return;
+    const places = rows.map((r) => r.sort_order).sort((a, b) => a - b);
+    const set = this.q('UPDATE items SET sort_order = ? WHERE id = ?');
+    this.transaction(() => { ids.forEach((id, i) => set.run(places[i], id)); });
   }
 
   // Votes
@@ -268,11 +276,28 @@ export class Store {
       this.q(`DELETE FROM attachments WHERE item_id IN (${marks})`).run(...ids);
       this.q(`DELETE FROM votes WHERE item_id IN (${marks})`).run(...ids);
       this.q(`DELETE FROM comments WHERE item_id IN (${marks})`).run(...ids);
-      this.q(`DELETE FROM events WHERE item_id IN (${marks})`).run(...ids);
+      // Also what other items' timelines say about them, as SQLite gives the next new item the
+      // highest id again, which would then take these events for its own.
+      this.q(`DELETE FROM events WHERE item_id IN (${marks}) OR part IN (${marks}) OR merged IN (${marks})`).run(...ids, ...ids, ...ids);
       this.q('UPDATE items SET parent_id = NULL WHERE parent_id = ?').run(id);
       this.q(`DELETE FROM items WHERE id IN (${marks})`).run(...ids.slice().reverse());
       return files;
     });
+  }
+
+  // What the owner sent as a visitor, before she was herself in the public view too: hers now,
+  // without the vote her browser gave it on sending.
+  claimItem(id) {
+    const it = this.item(id);
+    if (!it) return;
+    this.transaction(() => {
+      if (it.submitter) this.q('DELETE FROM votes WHERE item_id = ? AND voter = ?').run(id, it.submitter);
+      this.q("UPDATE items SET source = 'own', submitter = NULL WHERE id = ?").run(id);
+    });
+  }
+
+  claimComment(id) {
+    this.q('UPDATE comments SET by_owner = 1, voter = NULL WHERE id = ?').run(id);
   }
 
   deleteComment(id) {
