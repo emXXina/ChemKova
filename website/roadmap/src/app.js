@@ -181,7 +181,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
   function ownTexts(item) {
     const merged = store.mergedInto(item.id);
     return [item, ...merged].filter((i) => i.source === 'own').map((i) => i.body)
-      .concat(item.notes, store.comments([item.id, ...merged.map((i) => i.id)]).filter((c) => c.by_owner).map((c) => c.body));
+      .concat(item.notes, item.declined_reason, store.comments([item.id, ...merged.map((i) => i.id)]).filter((c) => c.by_owner).map((c) => c.body));
   }
 
   // Commits named in her texts that the server doesn't know yet are asked of GitHub when she
@@ -553,7 +553,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         parent_id: type === 'epic' ? null : has('parent_id') ? (parent && parent.type === 'epic' && parent.id !== item.id ? parent.id : null) : item.parent_id ?? null,
         hidden,
         hold_reason: hidden ? item.hold_reason : null,
-        declined_reason: has('declined_reason') ? clean(form.declined_reason, 300).slice(0, 300) : item.declined_reason,
+        declined_reason: has('declined_reason') ? clean(form.declined_reason, 2000).slice(0, 2000) : item.declined_reason,
         notes: has('notes') ? clean(form.notes, 20000).slice(0, 20000) : item.notes,
       };
       if (fields.milestone_id && fields.milestone_id !== item.milestone_id && ['new', 'considering'].includes(fields.status)) {

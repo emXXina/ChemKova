@@ -967,6 +967,20 @@ test('tasks have their own tab for everyone, declined items fold away, and a hid
   await s.close();
 });
 
+test("why an item was declined holds up to 2000 characters of Markdown, like the owner's other texts", async () => {
+  const s = await start();
+  s.store.createItem({ title: 'Not for ChemKova', status: 'declined' }, '2026-12-15T11:00:00Z');
+  const reason = `First line\n${'x'.repeat(2100)}`;
+  await s.req('/roadmap/1/edit', { method: 'POST', form: { declined_reason: reason }, cookie: s.adminCookie });
+  assert.equal(s.store.item(1).declined_reason, reason.slice(0, 2000));
+  const owner = await (await s.req('/roadmap/1', { cookie: s.adminCookie })).text();
+  assert.match(owner, /<form class="inline-edit" method="post" action="\/roadmap\/1\/edit" data-stay hidden><p class="edit-prefix"><strong>Declined:<\/strong><\/p>\s*<textarea name="declined_reason" maxlength="2000"[^>]*data-emoji="[^"]+" data-md>First line\nx{1989}<\/textarea>/);
+  await s.req('/roadmap/1/edit', { method: 'POST', form: { declined_reason: 'Done **elsewhere** in 3a8c7b1 😊\n\nSee #2' }, cookie: s.adminCookie });
+  const page = await (await s.req('/roadmap/1')).text();
+  assert.match(page, /<div class="declined"><strong class="prefix">Declined:<\/strong> <div class="text md"><p>Done <strong>elsewhere<\/strong> in <a class="commit" href="https:\/\/github.com\/emXXina\/ChemKova\/commit\/3a8c7b1">3a8c7b1<\/a> 😊<\/p><p>See #2<\/p><\/div><\/div>/);
+  await s.close();
+});
+
 test('a milestone makes a new item Planned, and done or declined items lose the files nobody needs', async () => {
   const s = await start();
   s.store.addMilestone('1.2.0');

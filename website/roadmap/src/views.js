@@ -229,8 +229,8 @@ const PENCIL = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="tru
 
 // A text the owner edits where it stands: the pencil or Edit button (data-edit) turns it into
 // a field in its own place (roadmap.js), and Save sends it in the background.
-function inlineEdit(ctx, action, name, value, label, max, required = true) {
-  return `<form class="inline-edit" method="post" action="${action}" data-stay hidden>
+function inlineEdit(ctx, action, name, value, label, max, required = true, before = '') {
+  return `<form class="inline-edit" method="post" action="${action}" data-stay hidden>${before}
               <textarea name="${name}" maxlength="${max}"${required ? ' required' : ''} aria-label="${label}" data-emoji="${esc(ctx.t.addSmiley)}" data-md>${esc(value)}</textarea>
               <div class="edit-actions"><button class="link" type="submit">Save</button><button class="link muted" type="button" data-cancel>Cancel</button></div>
             </form>`;
@@ -783,6 +783,14 @@ function commentHtml(ctx, c, data) {
           </li>`;
 }
 
+// Why an item was declined, after a fixed "Declined:", in Markdown like the owner's other texts.
+function declinedHtml(ctx, item, editable) {
+  const text = item.declined_reason
+    ? `<div class="text md">${markdown(item.declined_reason, { owner: true, preview: ctx.preview })}</div>`
+    : '<p class="empty">No reason given yet. Visitors see this line once there is one.</p>';
+  return `<div class="declined"${editable ? ' data-view' : ''}><strong class="prefix">${ctx.t.declinedBecause}</strong> ${text}</div>`;
+}
+
 // One column, the same on a phone: the title with its vote and details, then a timeline that
 // starts with the text the item was sent with and goes on with the comments and the owner's
 // changes of its status, in the order they happened.
@@ -830,12 +838,10 @@ export function itemPage(ctx, item, data) {
         </div>
         ${flags.length ? `<div class="flags">${flags.map((f) => `<p>${f}</p>`).join('')}</div>` : ''}
         ${item.status === 'declined' && item.type !== 'epic' && ctx.admin ? `<div class="declined-box" data-editable>
-          <p class="declined" data-view><strong>${t.declinedBecause}</strong> ${item.declined_reason ? esc(item.declined_reason) : '<span class="empty">No reason given yet. Visitors see this line once there is one.</span>'}${editPencil('Edit why it was declined', ' inline')}</p>
-          <form class="inline-edit line-edit" method="post" action="${ctx.url(`/${item.id}/edit`)}" data-stay hidden>
-            <div class="line"><strong class="prefix">${t.declinedBecause}</strong><input name="declined_reason" value="${esc(item.declined_reason)}" maxlength="300" aria-label="Why it was declined" placeholder="For example: This is outside what ChemKova is meant to do."></div>
-            ${editActions()}
-          </form>
-        </div>` : item.status === 'declined' && item.type !== 'epic' && item.declined_reason ? `<p class="declined"><strong>${t.declinedBecause}</strong> ${esc(item.declined_reason)}</p>` : ''}
+          ${editPencil('Edit why it was declined')}
+          ${declinedHtml(ctx, item, true)}
+          ${inlineEdit(ctx, ctx.url(`/${item.id}/edit`), 'declined_reason', item.declined_reason, 'Why it was declined', 2000, false, `<p class="edit-prefix"><strong>${t.declinedBecause}</strong></p>`)}
+        </div>` : item.status === 'declined' && item.type !== 'epic' && item.declined_reason ? declinedHtml(ctx, item, false) : ''}
         ${ctx.admin ? `<div class="notes" data-editable>
           ${editPencil('Edit the private notes')}
           <h3>Private notes</h3>

@@ -1120,8 +1120,25 @@
 }
 
 .declined {
+  margin: 0 0 1.5rem;
   padding-left: 1rem;
   border-left: 3px solid var(--border);
+}
+
+/* "Declined:" stands at the start of the text's first line, as the text is Markdown in blocks. */
+.declined .prefix {
+  float: left;
+  margin-right: 0.3em;
+}
+
+.declined .text > :first-child,
+.declined > .empty {
+  margin-top: 0;
+}
+
+.declined .text > :last-child,
+.declined > .empty {
+  margin-bottom: 0;
 }
 
 .merged {
@@ -1725,21 +1742,25 @@ button.link.danger {
   outline: none;
 }
 
-.line-edit input {
-  background: transparent;
-  border-radius: 0;
+/* While it's edited, "Declined:" stays above the field, as the text will follow it. */
+.inline-edit .edit-prefix {
+  margin: 0 0 0.375rem;
 }
 
-.line-edit input:focus {
-  outline: none;
-}
-
+/* The pencil in its corner, as in the private notes */
 .declined-box {
+  position: relative;
   margin: 0 0 1.5rem;
+}
+
+.declined-box > .edit-pencil {
+  top: -0.25rem;
+  right: 0;
 }
 
 .declined-box .declined {
   margin: 0;
+  padding-right: 2.5rem;
 }
 
 .timeline .sent[data-editable] {
@@ -2058,28 +2079,6 @@ button.link.danger {
 
 .pic-token::before {
   content: "🖼 ";
-}
-
-/* Why it was declined, edited after its fixed "Declined:" */
-.line-edit .line {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  padding-left: 0.75rem;
-  border-left: 2px solid var(--green);
-  margin: 0 0 0.5rem;
-}
-
-.line-edit .line .prefix {
-  white-space: nowrap;
-}
-
-.roadmap .line-edit .line input {
-  flex: 1;
-  margin: 0;
-  padding: 0.125rem 0;
-  border: 0;
-  border-left: 0;
 }
 
 .version-hint {
