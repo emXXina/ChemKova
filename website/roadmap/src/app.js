@@ -6,14 +6,17 @@ import { join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { OPEN, TYPES, EDIT_STATUSES, semverCompare } from './db.js';
 import { strings } from './i18n.js';
-import { sign, verify, formToken, holdReasons, suspicion, VOTER, RATE_WINDOW_MS } from './guard.js';
+import { sign, verify, formToken, holdReasons, suspicion, VOTER, RATE_WINDOW_MS, LINK } from './guard.js';
 import * as views from './views.js';
 import { MAX_UPLOAD_BYTES, checkFiles, parseMultipart, removeFiles, safeName, storeFile } from './files.js';
 
 const STATIC = {
   'roadmap.css': ['text/css; charset=utf-8', new URL('../public/roadmap.css', import.meta.url)],
   'roadmap.js': ['text/javascript; charset=utf-8', new URL('../public/roadmap.js', import.meta.url)],
+  'markdown.js': ['text/javascript; charset=utf-8', new URL('../public/markdown.js', import.meta.url)],
 };
+// How long visitors can change a comment they sent, as they have no account to do it later.
+const OWN_EDIT_MS = 15 * 60 * 1000;
 const ADMIN_DAYS = 180;
 const MAX_BODY = 64 * 1024;
 
@@ -43,6 +46,12 @@ function readBody(req, limit) {
 }
 
 // The form's fields, with its files in _files; _tooLarge when the body was dropped.
+// Ticks or unticks the nth "- [ ]" in a text, as counted where it's shown.
+function setCheckbox(text, n, on) {
+  let i = 0;
+  return text.replace(views.CHECKBOX, (m) => (i++ === n ? m.replace(/\[( |x|X)\]/, on ? '[x]' : '[ ]') : m));
+}
+
 async function parseBody(req, limit = MAX_BODY) {
   const type = String(req.headers['content-type'] || '');
   const buffer = await readBody(req, type.startsWith('multipart/form-data') ? limit : MAX_BODY);
@@ -150,7 +159,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
   }
 
   function votable(item) {
-    return item.type !== 'task' && OPEN.includes(item.status);
+    return OPEN.includes(item.status);
   }
 
   function flagSuspicious(items) {
@@ -181,13 +190,17 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const order = (a, b) => a.sort_order - b.sort_order;
     const planned = shown.filter((i) => ['planned', 'progress'].includes(i.status));
     const open = store.openMilestones();
+    // An open milestone shows its finished items too, as what's coming next; they move to Done
+    // once it's closed, as it's shipped then.
+    const openIds = new Set(open.map((m) => m.id));
+    const openVersions = new Set(open.map((m) => m.version));
+    const unshipped = (i) => i.status === 'done' && (openIds.has(i.milestone_id) || openVersions.has(i.done_version));
     const sections = open.map((m, n) => ({
       id: n === 0 ? 'next' : `v${m.version.replace(/\./g, '-')}`,
       title: n === 0 ? ctx.t.next : m.version,
       note: n === 0 ? m.version : '',
-      items: planned.filter((i) => i.milestone_id === m.id).sort(order),
+      items: shown.filter((i) => i.milestone_id === m.id && (['planned', 'progress'].includes(i.status) || unshipped(i))).sort(order),
     }));
-    const openIds = new Set(open.map((m) => m.id));
     sections.push({
       id: 'later', title: ctx.t.later, note: ctx.t.laterNote,
       items: planned.filter((i) => !openIds.has(i.milestone_id)).sort(order),
@@ -196,16 +209,17 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const ideas = shown.filter((i) => ['feature', 'improvement', 'epic'].includes(i.type)
       && OPEN.includes(i.status)).sort(byVotes);
     const bugs = shown.filter((i) => i.type === 'bug' && OPEN.includes(i.status)).sort(byVotes);
-    const done = shown.filter((i) => i.status === 'done');
-    const tasks = ctx.admin ? shown.filter((i) => i.type === 'task' && OPEN.includes(i.status)).sort((a, b) => a.sort_order - b.sort_order) : [];
+    const done = shown.filter((i) => i.status === 'done' && !unshipped(i));
+    const tasks = shown.filter((i) => i.type === 'task' && OPEN.includes(i.status)).sort(byVotes);
     const declinedIdeas = shown.filter((i) => ['feature', 'improvement', 'epic'].includes(i.type) && i.status === 'declined');
     const declinedBugs = shown.filter((i) => i.type === 'bug' && i.status === 'declined');
-    const hidden = ctx.admin ? items.filter((i) => i.hidden && i.type !== 'task' && i.status !== 'duplicate' && matches(i))
+    const declinedTasks = shown.filter((i) => i.type === 'task' && i.status === 'declined');
+    const hidden = ctx.admin ? items.filter((i) => i.hidden && i.status !== 'duplicate' && matches(i))
       .sort((a, b) => b.created_at.localeCompare(a.created_at)) : [];
     const heldComments = ctx.admin ? store.heldComments().filter((c) => !q || c.body.toLowerCase().includes(q)) : [];
     const waitingPictures = ctx.admin ? store.waitingPictures().filter((p) => !q || p.title.toLowerCase().includes(q)) : [];
     return {
-      shown, roadmap, ideas, bugs, done, hidden, heldComments, waitingPictures, tasks, declinedIdeas, declinedBugs,
+      shown, roadmap, ideas, bugs, done, hidden, heldComments, waitingPictures, tasks, declinedIdeas, declinedBugs, declinedTasks,
       counts: {
         roadmap: roadmap.reduce((n, s) => n + s.items.length, 0),
         ideas: ideas.length, bugs: bugs.length, done: done.length,
@@ -217,16 +231,16 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
 
   function overview(ctx) {
     const data = overviewData(ctx);
-    const tab = ['ideas', 'bugs', 'done', 'hidden', 'tasks'].includes(ctx.query.tab) && (!['hidden', 'tasks'].includes(ctx.query.tab) || ctx.admin)
+    const tab = ['ideas', 'bugs', 'tasks', 'done', 'hidden'].includes(ctx.query.tab) && (ctx.query.tab !== 'hidden' || ctx.admin)
       ? ctx.query.tab : 'roadmap';
     let sections;
     if (tab === 'roadmap') sections = data.roadmap;
     else if (tab === 'ideas') sections = [{ note: ctx.t.ideasNote, items: data.ideas, extra: views.declinedList(ctx, data.declinedIdeas) }];
     else if (tab === 'bugs') sections = [{ note: ctx.t.bugsNote, items: data.bugs, extra: views.declinedList(ctx, data.declinedBugs) }];
-    else if (tab === 'tasks') sections = [{ note: 'Your own work, in your order. Only you see this.', items: data.tasks }];
+    else if (tab === 'tasks') sections = [{ note: ctx.t.tasksNote, items: data.tasks, extra: views.declinedList(ctx, data.declinedTasks) }];
     else if (tab === 'hidden') {
       sections = [{
-        note: 'Held and hidden items to check, newest first. Your tasks are under Tasks. Only you see this.',
+        note: 'Held and hidden items to check, newest first. Only you see this.',
         items: data.hidden, extra: views.waitingPictures(ctx, data.waitingPictures) + views.heldComments(ctx, data.heldComments),
       }];
     } else {
@@ -252,7 +266,11 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     return {
       full,
       parent: full.parent_id && visible(ctx, byId.get(full.parent_id)) ? byId.get(full.parent_id) : null,
-      children: items.filter((c) => c.parent_id === item.id && visible(ctx, c)).sort((a, b) => a.sort_order - b.sort_order),
+      // Hidden items stay in the list for visitors too, without their titles, as the count of
+      // done items includes them.
+      children: items.filter((c) => c.parent_id === item.id && c.status !== 'duplicate'
+        && (visible(ctx, c) || c.status !== 'declined')).sort((a, b) => a.sort_order - b.sort_order),
+      related: (id) => (byId.has(id) ? { ...byId.get(id), shown: visible(ctx, byId.get(id)) } : null),
       merged,
       hasChildren: store.children(item.id).length > 0,
       files: store.attachments([item.id, ...merged.map((m) => m.id)]),
@@ -329,23 +347,22 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
   async function submitNew(ctx, req, res) {
     const form = await parseBody(req, MAX_UPLOAD_BYTES);
     const bug = form.type === 'bug';
-    const template = bug ? ctx.t.bugTemplate : ctx.t.ideaTemplate;
     const title = clean(form.title, 200);
     let body = clean(form.body, 20000);
-    const version = clean(form.version, 200);
-    const values = { title, body: form.body, version, type: form.type };
+    const values = { title, body: form.body, type: form.type };
     if (!title) return send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error: ctx.t.titleMissing }));
-    if (title.length > 200 || body.length > 20000 || version.length > 200) {
+    if (title.length > 200 || body.length > 20000) {
       return send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error: ctx.t.tooLong }));
     }
     const files = form._tooLarge ? null : checkFiles(form._files);
     if (!files) return send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error: ctx.t.fileError }));
-    if (body === template.trim() || body === strings.en[bug ? 'bugTemplate' : 'ideaTemplate'].trim()) body = '';
+    // The template's headings alone, in either language, are no description.
+    const headings = new Set(Object.values(strings).flatMap((s) => [s.bugTemplate, s.ideaTemplate]).join('\n').split('\n').map((l) => l.trim()).filter(Boolean));
+    if (body.split('\n').every((l) => !l.trim() || headings.has(l.trim()))) body = '';
     if (ctx.admin) {
       const type = TYPES.includes(form.type) ? form.type : 'feature';
       const id = store.createItem({
-        type, title, body, version, lang: ctx.lang, source: 'own', status: 'considering',
-        hidden: type === 'task' ? 1 : 0,
+        type, title, body, lang: ctx.lang, source: 'own', status: 'considering', hidden: form.hidden ? 1 : 0,
       }, iso());
       saveFiles(files, { itemId: id, byOwner: true });
       return redirect(res, ctx.url(`/${id}`));
@@ -353,18 +370,18 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const voter = VOTER.test(form.voter || '') ? form.voter : null;
     const since = new Date(now().getTime() - RATE_WINDOW_MS).toISOString();
     const reasons = holdReasons({
-      secret: config.secret, text: `${title}\n${body}\n${version}`, honeypot: form.website,
+      secret: config.secret, text: `${title}\n${body}`, honeypot: form.website,
       token: form.t, nowMs: now().getTime(), recent: voter ? store.recentSubmissions(voter, since) : 0,
     });
     const id = store.createItem({
-      type: bug ? 'bug' : 'feature', title, body, version, lang: ctx.lang, submitter: voter,
+      type: bug ? 'bug' : 'feature', title, body, lang: ctx.lang, submitter: voter,
       hidden: reasons.length ? 1 : 0, hold_reason: reasons.length ? reasons.join(',') : null,
     }, iso());
     saveFiles(files, { itemId: id, byOwner: false });
     if (voter && !reasons.length) store.vote(id, voter, true, iso());
     const held = reasons.length ? ` (held: it ${reasons.map((r) => strings.en.held[r]).join(', and ')})` : '';
     alertOwner(`${bug ? 'New bug' : 'New idea'}${held ? ' (held)' : ''}: ${title}`, [
-      `${bug ? 'A new bug report' : 'A new idea'} on chemkova.com${held}:`, '', title, '', body, version ? `\nVersion and system: ${version}` : '',
+      `${bug ? 'A new bug report' : 'A new idea'} on chemkova.com${held}:`, '', title, '', body,
       files.length ? `\n${files.length} ${files.length === 1 ? 'file' : 'files'} attached: ${files.map((f) => safeName(f.filename)).join(', ')}` : '',
       '', `${config.publicUrl}/roadmap/${id}`,
     ]);
@@ -410,18 +427,21 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       if (item.type === 'epic' && store.children(item.id).length) type = 'epic';
       if (type === 'epic' && item.parent_id && item.type !== 'epic') type = item.type;
       const parent = form.parent_id ? store.item(Number(form.parent_id)) : null;
+      // Each part of the page is edited on its own (the title, each detail under it, the text),
+      // so only what the form sent changes.
+      const has = (name) => name in form;
+      const hidden = has('hidden') ? (['1', 'on'].includes(form.hidden) ? 1 : 0) : item.hidden;
       const fields = {
-        title: clean(form.title, 200).slice(0, 200) || item.title,
-        body: clean(form.body, 40000).slice(0, 40000),
-        type,
+        title: has('title') ? clean(form.title, 200).slice(0, 200) || item.title : item.title,
+        body: has('body') ? clean(form.body, 40000).slice(0, 40000) : item.body,
+        type: has('type') ? type : item.type,
         status: EDIT_STATUSES.includes(form.status) ? form.status : item.status,
-        milestone_id: form.milestone_id ? Number(form.milestone_id) : null,
-        parent_id: type !== 'epic' && parent && parent.type === 'epic' && parent.id !== item.id ? parent.id : null,
-        hidden: form.hidden ? 1 : 0,
-        hold_reason: form.hidden ? item.hold_reason : null,
-        version: clean(form.version, 200).slice(0, 200),
-        declined_reason: clean(form.declined_reason, 300).slice(0, 300),
-        notes: clean(form.notes, 20000).slice(0, 20000),
+        milestone_id: has('milestone_id') ? (form.milestone_id ? Number(form.milestone_id) : null) : item.milestone_id,
+        parent_id: type === 'epic' ? null : has('parent_id') ? (parent && parent.type === 'epic' && parent.id !== item.id ? parent.id : null) : item.parent_id ?? null,
+        hidden,
+        hold_reason: hidden ? item.hold_reason : null,
+        declined_reason: has('declined_reason') ? clean(form.declined_reason, 300).slice(0, 300) : item.declined_reason,
+        notes: has('notes') ? clean(form.notes, 20000).slice(0, 20000) : item.notes,
       };
       if (fields.milestone_id && fields.milestone_id !== item.milestone_id && ['new', 'considering'].includes(fields.status)) {
         fields.status = 'planned';
@@ -438,6 +458,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         status: fields.status !== item.status ? fields.status : null,
         milestone: fields.milestone_id !== item.milestone_id ? version(fields.milestone_id) : null,
       }, iso());
+      store.projectChanged(item.id, item.parent_id ?? null, fields.parent_id, iso());
     } else if (action === 'hide') {
       store.updateItem(item.id, { hidden: 1 }, iso());
     } else if (action === 'unhide') {
@@ -456,6 +477,14 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     } else if (action === 'delete') {
       removeFiles(filesDir, store.deleteItem(item.id));
       return redirect(res, ctx.url(''));
+    } else if (action === 'check') {
+      if (item.source === 'own') store.updateItem(item.id, { body: setCheckbox(item.body, Number(form.n), form.on === '1') }, iso());
+      return send(res, { status: 204, html: '' });
+    } else if (action === 'notes') {
+      store.updateItem(item.id, { notes: clean(form.notes, 20000).slice(0, 20000) }, iso());
+    } else if (action === 'check-notes') {
+      store.updateItem(item.id, { notes: setCheckbox(item.notes, Number(form.n), form.on === '1') }, iso());
+      return send(res, { status: 204, html: '' });
     } else if (action === 'clean-votes') {
       const s = suspicion(store.votesWithVoters(item.id));
       store.removeVotes(item.id, s.fresh);
@@ -522,7 +551,37 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       const item = store.item(Number(url.searchParams.get('item')));
       if (!VOTER.test(voter) || !item) return json(res, 200, { comments: [] });
       const ids = [item.id, ...store.mergedInto(item.id).map((m) => m.id)];
-      return json(res, 200, { comments: store.comments(ids).filter((c) => c.voter === voter && !c.by_owner).map((c) => c.id) });
+      const mine = store.comments(ids).filter((c) => c.voter === voter && !c.by_owner);
+      const left = (c) => OWN_EDIT_MS - (now().getTime() - Date.parse(c.created_at));
+      return json(res, 200, {
+        comments: mine.map((c) => c.id),
+        editable: mine.filter((c) => left(c) > 0).map((c) => ({ id: c.id, body: c.body, minutes: Math.ceil(left(c) / 60000) })),
+      });
+    }
+    const own = rest.match(/^\/comments\/(\d+)\/(revise|withdraw)$/);
+    if (own && post) {
+      // A visitor changes or deletes their own comment within OWN_EDIT_MS of sending it, known by the
+      // browser's ID; a minute's grace covers a slow send. A link added now holds it, as when sent.
+      const form = await parseBody(req);
+      const c = store.comment(Number(own[1]));
+      const body = clean(form.body, 5000);
+      if (!c || c.by_owner || !VOTER.test(form.voter || '') || form.voter !== c.voter) return send(res, { status: 403, html: 'Only your own comment can be changed.' });
+      if (now().getTime() - Date.parse(c.created_at) > OWN_EDIT_MS + 60000) return send(res, { status: 403, html: 'This comment can no longer be changed.' });
+      if (own[2] === 'withdraw') {
+        removeFiles(filesDir, store.deleteComment(c.id));
+        return redirect(res, `${ctx.url(`/${c.item_id}`)}#comments-h`);
+      }
+      if (!body || body.length > 5000) return redirect(res, `${ctx.url(`/${c.item_id}`)}#c${c.id}`);
+      store.setCommentBody(c.id, body);
+      const newLink = LINK.test(body) && !LINK.test(c.body);
+      if (newLink && !c.hidden) store.holdComment(c.id, 'link');
+      if (newLink || c.hidden) {
+        const item = store.item(c.item_id);
+        alertOwner(`Comment changed${c.hidden || newLink ? ' (held)' : ''} on #${c.item_id}: ${item?.title ?? ''}`, [
+          'A comment was changed by its writer:', '', body, '', `${config.publicUrl}/roadmap/${c.item_id}#c${c.id}`,
+        ]);
+      }
+      return redirect(res, newLink || c.hidden ? `${ctx.url(`/${c.item_id}`, { held: '1' })}#comments-h` : `${ctx.url(`/${c.item_id}`)}#c${c.id}`);
     }
     if (rest === '/api/voted' && !post) {
       const voter = url.searchParams.get('voter') || '';
@@ -544,7 +603,9 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       return redirect(res, ctx.base, { 'Set-Cookie': [`ck_admin=${cookieFlags}; Max-Age=0`, `ck_view=${cookieFlags}; Max-Age=0`] });
     }
     if (rest === '/admin/view' && post && ctx.signedIn) {
-      const back = req.headers.referer && new URL(req.headers.referer).pathname.includes('/roadmap') ? new URL(req.headers.referer).pathname : ctx.base;
+      // Back to the same page and tab.
+      const from = req.headers.referer && new URL(req.headers.referer);
+      const back = from && from.pathname.includes('/roadmap') ? from.pathname + from.search : ctx.base;
       return redirect(res, back, { 'Set-Cookie': ctx.admin ? `ck_view=public${cookieFlags}; Max-Age=${ADMIN_DAYS * 86400}` : `ck_view=${cookieFlags}; Max-Age=0` });
     }
 
@@ -587,10 +648,22 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         alertOwner('Test email from the ChemKova roadmap', ['If you read this, email alerts from chemkova.com/roadmap work.']);
         return redirect(res, ctx.url('/milestones'));
       }
-      const commentAction = rest.match(/^\/comments\/(\d+)\/(hide|unhide|delete)$/);
+      const commentAction = rest.match(/^\/comments\/(\d+)\/(hide|unhide|delete|edit|check)$/);
       if (commentAction && post) {
         const c = store.comment(Number(commentAction[1]));
         if (!c) return redirect(res, ctx.base);
+        // Only her own comments can be changed, so nobody's words are put in their mouth.
+        if (['edit', 'check'].includes(commentAction[2])) {
+          const form = await parseBody(req);
+          if (!c.by_owner) return send(res, { status: 403, html: 'Only your own comments can be changed.' });
+          if (commentAction[2] === 'check') {
+            store.setCommentBody(c.id, setCheckbox(c.body, Number(form.n), form.on === '1'));
+            return send(res, { status: 204, html: '' });
+          }
+          const body = clean(form.body, 5000);
+          if (body && body.length <= 5000) store.setCommentBody(c.id, body);
+          return redirect(res, `${ctx.url(`/${c.item_id}`)}#c${c.id}`);
+        }
         if (commentAction[2] === 'delete') {
           removeFiles(filesDir, store.deleteComment(c.id));
           return redirect(res, `${ctx.url(`/${c.item_id}`)}#comments-h`);
@@ -654,7 +727,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
           children: store.children(item.id).length,
         }));
       }
-      if (ctx.admin && post && ['edit', 'hide', 'unhide', 'merge', 'move', 'clean-votes', 'delete'].includes(m[2])) {
+      if (ctx.admin && post && ['edit', 'hide', 'unhide', 'merge', 'move', 'check', 'check-notes', 'notes', 'clean-votes', 'delete'].includes(m[2])) {
         return adminItem(ctx, req, res, item, m[2]);
       }
     }

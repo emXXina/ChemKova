@@ -99,6 +99,20 @@ header.top .wrap {
   padding-bottom: 0.875rem;
 }
 
+/* On phones, two rows: the name with GitHub and the languages, then the menu below them. */
+@media (max-width: 44rem) {
+  header.top .wrap {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.75rem 1rem;
+  }
+
+  header.top nav.main {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .brand {
   display: inline-flex;
   align-items: center;

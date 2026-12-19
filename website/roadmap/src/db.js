@@ -29,8 +29,6 @@ CREATE TABLE IF NOT EXISTS items (
   duplicate_of INTEGER REFERENCES items(id),
   declined_reason TEXT NOT NULL DEFAULT '',
   notes TEXT NOT NULL DEFAULT '',
-  platform TEXT NOT NULL DEFAULT '',
-  version TEXT NOT NULL DEFAULT '',
   is_public INTEGER NOT NULL DEFAULT 1,
   hidden INTEGER NOT NULL DEFAULT 0,
   hold_reason TEXT,
@@ -89,6 +87,8 @@ CREATE TABLE IF NOT EXISTS events (
   status TEXT,
   milestone TEXT,
   merged INTEGER,
+  part INTEGER,
+  part_change TEXT,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (
@@ -119,6 +119,15 @@ export function openDatabase(path) {
   if (!db.prepare('PRAGMA table_info(events)').all().some((c) => c.name === 'merged')) {
     db.exec('ALTER TABLE events ADD COLUMN merged INTEGER');
   }
+  // So did items joining and leaving projects.
+  if (!db.prepare('PRAGMA table_info(events)').all().some((c) => c.name === 'part')) {
+    db.exec('ALTER TABLE events ADD COLUMN part INTEGER; ALTER TABLE events ADD COLUMN part_change TEXT');
+  }
+  // The version and system went into a bug report's own text, so their columns went.
+  const columns = db.prepare('PRAGMA table_info(items)').all().map((c) => c.name);
+  for (const unused of ['version', 'platform']) {
+    if (columns.includes(unused)) db.exec(`ALTER TABLE items DROP COLUMN ${unused}`);
+  }
   return new Store(db);
 }
 
@@ -146,14 +155,14 @@ export class Store {
     const max = this.q('SELECT COALESCE(MAX(sort_order), 0) AS m FROM items').get().m;
     const row = {
       type: 'feature', status: 'new', body: '', lang: null, source: 'site',
-      platform: '', version: '', is_public: 1, hidden: 0, hold_reason: null,
+      is_public: 1, hidden: 0, hold_reason: null,
       submitter: null, milestone_id: null, parent_id: null,
       ...fields,
     };
-    const info = this.q(`INSERT INTO items (type, status, title, body, lang, source, platform, version,
+    const info = this.q(`INSERT INTO items (type, status, title, body, lang, source,
         is_public, hidden, hold_reason, submitter, milestone_id, parent_id, sort_order, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-      row.type, row.status, row.title, row.body, row.lang, row.source, row.platform, row.version,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      row.type, row.status, row.title, row.body, row.lang, row.source,
       row.is_public, row.hidden, row.hold_reason, row.submitter, row.milestone_id, row.parent_id,
       max + 1, now, now);
     return Number(info.lastInsertRowid);
@@ -340,6 +349,14 @@ export class Store {
     return this.q('SELECT * FROM comments WHERE id = ?').get(id);
   }
 
+  setCommentBody(id, body) {
+    this.q('UPDATE comments SET body = ? WHERE id = ?').run(body, id);
+  }
+
+  holdComment(id, reason) {
+    this.q('UPDATE comments SET hidden = 1, hold_reason = ? WHERE id = ?').run(reason, id);
+  }
+
   setCommentHidden(id, hidden) {
     this.q('UPDATE comments SET hidden = ?, hold_reason = CASE WHEN ? THEN hold_reason ELSE NULL END WHERE id = ?')
       .run(hidden ? 1 : 0, hidden ? 1 : 0, id);
@@ -350,15 +367,30 @@ export class Store {
         WHERE c.hidden = 1 ORDER BY c.created_at DESC`).all();
   }
 
-  // Events: the owner's changes of an item's status or milestone, and the items merged into it
-  // (merged, their ID), shown in its timeline.
+  // Events: the owner's changes of an item's status or milestone, the items merged into it
+  // (merged, their ID), and items joining or leaving a project (part, the other one's ID, with
+  // part_change 'joined' or 'left' on the item and 'added' or 'removed' on the project), shown
+  // in its timeline.
   // status is the new status, or null if it stayed; milestone the new version, '' when the
   // item was taken off its milestone, or null if it stayed.
 
-  addEvent(itemId, { status = null, milestone = null, merged = null }, now) {
-    if (status === null && milestone === null && merged === null) return;
-    this.q('INSERT INTO events (item_id, status, milestone, merged, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(itemId, status, milestone, merged, now);
+  addEvent(itemId, { status = null, milestone = null, merged = null, part = null, partChange = null }, now) {
+    if (status === null && milestone === null && merged === null && part === null) return;
+    this.q('INSERT INTO events (item_id, status, milestone, merged, part, part_change, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(itemId, status, milestone, merged, part, partChange, now);
+  }
+
+  // Records an item moving out of one project and into another, on both sides.
+  projectChanged(itemId, from, to, now) {
+    if (from === to) return;
+    if (from) {
+      this.addEvent(itemId, { part: from, partChange: 'left' }, now);
+      this.addEvent(from, { part: itemId, partChange: 'removed' }, now);
+    }
+    if (to) {
+      this.addEvent(itemId, { part: to, partChange: 'joined' }, now);
+      this.addEvent(to, { part: itemId, partChange: 'added' }, now);
+    }
   }
 
   events(itemId) {

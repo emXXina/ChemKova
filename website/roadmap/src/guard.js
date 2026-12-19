@@ -4,7 +4,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // Spam rarely comes without a link, and real reports seldom need one.
-const LINK = /(https?:\/\/|www\.)|\b[a-z0-9-]+\.(com|net|org|info|biz|xyz|top|io|ru|cn|shop|online|site)\b/i;
+export const LINK = /(https?:\/\/|www\.)|\b[a-z0-9-]+\.(com|net|org|info|biz|xyz|top|io|ru|cn|shop|online|site)\b/i;
 
 export const MIN_FORM_MS = 3000;
 export const RATE_WINDOW_MS = 10 * 60 * 1000;

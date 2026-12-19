@@ -44,12 +44,12 @@ if (!store.allItems().items.length) {
     body: 'Please make structures in Word documents editable, like ChemDraw objects. Our theses are full of them.' }, 6, 2500);
   store.merge(dup, word, t(2000));
   add({ title: 'Edit structures in PowerPoint', status: 'planned', milestone_id: m11, parent_id: office }, 31);
-  add({ title: 'Pasting from another editor loses charges', type: 'bug', status: 'planned', milestone_id: m11, version: '1.0.0 on Windows 11' }, 3);
+  add({ title: 'Pasting from another editor loses charges', type: 'bug', status: 'planned', milestone_id: m11, body: '## What I did\nPasted a structure copied from another editor.\n\n## What happened instead\nThe charges were gone.\n\n## ChemKova version and system\n1.0.0 on Windows 11' }, 3);
   add({ title: 'Name to structure lookup', status: 'planned', milestone_id: m12, body: 'What I want to do:\nType “aspirin” and get the structure.' }, 42);
   add({ title: 'LibreOffice add-in', status: 'planned', parent_id: office }, 12);
   add({ title: 'Dark canvas option', type: 'improvement', status: 'considering' }, 5);
   add({ title: 'Export and import settings and library', status: 'new' }, 1, 30);
-  add({ title: 'Arrows snap to the wrong atom when zoomed out', type: 'bug', status: 'new', version: '1.0.0 on Linux' }, 2, 60);
+  add({ title: 'Arrows snap to the wrong atom when zoomed out', type: 'bug', status: 'new', body: '## ChemKova version and system\n1.0.0 on Linux' }, 2, 60);
   store.addMilestone('1.0.0');
   store.addMilestone('1.0.1');
   const m100 = store.milestones().find((m) => m.version === '1.0.0').id;
@@ -75,7 +75,9 @@ const app = createApp({
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp4': 'video/mp4', '.json': 'application/json' };
 
-http.createServer(async (req, res) => {
+// On both localhost addresses: Windows tries IPv6 (::1) first and waits about 0.2 s for each
+// connection before it falls back to 127.0.0.1, which made every page feel slow.
+const handler = async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
   if (/^\/(de\/)?roadmap(\/|$)/.test(path)) return app(req, res);
   if (/^\/dev-admin\W*$/.test(path)) {
@@ -93,4 +95,6 @@ http.createServer(async (req, res) => {
     res.writeHead(404);
     res.end('Not found');
   }
-}).listen(8710, '127.0.0.1', () => console.log('http://localhost:8710/roadmap (sign in: http://localhost:8710/dev-admin)'));
+};
+http.createServer(handler).listen(8710, '127.0.0.1', () => console.log('http://localhost:8710/roadmap (sign in: http://localhost:8710/dev-admin)'));
+http.createServer(handler).listen(8710, '::1').on('error', () => {});

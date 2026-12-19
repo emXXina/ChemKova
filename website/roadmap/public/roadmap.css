@@ -271,29 +271,6 @@
   text-align: right;
 }
 
-.bar {
-  flex: none;
-  width: 4rem;
-  height: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  overflow: hidden;
-  appearance: none;
-}
-
-.bar::-webkit-progress-bar {
-  background: var(--surface);
-}
-
-.bar::-webkit-progress-value {
-  background: var(--green);
-}
-
-.bar::-moz-progress-bar {
-  background: var(--green);
-}
-
 .move {
   display: flex;
   gap: 0.25rem;
@@ -532,15 +509,6 @@
   box-shadow: 0 0 0 1px var(--border);
 }
 
-.timeline > li.dev::before {
-  background: var(--green);
-  box-shadow: 0 0 0 1px var(--green);
-}
-
-.timeline > li.event::before {
-  background: var(--background);
-}
-
 .timeline > li.op {
   padding-bottom: 2rem;
 }
@@ -616,43 +584,97 @@
   color: var(--green);
 }
 
-.roadmap .timeline .text {
+.roadmap .timeline .text,
+.roadmap .notes .text {
   margin: 0;
+  font-size: 0.9375rem;
 }
 
-.timeline > li.op > .text {
-  margin-top: 0.125rem;
-  font-size: 1.0625rem;
+/* What an item was sent with, outlined like an item merged into it */
+.timeline .sent {
+  margin-top: 0.5rem;
+  padding: 0.875rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.timeline .sent > .text {
   line-height: 1.65;
 }
 
-.timeline > li.op > .text + .text,
+.timeline .sent > * + *,
 .timeline > li > .files {
   margin-top: 1rem;
 }
 
-.timeline > li.dev > .text {
-  margin-top: 0.375rem;
-  padding: 0.75rem 1rem;
-  border-radius: 0.5rem;
-  background: var(--tint);
+.timeline .sent > .files:first-child {
+  margin-top: 0;
 }
 
-.timeline .platform {
-  margin: 1rem 0 0;
-  color: var(--muted);
-  font-size: 0.875rem;
+/* The owner's checkboxes, "- [ ]" in her texts */
+.text .tick {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  margin: 0 0.125rem 0 0;
+  vertical-align: -0.125em;
+  accent-color: var(--green);
+}
+
+.text .tick:not(:disabled) {
+  cursor: pointer;
 }
 
 .timeline .files {
   margin-bottom: 0;
 }
 
-/* A project's items, under its text */
+/* A project's items, under its text, with how many are done */
+.parts-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 1.75rem 0 0.625rem;
+}
+
 .parts-h {
-  margin: 1.5rem 0 0.5rem;
+  margin: 0;
   font-size: 0.875rem;
   font-weight: 600;
+}
+
+.parts-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.parts-progress progress {
+  width: 9rem;
+  height: 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-soft);
+  overflow: hidden;
+  appearance: none;
+}
+
+.parts-progress progress::-webkit-progress-bar {
+  background: var(--border-soft);
+}
+
+.parts-progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--green);
+}
+
+.parts-progress progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--green);
 }
 
 .parts {
@@ -666,7 +688,7 @@
 
 .parts li {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 8.5rem 1fr auto;
   gap: 0.75rem;
   align-items: center;
   padding: 0.5rem 0.875rem;
@@ -684,9 +706,44 @@
   white-space: nowrap;
 }
 
-.parts .st.on {
+.parts .st {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+}
+
+.parts .dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+
+.parts .s-progress .st {
   color: var(--green);
   font-weight: 600;
+}
+
+.parts .s-progress .dot,
+.parts .s-done .dot {
+  background: currentColor;
+}
+
+.parts .s-done .st {
+  color: var(--green);
+}
+
+.parts .s-done a,
+.parts .s-declined a,
+.parts .s-duplicate a {
+  color: var(--muted);
+}
+
+.parts .s-declined a,
+.parts .s-duplicate a {
+  text-decoration: line-through;
 }
 
 .parts a {
@@ -700,11 +757,26 @@
   text-decoration: underline;
 }
 
-@media (max-width: 40rem) {
-  .timeline > li.op > .text {
-    font-size: 1rem;
-  }
+.parts .what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  min-width: 0;
+}
 
+.parts .unlisted .what {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.parts .v {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+@media (max-width: 40rem) {
   .parts li {
     grid-template-columns: 1fr auto;
   }
@@ -712,11 +784,6 @@
   .parts .st {
     grid-column: 1 / -1;
   }
-}
-
-.admin-edit summary .id {
-  color: var(--muted);
-  font-weight: 400;
 }
 
 .roadmap .text {
@@ -727,7 +794,7 @@
 
 .flags,
 .notes,
-.admin-edit,
+.admin-more,
 .notice {
   margin: 0 0 1.5rem;
   padding: 0.75rem 1rem;
@@ -954,34 +1021,9 @@ button.link {
   cursor: pointer;
 }
 
-.admin-edit summary {
+.admin-more summary {
   font-weight: 600;
   cursor: pointer;
-}
-
-.admin-edit .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
-  gap: 0.75rem 1rem;
-  margin: 1rem 0;
-}
-
-.admin-edit label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.admin-edit label.check {
-  flex-direction: row;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.admin-edit .wide {
-  grid-column: 1 / -1;
 }
 
 .admin-actions {
@@ -990,7 +1032,7 @@ button.link {
   border-top: 1px solid var(--border);
 }
 
-.admin-edit .admin-actions .button {
+.admin-more .admin-actions .button {
   display: inline-flex;
   margin: 0;
   align-items: center;
@@ -1051,8 +1093,7 @@ button.link {
 
 @media (max-width: 40rem) {
   .items .type,
-  .items .n,
-  .bar {
+  .items .n {
     display: none;
   }
 
@@ -1085,16 +1126,6 @@ button.link {
   vertical-align: -0.15em;
 }
 
-.progress {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-}
-
 /* An idea that's part of an epic names it under its title */
 
 .items .what {
@@ -1120,6 +1151,60 @@ button.link {
   width: 0.875rem;
   height: 0.875rem;
   margin-right: 0.25rem;
+}
+
+/* On the roadmap, a project heads its items in each milestone and folds them away */
+
+.items li.group {
+  display: block;
+  padding: 0;
+}
+
+.items li.group summary {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.5rem 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.items li.group summary::-webkit-details-marker {
+  display: none;
+}
+
+.items li.group summary .title {
+  flex: 0 1 auto;
+}
+
+.items .fold {
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: -0.2rem auto 0 -0.375rem;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.items li.group details:not([open]) .fold {
+  margin-top: 0;
+  transform: rotate(-45deg);
+}
+
+.items .sub {
+  padding-left: 2.375rem;
+}
+
+.items .sub li:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 40rem) {
+  .items .sub {
+    padding-left: 1.5rem;
+  }
 }
 
 /* A search can be cleared with the × in its field */
@@ -1175,33 +1260,6 @@ button.link {
   margin: 0;
 }
 
-/* The edit panel in two parts: what the owner keeps up to date, and what was sent */
-
-.admin-edit fieldset {
-  margin: 1rem 0;
-  padding: 1rem 0 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-
-.admin-edit legend {
-  padding-right: 0.75rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.admin-edit label small {
-  color: var(--muted);
-  font-weight: 400;
-}
-
-.admin-edit form > .button {
-  margin-bottom: 1rem;
-}
-
 .button.danger,
 button.link.danger {
   color: #b42318;
@@ -1220,10 +1278,712 @@ button.link.danger {
   font-size: 0.875rem;
 }
 
+.comment-actions[hidden] {
+  display: none;
+}
+
 .comment-actions form,
 .file-actions form {
   margin: 0;
 }
+
+/* The owner edits her comments and private notes in place: the text turns into a field with
+   only a green line on its left, and Save and Cancel are links under it */
+.inline-edit textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 0.5rem;
+  padding: 0.125rem 0 0.125rem 0.75rem;
+  border: 0;
+  border-left: 2px solid var(--green);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: inherit;
+  resize: none;
+  overflow: hidden;
+}
+
+.inline-edit textarea:focus {
+  outline: none;
+}
+
+.inline-edit .edit-actions {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.875rem;
+}
+
+.inline-edit button.link.muted {
+  color: var(--muted);
+}
+
+/* The pencil in the corner of the private notes */
+.notes {
+  position: relative;
+}
+
+.edit-pencil {
+  position: absolute;
+  top: 0.625rem;
+  right: 0.625rem;
+  display: flex;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.edit-pencil:hover,
+.edit-pencil:focus-visible {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.edit-pencil[hidden] {
+  display: none;
+}
+
+/* Comments have a speech bubble on the timeline instead of a dot */
+.timeline > li.has-icon::before {
+  display: none;
+}
+
+.timeline .ev-icon {
+  position: absolute;
+  top: 0.125rem;
+  left: -0.1875rem;
+  display: flex;
+  padding: 0.125rem 0;
+  background: var(--background);
+  color: var(--muted);
+}
+
+/* Editing in place: the pencils beside the title and in the details, and their forms */
+/* While the details are edited, the vote stays beside the title instead of moving down */
+.item-head:has(.inline-edit:not([hidden])) {
+  align-items: start;
+}
+
+.edit-pencil.inline {
+  position: static;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 0.375rem;
+}
+
+.item-head h1 .edit-pencil svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.inline-edit.title-edit input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 0.5rem;
+  padding: 0.125rem 0 0.125rem 0.75rem;
+  border: 0;
+  border-left: 2px solid var(--green);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-family: "IBM Plex Serif", Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.inline-edit.title-edit input:focus {
+  outline: none;
+}
+
+.line-edit input {
+  background: transparent;
+  border-radius: 0;
+}
+
+.line-edit input:focus {
+  outline: none;
+}
+
+.declined-box {
+  margin: 0 0 1.5rem;
+}
+
+.declined-box .declined {
+  margin: 0;
+}
+
+.timeline .sent[data-editable] {
+  position: relative;
+}
+
+/* The pencil floats in the corner, so the text starts at the box's own padding. */
+.timeline .sent > .edit-pencil + * {
+  margin-top: 0;
+}
+
+.timeline .sent.unsent {
+  margin-top: 0.25rem;
+  padding: 0;
+  border: 0;
+}
+
+.timeline .sent.unsent:has(> .inline-edit:not([hidden])) {
+  margin-top: 0.5rem;
+}
+
+.roadmap .add-text {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+
+.roadmap .add-text:hover {
+  color: var(--text);
+}
+
+.timeline .sent > .shown > * + * {
+  margin-top: 0.75rem;
+}
+
+.timeline .sent > .shown > .text {
+  margin: 0;
+}
+
+.empty {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.admin-more {
+  margin: 0 0 1.5rem;
+  font-size: 0.875rem;
+}
+
+.admin-more summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.admin-more .admin-actions {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+}
+
+.admin-more .admin-actions .button {
+  display: inline-flex;
+  margin: 0;
+  align-items: center;
+  height: 2.5rem;
+  padding: 0 1rem;
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+/* The details under the title, for the owner: chips that open a menu */
+.meta.owner {
+  gap: 0.5rem;
+}
+
+.pick {
+  position: relative;
+}
+
+.pick > summary {
+  list-style: none;
+}
+
+.pick > summary::-webkit-details-marker {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.1875rem 0.625rem;
+  border-radius: 999px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.pick > .chip {
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+
+.pick > .chip:hover,
+.pick[open] > .chip {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.pick > .chip.badge {
+  font-size: 0.8125rem;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent);
+}
+
+.pick > .chip.badge.grey {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.pick > .chip.warn {
+  color: #f0c36b;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #f0c36b 40%, transparent);
+}
+
+.pick > .chip.add {
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  font-size: 1.125rem;
+}
+
+.pick > .chip.add .chev {
+  display: none;
+}
+
+.chip .chev {
+  width: 0.375rem;
+  height: 0.375rem;
+  margin: -0.1875rem 0 0 0.125rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.6;
+  transform: rotate(45deg);
+}
+
+.chip.still {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.chip-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.chip-pair .go {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 0 0.25rem;
+}
+
+.chip-pair .go:hover {
+  color: var(--text);
+}
+
+.pick > .menu {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 12rem;
+  max-height: 20rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.3125rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 0.35);
+}
+
+.pick > .menu button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.4375rem 0.625rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pick > .menu button:hover,
+.pick > .menu button:focus-visible {
+  background: var(--background);
+  outline: none;
+}
+
+.pick > .menu button[aria-current]::after {
+  content: "";
+  width: 0.3125rem;
+  height: 0.625rem;
+  margin: -0.125rem 0.125rem 0 auto;
+  border-right: 2px solid var(--green);
+  border-bottom: 2px solid var(--green);
+  transform: rotate(45deg);
+}
+
+.pick > .menu .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.pick > .menu .dot.s-considering,
+.pick > .menu .dot.s-planned {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--green);
+}
+
+.pick > .menu .dot.s-progress,
+.pick > .menu .dot.s-done {
+  background: var(--green);
+}
+
+.pick > .menu.end {
+  left: auto;
+  right: 0;
+}
+
+.menu-heading {
+  margin: 0.375rem 0.625rem 0.125rem;
+  color: var(--muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.menu-heading:first-child {
+  margin-top: 0.25rem;
+}
+
+/* Write and Preview above a text field, with a short note on Markdown */
+.md-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0 0.375rem;
+}
+
+.md-tabs button {
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.md-tabs button:hover {
+  color: var(--text);
+}
+
+.md-tabs button[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.roadmap .md-hint {
+  margin: -0.625rem 0 1rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.inline-edit .md-hint {
+  margin: -0.25rem 0 0.5rem;
+}
+
+.comment-form .md-hint {
+  margin-top: -0.75rem;
+}
+
+.own-actions {
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 0.25rem;
+}
+
+.own-actions form {
+  margin: 0;
+}
+
+.own-actions .own-left {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.roadmap .md-preview {
+  box-sizing: border-box;
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.375rem;
+}
+
+.inline-edit .md-preview {
+  margin-bottom: 0.5rem;
+}
+
+.pic-token {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 0.25rem;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.pic-token::before {
+  content: "🖼 ";
+}
+
+/* Why it was declined, edited after its fixed "Declined:" */
+.line-edit .line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--green);
+  margin: 0 0 0.5rem;
+}
+
+.line-edit .line .prefix {
+  white-space: nowrap;
+}
+
+.roadmap .line-edit .line input {
+  flex: 1;
+  margin: 0;
+  padding: 0.125rem 0;
+  border: 0;
+  border-left: 0;
+}
+
+.version-hint {
+  margin: -0.5rem 0 1rem;
+}
+
+.hide-now {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  font-size: 0.9375rem;
+}
+
+.own-actions + .hint,
+.inline-edit .hint {
+  margin: 0.375rem 0 0;
+  font-size: 0.8125rem;
+}
+
+/* The smiley button in a text field's corner, and the set it opens */
+.emoji-wrap {
+  position: relative;
+  margin-bottom: 1rem;
+}
+
+.inline-edit .emoji-wrap {
+  margin-bottom: 0.5rem;
+}
+
+.roadmap .emoji-wrap > textarea {
+  display: block;
+  margin-bottom: 0;
+  padding-right: 2.5rem;
+}
+
+.emoji-button {
+  position: absolute;
+  right: 1.125rem;
+  bottom: 0.375rem;
+  display: flex;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.emoji-button:hover,
+.emoji-button:focus-visible,
+.emoji-button[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.emoji-panel {
+  position: absolute;
+  right: 0;
+  bottom: 2.75rem;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: repeat(8, 2.25rem);
+  gap: 0.125rem;
+  padding: 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--surface);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
+}
+
+.emoji-panel[hidden] {
+  display: none;
+}
+
+.emoji-panel button {
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.375rem;
+  background: none;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.emoji-panel button:hover,
+.emoji-panel button:focus-visible {
+  background: var(--background);
+}
+
+/* Markdown in texts: quiet, in the text's own size, headings only a little larger */
+.roadmap .text.md {
+  white-space: normal;
+}
+
+.text.md > :first-child {
+  margin-top: 0;
+}
+
+.text.md > :last-child {
+  margin-bottom: 0;
+}
+
+.text.md p,
+.text.md ul,
+.text.md ol,
+.text.md blockquote,
+.text.md pre {
+  margin: 0 0 0.75rem;
+}
+
+.text.md h3,
+.text.md h4,
+.text.md h5 {
+  margin: 1.25rem 0 0.375rem;
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.text.md h3 {
+  font-size: 1.125rem;
+}
+
+.text.md h4 {
+  font-size: 1rem;
+}
+
+.text.md h5 {
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.text.md ul,
+.text.md ol {
+  padding-left: 1.375rem;
+}
+
+.text.md li + li,
+.text.md li > ul,
+.text.md li > ol {
+  margin-top: 0.1875rem;
+}
+
+.text.md li > ul,
+.text.md li > ol {
+  margin-bottom: 0;
+}
+
+.text.md li.task {
+  list-style: none;
+  margin-left: -1.375rem;
+}
+
+.text.md li.task > ul {
+  margin-left: 1.375rem;
+}
+
+.text.md blockquote {
+  padding-left: 0.875rem;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.text.md code {
+  padding: 0.0625rem 0.3125rem;
+  border-radius: 0.25rem;
+  background: var(--surface);
+  font-family: ui-monospace, Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 0.875em;
+}
+
+.text.md pre {
+  overflow-x: auto;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.text.md pre code {
+  padding: 0;
+  background: none;
+}
+
+.text.md hr {
+  margin: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.text.md s {
+  color: var(--muted);
+}
+
+/* A label beside a button in a form, such as Remove the template beside Details */
+.label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.label-row button.link {
+  font-size: 0.875rem;
+}
+
 
 /* A text field with a copy icon in its upper right corner */
 
@@ -1459,10 +2219,6 @@ button.link.danger {
 }
 
 /* An item merged into this one, as it was sent, under the line that says so */
-.timeline > li.merge::before {
-  background: var(--background);
-}
-
 .timeline .merged {
   margin-top: 0.5rem;
   padding: 0.875rem 1rem 1rem;

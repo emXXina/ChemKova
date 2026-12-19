@@ -129,13 +129,223 @@ function setUp(root) {
   if (item && existing && item.querySelector('.timeline li[id]')) {
     fetch(`${base}/api/mine?item=${item.dataset.item}&voter=${encodeURIComponent(existing)}`)
       .then((r) => r.json())
-      .then(({ comments }) => {
+      .then(({ comments, editable = [] }) => {
         for (const id of comments) {
           const name = item.querySelector(`#c${id} .who strong`);
           if (name) name.insertAdjacentHTML('afterend', `<span class="tag">${item.dataset.you}</span>`);
         }
+        for (const c of editable) ownEdit(item.querySelector(`#c${c.id}`), c);
       })
       .catch(() => {});
+  }
+
+  // Forms that change something and come back to the same page (sending a comment, and the
+  // owner's moving items, hiding and showing) are sent in the background and the new page is put
+  // in place, so it stays where it was scrolled to, with the same parts folded and open. One that
+  // leads elsewhere, as after deleting an item, loads that page as usual.
+  for (const form of root.querySelectorAll('form[data-stay]')) {
+    form.addEventListener('submit', async (event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      const button = event.submitter;
+      form.closest('details.pick')?.removeAttribute('open');
+      let r;
+      try {
+        r = await fetch(form.action, {
+          method: 'POST',
+          body: form.enctype === 'multipart/form-data' ? new FormData(form, button) : new URLSearchParams(new FormData(form, button)),
+          headers: { Accept: 'text/html' },
+        });
+      } catch {
+        form.submit();
+        return;
+      }
+      const to = new URL(r.url);
+      if (!r.ok || to.pathname !== window.location.pathname) {
+        window.location.href = r.url;
+        return;
+      }
+      // Such as ?held=1, which says a comment waits for a check.
+      if (to.search !== window.location.search) {
+        history.replaceState(history.state, '', to.pathname + to.search);
+        shown = to.pathname + to.search;
+      }
+      const label = button?.getAttribute('aria-label');
+      put(new DOMParser().parseFromString(await r.text(), 'text/html'), { keep: true });
+      const again = [...document.querySelectorAll('form[data-stay]')].find((f) => f.action === form.action
+        && (!label || f.querySelector(`button[aria-label="${label}"]`)));
+      (label ? again?.querySelector(`button[aria-label="${label}"]`) : again?.querySelector('button'))?.focus({ preventScroll: true });
+    });
+  }
+
+  // The template in a new item's text can be removed in one go, keeping what was written in it.
+  for (const button of root.querySelectorAll('.clear-template')) {
+    const text = document.getElementById(button.dataset.for);
+    const headings = text.dataset.template.split('\n').map((l) => l.trim()).filter(Boolean);
+    const update = () => { button.hidden = !text.value.split('\n').some((l) => headings.includes(l.trim())); };
+    button.addEventListener('click', () => {
+      text.value = text.value.split('\n').filter((l) => !headings.includes(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      update();
+      text.focus();
+    });
+    text.addEventListener('input', update);
+    update();
+  }
+
+  // The owner ticks the checkboxes in her own texts, and each tick is saved at once.
+  for (const box of root.querySelectorAll('[data-check] input.tick')) {
+    box.addEventListener('change', async () => {
+      box.disabled = true;
+      try {
+        const r = await fetch(box.closest('[data-check]').dataset.check, {
+          method: 'POST',
+          body: new URLSearchParams({ n: box.dataset.n, on: box.checked ? '1' : '0' }),
+        });
+        if (!r.ok) throw new Error(r.status);
+      } catch {
+        box.checked = !box.checked;
+        box.disabled = false;
+        return;
+      }
+      // The Edit panel holds the same text, and saving it mustn't undo the tick.
+      try {
+        const page = await fetch(window.location.href, { headers: { Accept: 'text/html' } });
+        put(new DOMParser().parseFromString(await page.text(), 'text/html'), { keep: true });
+      } catch {
+        box.disabled = false;
+      }
+    });
+  }
+
+  // The owner edits her comments, private notes and an item's title, details and text where they
+  // stand: the pencil or Edit button hides what's shown (data-view) and shows the form in its
+  // place, its text as tall as what it holds, with Save and Cancel under it.
+  for (const button of root.querySelectorAll('button[data-edit]')) {
+    const box = button.closest('[data-editable]');
+    const form = box.querySelector(':scope > .inline-edit');
+    const others = [button, ...box.querySelectorAll(':scope > [data-view], :scope > [data-hide-on-edit]')];
+    const fields = [...form.querySelectorAll('input:not([type="hidden"]), select, textarea')];
+    const area = form.querySelector('textarea');
+    const fit = () => { if (area) { area.style.height = 'auto'; area.style.height = `${area.scrollHeight + 2}px`; } };
+    const editing = (on) => {
+      for (const el of others) el.hidden = on;
+      form.hidden = !on;
+      if (on) {
+        fit();
+        const first = area || fields[0];
+        first?.focus();
+        if (first?.setSelectionRange && first.type !== 'checkbox') first.setSelectionRange(first.value.length, first.value.length);
+      } else {
+        form.reset();
+      }
+    };
+    button.addEventListener('click', () => editing(true));
+    form.querySelector('[data-cancel]').addEventListener('click', () => editing(false));
+    area?.addEventListener('input', fit);
+    form.addEventListener('keydown', (event) => { if (event.key === 'Escape') editing(false); });
+  }
+
+  // The menus of the details under an item's title: one open at a time, closed by a click
+  // elsewhere or Escape.
+  for (const menu of root.querySelectorAll('details.pick')) {
+    menu.addEventListener('toggle', () => {
+      if (!menu.open) return;
+      for (const other of document.querySelectorAll('details.pick[open]')) if (other !== menu) other.open = false;
+      // Near the right edge, as the + often is on a phone, it opens to the left instead.
+      const panel = menu.querySelector('.menu');
+      panel.classList.remove('end');
+      if (panel.getBoundingClientRect().right > document.documentElement.clientWidth - 8) panel.classList.add('end');
+      menu.querySelector('button[aria-current]')?.focus({ preventScroll: true });
+    });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !menu.open) return;
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    });
+  }
+
+  // Write and Preview above the text fields: the preview is made here, with the same Markdown
+  // as the page (markdown.js), so it shows what will be sent.
+  for (const area of root.querySelectorAll('textarea[data-md]')) {
+    const words = JSON.parse(document.body.dataset.words || '{}');
+    const tabs = document.createElement('div');
+    tabs.className = 'md-tabs';
+    tabs.setAttribute('role', 'tablist');
+    const tab = (label, on) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(on));
+      tabs.append(b);
+      return b;
+    };
+    const write = tab(words.write || 'Write', true);
+    const preview = tab(words.preview || 'Preview', false);
+    const hint = document.createElement('p');
+    hint.className = 'md-hint';
+    hint.textContent = words.hint || '';
+    const shown = document.createElement('div');
+    shown.className = 'text md md-preview';
+    shown.hidden = true;
+    area.before(tabs);
+    area.after(shown);
+    shown.after(hint);
+    const show = async (on) => {
+      write.setAttribute('aria-selected', String(!on));
+      preview.setAttribute('aria-selected', String(on));
+      if (on) {
+        const { markdown } = await import(document.body.dataset.markdown);
+        shown.style.minHeight = `${area.offsetHeight}px`;
+        shown.innerHTML = area.value.trim()
+          ? markdown(area.value, { owner: 'owner' in document.body.dataset, picture: (name) => `<span class="pic-token">${name.replace(/[&<>"']/g, '')}</span>` })
+          : `<p class="empty">${words.empty || ''}</p>`;
+      }
+      (area.closest('.emoji-wrap') || area).hidden = on;
+      shown.hidden = !on;
+      if (!on) area.focus();
+    };
+    write.addEventListener('click', () => show(false));
+    preview.addEventListener('click', () => show(true));
+    area.form?.addEventListener('reset', () => show(false));
+  }
+
+  // A smiley button in the corner of the text fields, which opens a small set to pick from and
+  // puts the one picked where the cursor is.
+  for (const area of root.querySelectorAll('textarea[data-emoji]')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'emoji-wrap';
+    area.replaceWith(wrap);
+    wrap.append(area);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'emoji-button';
+    button.title = area.dataset.emoji;
+    button.setAttribute('aria-label', area.dataset.emoji);
+    button.setAttribute('aria-expanded', 'false');
+    button.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25"/><path d="M5.5 9.5c.6 1 1.5 1.5 2.5 1.5s1.9-.5 2.5-1.5"/><path d="M6 6.25v.5M10 6.25v.5"/></svg>';
+    const panel = document.createElement('div');
+    panel.className = 'emoji-panel';
+    panel.hidden = true;
+    for (const emoji of EMOJI) {
+      const pick = document.createElement('button');
+      pick.type = 'button';
+      pick.textContent = emoji;
+      pick.addEventListener('click', () => {
+        const { selectionStart: from, selectionEnd: to, value } = area;
+        area.value = value.slice(0, from) + emoji + value.slice(to);
+        area.selectionStart = area.selectionEnd = from + emoji.length;
+        area.dispatchEvent(new Event('input'));
+        open(false);
+        area.focus();
+      });
+      panel.append(pick);
+    }
+    wrap.append(button, panel);
+    const open = (on) => { panel.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+    button.addEventListener('click', () => open(panel.hidden));
+    document.addEventListener('click', (event) => { if (!wrap.contains(event.target)) open(false); });
+    panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); open(false); button.focus(); } });
   }
 
   for (const link of root.querySelectorAll('.tabs a')) {
@@ -147,6 +357,50 @@ function setUp(root) {
   }
 }
 
+// A visitor's own comment, for a few minutes after sending it: an Edit link that turns it into
+// a field where it stands, as the owner's comments do, sent with the browser's ID.
+function ownEdit(li, c) {
+  if (!li || li.querySelector('.own-actions')) return;
+  const words = JSON.parse(document.body.dataset.words || '{}');
+  const left = c.minutes === 1 ? words.left?.[0] : words.left?.[1]?.replace('99', c.minutes);
+  li.dataset.editable = '';
+  const text = li.querySelector(':scope > .text');
+  if (text) text.dataset.view = '';
+  const actions = document.createElement('div');
+  actions.className = 'comment-actions own-actions';
+  actions.dataset.hideOnEdit = '';
+  actions.innerHTML = `<button class="link" type="button" data-edit></button><form method="post" data-stay><input type="hidden" name="voter"><button class="link danger" type="submit"></button></form><p class="hint own-left"></p>`;
+  actions.querySelector('[data-edit]').textContent = words.edit || 'Edit';
+  const remove = actions.querySelector('form');
+  remove.action = `${base}/comments/${c.id}/withdraw`;
+  remove.dataset.confirm = words.confirm || '';
+  remove.dataset.yes = words.del || 'Delete';
+  remove.dataset.no = words.cancel || 'Cancel';
+  remove.querySelector('button').textContent = words.del || 'Delete';
+  actions.querySelector('.own-left').textContent = left || '';
+  const form = document.createElement('form');
+  form.className = 'inline-edit';
+  form.method = 'post';
+  form.action = `${base}/comments/${c.id}/revise`;
+  form.dataset.stay = '';
+  form.hidden = true;
+  form.innerHTML = '<input type="hidden" name="voter"><textarea name="body" maxlength="5000" required data-md></textarea><div class="edit-actions"><button class="link" type="submit"></button><button class="link muted" type="button" data-cancel></button></div><p class="hint"></p>';
+  const area = form.querySelector('textarea');
+  area.value = c.body;
+  area.defaultValue = c.body;
+  area.dataset.emoji = document.querySelector('#comment')?.dataset.emoji || '';
+  form.querySelector('[type="submit"]').textContent = words.save || 'Save';
+  form.querySelector('[data-cancel]').textContent = words.cancel || 'Cancel';
+  form.querySelector('.hint').textContent = left || '';
+  (text || li.lastElementChild).after(form);
+  form.after(actions);
+  setUp(li);
+}
+
+const EMOJI = ['🙂', '😀', '😄', '😅', '😂', '😉', '😊', '😍', '🤔', '😮', '😕', '😢', '😭', '😬', '🙃', '😎',
+  '👍', '👎', '👏', '🙏', '🙌', '💪', '👀', '🤝', '🎉', '✨', '🔥', '❤️', '💚', '⭐', '✅', '❌',
+  '⚠️', '💡', '🐛', '🧪', '⚗️', '🔬', '🚀', '⏳'];
+
 function ask(message, yes, no) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
@@ -157,13 +411,13 @@ function ask(message, yes, no) {
     actions.className = 'actions';
     const cancel = document.createElement('button');
     cancel.type = 'button';
-    cancel.className = 'button secondary';
+    cancel.className = 'button quiet';
     cancel.textContent = no || 'Cancel';
     const confirm = document.createElement('button');
     confirm.type = 'button';
     confirm.className = 'button danger';
     confirm.textContent = yes || 'OK';
-    actions.append(cancel, confirm);
+    actions.append(confirm, cancel);
     dialog.append(text, actions);
     document.body.append(dialog);
     const close = (answer) => { dialog.close(); dialog.remove(); resolve(answer); };
@@ -190,21 +444,43 @@ async function swapTo(url, push) {
     window.location.href = url;
     return;
   }
+  put(page, { keep: false });
+  if (push) history.pushState({ swapped: true }, '', url);
+  shown = window.location.pathname + window.location.search;
+  document.querySelector('.tabs a[aria-current="page"]')?.focus({ preventScroll: true });
+}
+
+// Puts a page fetched in the background in place of this one. With keep, it's the same page
+// after a change, so the folded and opened parts stay as they were, and so does the scrolling.
+function put(page, { keep }) {
+  const x = window.scrollX;
+  const y = window.scrollY;
+  const open = keep ? [...document.querySelectorAll('main.roadmap details')].map((d) => d.open) : null;
   for (const selector of SWAPPED) {
     const now = document.querySelector(selector);
     const next = page.querySelector(selector);
-    if (now && next) now.replaceWith(document.adoptNode(next));
+    if (now && next) {
+      const node = document.adoptNode(next);
+      now.replaceWith(node);
+      setUp(node);
+    }
   }
   document.title = page.title;
-  if (push) history.pushState({ swapped: true }, '', url);
-  shown = window.location.pathname + window.location.search;
-  setUp(document.querySelector('main.roadmap'));
-  document.querySelector('.tabs a[aria-current="page"]')?.focus({ preventScroll: true });
+  if (keep) {
+    const details = [...document.querySelectorAll('main.roadmap details')];
+    if (details.length === open.length) details.forEach((d, i) => { d.open = open[i]; });
+  }
+  // Also on a tab switch: the browser's scroll anchoring would otherwise move the page down.
+  window.scrollTo(x, y);
 }
 
 // Going back to a jump link on the same tab changes only the #part: nothing to swap then.
 window.addEventListener('popstate', () => {
   if (window.location.pathname + window.location.search !== shown) swapTo(window.location.href, false);
+});
+
+document.addEventListener('click', (event) => {
+  for (const menu of document.querySelectorAll('details.pick[open]')) if (!menu.contains(event.target)) menu.open = false;
 });
 
 setUp(document);
