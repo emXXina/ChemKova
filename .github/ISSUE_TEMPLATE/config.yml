@@ -3,7 +3,8 @@
 
 # GitHub's "New issue" shows these as choices, leading to Roadmap & Ideas, which needs no
 # account. Blank issues stay, for developers and for ChemKova 1.0.x, whose Help → Report a
-# Problem opens github.com/emXXina/ChemKova/issues/new directly.
+# Problem opens github.com/emXXina/ChemKova/issues/new directly. Open issues are brought into
+# Roadmap & Ideas as items, and closed with a comment once their item is done, declined or merged.
 blank_issues_enabled: true
 contact_links:
   - name: Report a problem

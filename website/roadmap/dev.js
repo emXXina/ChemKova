@@ -67,6 +67,8 @@ if (!store.allItems().items.length) {
   add({ title: 'Built-in chat with other chemists', status: 'declined', declined_reason: 'ChemKova is meant for drawing; there are good chat tools already.' }, 2);
   add({ title: 'Release 1.1.0', type: 'task', status: 'planned', milestone_id: m11, hidden: 1, source: 'own' });
   add({ title: 'Buy cheap pills', status: 'new', hidden: 1, hold_reason: 'link,fast' }, 0, 10);
+  add({ title: 'Ring templates are missing cyclobutane', type: 'bug', source: 'github', github_issue: 7,
+    body: 'The Templates panel has rings from three to eight atoms, but no four-membered one.' }, 1, 120);
 }
 
 // The commits for link previews come straight from this clone.

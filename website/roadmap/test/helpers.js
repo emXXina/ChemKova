@@ -21,7 +21,7 @@ export async function start({ fetchImpl, config = {}, commits } = {}) {
     config: {
       secret: SECRET, publicUrl: 'https://chemkova.com', secureCookies: false,
       githubClientId: 'cid', githubClientSecret: 'csecret', adminGithubId: '42',
-      ownerEmail: 'owner@example.com', ...config, filesDir,
+      ownerEmail: 'owner@example.com', githubIssuesToken: 'test-token', githubRepo: 'emXXina/ChemKova', ...config, filesDir,
     },
   });
   const server = http.createServer(app);

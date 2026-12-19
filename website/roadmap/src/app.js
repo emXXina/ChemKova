@@ -9,6 +9,7 @@ import { strings } from './i18n.js';
 import { sign, verify, formToken, holdReasons, suspicion, VOTER, RATE_WINDOW_MS, LINK } from './guard.js';
 import * as views from './views.js';
 import { COMMIT_HASH, findCommit } from './commits.js';
+import { closingFor, githubStatus } from './github.js';
 import { MAX_UPLOAD_BYTES, checkFiles, parseMultipart, removeFiles, safeName, storeFile } from './files.js';
 
 const STATIC = {
@@ -70,7 +71,7 @@ async function parseBody(req, limit = MAX_BODY) {
 
 const clean = (value, max) => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max + 1);
 
-export function createApp({ store, config, now = () => new Date(), fetchImpl = fetch, kickMail = () => {}, commits = new Map() }) {
+export function createApp({ store, config, now = () => new Date(), fetchImpl = fetch, kickMail = () => {}, kickGithub = () => {}, commits = new Map() }) {
   const statics = Object.fromEntries(Object.entries(STATIC).map(([k, [type, url]]) => [k, [type, readFileSync(url)]]));
   // Each page links the files with their content's hash, so a browser fetches a changed file at once.
   const assets = Object.fromEntries(Object.entries(statics).map(([k, [, body]]) => [
@@ -123,6 +124,10 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     if (held) {
       raise('warn');
       messages.push(`${held} held ${held === 1 ? 'submission waits' : 'submissions wait'} for your check under Hidden.`);
+    }
+    for (const github of githubStatus(store, config, now().getTime())) {
+      raise(github.level);
+      messages.push(github.message);
     }
     const pictures = store.unshownPictures();
     if (pictures) {
@@ -374,6 +379,20 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     return comments;
   }
 
+  // An item brought in from GitHub closes its issue with a comment once it's done, declined or
+  // merged. Something done for an open milestone waits until the milestone is closed, as it
+  // hasn't shipped before.
+  function closeIssue(id) {
+    const item = store.item(id);
+    if (!item?.github_issue) return;
+    const milestone = store.milestones().find((m) => m.id === item.milestone_id);
+    if (item.status === 'done' && milestone && !milestone.closed_at) return;
+    if (!['done', 'declined', 'duplicate'].includes(item.status)) return;
+    const into = item.duplicate_of ? store.item(item.duplicate_of) : null;
+    store.queueClosing(item.id, item.github_issue, closingFor(item, { version: item.done_version, into, publicUrl: config.publicUrl }), iso());
+    kickGithub();
+  }
+
   function alertOwner(subject, lines) {
     if (!config.ownerEmail) return;
     store.queueMail(config.ownerEmail, subject, lines.join('\n'), iso());
@@ -539,6 +558,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         milestone: fields.milestone_id !== item.milestone_id && type !== 'epic' ? version(fields.milestone_id) : null,
       }, iso());
       store.projectChanged(item.id, item.parent_id ?? null, fields.parent_id, iso());
+      if (fields.status !== item.status) closeIssue(item.id);
     } else if (action === 'hide') {
       store.updateItem(item.id, { hidden: 1 }, iso());
     } else if (action === 'unhide') {
@@ -547,6 +567,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       const into = store.item(Number(form.into));
       if (into && into.id !== item.id && into.status !== 'duplicate') {
         store.merge(item.id, into.id, iso());
+        closeIssue(item.id);
         return redirect(res, ctx.url(`/${into.id}`));
       }
     } else if (action === 'move') {
@@ -729,6 +750,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
           const ids = store.allItems().items.filter((i) => i.milestone_id === milestone.id || store.item(i.duplicate_of ?? 0)?.milestone_id === milestone.id).map((i) => i.id);
           store.closeMilestone(milestone.id, iso());
           removeFiles(filesDir, store.pruneFiles(ids));
+          for (const id of ids) if (store.item(id)?.milestone_id === milestone.id) closeIssue(id);
           return redirect(res, ctx.url('/milestones'));
         }
         const items = store.allItems().items.filter((i) => i.milestone_id === milestone.id && i.type !== 'epic' && !['duplicate', 'declined'].includes(i.status))

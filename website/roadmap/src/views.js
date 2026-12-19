@@ -584,7 +584,7 @@ function ownerMeta(ctx, item, data) {
   if (!item.parent_id && item.type !== 'epic' && epics.length) add.push({ heading: 'Project' }, ...epics.map((e) => ({ name: 'parent_id', value: e.id, label: e.title })));
   if (!item.hidden) add.push({ heading: 'Visitors' }, { name: 'hidden', value: '1', label: 'Hide from visitors' });
   if (add.length) out.push(pick(ctx, item, { label: '+', cls: ' add', title: 'Add a milestone, a project, or hide it', options: add }));
-  return out.map((x) => `<li>${x}</li>`).join('\n              ');
+  return [...out.map((x) => `<li>${x}</li>`), issueLink(ctx, item)].filter(Boolean).join('\n              ');
 }
 
 function sentEdit(ctx, item) {
@@ -655,7 +655,13 @@ function itemMeta(ctx, item, data) {
     item.milestone && item.status !== 'done' ? `<li>${t.milestone} <b>${esc(item.milestone)}</b></li>` : '',
     item.done_version ? `<li>${t.doneIn(`<b>${esc(item.done_version)}</b>`)}</li>` : '',
     data.parent ? `<li>${EPIC_ICON}${t.partOf} <a href="${ctx.url(`/${data.parent.id}`)}">${esc(data.parent.title)}</a></li>` : '',
+    issueLink(ctx, item),
   ].filter(Boolean).join('\n            ');
+}
+
+// An item brought in from GitHub links its issue.
+function issueLink(ctx, item) {
+  return item.github_issue ? `<li><a href="https://github.com/emXXina/ChemKova/issues/${Number(item.github_issue)}">${esc(ctx.t.githubIssue(Number(item.github_issue)))}${EXT}</a></li>` : '';
 }
 
 // A project's items in the owner's order, with how many are done as a bar. Visitors see the

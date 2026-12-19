@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase } from './src/db.js';
 import { createApp } from './src/app.js';
 import { flushOutbox } from './src/mail.js';
+import { flushClosings, pollIssues } from './src/github.js';
 
 const env = process.env;
 if (!env.ROADMAP_SECRET || env.ROADMAP_SECRET.length < 32) {
@@ -32,6 +33,9 @@ const config = {
   smtpUser: env.SMTP_USER,
   smtpPass: env.SMTP_PASS,
   ownerEmail: env.OWNER_EMAIL || env.SMTP_USER,
+  // A fine-grained token with Issues read and write on this repository alone.
+  githubIssuesToken: env.GITHUB_ISSUES_TOKEN,
+  githubRepo: env.GITHUB_REPO || 'emXXina/ChemKova',
   // Uploaded screenshots and .chemkova files, beside the database unless named.
   filesDir: env.ROADMAP_FILES || join(dirname(dbPath), 'files'),
 };
@@ -47,8 +51,19 @@ function kickMail() {
 setInterval(kickMail, 5 * 60 * 1000).unref();
 kickMail();
 
+// One run at a time: the closings that wait, then the issues opened since the last poll.
+let syncing = null;
+function kickGithub() {
+  if (!syncing) {
+    syncing = flushClosings(store, config).then(() => pollIssues(store, config))
+      .catch((err) => console.error(err)).finally(() => { syncing = null; });
+  }
+}
+setInterval(kickGithub, 5 * 60 * 1000).unref();
+kickGithub();
+
 const port = Number(env.PORT || 8710);
 const host = env.HOST || '127.0.0.1';
-http.createServer(createApp({ store, config, kickMail })).listen(port, host, () => {
+http.createServer(createApp({ store, config, kickMail, kickGithub })).listen(port, host, () => {
   console.log(`ChemKova roadmap on http://${host}:${port}/roadmap`);
 });

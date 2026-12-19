@@ -97,6 +97,18 @@ CREATE TABLE IF NOT EXISTS commits (
   subject TEXT NOT NULL,
   looked_up_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS github_closings (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER,
+  issue INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  commented INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  sent_at TEXT
+);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -104,6 +116,7 @@ CREATE TABLE IF NOT EXISTS meta (
 CREATE INDEX IF NOT EXISTS votes_by_voter ON votes(voter);
 CREATE INDEX IF NOT EXISTS comments_by_item ON comments(item_id);
 CREATE INDEX IF NOT EXISTS events_by_item ON events(item_id);
+CREATE INDEX IF NOT EXISTS items_by_issue ON items(github_issue);
 `;
 
 export function semverCompare(a, b) {
@@ -142,6 +155,8 @@ export function openDatabase(path) {
   db.exec(`UPDATE items SET status = NULL, milestone_id = NULL, done_version = NULL
     WHERE type = 'epic' AND (status IS NULL OR status != 'duplicate')
     AND (status IS NOT NULL OR milestone_id IS NOT NULL OR done_version IS NOT NULL)`);
+  // Again, as rebuilding the table drops its indexes.
+  db.exec('CREATE INDEX IF NOT EXISTS items_by_issue ON items(github_issue)');
   return new Store(db);
 }
 
@@ -192,21 +207,25 @@ export class Store {
     const row = {
       type: 'feature', status: 'new', body: '', lang: null, source: 'site',
       is_public: 1, hidden: 0, hold_reason: null,
-      submitter: null, milestone_id: null, parent_id: null,
+      submitter: null, milestone_id: null, parent_id: null, github_issue: null,
       ...fields,
     };
     if (row.type === 'epic') Object.assign(row, { status: null, milestone_id: null });
     const info = this.q(`INSERT INTO items (type, status, title, body, lang, source,
-        is_public, hidden, hold_reason, submitter, milestone_id, parent_id, sort_order, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        is_public, hidden, hold_reason, submitter, milestone_id, parent_id, github_issue, sort_order, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       row.type, row.status, row.title, row.body, row.lang, row.source,
       row.is_public, row.hidden, row.hold_reason, row.submitter, row.milestone_id, row.parent_id,
-      max + 1, now, now);
+      row.github_issue, max + 1, now, now);
     return Number(info.lastInsertRowid);
   }
 
   item(id) {
     return this.q('SELECT * FROM items WHERE id = ?').get(id);
+  }
+
+  itemByIssue(issue) {
+    return this.q('SELECT * FROM items WHERE github_issue = ?').get(issue);
   }
 
   updateItem(id, fields, now) {
@@ -508,6 +527,23 @@ export class Store {
   markMail(id, error, now) {
     if (error) this.q('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?').run(error, id);
     else this.q('UPDATE outbox SET sent_at = ?, last_error = NULL WHERE id = ?').run(now, id);
+  }
+
+  // GitHub issues waiting to be closed with a comment, once at most per issue.
+
+  queueClosing(itemId, issue, { body, reason }, now) {
+    if (this.q('SELECT 1 FROM github_closings WHERE issue = ?').get(issue)) return;
+    this.q('INSERT INTO github_closings (item_id, issue, body, reason, created_at) VALUES (?, ?, ?, ?, ?)').run(itemId, issue, body, reason, now);
+  }
+
+  waitingClosings() {
+    return this.q('SELECT * FROM github_closings WHERE sent_at IS NULL ORDER BY id').all();
+  }
+
+  markClosing(id, { commented = false, sent = null, error = null }) {
+    if (commented) this.q('UPDATE github_closings SET commented = 1 WHERE id = ?').run(id);
+    if (sent) this.q('UPDATE github_closings SET sent_at = ?, last_error = NULL WHERE id = ?').run(sent, id);
+    if (error) this.q('UPDATE github_closings SET attempts = attempts + 1, last_error = ? WHERE id = ?').run(error, id);
   }
 
   // Commits, as GitHub described them when first looked up; a commit never changes.
