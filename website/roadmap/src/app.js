@@ -209,7 +209,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const m = /^\/(?:de\/)?roadmap\/(\d+)\/?(?:[?#].*)?$/.exec(target.slice(config.publicUrl.length));
     const item = m && store.item(Number(m[1]));
     if (!visible(ctx, item)) return null;
-    return { title: item.title, meta: `${ctx.t.types[item.type]} · ${ctx.t.statuses[item.status]}` };
+    return { title: item.title, meta: item.type === 'epic' ? ctx.t.types.epic : `${ctx.t.types[item.type]} · ${ctx.t.statuses[item.status]}` };
   }
 
   function visible(ctx, item) {
@@ -240,6 +240,8 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const q = (ctx.query.q || '').trim().toLowerCase();
     const matches = (i) => !q || `${i.title}\n${i.body}`.toLowerCase().includes(q);
     const shown = items.filter((i) => visible(ctx, i) && matches(i));
+    // A project has no status of its own, so it's listed only as the head of its items.
+    const placed = shown.filter((i) => i.type !== 'epic');
     const byId = new Map(items.map((i) => [i.id, i]));
     for (const i of shown) {
       const parent = byId.get(i.parent_id);
@@ -247,7 +249,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     }
     if (ctx.admin) flagSuspicious(shown);
     const order = (a, b) => a.sort_order - b.sort_order;
-    const planned = shown.filter((i) => ['planned', 'progress'].includes(i.status));
+    const planned = placed.filter((i) => ['planned', 'progress'].includes(i.status));
     const open = store.openMilestones();
     // An open milestone shows its finished items too, as what's coming next; they move to Done
     // once it's closed, as it's shipped then.
@@ -262,7 +264,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       id: n === 0 ? 'next' : `v${m.version.replace(/\./g, '-')}`,
       title: n === 0 ? ctx.t.next : m.version,
       note: n === 0 ? m.version : '',
-      items: shown.filter((i) => i.milestone_id === m.id && (['planned', 'progress'].includes(i.status) || unshipped(i))).sort(order),
+      items: placed.filter((i) => i.milestone_id === m.id && (['planned', 'progress'].includes(i.status) || unshipped(i))).sort(order),
     }));
     sections.push({
       id: 'later', title: ctx.t.later, note: ctx.t.laterNote,
@@ -272,7 +274,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const ideas = shown.filter((i) => ['feature', 'improvement'].includes(i.type)
       && OPEN.includes(i.status)).sort(byVotes);
     const bugs = shown.filter((i) => i.type === 'bug' && OPEN.includes(i.status)).sort(byVotes);
-    const done = shown.filter((i) => i.status === 'done' && !unshipped(i));
+    const done = placed.filter((i) => i.status === 'done' && !unshipped(i));
     const tasks = shown.filter((i) => i.type === 'task' && OPEN.includes(i.status)).sort(byVotes);
     const declinedIdeas = shown.filter((i) => ['feature', 'improvement'].includes(i.type) && i.status === 'declined');
     const declinedBugs = shown.filter((i) => i.type === 'bug' && i.status === 'declined');
@@ -509,8 +511,11 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
         title: has('title') ? clean(form.title, 200).slice(0, 200) || item.title : item.title,
         body: has('body') ? clean(form.body, 40000).slice(0, 40000) : item.body,
         type: has('type') ? type : item.type,
-        status: EDIT_STATUSES.includes(form.status) ? form.status : item.status,
-        milestone_id: has('milestone_id') ? (form.milestone_id ? Number(form.milestone_id) : null) : item.milestone_id,
+        // A project has no status or milestone of its own; its items have them. An item that was a
+        // project starts again as under consideration.
+        status: type === 'epic' ? (item.status === 'duplicate' ? 'duplicate' : null)
+          : EDIT_STATUSES.includes(form.status) ? form.status : item.status ?? 'considering',
+        milestone_id: type === 'epic' ? null : has('milestone_id') ? (form.milestone_id ? Number(form.milestone_id) : null) : item.milestone_id,
         parent_id: type === 'epic' ? null : has('parent_id') ? (parent && parent.type === 'epic' && parent.id !== item.id ? parent.id : null) : item.parent_id ?? null,
         hidden,
         hold_reason: hidden ? item.hold_reason : null,
@@ -523,6 +528,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       if (['done', 'declined'].includes(fields.status) && !['done', 'declined'].includes(item.status)) {
         removeFiles(filesDir, store.pruneFiles([item.id, ...store.mergedInto(item.id).map((m) => m.id)]));
       }
+      if (type === 'epic') fields.done_version = null;
       if (fields.status === 'done' && !item.done_version && fields.milestone_id) {
         fields.done_version = store.milestones().find((m) => m.id === fields.milestone_id)?.version ?? null;
       }
@@ -530,7 +536,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       const version = (id) => store.milestones().find((m) => m.id === id)?.version ?? '';
       store.addEvent(item.id, {
         status: fields.status !== item.status ? fields.status : null,
-        milestone: fields.milestone_id !== item.milestone_id ? version(fields.milestone_id) : null,
+        milestone: fields.milestone_id !== item.milestone_id && type !== 'epic' ? version(fields.milestone_id) : null,
       }, iso());
       store.projectChanged(item.id, item.parent_id ?? null, fields.parent_id, iso());
     } else if (action === 'hide') {
@@ -725,7 +731,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
           removeFiles(filesDir, store.pruneFiles(ids));
           return redirect(res, ctx.url('/milestones'));
         }
-        const items = store.allItems().items.filter((i) => i.milestone_id === milestone.id && !['duplicate', 'declined'].includes(i.status))
+        const items = store.allItems().items.filter((i) => i.milestone_id === milestone.id && i.type !== 'epic' && !['duplicate', 'declined'].includes(i.status))
           .sort((a, b) => a.sort_order - b.sort_order);
         return send(res, views.closeMilestonePage(ctx, milestone, items));
       }

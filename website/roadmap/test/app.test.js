@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { start, VOTER_A, VOTER_B } from './helpers.js';
+import { openDatabase } from '../src/db.js';
 import { parseCommits } from '../src/commits.js';
 
 test('an idea shows at once, with a vote from its author and an alert for the owner', async () => {
@@ -129,6 +131,70 @@ test('a project has no votes, stays out of Ideas, shows progress, and says on th
   assert.match(roadmap, /<\/details>|<span class="vote none" aria-hidden="true"><\/span>/);
   assert.match(roadmap, new RegExp(`<a class="title" href="/roadmap/${a}">Word</a>.*?<button class="vote" type="button" data-item="${a}"`));
   await s.close();
+});
+
+test('a project has no status: none shows, none is set, and it is listed only as the head of its items', async () => {
+  const s = await start();
+  const t = '2026-12-15T11:00:00Z';
+  s.store.addMilestone('1.3.0');
+  const m = s.store.openMilestones().find((x) => x.version === '1.3.0').id;
+  const project = s.store.createItem({ title: 'Office add-in', type: 'epic', status: 'progress', milestone_id: m }, t);
+  const empty = s.store.createItem({ title: 'Lonely project', type: 'epic', status: 'done' }, t);
+  const word = s.store.createItem({ title: 'Word', status: 'planned', parent_id: project }, t);
+  for (const cookie of [undefined, s.adminCookie]) {
+    const roadmap = await (await s.req('/roadmap', { cookie })).text();
+    const next = roadmap.slice(roadmap.indexOf('id="next-h"'), roadmap.indexOf('id="later-h"'));
+    assert.doesNotMatch(next, /Office add-in/);
+    assert.match(roadmap, /<details open><summary>.*Office add-in/);
+    assert.doesNotMatch(roadmap, new RegExp(`Change the status of Office add-in`));
+    assert.doesNotMatch(await (await s.req('/roadmap?tab=done', { cookie })).text(), /Lonely project/);
+    const badge = /class="(?:chip )?badge/;
+    assert.doesNotMatch(await (await s.req(`/roadmap/${project}`, { cookie })).text(), badge);
+    assert.match(await (await s.req(`/roadmap/${word}`, { cookie })).text(), badge);
+  }
+  assert.equal(s.store.item(project).status, null);
+  assert.equal(s.store.item(project).milestone_id, null);
+  await s.req(`/roadmap/${project}/edit`, { method: 'POST', form: { status: 'declined', milestone_id: String(m) }, cookie: s.adminCookie });
+  assert.equal(s.store.item(project).status, null);
+  assert.equal(s.store.item(project).milestone_id, null);
+  // Turned into a feature, it starts again as under consideration, and back into a project, it has none.
+  await s.req(`/roadmap/${empty}/edit`, { method: 'POST', form: { type: 'feature' }, cookie: s.adminCookie });
+  assert.equal(s.store.item(empty).status, 'considering');
+  await s.req(`/roadmap/${empty}/edit`, { method: 'POST', form: { type: 'epic' }, cookie: s.adminCookie });
+  assert.equal(s.store.item(empty).status, null);
+  assert.equal(s.store.events(project).length, 0);
+  assert.ok(s.store.item(empty));
+  await s.close();
+});
+
+test('a database from before projects lost their status is built again, keeping every row, and its projects keep none', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'roadmap-db-')), 'old.sqlite');
+  const old = new DatabaseSync(path);
+  old.exec(`CREATE TABLE milestones (id INTEGER PRIMARY KEY, version TEXT NOT NULL UNIQUE, closed_at TEXT, changelog TEXT);
+    CREATE TABLE items (id INTEGER PRIMARY KEY, type TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '', lang TEXT, source TEXT NOT NULL DEFAULT 'site', milestone_id INTEGER REFERENCES milestones(id),
+      parent_id INTEGER REFERENCES items(id), duplicate_of INTEGER REFERENCES items(id), declined_reason TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '', is_public INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0, hold_reason TEXT,
+      sort_order REAL NOT NULL DEFAULT 0, submitter TEXT, github_issue INTEGER, done_version TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE votes (item_id INTEGER NOT NULL REFERENCES items(id), voter TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (item_id, voter));
+    INSERT INTO milestones (id, version) VALUES (1, '1.1.0');
+    INSERT INTO items (id, type, status, title, milestone_id, done_version, created_at, updated_at)
+      VALUES (7, 'epic', 'done', 'Office add-in', 1, '1.1.0', 't', 't');
+    INSERT INTO items (id, type, status, title, milestone_id, parent_id, created_at, updated_at)
+      VALUES (9, 'feature', 'planned', 'Word', 1, 7, 't', 't');
+    INSERT INTO votes VALUES (9, '${VOTER_A}', 't');`);
+  old.close();
+  const store = openDatabase(path);
+  assert.equal(store.db.prepare('PRAGMA table_info(items)').all().find((c) => c.name === 'status').notnull, 0);
+  assert.deepEqual(store.db.prepare('PRAGMA foreign_key_check').all(), []);
+  const project = store.item(7);
+  assert.deepEqual([project.title, project.status, project.milestone_id, project.done_version], ['Office add-in', null, null, null]);
+  const word = store.item(9);
+  assert.deepEqual([word.status, word.milestone_id, word.parent_id], ['planned', 1, 7]);
+  assert.equal(store.allItems().byId.get(9).votes, 1);
+  store.db.close();
+  // Opened again, nothing is left to do.
+  openDatabase(path).db.close();
 });
 
 test('the roadmap lists a milestone\'s items under their project, in each milestone they are in', async () => {

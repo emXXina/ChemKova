@@ -31,7 +31,7 @@ if (!store.allItems().items.length) {
   store.addMilestone('1.1.0');
   store.addMilestone('1.2.0');
   const [m11, m12] = store.milestones().map((m) => m.id);
-  const office = store.createItem({ title: 'Office add-in', type: 'epic', status: 'planned', source: 'own', body: 'Edit structures in Word, PowerPoint and LibreOffice by double-clicking them.' }, t(9000));
+  const office = store.createItem({ title: 'Office add-in', type: 'epic', source: 'own', body: 'Edit structures in Word, PowerPoint and LibreOffice by double-clicking them.' }, t(9000));
   const add = (fields, votes = 0, ago = 5000) => {
     const id = store.createItem(fields, t(ago));
     for (let i = 0; i < votes; i++) store.vote(id, `example${String(id).padStart(4, '0')}${String(i).padStart(8, '0')}`, true, t(ago - i));

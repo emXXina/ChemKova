@@ -50,7 +50,7 @@ store.transaction(() => {
     if (Object.keys(extra).length) store.updateItem(id, extra, it.created);
     if (parent) store.projectChanged(id, null, parent, it.created);
     const at = it.done_at ?? it.created;
-    store.addEvent(id, { status: it.status, milestone: it.milestone ?? null }, at);
+    if (it.type !== 'epic') store.addEvent(id, { status: it.status, milestone: it.milestone ?? null }, at);
     if (it.commits?.length) {
       const hs = it.commits;
       const list = hs.length === 1 ? hs[0] : `${hs.slice(0, -1).join(', ')} and ${hs.at(-1)}`;

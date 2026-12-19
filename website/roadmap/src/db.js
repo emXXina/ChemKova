@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS milestones (
 CREATE TABLE IF NOT EXISTS items (
   id INTEGER PRIMARY KEY,
   type TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'new',
+  status TEXT,
   title TEXT NOT NULL,
   body TEXT NOT NULL DEFAULT '',
   lang TEXT,
@@ -134,7 +134,37 @@ export function openDatabase(path) {
   for (const unused of ['version', 'platform']) {
     if (columns.includes(unused)) db.exec(`ALTER TABLE items DROP COLUMN ${unused}`);
   }
+  // A project has no status of its own, so the column that held one for every item may be empty.
+  // SQLite can't loosen NOT NULL in place, so the table is built again under the schema above, the
+  // way its documentation describes, keeping every row and ID.
+  if (db.prepare('PRAGMA table_info(items)').all().find((c) => c.name === 'status').notnull) rebuildItems(db);
+  // Nor a milestone or a release it was done in; merging alone still marks one a duplicate.
+  db.exec(`UPDATE items SET status = NULL, milestone_id = NULL, done_version = NULL
+    WHERE type = 'epic' AND (status IS NULL OR status != 'duplicate')
+    AND (status IS NOT NULL OR milestone_id IS NOT NULL OR done_version IS NOT NULL)`);
   return new Store(db);
+}
+
+function rebuildItems(db) {
+  const create = /CREATE TABLE IF NOT EXISTS items \(([\s\S]*?)\n\);/.exec(SCHEMA)[1];
+  const columns = db.prepare('PRAGMA table_info(items)').all().map((c) => c.name).join(', ');
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    try {
+      db.exec(`CREATE TABLE items_new (${create}\n);
+        INSERT INTO items_new (${columns}) SELECT ${columns} FROM items;
+        DROP TABLE items;
+        ALTER TABLE items_new RENAME TO items;`);
+      if (db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Rebuilding the items table broke a reference.');
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
 }
 
 export class Store {
@@ -165,6 +195,7 @@ export class Store {
       submitter: null, milestone_id: null, parent_id: null,
       ...fields,
     };
+    if (row.type === 'epic') Object.assign(row, { status: null, milestone_id: null });
     const info = this.q(`INSERT INTO items (type, status, title, body, lang, source,
         is_public, hidden, hold_reason, submitter, milestone_id, parent_id, sort_order, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
@@ -446,9 +477,9 @@ export class Store {
   closeMilestone(id, now) {
     const m = this.q('SELECT * FROM milestones WHERE id = ?').get(id);
     if (!m || m.closed_at) return;
-    const items = this.q(`SELECT * FROM items WHERE milestone_id = ?
+    const items = this.q(`SELECT * FROM items WHERE milestone_id = ? AND type != 'epic'
         AND status NOT IN ('duplicate', 'declined') ORDER BY sort_order`).all(id);
-    const groups = [['feature', 'epic'], ['improvement'], ['bug'], ['task']];
+    const groups = [['feature'], ['improvement'], ['bug'], ['task']];
     const titles = ['New', 'Improved', 'Fixed', 'Other'];
     const changelog = groups.map((types, i) => {
       const lines = items.filter((it) => types.includes(it.type) && !it.hidden)

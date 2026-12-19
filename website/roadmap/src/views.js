@@ -169,7 +169,9 @@ function stateSvg(s) {
   return STATE_ICONS[s] ? `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${STATE_ICONS[s]}</svg>` : '';
 }
 
+// A project has no status of its own; its items have one each.
 function stateOf(item, { showPlanned = false, inDone = false } = {}) {
+  if (item.type === 'epic') return '';
   if (item.status === 'done') return inDone ? '' : 'done';
   if (item.status === 'progress') return 'progress';
   if (item.status === 'declined' && showPlanned) return 'declined';
@@ -208,7 +210,7 @@ function ownerLabels(ctx, item) {
   if (!ctx.admin) return '';
   const { t } = ctx;
   const out = [];
-  if (item.status === 'new') out.push(`<span class="label pill new">${t.labelNew}</span>`);
+  if (item.status === 'new' && item.type !== 'epic') out.push(`<span class="label pill new">${t.labelNew}</span>`);
   if (item.hidden) out.push(`<span class="label warn">${t.hiddenLabel}</span>`);
   if (item.suspicious?.length) out.push('<span class="label warn">Suspicious votes</span>');
   return out.join('');
@@ -268,7 +270,7 @@ function rowContent(ctx, item, o, n = '', fold = '') {
     parent ? `<span class="what">${title}${parent}</span>` : title,
     fold,
     o.owned ? `<span class="owner-labels">${ownerLabels(ctx, item)}</span>` : '',
-    o.labelled ? `<span class="labels">${ctx.admin ? statePick(ctx, item, o) : stateMark(ctx, item, o)}</span>` : '',
+    o.labelled ? `<span class="labels">${ctx.admin && !isEpic ? statePick(ctx, item, o) : stateMark(ctx, item, o)}</span>` : '',
     o.type ? `<span class="type">${ctx.t.types[item.type]}</span>` : '',
     o.voteAtEnd ? voteButton(ctx, item) : '',
     move,
@@ -343,7 +345,7 @@ function elsewhere(ctx, project, shownHere) {
 
 // A release under Done, sorted like the changelog its milestone drafted: what's new, improved,
 // fixed, and other work.
-const RELEASE_KINDS = [['new', ['feature', 'epic']], ['improved', ['improvement']], ['fixed', ['bug']], ['other', ['task']]];
+const RELEASE_KINDS = [['new', ['feature']], ['improved', ['improvement']], ['fixed', ['bug']], ['other', ['task']]];
 
 function releaseList(ctx, items) {
   if (!items.length) return `<p class="empty">${ctx.t.emptyList}</p>`;
@@ -552,21 +554,22 @@ function ownerMeta(ctx, item, data) {
   const types = item.parent_id ? TYPES.filter((v) => v !== 'epic') : TYPES;
   const epics = data.epics.filter((e) => e.id !== item.id);
   const open = data.milestones.filter((m) => !m.closed_at || m.id === item.milestone_id);
+  const isEpic = item.type === 'epic';
   const out = [];
-  out.push(pick(ctx, item, {
+  if (!isEpic) out.push(pick(ctx, item, {
     label: `${stateSvg(item.status)}${t.statuses[item.status]}`, cls: ` badge${badge ? ` ${badge}` : ''}`, name: 'status', title: 'Change the status',
     options: EDIT_STATUSES.map((s) => ({ value: s, label: t.statuses[s], current: s === item.status, icon: s })),
   }));
   out.push(isProjectWithItems
     ? `<span class="chip still" title="A project with items stays a project. Move its items out first.">${t.types[item.type]}</span>`
     : pick(ctx, item, { label: t.types[item.type], name: 'type', title: 'Change the type', options: types.map((v) => ({ value: v, label: t.types[v], current: v === item.type })) }));
-  if (item.milestone && item.status !== 'done') {
+  if (item.milestone && item.status !== 'done' && !isEpic) {
     out.push(pick(ctx, item, {
       label: `${t.milestone} <b>${esc(item.milestone)}</b>`, name: 'milestone_id', title: 'Change the milestone',
       options: [...open.map((m) => ({ value: m.id, label: m.version, current: m.id === item.milestone_id })), { value: '', label: 'No milestone' }],
     }));
   }
-  if (item.done_version) out.push(`<span class="chip still">${t.doneIn(`<b>${esc(item.done_version)}</b>`)}</span>`);
+  if (item.done_version && !isEpic) out.push(`<span class="chip still">${t.doneIn(`<b>${esc(item.done_version)}</b>`)}</span>`);
   if (data.parent) {
     out.push(`<span class="chip-pair">${pick(ctx, item, {
       label: `${EPIC_ICON}${t.partOf} <b>${esc(data.parent.title)}</b>`, name: 'parent_id', title: 'Change the project',
@@ -575,7 +578,7 @@ function ownerMeta(ctx, item, data) {
   }
   if (item.hidden) out.push(pick(ctx, item, { label: 'Hidden', cls: ' warn', name: 'hidden', title: 'Hidden from visitors', options: [{ value: '0', label: 'Show to visitors' }] }));
   const add = [];
-  if (!item.milestone && !['done', 'declined', 'duplicate'].includes(item.status) && open.length) {
+  if (!isEpic && !item.milestone && !['done', 'declined', 'duplicate'].includes(item.status) && open.length) {
     add.push({ heading: 'Milestone' }, ...open.map((m) => ({ name: 'milestone_id', value: m.id, label: m.version })));
   }
   if (!item.parent_id && item.type !== 'epic' && epics.length) add.push({ heading: 'Project' }, ...epics.map((e) => ({ name: 'parent_id', value: e.id, label: e.title })));
@@ -645,6 +648,7 @@ const BADGE = { new: 'grey', considering: 'outline', planned: 'outline', progres
 function itemMeta(ctx, item, data) {
   const { t } = ctx;
   const badge = BADGE[item.status] ?? 'grey';
+  if (item.type === 'epic') return `<li>${t.types[item.type]}</li>`;
   return [
     `<li class="badge${badge ? ` ${badge}` : ''}">${stateSvg(item.status)}${t.statuses[item.status]}</li>`,
     `<li>${t.types[item.type]}</li>`,
@@ -803,13 +807,13 @@ export function itemPage(ctx, item, data) {
           </div>
         </div>
         ${flags.length ? `<div class="flags">${flags.map((f) => `<p>${f}</p>`).join('')}</div>` : ''}
-        ${item.status === 'declined' && ctx.admin ? `<div class="declined-box" data-editable>
+        ${item.status === 'declined' && item.type !== 'epic' && ctx.admin ? `<div class="declined-box" data-editable>
           <p class="declined" data-view><strong>${t.declinedBecause}</strong> ${item.declined_reason ? esc(item.declined_reason) : '<span class="empty">No reason given yet. Visitors see this line once there is one.</span>'}${editPencil('Edit why it was declined', ' inline')}</p>
           <form class="inline-edit line-edit" method="post" action="${ctx.url(`/${item.id}/edit`)}" data-stay hidden>
             <div class="line"><strong class="prefix">${t.declinedBecause}</strong><input name="declined_reason" value="${esc(item.declined_reason)}" maxlength="300" aria-label="Why it was declined" placeholder="For example: This is outside what ChemKova is meant to do."></div>
             ${editActions()}
           </form>
-        </div>` : item.status === 'declined' && item.declined_reason ? `<p class="declined"><strong>${t.declinedBecause}</strong> ${esc(item.declined_reason)}</p>` : ''}
+        </div>` : item.status === 'declined' && item.type !== 'epic' && item.declined_reason ? `<p class="declined"><strong>${t.declinedBecause}</strong> ${esc(item.declined_reason)}</p>` : ''}
         ${ctx.admin ? `<div class="notes" data-editable>
           ${editPencil('Edit the private notes')}
           <h3>Private notes</h3>
