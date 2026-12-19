@@ -197,6 +197,25 @@ test('a database from before projects lost their status is built again, keeping 
   openDatabase(path).db.close();
 });
 
+test('the owner picks a new item\'s status in its form', async () => {
+  const s = await start();
+  const form = await (await s.req('/roadmap/new', { cookie: s.adminCookie })).text();
+  assert.match(form, /<div class="new-status" data-not-for="epic"><label for="status">Status<\/label>/);
+  assert.match(form, /<option value="considering" selected>/);
+  assert.doesNotMatch(await (await s.req('/roadmap/new')).text(), /name="status"/);
+  const make = (fields) => s.req('/roadmap/new', { method: 'POST', form: { body: '', ...fields }, cookie: s.adminCookie });
+  await make({ title: 'Planned already', type: 'feature', status: 'planned' });
+  await make({ title: 'No status given', type: 'task' });
+  await make({ title: 'Made up', type: 'bug', status: 'sleeping' });
+  await make({ title: 'A project', type: 'epic', status: 'progress' });
+  const status = (title) => s.store.allItems().items.find((i) => i.title === title).status;
+  assert.equal(status('Planned already'), 'planned');
+  assert.equal(status('No status given'), 'considering');
+  assert.equal(status('Made up'), 'considering');
+  assert.equal(status('A project'), null);
+  await s.close();
+});
+
 test('the roadmap lists a milestone\'s items under their project, in each milestone they are in', async () => {
   const s = await start();
   const t = '2026-12-15T11:00:00Z';

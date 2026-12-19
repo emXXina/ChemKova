@@ -419,7 +419,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const bug = form.type === 'bug';
     const title = clean(form.title, 200);
     let body = clean(form.body, 20000);
-    const values = { title, body: form.body, type: form.type };
+    const values = { title, body: form.body, type: form.type, status: form.status };
     const parent = ctx.signedIn ? project(form.parent_id) : null;
     const again = (error) => send(res, views.newPage(ctx, { type: bug ? 'bug' : 'idea', values, error, parent }));
     if (!title) return again(ctx.t.titleMissing);
@@ -434,7 +434,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       let type = TYPES.includes(form.type) ? form.type : 'feature';
       if (parent && type === 'epic') type = 'feature';
       const id = store.createItem({
-        type, title, body, lang: ctx.lang, source: 'own', status: 'considering', hidden: form.hidden ? 1 : 0, parent_id: parent?.id ?? null,
+        type, title, body, lang: ctx.lang, source: 'own', status: EDIT_STATUSES.includes(form.status) ? form.status : 'considering', hidden: form.hidden ? 1 : 0, parent_id: parent?.id ?? null,
       }, iso());
       if (parent) store.projectChanged(id, null, parent.id, iso());
       saveFiles(files, { itemId: id, byOwner: true });

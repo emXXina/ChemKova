@@ -870,7 +870,9 @@ export function newPage(ctx, { type, values = {}, error = '', parent = null }) {
   const bug = type === 'bug';
   const adminTypes = ctx.admin
     ? `${parent ? `<input type="hidden" name="parent_id" value="${parent.id}">` : ''}<label for="type">Type</label>
-          <select id="type" name="type">${(parent ? TYPES.filter((v) => v !== 'epic') : TYPES).map((v) => `<option value="${v}"${v === (values.type || (bug ? 'bug' : 'feature')) ? ' selected' : ''}>${t.types[v]}</option>`).join('')}</select>`
+          <select id="type" name="type">${(parent ? TYPES.filter((v) => v !== 'epic') : TYPES).map((v) => `<option value="${v}"${v === (values.type || (bug ? 'bug' : 'feature')) ? ' selected' : ''}>${t.types[v]}</option>`).join('')}</select>
+          <div class="new-status" data-not-for="epic"><label for="status">Status</label>
+          <select id="status" name="status">${EDIT_STATUSES.map((s) => `<option value="${s}"${s === (values.status || 'considering') ? ' selected' : ''}>${t.statuses[s]}</option>`).join('')}</select></div>`
     : `<input type="hidden" name="type" value="${bug ? 'bug' : 'feature'}">`;
   const body = `      <p class="crumb"><a href="${ctx.url(parent ? `/${parent.id}` : '')}"><span aria-hidden="true">←</span> <span>${parent ? esc(parent.title) : t.back}</span></a></p>
       <div class="form-page">

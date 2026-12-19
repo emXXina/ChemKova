@@ -299,6 +299,17 @@ function setUp(root) {
     });
   }
 
+  // A project has no status, so the owner's New item asks for one only for the other types.
+  for (const part of root.querySelectorAll('[data-not-for]')) {
+    const type = part.closest('form').querySelector('select[name="type"]');
+    const update = () => {
+      part.hidden = type.value === part.dataset.notFor;
+      for (const field of part.querySelectorAll('select')) field.disabled = part.hidden;
+    };
+    type.addEventListener('change', update);
+    update();
+  }
+
   // The owner edits her comments, private notes and an item's title, details and text where they
   // stand: the pencil or Edit button hides what's shown (data-view) and shows the form in its
   // place, its text as tall as what it holds, with Save and Cancel under it.

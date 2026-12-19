@@ -1190,7 +1190,8 @@
 
 .comment-form textarea,
 .form-page textarea,
-.form-page input {
+.form-page input,
+.form-page select {
   margin-bottom: 1rem;
 }
 
