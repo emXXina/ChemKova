@@ -11,6 +11,7 @@ import 'src/editor/settings.dart';
 import 'src/ui/app_folder.dart';
 import 'src/ui/editor_screen.dart';
 import 'src/ui/export_font_files.dart';
+import 'src/ui/file_names.dart';
 import 'src/ui/label_font.dart';
 import 'src/ui/licenses.dart';
 import 'src/ui/notice_check.dart';
@@ -38,7 +39,7 @@ Future<void> main() async {
   } on FormatException catch (error) {
     restoreError = 'Couldn\'t reopen the last drawing: ${error.message}';
   } on FileSystemException catch (error) {
-    restoreError = 'Couldn\'t reopen the last drawing: ${error.message}';
+    restoreError = 'Couldn\'t reopen the last drawing: ${reasonOf(error)}';
   }
   final settingsStore = appFolder == null ? null : FileSettingsStore(appFolder);
   var settings = const Settings();
@@ -48,7 +49,7 @@ Future<void> main() async {
   } on FormatException catch (error) {
     settingsError = 'Couldn\'t read the settings: ${error.message}';
   } on FileSystemException catch (error) {
-    settingsError = 'Couldn\'t read the settings: ${error.message}';
+    settingsError = 'Couldn\'t read the settings: ${reasonOf(error)}';
   }
   runApp(
     ChemKovaApp(

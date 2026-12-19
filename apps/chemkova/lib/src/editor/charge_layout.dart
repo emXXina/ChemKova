@@ -148,7 +148,9 @@ Point2 clearCentreAt(
   final towards = unitAt(direction);
   var low = 0.0;
   var high = AcsStyle.bondLength;
-  while (!clear(anchor + towards * high)) {
+  // Nothing is clear in a direction that isn't a number, so the doubling
+  // has to end by itself.
+  for (var i = 0; i < 40 && !clear(anchor + towards * high); i++) {
     high *= 2;
   }
   for (var i = 0; i < 30; i++) {

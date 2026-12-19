@@ -2,14 +2,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 <#
-Runs flutter analyze, flutter test and flutter run for the ChemKova app.
-Everything is shown here and also written to build\check.log, where Claude
-Code can read it from WSL.
+Runs flutter analyze, flutter test, the frame benchmark and flutter run for
+the ChemKova app. Everything is shown here and also written to
+build\check.log, where Claude Code can read it from WSL.
 
-  .\tool\check.ps1          analyze, test, then start the app
-  .\tool\check.ps1 -NoRun   analyze and test only
+  .\tool\check.ps1               analyze, test, benchmark, then start the app
+  .\tool\check.ps1 -NoRun        analyze, test and benchmark only
+  .\tool\check.ps1 -NoBenchmark  without the benchmark, which takes a minute
+
+The benchmark (benchmark\frames.dart) times what the editor does per frame
+and fails when a frame is over its budget or much slower than in the run
+before, which benchmark\history.csv keeps.
+
+While the tests and the benchmark run, a watchdog stops any of their
+processes that takes more than 3 GB of memory, as a test caught in an
+endless loop once took all the PC had and crashed Windows.
 #>
-param([switch]$NoRun)
+param([switch]$NoRun, [switch]$NoBenchmark)
 
 $app = Split-Path -Parent $PSScriptRoot
 Set-Location $app
@@ -57,6 +66,52 @@ function Get-GitArguments {
     return @('--git-dir', $windowsDir, '--work-tree', $repo)
 }
 
+# Compiled, so it runs at the speed of a release build.
+function Invoke-Benchmark {
+    Write-Both ''
+    Write-Both '=== frame benchmark ==='
+    & dart compile exe benchmark\frames.dart -o build\frames.exe 2>&1 |
+        ForEach-Object { Write-Both "$_" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Both "=== exit code $LASTEXITCODE ==="
+        return $LASTEXITCODE
+    }
+    & build\frames.exe --history=benchmark\history.csv 2>&1 |
+        ForEach-Object { Write-Both "$_" }
+    $code = $LASTEXITCODE
+    Write-Both "=== exit code $code ==="
+    return $code
+}
+
+# Looks every 5 seconds, which is often enough: a runaway test takes minutes
+# to fill the memory. PrivatePageCount is what the process has asked for,
+# whether or not it's in RAM just now.
+function Start-MemoryWatchdog {
+    Start-Job -ScriptBlock {
+        $filter = "Name='flutter_tester.exe' OR Name='dart.exe' OR " +
+            "Name='dartvm.exe' OR Name='dartaotruntime.exe' OR Name='frames.exe'"
+        while ($true) {
+            Get-CimInstance Win32_Process -Filter $filter |
+                Where-Object { $_.PrivatePageCount -gt 3GB } |
+                ForEach-Object {
+                    Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+                    $megabytes = [int]($_.PrivatePageCount / 1MB)
+                    "Watchdog: stopped $($_.Name) ($($_.ProcessId)) at $megabytes MB of memory."
+                }
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+
+# Says what the watchdog stopped, and whether it stopped anything.
+function Stop-MemoryWatchdog($watchdog) {
+    $stopped = @(Receive-Job $watchdog)
+    Stop-Job $watchdog
+    Remove-Job $watchdog -Force
+    $stopped | ForEach-Object { Write-Both "$_" }
+    return $stopped.Count -gt 0
+}
+
 function Get-Result([int]$code) {
     if ($code -eq 0) { 'passed' } else { 'FAILED' }
 }
@@ -64,9 +119,23 @@ function Get-Result([int]$code) {
 try {
     Write-Both "ChemKova check, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
     $analyze = Invoke-Flutter @('analyze')
-    $test = Invoke-Flutter @('test')
+    $watchdog = Start-MemoryWatchdog
+    try {
+        $test = Invoke-Flutter @('test')
+        $summary = "analyze $(Get-Result $analyze), test $(Get-Result $test)"
+        # Only on code that works, as times of failing code say nothing.
+        if (-not $NoBenchmark -and $analyze -eq 0 -and $test -eq 0) {
+            $benchmark = Invoke-Benchmark
+            $summary += ", benchmark $(Get-Result $benchmark)"
+        }
+    } finally {
+        Write-Both ''
+        if (Stop-MemoryWatchdog $watchdog) {
+            $summary += ', and the watchdog stopped a process that took too much memory'
+        }
+    }
     Write-Both ''
-    Write-Both "Summary: analyze $(Get-Result $analyze), test $(Get-Result $test)"
+    Write-Both "Summary: $summary"
 
     if (-not $NoRun) {
         if ($analyze -ne 0 -or $test -ne 0) {

@@ -12,6 +12,7 @@ import 'package:chemkova_core/chemkova_core.dart'
 
 import '../editor/drawing.dart' show SpanWidth;
 import '../editor/file_format.dart';
+import 'file_names.dart';
 
 /// A drawing in the library's Templates folder, placed as it was saved.
 final class CustomTemplate {
@@ -122,7 +123,7 @@ final class TemplateLibrary {
   /// Throws a [FileSystemException] if it can't.
   static Future<void> save(File file, Document document) async {
     await file.parent.create(recursive: true);
-    await file.writeAsString(writeChemKovaFile(document), flush: true);
+    await writeWholeText(file.path, writeChemKovaFile(document));
   }
 
   /// Why [name] can't name a template's file or subfolder, or null if it
@@ -340,7 +341,7 @@ final class TemplateLibrary {
     FileFormat format,
   ) async {
     try {
-      final text = await file.readAsString();
+      final text = textOf(await file.readAsBytes());
       final document = format.read(text, widthOf: widthOf);
       final definitions = format == FileFormat.chemkova
           ? readChemKovaGroupDefinitions(text)
@@ -351,7 +352,7 @@ final class TemplateLibrary {
     } on FormatException catch (error) {
       return (null, error.message, const <GroupDefinition>[]);
     } on FileSystemException catch (error) {
-      final reason = (error.osError?.message ?? error.message).trim();
+      final reason = reasonOf(error);
       return (null, reason, const <GroupDefinition>[]);
     }
   }

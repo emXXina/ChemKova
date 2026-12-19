@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:chemkova_core/chemkova_core.dart';
 
 import '../editor/custom_groups.dart';
+import 'file_names.dart';
 import 'template_library.dart';
 
 /// A group of the user's own, a `.chemkova` file in the library's Groups
@@ -61,6 +62,17 @@ final class GroupLibrary {
 
   final _read = <String, ({DateTime modified, String text})>{};
 
+  /// The files of the last scan with when each was changed, and the groups
+  /// they gave, which the next scan gives again while the files are the
+  /// same, as every return to the window scans.
+  List<(String, DateTime)>? _scanned;
+  List<CustomGroup> _groups = const [];
+
+  /// Whether the last [scan] found the files as the one before did, and so
+  /// gave the same groups.
+  bool get unchanged => _unchanged;
+  var _unchanged = false;
+
   /// The groups in alphabetical order of their paths, ignoring case. A
   /// group whose label ChemKova reads already, or that an earlier file
   /// took, can't be used, nor can one without exactly one attachment point.
@@ -81,6 +93,10 @@ final class GroupLibrary {
       files.sort(
         (a, b) => inside(a).toLowerCase().compareTo(inside(b).toLowerCase()),
       );
+      final found = await _stamps(files);
+      _unchanged = found != null && _sameStamps(found, _scanned);
+      if (_unchanged) return _groups;
+      _scanned = found;
       for (final file in files) {
         seen.add(file.path);
         final group = await _group(file, inside(file), labels);
@@ -90,9 +106,32 @@ final class GroupLibrary {
         }
         groups.add(group);
       }
+    } else {
+      _unchanged = false;
+      _scanned = null;
     }
     _read.removeWhere((path, _) => !seen.contains(path));
-    return groups;
+    return _groups = groups;
+  }
+
+  /// When each of [files] was changed, or null if one can't be asked.
+  static Future<List<(String, DateTime)>?> _stamps(List<File> files) async {
+    try {
+      return [for (final file in files) (file.path, await file.lastModified())];
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  static bool _sameStamps(
+    List<(String, DateTime)> found,
+    List<(String, DateTime)>? before,
+  ) {
+    if (before == null || found.length != before.length) return false;
+    for (var i = 0; i < found.length; i++) {
+      if (found[i] != before[i]) return false;
+    }
+    return true;
   }
 
   static bool _isGroupFile(String path) =>
@@ -122,7 +161,7 @@ final class GroupLibrary {
       };
       _read[file.path] = (modified: modified, text: text);
     } on FileSystemException catch (error) {
-      return unusable((error.osError?.message ?? error.message).trim());
+      return unusable(reasonOf(error));
     }
     final spelling =
         readChemKovaGroupSpelling(text) ?? (label: stem, backwards: null);
@@ -249,9 +288,9 @@ final class GroupLibrary {
     final separator = Platform.pathSeparator;
     final name = group.path.substring(group.path.lastIndexOf(separator) + 1);
     final stem = name.substring(0, name.lastIndexOf('.'));
-    await file.writeAsString(
+    await writeWholeText(
+      file.path,
       writeChemKovaFile(group.document!, group: spelling),
-      flush: true,
     );
     if (stem != _fileStem(group.label)) return;
     final renamed = File(
@@ -281,7 +320,7 @@ final class GroupLibrary {
       text = _withJson(text, (json) => json[_importedFromKey] = importedFrom);
     }
     await file.parent.create(recursive: true);
-    await file.writeAsString(text, flush: true);
+    await writeWholeText(file.path, text);
   }
 
   static String _withJson(
@@ -340,12 +379,12 @@ final class GroupLibrary {
     for (final group in groups) {
       if (group.importedFrom == null) continue;
       final file = File(group.path);
-      await file.writeAsString(
+      await writeWholeText(
+        file.path,
         _withJson(
           await file.readAsString(),
           (json) => json.remove(_importedFromKey),
         ),
-        flush: true,
       );
     }
   }

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../editor/frames.dart' show frameDescription;
 import '../editor/number_keys.dart' show shownLabel;
 import 'copyable_area.dart';
+import 'file_names.dart';
 import 'frame_library.dart';
 import 'frame_picture.dart';
 import 'group_library.dart';
@@ -140,7 +141,7 @@ class _LibraryDialogState extends State<LibraryDialog>
   }
 
   Future<void> _showFileProblem(String failure, FileSystemException error) {
-    final reason = (error.osError?.message ?? error.message).trim();
+    final reason = reasonOf(error);
     return mounted ? _showProblem(failure, reason) : Future.value();
   }
 

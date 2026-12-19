@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:convert';
 import 'dart:io';
 
 /// Windows and macOS ignore case in file names, so writing Test.pdf where
@@ -36,3 +37,45 @@ Future<String?> existingFileName(String path) async {
 }
 
 String _nameOf(String path) => path.split(RegExp(r'[\\/]')).last;
+
+/// Why [error] happened in the system's words, such as "Access is denied",
+/// which say more than Dart's "Cannot open file".
+String reasonOf(FileSystemException error) =>
+    (error.osError?.message ?? error.message).trim();
+
+/// Writes [bytes] to the file at [path] by way of a temporary file beside
+/// it that then takes its place, so a crash or a full disk while writing
+/// leaves the file as it was instead of cut short. Where that can't be
+/// done, as in a folder that takes no new files, or for a link, which
+/// would be replaced rather than followed, the file is written directly.
+Future<void> writeWhole(String path, List<int> bytes) async {
+  if (!await FileSystemEntity.isLink(path)) {
+    final temporary = File('$path.tmp');
+    try {
+      await temporary.writeAsBytes(bytes, flush: true);
+      await temporary.rename(path);
+      return;
+    } on FileSystemException {
+      try {
+        if (await temporary.exists()) await temporary.delete();
+      } on FileSystemException {
+        // Left behind; the next save writes over it.
+      }
+    }
+  }
+  await File(path).writeAsBytes(bytes, flush: true);
+}
+
+/// Writes [text] to the file at [path] as [writeWhole] does.
+Future<void> writeWholeText(String path, String text) =>
+    writeWhole(path, utf8.encode(text));
+
+/// The text in [bytes]: UTF-8, or else Latin-1, as molfiles from older
+/// programs come with names such as "Säure" in it.
+String textOf(List<int> bytes) {
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return latin1.decode(bytes);
+  }
+}

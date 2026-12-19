@@ -206,12 +206,19 @@ Abbreviation drawnGroup(String label, String? backwards, Molecule molecule) {
 var _drawn = <String, Abbreviation>{};
 var _fromDrawing = <String, GroupDefinition>{};
 
+/// Goes up whenever [useDrawnGroups] or [useDrawingGroups] changes what
+/// labels read as, so what was worked out from labels before can be told
+/// from what holds now.
+int get groupsVersion => _groupsVersion;
+var _groupsVersion = 0;
+
 /// Keeps [definitions], which a drawing carries but the user's library
 /// doesn't hold, such as one whose label means something else there, in
 /// place of those kept before. Their labels then read as nothing, neither
 /// the library's group nor the drawing's, so nothing wrong reaches exports
 /// until the user chooses, and files written meanwhile keep carrying them.
 void useDrawingGroups(Iterable<GroupDefinition> definitions) {
+  _groupsVersion++;
   _fromDrawing = {
     for (final definition in definitions)
       for (final text in {definition.label, ?definition.backwards})
@@ -231,6 +238,7 @@ var _drawnByLowerCase = <String, String>{};
 /// those used before, as the table's groups are read. A label the table or
 /// a condensed formula reads already keeps that meaning.
 void useDrawnGroups(Iterable<Abbreviation> groups) {
+  _groupsVersion++;
   _drawn = {
     for (final group in groups)
       for (final text in {group.name, group.reversed}) text: group,
@@ -523,7 +531,7 @@ Molecule? contractSuperatom(Molecule molecule, Set<int> atomIds, String label) {
     if (signs != null && signs[1]!.isNotEmpty)
       (
         signs[1]!,
-        (signs[2]!.isEmpty ? 1 : int.parse(signs[2]!)) *
+        (signs[2]!.isEmpty ? 1 : writtenNumber(signs[2]!) ?? 1) *
             (signs[3] == '+' ? 1 : -1),
       ),
     // A count before the sign may belong to the text, as in CO2-.
@@ -1268,6 +1276,7 @@ _Fragment? _composeCharged(
   int charge,
   _Composer Function(int chargedAtom) composer,
 ) {
+  if (_atomsIn(tokens) > _mostAtoms) return null;
   if (charge == 0) return composer(0).compose(tokens);
   for (var atom = 0; atom < text.length; atom++) {
     if (composer(atom).compose(tokens) case final fragment?) return fragment;
@@ -1497,16 +1506,42 @@ Iterable<(int, int)> _counts(String text, int at, int end) sync* {
     yield (1, at);
     return;
   }
-  final count = int.parse(text.substring(at, stop));
-  if (count != 0) yield (count, stop);
+  final count = writtenNumber(text.substring(at, stop));
+  if (count != null && count != 0) yield (count, stop);
   for (var split = at; split < stop; split++) {
     if (_symbolsAt(text, split, end).isEmpty) continue;
-    final before = split == at ? 1 : int.parse(text.substring(at, split));
-    if (before != 0) yield (before, split);
+    final before = split == at ? 1 : writtenNumber(text.substring(at, split));
+    if (before != null && before != 0) yield (before, split);
   }
 }
 
 bool _isDigit(String char) => '0123456789'.contains(char);
+
+/// The number [digits] write, or null for more digits than a count, a
+/// charge, a mass number or a compound's number has, which no int may
+/// hold either: such text is read as the text it is.
+int? writtenNumber(String digits) =>
+    digits.length > 4 ? null : int.tryParse(digits);
+
+/// The most atoms a formula is read as. Text such as C999999 would take
+/// minutes to build and is no group anyone draws.
+const _mostAtoms = 500;
+
+/// How many atoms [tokens] stand for, at least, hydrogens aside.
+int _atomsIn(List<_Token> tokens) {
+  var atoms = 0;
+  for (final token in tokens) {
+    atoms +=
+        token.count *
+        switch (token) {
+          _BracketToken(:final inner) => _atomsIn(inner),
+          _GroupToken(:final group) => group.atoms.atoms.length,
+          _ => 1,
+        };
+    if (atoms > _mostAtoms) break;
+  }
+  return atoms;
+}
 
 bool _isLower(String text, int at, int end) =>
     at < end && text[at] != text[at].toUpperCase();
@@ -1525,7 +1560,8 @@ Iterable<(ChemicalElement, int?, int)> _symbolsAt(
   }
   final isotope = symbolAt == at
       ? null
-      : int.parse(text.substring(at, symbolAt));
+      : writtenNumber(text.substring(at, symbolAt));
+  if (symbolAt != at && isotope == null) return;
   for (final length in const [2, 1]) {
     if (symbolAt + length > end) continue;
     final symbol = text.substring(symbolAt, symbolAt + length);
@@ -1667,7 +1703,7 @@ Iterable<(_Token, int)> _placeholdersAt(String text, int at, int end) sync* {
   if (placeholder == null) return;
   if (_loweredCount.matchAsPrefix(text, match.end) case final lowered?
       when lowered.end <= end) {
-    final count = int.parse(lowered[1] ?? lowered[2]!);
+    final count = writtenNumber(lowered[1] ?? lowered[2]!) ?? 0;
     if (count > 0) yield (_PlaceholderToken(placeholder, count), lowered.end);
     return;
   }

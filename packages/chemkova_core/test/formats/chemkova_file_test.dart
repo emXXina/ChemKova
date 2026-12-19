@@ -10,6 +10,17 @@ import 'package:test/test.dart';
 final carbon = ChemicalElement.parse('C');
 final nitrogen = ChemicalElement.parse('N');
 
+/// Carbons with [ids], for what texts, arrows, groups and brackets point
+/// at, as a reader drops what points at nothing.
+Molecule atomsWith(Set<int> ids, {Map<int, Bond> bonds = const {}}) =>
+    Molecule(
+      atoms: {
+        for (final id in ids)
+          id: Atom(carbon, position: Point2(id * 3.0, 10)),
+      },
+      bonds: bonds,
+    );
+
 String file(Map<String, Object?> molecule, {int version = 1}) => jsonEncode({
   'format': 'chemkova',
   'version': version,
@@ -177,6 +188,7 @@ void main() {
 
   test('round-trips groups, leaving them out when there are none', () {
     final document = Document(
+      molecule: atomsWith({1, 4}),
       texts: {
         3: TextItem(const [TextRun('Na+')], position: const Point2(0, 0)),
       },
@@ -199,6 +211,8 @@ void main() {
 
   test('round-trips brackets, leaving them out when there are none', () {
     final document = Document(
+      molecule: atomsWith({1, 4, 7}),
+      arrows: {2: const Arrow(Point2(0, 5), Point2(3, 5))},
       texts: {
         3: TextItem(
           const [TextRun('n')],
@@ -280,6 +294,8 @@ void main() {
 
   test('round-trips what a text belongs to', () {
     final document = Document(
+      molecule: atomsWith({7}),
+      arrows: {4: const Arrow(Point2(5, 0), Point2(8, 0))},
       texts: {
         0: TextItem(
           const [TextRun('1', bold: true)],
@@ -330,6 +346,7 @@ void main() {
 
   test('round-trips what a reaction plus stands between', () {
     final document = Document(
+      molecule: atomsWith({4}),
       texts: {
         0: TextItem(const [TextRun('e')], position: const Point2(3, 0)),
         1: TextItem(
@@ -352,6 +369,7 @@ void main() {
 
   test('round-trips the structures an arrow joins', () {
     final document = Document(
+      molecule: atomsWith({2, 4, 9}),
       arrows: {
         0: const Arrow(
           Point2(0, 0),
@@ -375,6 +393,7 @@ void main() {
 
   test('round-trips several items an arrow joins at one end', () {
     final document = Document(
+      molecule: atomsWith({2, 5, 9}),
       texts: {
         0: TextItem(const [TextRun('Na+')], position: const Point2(0, 1)),
       },
@@ -475,6 +494,7 @@ void main() {
 
   test('round-trips the structures written on an arrow as reagents', () {
     final document = Document(
+      molecule: atomsWith({3, 7}),
       arrows: {
         0: const Arrow(Point2(0, 0), Point2(3, 0), reagents: {7, 3}),
         1: const Arrow(Point2(0, 2), Point2(3, 2)),
@@ -514,6 +534,7 @@ void main() {
 
   test('round-trips formula captions, and only captions show one', () {
     final document = Document(
+      molecule: atomsWith({7}),
       texts: {
         0: TextItem(
           const [TextRun('H'), TextRun('2', script: TextScript.subscript)],
@@ -624,6 +645,7 @@ void main() {
 
   test('round-trips arrows anchored to parts of structures', () {
     final document = Document(
+      molecule: atomsWith({2, 3, 5, 7}, bonds: {4: const Bond(2, 5)}),
       arrows: {
         0: const Arrow(
           Point2(0, 0),
@@ -728,6 +750,9 @@ void main() {
 
   test('round-trips branches of reaction arrows, the angle in degrees', () {
     final document = Document(
+      texts: {
+        4: TextItem(const [TextRun('CO2')], position: const Point2(0, 3)),
+      },
       arrows: {
         0: const Arrow(
           Point2(0, 0),
@@ -779,6 +804,7 @@ void main() {
       readChemKovaFile(
         writeChemKovaFile(
           Document(
+            molecule: atomsWith({7}),
             arrows: {
               0: Arrow(
                 const Point2(0, 0),
@@ -955,6 +981,79 @@ void main() {
     expect(chemKovaFileVersion('M  END'), isNull);
   });
 
+  test('reads what points at something missing as pointing at nothing', () {
+    final read = readChemKovaFile(
+      jsonEncode({
+        'format': 'chemkova',
+        'version': 8,
+        'molecule': {
+          'atoms': [
+            {'id': 0, 'element': 'C', 'x': 0, 'y': 0},
+          ],
+          'bonds': [],
+        },
+        'texts': [
+          {
+            'id': 0,
+            'x': 0,
+            'y': -2,
+            'runs': [
+              {'text': '1'},
+            ],
+            'captionOf': 9,
+          },
+          {
+            'id': 1,
+            'x': 0,
+            'y': -3,
+            'runs': [
+              {'text': 'n'},
+            ],
+            'onBracket': 4,
+          },
+        ],
+        'arrows': [
+          {
+            'id': 0,
+            'tail': {'x': 2, 'y': 0},
+            'head': {'x': 5, 'y': 0},
+            'fromAtom': 0,
+            'toAtom': 9,
+            'headPart': {'kind': 'atom', 'atom': 9},
+            'reagents': [0, 9],
+          },
+        ],
+        'groups': [
+          {
+            'atoms': [9],
+          },
+        ],
+        'brackets': [
+          {
+            'id': 4,
+            'kind': 'square',
+            'atoms': [9],
+          },
+          {
+            'id': 5,
+            'kind': 'square',
+            'atoms': [0, 9],
+          },
+        ],
+      }),
+    );
+
+    expect(read.texts[0]!.captionOf, isNull);
+    expect(read.texts[1]!.onBracket, isNull);
+    expect(read.arrows[0]!.fromItems, const [ItemRef.atom(0)]);
+    expect(read.arrows[0]!.toItems, isEmpty);
+    expect(read.arrows[0]!.headPart, isNull);
+    expect(read.arrows[0]!.reagents, {0});
+    expect(read.brackets.keys, [5]);
+    expect(read.brackets[5]!.atoms, {0});
+    expect(read.groups.every((group) => group.atoms.isNotEmpty), isTrue);
+  });
+
   group('rejects', () {
     void expectRejected(String text, String message) => expect(
       () => readChemKovaFile(text),
@@ -1083,6 +1182,27 @@ void main() {
             '"margins": {"left": 60, "top": 0, "right": 60, "bottom": 0}',
       );
       expect(() => readChemKovaFile(file), throwsFormatException);
+    });
+
+    test('numbers too large to be numbers', () {
+      String charged(String atom) => file({
+        'atoms': [
+          {'id': 0, 'element': 'N', 'x': 0, 'y': 0, 'charge': 1},
+        ],
+        'bonds': [],
+      }).replaceFirst('"charge":1', '"charge":1,$atom');
+      expectRejected(
+        charged('"chargeAngle":1e999'),
+        'atom 0: "chargeAngle" is not a finite number',
+      );
+      expectRejected(
+        charged('"electronPairs":[{"angle":-1e999}]'),
+        'atom 0 electron pair: "angle" is not a finite number',
+      );
+      expectRejected(
+        charged('"radicalAngles":[1e999]'),
+        'atom 0: "radicalAngles" has the wrong type',
+      );
     });
 
     test('unknown bond orders', () {

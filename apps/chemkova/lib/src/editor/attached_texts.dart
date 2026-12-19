@@ -20,6 +20,7 @@ import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
+import 'layout_cache.dart';
 import 'legend.dart';
 import 'reaction_plus.dart';
 import 'reagents.dart';
@@ -135,7 +136,26 @@ Box atomBox(
   LabelMetrics metrics, {
   bool withCharges = true,
   bool withSubscripts = true,
-}) {
+}) => _atomBoxes.of(
+  molecule,
+  id,
+  (id, metrics, withCharges, withSubscripts),
+  () => _atomBoxOf(molecule, id, metrics, withCharges, withSubscripts),
+);
+
+final _atomBoxes = StructureCache<(int, LabelMetrics, bool, bool), Box>(
+  same: (kept, fresh) =>
+      samePlace(kept.topLeft, fresh.topLeft) &&
+      samePlace(kept.bottomRight, fresh.bottomRight),
+);
+
+Box _atomBoxOf(
+  Molecule molecule,
+  int id,
+  LabelMetrics metrics,
+  bool withCharges,
+  bool withSubscripts,
+) {
   const half = Point2(bareAtomHalfSize, bareAtomHalfSize);
   final position = modelToPage(molecule.atoms[id]!.position);
   final label = atomLabel(molecule, id);
@@ -271,8 +291,17 @@ bool inOneRow(Box a, Box b) {
 ///
 /// The free ends of reaction arrows' branches come to what they join
 /// ([laidOutBranchEnds]) last, once the arrows are in place.
+///
+/// Kept for each document, as the screen asks for the drawing's layout
+/// with every frame, though it only changes when the drawing does.
 Document laidOutAttachedTexts(Document document, LabelMetrics metrics) =>
-    laidOutBranchEnds(_laidOutOnce(document, metrics), metrics);
+    _layouts.of(
+      document,
+      metrics,
+      () => laidOutBranchEnds(_laidOutOnce(document, metrics), metrics),
+    );
+
+final _layouts = LayoutCache<Document, LabelMetrics, Document>();
 
 Document _laidOutOnce(Document document, LabelMetrics metrics) {
   // Captions first, as arrows clear those their line crosses, and texts
@@ -658,9 +687,14 @@ bool sameRuns(List<TextRun> a, List<TextRun> b) {
 }
 
 /// Warnings on formula captions whose molar mass is left out, saying why.
-List<AtomWarning> formulaWarnings(Document document) {
+List<AtomWarning> formulaWarnings(Document document) =>
+    _formulaWarnings.of(document, #all, () => _formulaWarningsOf(document));
+
+final _formulaWarnings = LayoutCache<Document, Symbol, List<AtomWarning>>();
+
+List<AtomWarning> _formulaWarningsOf(Document document) {
   final molecule = document.molecule;
-  return [
+  return List.unmodifiable([
     for (final MapEntry(key: id, value: text) in document.texts.entries)
       if (text.captionOf case final atomId?
           when text.showsFormula && molecule.atoms.containsKey(atomId))
@@ -669,7 +703,7 @@ List<AtomWarning> formulaWarnings(Document document) {
             )
             case final reason?)
           AtomWarning.onText(id, 'The molar mass is left out, as $reason.'),
-  ];
+  ]);
 }
 
 String? _missingMassReason(MolecularFormula formula) {

@@ -59,11 +59,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Clicks and then waits past the double-click time, as a person drawing
-/// would, so the next click counts as a separate one.
 Future<void> click(WidgetTester tester, Offset position) async {
   await tester.tapAt(position);
-  await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 50));
+  await tester.pump();
 }
 
 /// The last title the app gave the window.
@@ -1063,28 +1061,22 @@ void main() {
       expect(find.text('1 warning'), findsOneWidget);
     });
 
-    testWidgets('double-clicking an atom opens its label', (tester) async {
+    testWidgets('two quick clicks on an atom add two bonds', (tester) async {
       final atom = await placeAtom(tester);
 
       await tester.tapAt(atom);
       await tester.tapAt(atom);
       await tester.pumpAndSettle();
 
-      // CH3 would mean the first click's bond had stayed.
-      expect(fieldController(tester).text, 'CH4');
-    });
-
-    testWidgets('double-clicking empty space opens the new atom\'s label', (
-      tester,
-    ) async {
-      await tester.pumpWidget(const ChemKovaApp());
-      final centre = tester.getCenter(find.byType(DrawingCanvas));
-
-      await tester.tapAt(centre);
-      await tester.tapAt(centre);
-      await tester.pumpAndSettle();
-
-      expect(fieldController(tester).text, 'CH4');
+      expect(find.byType(TextField), findsNothing);
+      expect(
+        tester
+            .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+            .editor
+            .molecule
+            .atoms,
+        hasLength(3),
+      );
     });
 
     Future<void> pressCtrl(
@@ -1388,7 +1380,7 @@ void main() {
       );
     });
 
-    testWidgets('double-clicking a bond opens its popup unchanged', (
+    testWidgets('two quick clicks on a bond raise its order twice', (
       tester,
     ) async {
       final atom = await placeAtom(tester);
@@ -1399,13 +1391,8 @@ void main() {
       await tester.tapAt(atom + toEnd / 2);
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Delete'), findsOneWidget);
-      expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.single);
-
-      await tester.tap(find.byTooltip('Delete'));
-      await tester.pumpAndSettle();
-      // Both ends went with the bond, as lone carbons.
-      expect(drawnMolecule(tester).atoms, isEmpty);
+      expect(find.byTooltip('Delete'), findsNothing);
+      expect(drawnMolecule(tester).bonds.values.single.order, BondOrder.triple);
     });
 
     Future<void> rightClick(WidgetTester tester, Offset position) async {
@@ -2132,6 +2119,55 @@ void main() {
         expect(session.path, r'C:\drawings\methane.chemkova');
         expect(store.markedOutOfDate, isFalse);
       });
+
+      testWidgets(
+        'Don\'t Save reads the file again when the history has lost it',
+        (tester) async {
+          final folder = Directory.systemTemp.createTempSync('chemkova_test');
+          addTearDown(() => folder.deleteSync(recursive: true));
+          final file = File('${folder.path}${Platform.pathSeparator}m.chemkova')
+            ..writeAsStringSync(writeChemKovaFile(methane));
+          Session lost(String path) => Session(
+            history: [Document(), Document()],
+            historyIndex: 1,
+            savedIndex: null,
+            path: path,
+            importedFrom: null,
+            baseName: 'm',
+            warningDisplay: WarningDisplay.compact,
+          );
+          final store = MemorySessionStore();
+          await tester.pumpWidget(
+            ChemKovaApp(
+              session: lost(file.path),
+              sessionStore: store,
+              settings: askOnClosing,
+            ),
+          );
+
+          expect(await closeWindow(tester, answer: 'Don\'t Save'), isTrue);
+          var session = store.saved.last;
+          expect(session.history.single.molecule.atoms, hasLength(1));
+          expect(session.savedIndex, 0);
+          expect(session.path, file.path);
+
+          // A file that's gone leaves a new drawing rather than an empty
+          // one under its name.
+          file.deleteSync();
+          await tester.pumpWidget(
+            ChemKovaApp(
+              key: UniqueKey(),
+              session: lost(file.path),
+              sessionStore: store,
+              settings: askOnClosing,
+            ),
+          );
+          expect(await closeWindow(tester, answer: 'Don\'t Save'), isTrue);
+          session = store.saved.last;
+          expect(session.history.single.isEmpty, isTrue);
+          expect(session.path, isNull);
+        },
+      );
 
       testWidgets('closes without asking when nothing is unsaved', (
         tester,
@@ -3608,7 +3644,6 @@ void main() {
       );
       final textId = editor.setText(null, page, const [TextRun('NADH')])!;
       await tester.pump();
-
       await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
       await tester.pumpAndSettle();
       await tester.tap(
@@ -3764,6 +3799,21 @@ void main() {
       expect(editor.document.arrows.values.single.kind, ArrowKind.equilibrium);
       expect(editor.molecule.atoms, isEmpty);
       expect(equilibrium, findsNothing);
+    });
+
+    testWidgets('a double click on one leaves its popup open', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await placeArrow(tester, centre, 'Reaction arrow (A)');
+      await tester.tapAt(centre);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(centre);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byTooltip(PopupButtons.arrow(ArrowKind.equilibrium).tooltip),
+        findsOneWidget,
+      );
     });
 
     testWidgets('its popup branches a reaction arrow and stays open, while '

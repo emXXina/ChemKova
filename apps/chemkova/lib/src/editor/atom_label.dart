@@ -43,13 +43,13 @@ parseAtomLabel(String text) {
   final parts = _labelParts(text);
   if (parts == null) return null;
   final hydrogens = parts.hydrogens;
+  final count = hydrogens == null || hydrogens.isEmpty
+      ? 1
+      : writtenNumber(hydrogens);
+  if (count == null) return null;
   return (
     element: parts.element,
-    hydrogens: hydrogens == null
-        ? null
-        : hydrogens.isEmpty
-        ? 1
-        : int.parse(hydrogens),
+    hydrogens: hydrogens == null ? null : count,
     hydrogensFirst: parts.hydrogensFirst,
     isotope: parts.isotope,
   );
@@ -59,7 +59,7 @@ parseAtomLabel(String text) {
 /// "NH0" or 2 in "H2N", or null when it writes none, as in "NH" or "COOH".
 int? writtenHydrogenCount(String text) {
   final digits = _labelParts(text)?.hydrogens;
-  return digits == null || digits.isEmpty ? null : int.parse(digits);
+  return digits == null || digits.isEmpty ? null : writtenNumber(digits);
 }
 
 /// [text] as [parseAtomLabel] takes it apart, with the hydrogens' count as
@@ -118,8 +118,8 @@ _labelParts(String text) {
   final element = ChemicalElement.tryParse(symbol);
   if (element == null) return null;
   if (massNumber.isEmpty) return (element: element, isotope: null);
-  final isotope = int.parse(massNumber);
-  return element.hasPlausibleMassNumber(isotope)
+  final isotope = writtenNumber(massNumber);
+  return isotope != null && element.hasPlausibleMassNumber(isotope)
       ? (element: element, isotope: isotope)
       : null;
 }
@@ -198,7 +198,8 @@ String? typedPlaceholderLabel(String text) {
   final digits = match[4] ?? match[5] ?? match[6];
   if (digits == null) return placeholder.label;
   if (digits.startsWith('0')) return null;
-  final count = int.parse(digits);
+  final count = writtenNumber(digits);
+  if (count == null) return null;
   return count > 1 ? '${placeholder.label}_$count' : placeholder.label;
 }
 
@@ -245,7 +246,8 @@ final _symbolPattern = RegExp(r'^\d*([A-Za-z][a-z]?)$');
     return (rest: '$before$digits', charge: sign == '+' ? 1 : -1);
   }
   final sign = match[2] ?? match[3]!;
-  final count = int.parse(match[1] ?? match[4]!);
+  final count = writtenNumber(match[1] ?? match[4]!);
+  if (count == null) return (rest: trimmed, charge: 0);
   return (rest: before, charge: sign == '+' ? count : -count);
 }
 

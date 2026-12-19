@@ -239,13 +239,43 @@ Document chemKovaDocumentFromJson(
   final document = json is Map<String, Object?>
       ? json
       : throw const FormatException('Expected an object for the document');
+  final molecule = chemKovaMoleculeFromJson(
+    document['molecule'],
+    version: version,
+  );
+  Set<int> idsOf(String key, String what) => {
+    for (final entry
+        in _field<List<Object?>?>(document, key, 'file') ?? const [])
+      _field<int>(_object(entry, what), 'id', what),
+  };
+  final known = _Known(
+    atoms: molecule.atoms.keys.toSet(),
+    bonds: molecule.bonds.keys.toSet(),
+    texts: idsOf('texts', 'text'),
+    arrows: idsOf('arrows', 'arrow'),
+  );
+  final brackets = <int, Bracket>{};
+  for (final entry
+      in _field<List<Object?>?>(document, 'brackets', 'file') ?? const []) {
+    final bracket = _object(entry, 'bracket');
+    final id = _field<int>(bracket, 'id', 'bracket');
+    if (brackets.containsKey(id)) {
+      throw FormatException('Duplicate bracket id $id');
+    }
+    final read = _readBracket(bracket, 'bracket $id', known);
+    if (read.atoms.isEmpty && read.texts.isEmpty && read.arrows.isEmpty) {
+      continue;
+    }
+    brackets[id] = read;
+  }
+  known.brackets.addAll(brackets.keys);
   final texts = <int, TextItem>{};
   for (final entry
       in _field<List<Object?>?>(document, 'texts', 'file') ?? const []) {
     final text = _object(entry, 'text');
     final id = _field<int>(text, 'id', 'text');
     if (texts.containsKey(id)) throw FormatException('Duplicate text id $id');
-    texts[id] = _readText(text, 'text $id');
+    texts[id] = _readText(text, id, known);
   }
   final arrows = <int, Arrow>{};
   final unlisted = <int, (bool, bool)>{};
@@ -256,27 +286,13 @@ Document chemKovaDocumentFromJson(
     if (arrows.containsKey(id)) {
       throw FormatException('Duplicate arrow id $id');
     }
-    arrows[id] = _readArrow(arrow, 'arrow $id');
+    arrows[id] = _readArrow(arrow, 'arrow $id', known);
     unlisted[id] = (
       !arrow.containsKey('fromItems'),
       !arrow.containsKey('toItems'),
     );
   }
-  final molecule = chemKovaMoleculeFromJson(
-    document['molecule'],
-    version: version,
-  );
   _joinTiedStructures(molecule, arrows, unlisted);
-  final brackets = <int, Bracket>{};
-  for (final entry
-      in _field<List<Object?>?>(document, 'brackets', 'file') ?? const []) {
-    final bracket = _object(entry, 'bracket');
-    final id = _field<int>(bracket, 'id', 'bracket');
-    if (brackets.containsKey(id)) {
-      throw FormatException('Duplicate bracket id $id');
-    }
-    brackets[id] = _readBracket(bracket, 'bracket $id');
-  }
   final frames = <int, Frame>{};
   for (final entry
       in _field<List<Object?>?>(document, 'frames', 'file') ?? const []) {
@@ -287,14 +303,21 @@ Document chemKovaDocumentFromJson(
     }
     frames[id] = _readFrame(frame, 'frame $id');
   }
+  final groups = [
+    for (final entry
+        in _field<List<Object?>?>(document, 'groups', 'file') ?? const [])
+      _readGroup(_object(entry, 'group'), known),
+  ];
   return Document(
     molecule: molecule,
     texts: texts,
     arrows: arrows,
     groups: [
-      for (final entry
-          in _field<List<Object?>?>(document, 'groups', 'file') ?? const [])
-        _readGroup(_object(entry, 'group')),
+      for (final group in groups)
+        if (group.atoms.isNotEmpty ||
+            group.texts.isNotEmpty ||
+            group.arrows.isNotEmpty)
+          group,
     ],
     brackets: brackets,
     frames: frames,
@@ -308,22 +331,80 @@ Set<int> _ids(Map<String, Object?> object, String key, String where) => {
         : throw FormatException('$where: "$key" has the wrong type'),
 };
 
-ItemGroup _readGroup(Map<String, Object?> group) => ItemGroup(
-  atoms: _ids(group, 'atoms', 'group'),
-  texts: _ids(group, 'texts', 'group'),
-  arrows: _ids(group, 'arrows', 'group'),
+/// What a file holds, by id. Whatever points at anything else is read as
+/// pointing at nothing: a caption of an atom that isn't there becomes a
+/// free text, an arrow joined to one joins nothing there, and a bracket
+/// left around nothing goes. An earlier ChemKova could leave such a
+/// leftover in a file, and nothing drawn should be lost for it.
+final class _Known {
+  _Known({
+    required this.atoms,
+    required this.bonds,
+    required this.texts,
+    required this.arrows,
+  });
+
+  final Set<int> atoms;
+  final Set<int> bonds;
+  final Set<int> texts;
+  final Set<int> arrows;
+  final brackets = <int>{};
+
+  int? atom(int? id) => atoms.contains(id) ? id : null;
+
+  /// A text can't point at itself either, which [except] is.
+  int? text(int? id, {int? except}) =>
+      id != except && texts.contains(id) ? id : null;
+
+  int? arrow(int? id) => arrows.contains(id) ? id : null;
+
+  int? bracket(int? id) => brackets.contains(id) ? id : null;
+
+  ItemRef? item(ItemRef? ref, {int? exceptText}) {
+    if (ref == null) return null;
+    final kept = ref.atomId != null
+        ? atoms.contains(ref.atomId)
+        : ref.textId != exceptText && texts.contains(ref.textId);
+    return kept ? ref : null;
+  }
+
+  ArrowPart? part(ArrowPart? part) {
+    if (part == null) return null;
+    final kept = switch (part.kind) {
+      ArrowPartKind.bond => bonds.contains(part.bondId),
+      ArrowPartKind.electron =>
+        atoms.contains(part.atomId) && part.index! >= 0,
+      ArrowPartKind.newBond =>
+        atoms.contains(part.atomId) &&
+            atoms.contains(part.otherAtomId) &&
+            part.atomId != part.otherAtomId,
+      ArrowPartKind.atom ||
+      ArrowPartKind.charge => atoms.contains(part.atomId),
+    };
+    return kept ? part : null;
+  }
+}
+
+ItemGroup _readGroup(Map<String, Object?> group, _Known known) => ItemGroup(
+  atoms: _ids(group, 'atoms', 'group').intersection(known.atoms),
+  texts: _ids(group, 'texts', 'group').intersection(known.texts),
+  arrows: _ids(group, 'arrows', 'group').intersection(known.arrows),
 );
 
-Bracket _readBracket(Map<String, Object?> bracket, String where) => Bracket(
+Bracket _readBracket(
+  Map<String, Object?> bracket,
+  String where,
+  _Known known,
+) => Bracket(
   kind: _byName(
     BracketKind.values,
     _field<String>(bracket, 'kind', where),
     where,
     'kind',
   ),
-  atoms: _ids(bracket, 'atoms', where),
-  texts: _ids(bracket, 'texts', where),
-  arrows: _ids(bracket, 'arrows', where),
+  atoms: _ids(bracket, 'atoms', where).intersection(known.atoms),
+  texts: _ids(bracket, 'texts', where).intersection(known.texts),
+  arrows: _ids(bracket, 'arrows', where).intersection(known.arrows),
   wholeStructures: _field<bool?>(bracket, 'wholeStructures', where) ?? true,
 );
 
@@ -356,7 +437,7 @@ Frame _readFrame(Map<String, Object?> frame, String where) {
   }
 }
 
-Arrow _readArrow(Map<String, Object?> arrow, String where) {
+Arrow _readArrow(Map<String, Object?> arrow, String where, _Known known) {
   final kind = _field<String?>(arrow, 'kind', where);
   // Version 7's single bend is one arc, the same angle off the line at
   // either end.
@@ -383,10 +464,10 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
         : _byName(ArrowKind.values, kind, where, 'kind'),
     tailAngle: bend == 0 ? angle('tailAngle') : -bend / 2 * math.pi / 180,
     headAngle: bend == 0 ? angle('headAngle') : bend / 2 * math.pi / 180,
-    fromItems: _readArrowEnd(arrow, 'from', where),
-    toItems: _readArrowEnd(arrow, 'to', where),
-    tailPart: _readArrowPart(arrow, 'tailPart', where),
-    headPart: _readArrowPart(arrow, 'headPart', where),
+    fromItems: _readArrowEnd(arrow, 'from', where, known),
+    toItems: _readArrowEnd(arrow, 'to', where, known),
+    tailPart: known.part(_readArrowPart(arrow, 'tailPart', where)),
+    headPart: known.part(_readArrowPart(arrow, 'headPart', where)),
     tailReach: _readReach(arrow, 'tailReach', where),
     headReach: _readReach(arrow, 'headReach', where),
     points: _readArrowPoints(arrow, where),
@@ -396,9 +477,9 @@ Arrow _readArrow(Map<String, Object?> arrow, String where) {
     headStretch: _readReach(arrow, 'headStretch', where) ?? 1,
     otherSide: _field<bool?>(arrow, 'otherSide', where) ?? false,
     otherBarb: _field<bool?>(arrow, 'otherBarb', where) ?? false,
-    reagents: _ids(arrow, 'reagents', where),
-    branchOut: _readArrowBranch(arrow, 'branchOut', where),
-    branchIn: _readArrowBranch(arrow, 'branchIn', where),
+    reagents: _ids(arrow, 'reagents', where).intersection(known.atoms),
+    branchOut: _readArrowBranch(arrow, 'branchOut', where, known),
+    branchIn: _readArrowBranch(arrow, 'branchIn', where, known),
   );
 }
 
@@ -420,6 +501,7 @@ ArrowBranch? _readArrowBranch(
   Map<String, Object?> arrow,
   String key,
   String where,
+  _Known known,
 ) {
   final branch = _field<Map<String, Object?>?>(arrow, key, where);
   if (branch == null) return null;
@@ -441,14 +523,14 @@ ArrowBranch? _readArrowBranch(
     reach: _readReach(branch, 'reach', at),
     junctionReach: _readReach(branch, 'junctionReach', at),
     points: _readArrowPoints(branch, at),
-    joins: switch ((
+    joins: known.item(switch ((
       _field<int?>(branch, 'atom', at),
       _field<int?>(branch, 'text', at),
     )) {
       (final atomId?, _) => ItemRef.atom(atomId),
       (null, final textId?) => ItemRef.text(textId),
       _ => null,
-    },
+    }),
   );
 }
 
@@ -618,51 +700,66 @@ List<ItemRef> _readArrowEnd(
   Map<String, Object?> arrow,
   String end,
   String where,
+  _Known known,
 ) {
   final items = _field<List<Object?>?>(arrow, '${end}Items', where);
+  final List<ItemRef> read;
   if (items != null) {
-    return [
+    read = [
       for (final item in items)
         _itemRef(_object(item, 'item of $where ${end}Items'), where),
     ];
+  } else if (_field<int?>(arrow, '${end}Atom', where) case final atomId?) {
+    read = [ItemRef.atom(atomId)];
+  } else {
+    read = switch (_field<int?>(arrow, '${end}Text', where)) {
+      final textId? => [ItemRef.text(textId)],
+      null => const [],
+    };
   }
-  if (_field<int?>(arrow, '${end}Atom', where) case final atomId?) {
-    return [ItemRef.atom(atomId)];
-  }
-  return switch (_field<int?>(arrow, '${end}Text', where)) {
-    final textId? => [ItemRef.text(textId)],
-    null => const [],
-  };
+  return [
+    for (final item in read) ?known.item(item),
+  ];
 }
 
 Point2 _readPoint(Map<String, Object?> object, String key, String where) {
   final point = _field<Map<String, Object?>>(object, key, where);
-  return Point2(
-    _field<num>(point, 'x', '$where $key').toDouble(),
-    _field<num>(point, 'y', '$where $key').toDouble(),
-  );
+  return _position(point, '$where $key');
 }
 
-TextItem _readText(Map<String, Object?> text, String where) => TextItem(
-  [
-    for (final run in _field<List<Object?>>(text, 'runs', where))
-      _readRun(_object(run, 'run'), where),
-  ],
-  position: Point2(
-    _field<num>(text, 'x', where).toDouble(),
-    _field<num>(text, 'y', where).toDouble(),
-  ),
-  captionOf: _field<int?>(text, 'captionOf', where),
-  levelWith: _field<int?>(text, 'levelWith', where),
-  coefficientOf: _readItemRef(text, 'coefficientOf', where),
-  onArrow: _field<int?>(text, 'onArrow', where),
-  onBracket: _field<int?>(text, 'onBracket', where),
-  numberOf: _field<int?>(text, 'numberOf', where),
-  plusAfter: _readItemRef(text, 'plusAfter', where),
-  plusBefore: _readItemRef(text, 'plusBefore', where),
-  showsFormula: _field<bool?>(text, 'formula', where) ?? false,
-  autoFormat: _field<bool?>(text, 'autoFormat', where) ?? true,
-);
+/// The place [object]'s x and y give. JSON reads a number such as 1e999
+/// as infinity, which nothing can be drawn at.
+Point2 _position(Map<String, Object?> object, String where) {
+  final x = _field<num>(object, 'x', where).toDouble();
+  final y = _field<num>(object, 'y', where).toDouble();
+  if (!x.isFinite || !y.isFinite) {
+    throw FormatException('$where is at no place on the page');
+  }
+  return Point2(x, y);
+}
+
+TextItem _readText(Map<String, Object?> text, int id, _Known known) {
+  final where = 'text $id';
+  ItemRef? item(String key) =>
+      known.item(_readItemRef(text, key, where), exceptText: id);
+  return TextItem(
+    [
+      for (final run in _field<List<Object?>>(text, 'runs', where))
+        _readRun(_object(run, 'run'), where),
+    ],
+    position: _position(text, where),
+    captionOf: known.atom(_field<int?>(text, 'captionOf', where)),
+    levelWith: known.text(_field<int?>(text, 'levelWith', where), except: id),
+    coefficientOf: item('coefficientOf'),
+    onArrow: known.arrow(_field<int?>(text, 'onArrow', where)),
+    onBracket: known.bracket(_field<int?>(text, 'onBracket', where)),
+    numberOf: known.text(_field<int?>(text, 'numberOf', where), except: id),
+    plusAfter: item('plusAfter'),
+    plusBefore: item('plusBefore'),
+    showsFormula: _field<bool?>(text, 'formula', where) ?? false,
+    autoFormat: _field<bool?>(text, 'autoFormat', where) ?? true,
+  );
+}
 
 Map<String, Object?> _itemRefToJson(ItemRef neighbour) => {
   'atom': ?neighbour.atomId,
@@ -886,10 +983,7 @@ Atom _readAtom(Map<String, Object?> atom, String where, int version) {
   final radical = _field<String?>(atom, 'radical', where);
   return Atom(
     element,
-    position: Point2(
-      _field<num>(atom, 'x', where).toDouble(),
-      _field<num>(atom, 'y', where).toDouble(),
-    ),
+    position: _position(atom, where),
     charge: _field<int?>(atom, 'charge', where) ?? 0,
     isotope: _field<int?>(atom, 'isotope', where),
     radical: radical == null
@@ -914,7 +1008,7 @@ Atom _readAtom(Map<String, Object?> atom, String where, int version) {
           in _field<List<Object?>?>(atom, 'radicalAngles', where) ?? const [])
         switch (angle) {
           null => null,
-          final num angle => angle.toDouble(),
+          final num angle when angle.isFinite => angle.toDouble(),
           _ => throw FormatException(
             '$where: "radicalAngles" has the wrong type',
           ),
@@ -964,6 +1058,11 @@ Map<String, Object?> _object(Object? value, String what) =>
 
 T _field<T>(Map<String, Object?> object, String key, String where) {
   final value = object[key];
+  // JSON reads a number such as 1e999 as infinity, which nothing can be
+  // drawn with.
+  if (value is double && !value.isFinite) {
+    throw FormatException('$where: "$key" is not a finite number');
+  }
   if (value is T) return value;
   throw FormatException(
     value == null

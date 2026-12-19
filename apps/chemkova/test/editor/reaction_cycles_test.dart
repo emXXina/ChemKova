@@ -416,7 +416,7 @@ void main() {
         ..startResizingCycle(cycle, near, handle)
         ..resizeCycle(handle + out * 0.5)
         ..resizeCycle(handle + out)
-        ..finishResizingCycle();
+        ..finishPreview();
 
       final (newCentre, newRadius) = circleOf(editor, cycle);
       expect(newRadius, closeTo(radius + 30, 0.05));
@@ -447,7 +447,7 @@ void main() {
           ..startResizingCycle(cycle, near, handle)
           ..resizeCycle(to);
         final (_, radius) = circleOf(editor, cycle);
-        editor.cancelResizingCycle();
+        editor.cancelPreview();
         return radius;
       }
 
@@ -462,7 +462,7 @@ void main() {
       editor
         ..startResizingCycle(cycle, near, handle)
         ..resizeCycle(centre)
-        ..finishResizingCycle();
+        ..finishPreview();
       for (final id in cycle.arrows) {
         final arrow = editor.document.arrows[id]!;
         expect(arrow.isStraight, isFalse);

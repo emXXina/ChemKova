@@ -19,3 +19,7 @@ Point2 modelToPage(Point2 model) =>
 
 Point2 pageToModel(Point2 page) =>
     Point2(page.x / _pointsPerModelUnit, -page.y / _pointsPerModelUnit);
+
+/// A move by [shift] on the page as the move it is in a molecule.
+Point2 pageShiftToModel(Point2 shift) =>
+    Point2(shift.x / _pointsPerModelUnit, -shift.y / _pointsPerModelUnit);

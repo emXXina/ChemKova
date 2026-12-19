@@ -17,7 +17,10 @@ extension Point2Math on Point2 {
   /// Turned a quarter turn from the x axis towards the y axis.
   Point2 get perpendicular => Point2(-y, x);
 
-  double distanceTo(Point2 other) => (this - other).length;
+  double distanceTo(Point2 other) {
+    final (dx, dy) = (x - other.x, y - other.y);
+    return math.sqrt(dx * dx + dy * dy);
+  }
   double dot(Point2 other) => x * other.x + y * other.y;
   double cross(Point2 other) => x * other.y - y * other.x;
 }
@@ -53,8 +56,13 @@ Point2? combinedSnap(Iterable<LineSnap> snaps, double distance) {
   return best ?? first.shift;
 }
 
+/// Written out in numbers rather than with points, as layouts ask it for
+/// every point along every curve they try.
 double distanceToSegment(Point2 point, Point2 a, Point2 b) {
-  final ab = b - a;
-  final t = math.max(0.0, math.min(1.0, (point - a).dot(ab) / ab.dot(ab)));
-  return point.distanceTo(a + ab * t);
+  final (abX, abY) = (b.x - a.x, b.y - a.y);
+  final along =
+      ((point.x - a.x) * abX + (point.y - a.y) * abY) / (abX * abX + abY * abY);
+  final t = math.max(0.0, math.min(1.0, along));
+  final (dx, dy) = (point.x - (a.x + abX * t), point.y - (a.y + abY * t));
+  return math.sqrt(dx * dx + dy * dy);
 }

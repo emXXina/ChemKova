@@ -115,7 +115,8 @@ There are two clones of the repository: one on Windows, and one in WSL's own fil
 
 These run in the Windows clone. Claude Code runs analyze and the tests itself (`flutter analyze`, `flutter test`, or `.\tool\check.ps1 -NoRun`); the user starts the app and makes the releases. Building needs Windows Developer Mode, because Flutter links plugins such as `file_selector` with symbolic links.
 
-- Check everything: `.\tool\check.ps1` runs analyze and test, then starts the app if both pass (`-NoRun` skips starting it). It writes all output to `apps/chemkova/build/check.log`, so read that log instead of asking the user to paste output.
+- Check everything: `.\tool\check.ps1` runs analyze, test and the frame benchmark, then starts the app if analyze and test pass (`-NoRun` skips starting it, `-NoBenchmark` the benchmark, which takes a minute). While the tests and the benchmark run, it stops any of their processes that takes over 3 GB of memory, since a test in an endless loop once took all the PC had and crashed Windows on 2026-12-19; tests run by hand have no such guard. It writes all output to `apps/chemkova/build/check.log`, so read that log instead of asking the user to paste output.
+- Frame benchmark: `benchmark/frames.dart` times what the editor does per frame (moving the pointer, drawing a bond, dragging a structure, a text or everything, typing a label, an edit and undo) on reaction schemes of 1, 4 and 12 steps, compiled so it runs at release speed: `dart compile exe benchmark/frames.dart -o build/frames.exe`, then `build/frames.exe --history=benchmark/history.csv`, with `.chemkova` files as further arguments to time real drawings. It fails when a frame's 95th percentile is over its budget (`budgets` there) or its median is 1.5 times the run before's, which `benchmark/history.csv` keeps (ignored by git, as the times are this PC's). When ChemKova feels laggy, run it first, and add the drawing that lags as an argument.
 - Release: `.\tool\release.ps1` (running `tool/release.dart`) sets the version and writes the notice for older copies, then commits and tags; `.\tool\build-windows-release.ps1` writes `dist\chemkova-<version>-windows-x64.zip`. `.github/workflows/windows.yml` runs analyze, the tests and that script on GitHub's Windows runners, as `linux.yml` and `macos.yml` do for theirs: pushing a version tag attaches the zip to the tag's release, and Actions → Windows build → Run workflow builds any branch or tag. The whole order, with the server last, is in `docs/releasing.md`.
 - Install packages: `flutter pub get`
 - Run: `flutter run -d windows`
@@ -164,6 +165,18 @@ It depends on `chemkova_core` by path.
 
 - `lib/src/editor/`: editing logic, ACS style, and the drawing list. No Flutter imports, so tools stay independent of the input device and the drawing list can feed both the screen and exports.
 - `lib/src/ui/`: Flutter widgets that turn pointer events into editor calls and paint the drawing list.
+
+#### Keeping frames fast
+
+Every pointer move rebuilds the screen, which asks the editor for the drawing, the warnings and what's highlighted. That stays cheap only because what's worked out is kept, so keep to these when changing the editor:
+
+- `Document`, `Molecule`, texts and arrows are immutable, so results are kept per object (`LayoutCache` in `lib/src/editor/layout_cache.dart`, an `Expando` with a version): labels, label boxes, text boxes, warnings, legends, attached-text layouts. A result that depends on a global setting must have that setting bump the version (`bondEndLabels` calls `labelsChanged()`, the core's groups raise `groupsVersion`) or be part of the key.
+- A drag makes a new `Molecule` with every frame, so what an atom or a bond gets from its own structure alone (atom boxes, where bonds end at labels, electron pairs' places, warnings) is kept per structure instead (`StructureCache` there): a structure keeps its key while its atoms and bonds are the same objects. Use it only for values nothing outside the structure changes; debug builds work a kept value out again every sixteenth time and fail when it differs.
+- `Editor._pendingDocument()` and `_render` keep their last result while their inputs are identical (`_pendingInputs`). **Any new field of `Editor` that the pending document or the drawing list reads must be added to `_pendingInputs`,** or the screen shows a stale drawing; mutate nothing in place that's listed there.
+- Copies of a `Document` keep the maps that didn't change (`Document._copy`), and `Molecule.replaceAtoms` moves many atoms at once without rebuilding the bonds; use it rather than `replaceAtom` in a loop.
+- Anchored arrows keep the curve found for them while nothing near it changed (`_clearings` in `anchored_arrows.dart`); `test/editor/kept_layout_test.dart` checks kept layouts equal fresh ones.
+- `DrawingPainter` repaints only when the drawing list changed (`shouldRepaint` compares the ops by identity), so return the same op objects for the same drawing.
+- The session is written 300 ms after each change with the whole undo history; `Session.encode` keeps each drawing's JSON, so only new steps are encoded.
 
 ### `packages/chemkova_core`: the chemistry
 

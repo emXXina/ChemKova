@@ -83,7 +83,8 @@ CompoundNumber? compoundNumber(TextItem text) {
   if (!numbers || text.showsFormula) return null;
   final written = text.text.trim();
   if (_wholeNumber.hasMatch(written)) {
-    return (value: int.parse(written), roman: false);
+    final value = writtenNumber(written);
+    return value == null ? null : (value: value, roman: false);
   }
   if (romanValue(written) case final value?) {
     return (value: value, roman: true);
@@ -125,10 +126,14 @@ int? _raisedCharge(String raised) {
   if (_countThenSigns.firstMatch(raised) case final match?) {
     final (digits, signs) = (match[1]!, match[2]!);
     if (digits.isNotEmpty && signs.length > 1) return null;
-    count = digits.isEmpty ? signs.length : int.parse(digits);
+    final written = digits.isEmpty ? signs.length : writtenNumber(digits);
+    if (written == null) return null;
+    count = written;
     sign = signs[0];
   } else if (_signThenCount.firstMatch(raised) case final match?) {
-    count = int.parse(match[2]!);
+    final written = writtenNumber(match[2]!);
+    if (written == null) return null;
+    count = written;
     sign = match[1]!;
   } else {
     return null;

@@ -256,14 +256,16 @@ Future<String?> _render(
       onFinishing: () => done.value = null,
     );
   } on FileSystemException catch (exception) {
-    error = 'Couldn\'t save the recording: ${exception.message}';
+    error = 'Couldn\'t save the recording: ${reasonOf(exception)}';
   } on PlatformException catch (exception) {
     error = 'Couldn\'t save the recording: ${exception.message}';
   } on ProcessException catch (exception) {
     error = 'Couldn\'t save the recording: ${exception.message}';
+  } finally {
+    // Whatever else goes wrong, the dialog mustn't stay over the window.
+    navigator.pop();
+    done.dispose();
   }
-  navigator.pop();
-  done.dispose();
   return error;
 }
 

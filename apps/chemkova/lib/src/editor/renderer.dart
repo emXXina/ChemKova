@@ -15,6 +15,7 @@ import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
 import 'label_metrics.dart';
+import 'layout_cache.dart';
 import 'legend.dart';
 import 'ring_template.dart';
 import 'settings.dart';
@@ -24,7 +25,14 @@ import 'warnings.dart';
 /// app rather than passed along like circled charges, because whether an
 /// atom has a label decides where its bonds stop, its highlight and what a
 /// click hits, all through the editor, not only how it's drawn.
-BondEnds bondEndLabels = BondEnds.nothing;
+BondEnds get bondEndLabels => _bondEndLabels;
+var _bondEndLabels = BondEnds.nothing;
+
+set bondEndLabels(BondEnds labels) {
+  if (labels == _bondEndLabels) return;
+  _bondEndLabels = labels;
+  labelsChanged();
+}
 
 /// Roughly half a capital letter's height plus the ACS margin, so bonds stop
 /// short of atom labels.
@@ -439,7 +447,24 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
   int bondId,
   SpanWidth widthOf, {
   double clearance = _labelClearance + _bondHighlightWidth / 2,
-}) {
+}) => _bands.of(
+  molecule,
+  molecule.bonds[bondId]!.begin,
+  (bondId, widthOf, clearance),
+  () => _bandOf(molecule, bondId, widthOf, clearance),
+);
+
+final _bands = StructureCache<(int, SpanWidth, double), (Point2, Point2)>(
+  same: (kept, fresh) =>
+      samePlace(kept.$1, fresh.$1) && samePlace(kept.$2, fresh.$2),
+);
+
+(Point2, Point2) _bandOf(
+  Molecule molecule,
+  int bondId,
+  SpanWidth widthOf,
+  double clearance,
+) {
   final bond = molecule.bonds[bondId]!;
   final ends = _endsOf(molecule, bondId, {
     for (final id in [bond.begin, bond.end])
@@ -483,7 +508,38 @@ Map<int, Point2> _endsOf(
   SpanWidth widthOf,
 ) {
   final bond = molecule.bonds[bondId]!;
-  final ends = {...positions};
+  final (begin, end) = _movedEnds.of(
+    molecule,
+    bond.begin,
+    (bondId, widthOf),
+    () => _movedEndsOf(molecule, bond, bondId, widthOf),
+  );
+  // Most bonds end at their atoms, and the places are every atom's.
+  if (begin == null && end == null) return positions;
+  return {...positions, bond.begin: ?begin, bond.end: ?end};
+}
+
+final _movedEnds = StructureCache<(int, SpanWidth), (Point2?, Point2?)>(
+  same: (kept, fresh) {
+    bool same(Point2? a, Point2? b) =>
+        a == null ? b == null : b != null && samePlace(a, b);
+    return same(kept.$1, fresh.$1) && same(kept.$2, fresh.$2);
+  },
+);
+
+/// The ends of [bond] that [_endsOf] moves, its begin and its end, or null
+/// for one that stays at its atom.
+(Point2?, Point2?) _movedEndsOf(
+  Molecule molecule,
+  Bond bond,
+  int bondId,
+  SpanWidth widthOf,
+) {
+  final positions = {
+    for (final id in [bond.begin, bond.end])
+      id: modelToPage(molecule.atoms[id]!.position),
+  };
+  final ends = <int, Point2>{};
   for (final atomId in [bond.begin, bond.end]) {
     if (!_needsLabel(molecule, atomId)) continue;
     final at = positions[atomId]!;
@@ -523,7 +579,7 @@ Map<int, Point2> _endsOf(
     final direction = (other - at).unit;
     ends[atomId] = at + direction * (exit - _labelClearance);
   }
-  return ends;
+  return (ends[bond.begin], ends[bond.end]);
 }
 
 /// How far from [at] towards [other] the label of [atomId], a metal or
@@ -878,9 +934,16 @@ double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
   );
 }
 
-/// Null for atoms drawn without a label, such as carbons with bonds.
-LabelOp? atomLabel(Molecule molecule, int atomId) =>
-    _needsLabel(molecule, atomId) ? drawnLabel(molecule, atomId) : null;
+/// Null for atoms drawn without a label, such as carbons with bonds. Kept
+/// for the molecule, as drawing, highlights, boxes and hit tests all ask
+/// for every atom's label.
+LabelOp? atomLabel(Molecule molecule, int atomId) => _atomLabels.of(
+  molecule,
+  atomId,
+  () => _needsLabel(molecule, atomId) ? drawnLabel(molecule, atomId) : null,
+);
+
+final _atomLabels = LayoutCache<Molecule, int, LabelOp?>();
 
 /// [fullLabel] as drawn: without the hydrogens where they go above or below
 /// the symbol, drawn by [stackedHydrogens] instead.
@@ -1336,9 +1399,26 @@ Map<int, List<DrawOp>> _bondsWithGaps(
       ),
   };
   final ids = molecule.bonds.keys.toList();
+  // Bonds can only cross where the boxes round them overlap, which rules
+  // out nearly every pair of a large drawing at once.
+  final boxes = [
+    for (final bond in molecule.bonds.values)
+      (
+        molecule.atoms[bond.begin]!.position,
+        molecule.atoms[bond.end]!.position,
+      ),
+  ];
+  bool apart(int i, int j) {
+    final ((a, b), (c, d)) = (boxes[i], boxes[j]);
+    return math.max(a.x, b.x) < math.min(c.x, d.x) ||
+        math.max(c.x, d.x) < math.min(a.x, b.x) ||
+        math.max(a.y, b.y) < math.min(c.y, d.y) ||
+        math.max(c.y, d.y) < math.min(a.y, b.y);
+  }
+
   for (var i = 0; i < ids.length; i++) {
     for (var j = i + 1; j < ids.length; j++) {
-      if (!bondsCross(molecule, ids[i], ids[j])) continue;
+      if (apart(i, j) || !bondsCross(molecule, ids[i], ids[j])) continue;
       final front = molecule.bonds[ids[j]]!;
       drawn[ids[i]] = _cutAround(
         drawn[ids[i]]!,
@@ -1356,10 +1436,10 @@ Map<int, List<DrawOp>> _bondsWithGaps(
 bool bondsCross(Molecule molecule, int a, int b) {
   final first = molecule.bonds[a]!;
   final second = molecule.bonds[b]!;
-  if ({
-    first.begin,
-    first.end,
-  }.intersection({second.begin, second.end}).isNotEmpty) {
+  if (first.begin == second.begin ||
+      first.begin == second.end ||
+      first.end == second.begin ||
+      first.end == second.end) {
     return false;
   }
   Point2 at(int atomId) => molecule.atoms[atomId]!.position;

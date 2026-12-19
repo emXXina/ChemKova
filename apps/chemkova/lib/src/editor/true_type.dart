@@ -337,7 +337,23 @@ final class TrueTypeFont {
     return contours;
   }
 
+  /// How deep the composite glyph being put together is inside others. A
+  /// damaged font can build a glyph from itself, which would never end.
+  var _nesting = 0;
+
   List<List<({double x, double y, bool onCurve})>> _compositeOutline(
+    int offset,
+  ) {
+    if (_nesting >= 8) return const [];
+    _nesting++;
+    try {
+      return _compositeParts(offset);
+    } finally {
+      _nesting--;
+    }
+  }
+
+  List<List<({double x, double y, bool onCurve})>> _compositeParts(
     int offset,
   ) {
     final contours = <List<({double x, double y, bool onCurve})>>[];

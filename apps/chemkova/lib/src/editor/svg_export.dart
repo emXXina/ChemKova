@@ -99,7 +99,9 @@ String writeSvg(
     final glyphs = StringBuffer();
     for (final (label, lefts) in labels) {
       // No whitespace between the spans, which SVG would draw as a space.
-      svg.write('<text>');
+      // Kept as typed, or two spaces in a text would be drawn as one and
+      // the rest of its run end up left of where it was measured.
+      svg.write('<text xml:space="preserve">');
       for (final (i, span) in label.spans.indexed) {
         final size = spanFontSize(span);
         final baseline = spanBaseline(label, span);

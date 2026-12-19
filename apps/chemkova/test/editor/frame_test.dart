@@ -512,7 +512,7 @@ void main() {
       expect(frameOf(editor).margins.left, closeTo(100, 1e-6));
       expect(editor.drawing.whereType<ReadoutOp>().single.text,
           'Left 35.3 mm');
-      editor.finishDraggingMargin();
+      editor.finishPreview();
       expect(editor.drawing.whereType<ReadoutOp>(), isEmpty);
       editor.undo();
       expect(frameOf(editor).margins.left, 72);
@@ -522,13 +522,13 @@ void main() {
         ..previewFrame(frameOf(editor).copyWith(width: 500))
         ..previewFrame(frameOf(editor).copyWith(width: 400));
       expect(frameOf(editor).width, 400);
-      editor.finishEditingFrame();
+      editor.finishPreview();
       editor.undo();
       expect(frameOf(editor).width, closeTo(595.28, 1e-6));
       editor
         ..startEditingFrame(0)
         ..previewFrame(frameOf(editor).copyWith(width: 300))
-        ..cancelEditingFrame();
+        ..cancelPreview();
       expect(frameOf(editor).width, closeTo(595.28, 1e-6));
     });
 
@@ -540,7 +540,7 @@ void main() {
       editor
         ..startResizingFrame(0, FrameHandle.top)
         ..resizeFrame(topEdge + const Point2(0, -100))
-        ..finishResizingFrame();
+        ..finishPreview();
       expect(frameOf(editor).height, closeTo(941.89, 1e-6));
       expect(frameOf(editor).name, isNull);
       // A4 to A5 landscape by the bottom edge alone, within 10 px.
@@ -548,13 +548,96 @@ void main() {
       editor
         ..startResizingFrame(0, FrameHandle.bottom)
         ..resizeFrame(Point2(300, top + 419.53 + 3))
-        ..finishResizingFrame();
+        ..finishPreview();
       expect(frameOf(editor).height, closeTo(419.53, 1e-6));
       expect(frameOf(editor).name, 'A5 landscape');
       editor.undo();
       expect(frameOf(editor).height, closeTo(941.89, 1e-6));
       editor.undo();
       expect(frameOf(editor).height, closeTo(841.89, 1e-6));
+    });
+
+    test('a template of a frame alone is dragged in by its page, and one '
+        'with a structure takes its frame along', () {
+      final frame = FramePresets.placed(
+        FramePresets.a4InWord,
+        const Point2(300, 400),
+      );
+      final editor = Editor()
+        ..dragTemplate(Document(frames: {0: frame}), const Point2(200, 200))
+        ..dragTemplate(Document(frames: {0: frame}), const Point2(260, 230));
+      expect(editor.dropTemplate(), isTrue);
+      final page = framePageBox(frameOf(editor));
+      final middle = (page.topLeft + page.bottomRight) * 0.5;
+      expect(middle.x, closeTo(260, 1e-6));
+      expect(middle.y, closeTo(230, 1e-6));
+      editor.undo();
+      expect(editor.document.frames, isEmpty);
+
+      final both = Document(
+        molecule: ethane(const Point2(300, 400)),
+        frames: {0: frame},
+      );
+      editor
+        ..snaps = false
+        ..dragTemplate(both, const Point2(200, 200))
+        ..dragTemplate(both, const Point2(260, 230))
+        ..dropTemplate();
+      final moved = framePageBox(frameOf(editor));
+      expect((moved.topLeft + moved.bottomRight).x / 2, closeTo(260, 1e-6));
+      final atom = modelToPage(editor.molecule.atoms.values.first.position);
+      expect(atom.x, closeTo(260, 20));
+    });
+
+    test('a handle or margin let go where it was adds no undo step', () {
+      final editor = framedEthane();
+      final saved = editor.document;
+      final frame = frameOf(editor);
+      editor
+        ..startResizingFrame(0, FrameHandle.top)
+        ..finishPreview()
+        ..startEditingFrame(0)
+        ..previewFrame(frame.copyWith(width: 300))
+        ..previewFrame(frame.copyWith())
+        ..finishPreview()
+        ..updateFrame(0, frame.copyWith());
+
+      expect(editor.canUndo, isFalse);
+      expect(editor.document, same(saved));
+    });
+
+    test('undo while a handle is dragged puts the frame back, with nothing '
+        'to redo', () {
+      final editor = framedEthane();
+      final saved = editor.document;
+      editor
+        ..startResizingFrame(0, FrameHandle.top)
+        ..resizeFrame(topEdge + const Point2(0, -100))
+        ..undo();
+
+      expect(editor.document, same(saved));
+      expect(editor.canRedo, isFalse);
+      editor
+        ..resizeFrame(topEdge + const Point2(0, -50))
+        ..finishPreview();
+      expect(editor.document, same(saved));
+    });
+
+    test('another change while a handle is dragged keeps the drag as a step '
+        'before it', () {
+      final editor = framedEthane();
+      final saved = editor.document;
+      editor
+        ..startResizingFrame(0, FrameHandle.top)
+        ..resizeFrame(topEdge + const Point2(0, -100));
+      final resized = editor.document;
+      editor.deleteFrame(0);
+
+      expect(editor.hasPreview, isFalse);
+      editor.undo();
+      expect(editor.document, same(resized));
+      editor.undo();
+      expect(editor.document, same(saved));
     });
   });
 

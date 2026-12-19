@@ -255,7 +255,27 @@ final class Settings {
 
   /// With the Templates panel sized [width] and [height], null fitting what
   /// it shows, which [copyWith] can't set.
-  Settings withTemplatesSize(double? width, double? height) => Settings(
+  Settings withTemplatesSize(double? width, double? height) => _withNullable(
+    libraryFolder: libraryFolder,
+    templatesWidth: width,
+    templatesHeight: height,
+  );
+
+  /// With [folder] as the library folder, or the default one for null,
+  /// which [copyWith] can't set.
+  Settings withLibraryFolder(String? folder) => _withNullable(
+    libraryFolder: folder,
+    templatesWidth: templatesWidth,
+    templatesHeight: templatesHeight,
+  );
+
+  /// With the settings that null means something for as given, since
+  /// [copyWith] reads null as keeping what's set.
+  Settings _withNullable({
+    required String? libraryFolder,
+    required double? templatesWidth,
+    required double? templatesHeight,
+  }) => Settings(
     showWarnings: showWarnings,
     exportWarningsOnCanvas: exportWarningsOnCanvas,
     askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
@@ -276,37 +296,6 @@ final class Settings {
     closedTemplateSections: closedTemplateSections,
     closedFontWarning: closedFontWarning,
     libraryFolder: libraryFolder,
-    templatesWidth: width,
-    templatesHeight: height,
-    canvasKeys: canvasKeys,
-    atomKeys: atomKeys,
-    checkForNewVersions: checkForNewVersions,
-    readNotices: readNotices,
-  );
-
-  /// With [folder] as the library folder, or the default one for null,
-  /// which [copyWith] can't set.
-  Settings withLibraryFolder(String? folder) => Settings(
-    showWarnings: showWarnings,
-    exportWarningsOnCanvas: exportWarningsOnCanvas,
-    askAboutUnsavedChangesWhenClosing: askAboutUnsavedChangesWhenClosing,
-    whiteExportBackground: whiteExportBackground,
-    exportOnlyFrames: exportOnlyFrames,
-    circledCharges: circledCharges,
-    dashedDelocalisation: dashedDelocalisation,
-    electronPairLines: electronPairLines,
-    bondEnds: bondEnds,
-    templatesSide: templatesSide,
-    presentationKeysPlace: presentationKeysPlace,
-    recordingResolution: recordingResolution,
-    recordingArea: recordingArea,
-    endCardOnShorts: endCardOnShorts,
-    groupsShown: groupsShown,
-    templatesHidden: templatesHidden,
-    addGroupsFromDrawings: addGroupsFromDrawings,
-    closedTemplateSections: closedTemplateSections,
-    closedFontWarning: closedFontWarning,
-    libraryFolder: folder,
     templatesWidth: templatesWidth,
     templatesHeight: templatesHeight,
     canvasKeys: canvasKeys,

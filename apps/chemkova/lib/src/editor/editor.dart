@@ -22,6 +22,7 @@ import 'joined_arrows.dart';
 import 'frames.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
+import 'layout_cache.dart';
 import 'legend.dart';
 import 'reaction_cycles.dart';
 import 'reaction_plus.dart';
@@ -99,10 +100,12 @@ final class Editor {
   /// members, is under the pointer, away from everything drawn.
   ReactionCycle? _hoveredCycle;
 
-  /// The round cycle whose circle its handle is resizing, while its popup
-  /// is open: how far the press was from the handle's centre, and the
-  /// drawing before, which each move resizes afresh.
-  ({ReactionCycle cycle, Point2 grabbed, Document before})? _resizing;
+  /// A change shown while it's being made, by a frame's handle or margin
+  /// line, the Frame Size dialog or a round cycle's radius handle:
+  /// [_document] holds what it gives so far, and the preview the drawing
+  /// before, which each move changes afresh, [cancelPreview] puts back and
+  /// [finishPreview] makes one undo step from.
+  _Preview? _preview;
 
   /// Where the pointer is, for keys that place something there.
   Point2? _hoverPosition;
@@ -139,8 +142,14 @@ final class Editor {
   /// join its undo step. [unmerged] is what it made before atoms that
   /// landed on others merged with them, with the selection then, which
   /// further ones go on from, so nudging on past an atom or back again
-  /// parts them.
-  ({Document after, Document unmerged, Set<int> unmergedSelection})?
+  /// parts them. [selected] is the selection it left, as only the same
+  /// one is nudged on.
+  ({
+    Document after,
+    Document unmerged,
+    Set<int> unmergedSelection,
+    List<Set<int>> selected,
+  })?
   _selectionStep;
 
   SelectionPart _hoveredSelectionPart = SelectionPart.none;
@@ -234,18 +243,34 @@ final class Editor {
   final _undoStack = <Document>[];
   final _redoStack = <Document>[];
 
+  /// How many steps can be undone. Older ones are dropped, so a long session
+  /// doesn't keep growing in memory and in the session file.
+  static const mostUndoSteps = 500;
+
+  void _dropOldestSteps() {
+    final extra = _undoStack.length - mostUndoSteps;
+    if (extra <= 0) return;
+    _undoStack.removeRange(0, extra);
+    if (_rubbingBase case final base?) _rubbingBase = math.max(0, base - extra);
+  }
+
   bool get canUndo => _undoStack.isNotEmpty;
 
   bool get canRedo => _redoStack.isNotEmpty;
 
-  /// Also drops the bond being dragged, if any.
+  /// Also drops the bond being dragged, if any, and takes a template
+  /// being dragged out first, so it never gets into the history undropped.
   void undo() {
+    if (_beforeTemplate != null) cancel();
+    cancelPreview();
     if (_undoStack.isEmpty) return;
     _redoStack.add(_document);
     _restore(_undoStack.removeLast());
   }
 
   void redo() {
+    if (_beforeTemplate != null) cancel();
+    cancelPreview();
     if (_redoStack.isEmpty) return;
     _undoStack.add(_document);
     _restore(_redoStack.removeLast());
@@ -268,10 +293,9 @@ final class Editor {
     _setGrowing(_growing, document.molecule);
     stopRubbing();
     _gesture = null;
-    _resizing = null;
-    _frameResize = null;
-    _marginDrag = null;
-    _frameEdit = null;
+    _shaping = null;
+    _joining = null;
+    _preview = null;
     _ringDrag = null;
     _beforeTemplate = null;
     _templateDragCancelled = false;
@@ -296,6 +320,22 @@ final class Editor {
 
   void _recordChangeFrom(Document before) {
     if (identical(before, _document)) return;
+    if (_preview case final preview?) {
+      // Another change made while a handle is dragged builds on what the
+      // drag shows, so that's kept as a step of its own before it, and the
+      // drag ends there.
+      _preview = null;
+      if (!identical(before, preview.before)) _undoStack.add(preview.before);
+    }
+    _settleChangeFrom(before);
+    _undoStack.add(before);
+    _redoStack.clear();
+    _dropOldestSteps();
+  }
+
+  /// Has what belongs to what was changed since [before] follow it:
+  /// captions, groups, brackets, joined arrows and the like.
+  void _settleChangeFrom(Document before) {
     _molecule = withValidDelocalisation(
       withRingChargesPlaced(_withRoomForNewBonds(before.molecule, _molecule)),
     );
@@ -345,8 +385,6 @@ final class Editor {
     );
     _document = laidOutAttachedTexts(live, metrics);
     _noteEdit(before.molecule, _document.molecule);
-    _undoStack.add(before);
-    _redoStack.clear();
   }
 
   /// Whether [drawing], [warnings] and [hoveredWarnings] show the warnings
@@ -710,10 +748,10 @@ final class Editor {
       if (pending.frames[frameId] case final frame?)
         for (final handle in FrameHandle.values)
           FrameHandleOp(handle.on(framePageBox(frame))),
-      if (_frameResize case (:final frameId, :final handle, before: _)
+      if (_preview case _FrameResize(:final frameId, :final handle)
           when pending.frames.containsKey(frameId))
         ...resizeReadouts(pending.frames[frameId]!, handle),
-      if (_marginDrag case (:final frameId, :final side, before: _)
+      if (_preview case _MarginDrag(:final frameId, :final side)
           when pending.frames.containsKey(frameId))
         marginReadoutOp(pending.frames[frameId]!, side),
       // On top of everything, as a press on it turns the selection whatever
@@ -722,23 +760,72 @@ final class Editor {
     ];
   }
 
+  /// [document] as drawn. The last one is kept and given again, the same
+  /// list, while nothing it's drawn from changes, as when the pointer only
+  /// moves over the drawing, so nothing is drawn afresh then.
   List<DrawOp> _render(
     Document document, {
     int? editedAtomId,
     int? editedTextId,
     _Parts? selected,
-  }) => renderDocument(
-    document,
-    editedAtomId: editedAtomId,
-    editedTextId: editedTextId,
-    quietAtomIds: selected?.atoms ?? const {},
-    quietTextIds: selected?.texts ?? const {},
-    showsWarning: _shownIn(document),
-    circledCharges: circledCharges,
-    dashedDelocalisation: dashedDelocalisation,
-    electronPairLines: electronPairLines,
-    widthOf: spanWidth,
-  );
+  }) {
+    final quietAtoms = selected?.atoms ?? const <int>{};
+    final quietTexts = selected?.texts ?? const <int>{};
+    final from = [
+      document,
+      _document,
+      _gesture != null,
+      _ringDrag != null,
+      editedAtomId,
+      editedTextId,
+      showWarnings,
+      showExportWarnings,
+      _heldAtoms,
+      circledCharges,
+      dashedDelocalisation,
+      electronPairLines,
+      spanWidth,
+      bondEndLabels,
+      groupsVersion,
+    ];
+    bool sameIds(Set<int> a, Set<int> b) =>
+        a.length == b.length && a.containsAll(b);
+    if (_rendered case final kept?
+        when _sameInputs(kept.from, from) &&
+            sameIds(kept.quietAtoms, quietAtoms) &&
+            sameIds(kept.quietTexts, quietTexts)) {
+      return kept.ops;
+    }
+    final ops = List<DrawOp>.unmodifiable(
+      renderDocument(
+        document,
+        editedAtomId: editedAtomId,
+        editedTextId: editedTextId,
+        quietAtomIds: quietAtoms,
+        quietTextIds: quietTexts,
+        showsWarning: _shownIn(document),
+        circledCharges: circledCharges,
+        dashedDelocalisation: dashedDelocalisation,
+        electronPairLines: electronPairLines,
+        widthOf: spanWidth,
+      ),
+    );
+    _rendered = (
+      from: from,
+      quietAtoms: {...quietAtoms},
+      quietTexts: {...quietTexts},
+      ops: ops,
+    );
+    return ops;
+  }
+
+  ({
+    List<Object?> from,
+    Set<int> quietAtoms,
+    Set<int> quietTexts,
+    List<DrawOp> ops,
+  })?
+  _rendered;
 
   /// [drawing] while [atomId]'s label is typed in a field on top, with
   /// [text] typed so far. It's drawn exactly like hovering over the atom,
@@ -1810,12 +1897,28 @@ final class Editor {
   void finishShapingArrow() {
     final shaping = _shaping;
     _shaping = null;
-    if (shaping == null || !_document.arrows.containsKey(shaping.arrowId)) {
-      return;
-    }
+    if (shaping != null) _keepArrow(shaping.arrowId, shaping.shaped);
+  }
+
+  /// Has arrow [arrowId] be [changed], as a handle left it, in one undo
+  /// step. A handle pressed and let go without moving changes nothing, so
+  /// there's nothing to undo then, nor for an arrow that's gone.
+  void _keepArrow(int arrowId, Arrow changed) {
+    if (identical(_document.arrows[arrowId] ?? changed, changed)) return;
     final before = _document;
-    _document = _document.replaceArrow(shaping.arrowId, shaping.shaped);
+    _document = _document.replaceArrow(arrowId, changed);
     _recordChangeFrom(before);
+  }
+
+  /// The arrow a handle is shaping or joining, as it would be once let go.
+  ({int arrowId, Arrow arrow})? get _handledArrow {
+    if (_shaping case final shaping?) {
+      return (arrowId: shaping.arrowId, arrow: shaping.shaped);
+    }
+    if (_joining case final joining?) {
+      return (arrowId: joining.arrowId, arrow: joining.joined);
+    }
+    return null;
   }
 
   void cancelShapingArrow() => _shaping = null;
@@ -1908,12 +2011,7 @@ final class Editor {
   void finishJoiningArrow() {
     final joining = _joining;
     _joining = null;
-    if (joining == null || !_document.arrows.containsKey(joining.arrowId)) {
-      return;
-    }
-    final before = _document;
-    _document = _document.replaceArrow(joining.arrowId, joining.joined);
-    _recordChangeFrom(before);
+    if (joining != null) _keepArrow(joining.arrowId, joining.joined);
   }
 
   void cancelJoiningArrow() => _joining = null;
@@ -2121,13 +2219,19 @@ final class Editor {
       ? arrow.copyWith(branchOut: () => branch)
       : arrow.copyWith(branchIn: () => branch);
 
+  static const _mostArrowAngle = math.pi * (1 - 1e-9);
+
   /// [arrow] with its curve given by [controls] in molfile coordinates, as
   /// [arrowControls] lists them, its ends staying.
   static Arrow _withControls(Arrow arrow, List<Point2> controls) {
     final chord = arrow.head - arrow.tail;
     final length = chord.length;
     if (length == 0) return arrow;
-    double angleOf(Point2 v) => math.atan2(chord.cross(v), chord.dot(v));
+    // Straight back along the line between the ends is half a turn, which
+    // files don't hold, so it stays just short of that.
+    double angleOf(Point2 v) => math
+        .atan2(chord.cross(v), chord.dot(v))
+        .clamp(-_mostArrowAngle, _mostArrowAngle);
     final last = controls.length - 1;
     final leaving = controls[1] - controls[0];
     final arriving = controls[last] - controls[last - 1];
@@ -2923,46 +3027,31 @@ final class Editor {
   /// Starts dragging [handle] of frame [frameId], which resizes it.
   void startResizingFrame(int frameId, FrameHandle handle) {
     if (!_document.frames.containsKey(frameId)) return;
-    _frameResize = (frameId: frameId, handle: handle, before: _document);
+    cancelPreview();
+    _preview = _FrameResize(_document, frameId, handle);
   }
 
   /// Resizes the frame so the handle follows the pointer at
   /// [pagePosition], snapping to named page sizes within
   /// [FrameLayout.snapPixels] on screen unless Shift is held.
   void resizeFrame(Point2 pagePosition) {
-    final resizing = _frameResize;
-    if (resizing == null) return;
-    final frame = resizing.before.frames[resizing.frameId]!;
-    _document = resizing.before.replaceFrame(
-      resizing.frameId,
-      frameResized(
-        frame,
-        resizing.handle,
-        pagePosition,
-        snapDistance: _snapDistance,
-      ),
-    );
+    if (_preview case _FrameResize(:final before, :final frameId, :final handle)) {
+      _document = before.replaceFrame(
+        frameId,
+        frameResized(
+          before.frames[frameId]!,
+          handle,
+          pagePosition,
+          snapDistance: _snapDistance,
+        ),
+      );
+    }
   }
 
   /// How near a dragged edge or margin snaps, in points: a fixed distance
   /// on screen, or nothing with Shift.
   double get _snapDistance =>
       snaps ? FrameLayout.snapPixels / view.pixelsPerPoint : 0;
-
-  /// Keeps the size the handle gave, in one undo step.
-  void finishResizingFrame() {
-    final resizing = _frameResize;
-    _frameResize = null;
-    if (resizing != null) _recordChangeFrom(resizing.before);
-  }
-
-  void cancelResizingFrame() {
-    final resizing = _frameResize;
-    _frameResize = null;
-    if (resizing != null) _document = resizing.before;
-  }
-
-  ({int frameId, FrameHandle handle, Document before})? _frameResize;
 
   /// The margin of a frame whose dashed line is at [pagePosition], or
   /// null. The frame drawn last wins.
@@ -2979,70 +3068,66 @@ final class Editor {
   /// Starts dragging frame [frameId]'s margin on [side].
   void startDraggingMargin(int frameId, FrameSide side) {
     if (!_document.frames.containsKey(frameId)) return;
-    _marginDrag = (frameId: frameId, side: side, before: _document);
+    cancelPreview();
+    _preview = _MarginDrag(_document, frameId, side);
   }
 
   /// Moves the margin so its line follows the pointer at [pagePosition],
   /// snapping to common margins and the opposite one within
   /// [FrameLayout.snapPixels] on screen unless Shift is held.
   void dragMargin(Point2 pagePosition) {
-    final dragging = _marginDrag;
-    if (dragging == null) return;
-    final frame = dragging.before.frames[dragging.frameId]!;
-    _document = dragging.before.replaceFrame(
-      dragging.frameId,
-      frameWithMarginDragged(
-        frame,
-        dragging.side,
-        pagePosition,
-        snapDistance: _snapDistance,
-      ),
-    );
+    if (_preview case _MarginDrag(:final before, :final frameId, :final side)) {
+      _document = before.replaceFrame(
+        frameId,
+        frameWithMarginDragged(
+          before.frames[frameId]!,
+          side,
+          pagePosition,
+          snapDistance: _snapDistance,
+        ),
+      );
+    }
   }
-
-  /// Keeps the margin the drag gave, in one undo step.
-  void finishDraggingMargin() {
-    final dragging = _marginDrag;
-    _marginDrag = null;
-    if (dragging != null) _recordChangeFrom(dragging.before);
-  }
-
-  void cancelDraggingMargin() {
-    final dragging = _marginDrag;
-    _marginDrag = null;
-    if (dragging != null) _document = dragging.before;
-  }
-
-  ({int frameId, FrameSide side, Document before})? _marginDrag;
 
   /// Starts editing frame [frameId] in the Frame Size dialog: changes
-  /// shown with [previewFrame] make no undo steps until
-  /// [finishEditingFrame] keeps them all as one, or [cancelEditingFrame]
-  /// puts the frame back.
+  /// shown with [previewFrame] make no undo steps until [finishPreview]
+  /// keeps them all as one, or [cancelPreview] puts the frame back.
   void startEditingFrame(int frameId) {
     if (!_document.frames.containsKey(frameId)) return;
-    _frameEdit = (frameId: frameId, before: _document);
+    cancelPreview();
+    _preview = _FrameEdit(_document, frameId);
   }
 
   void previewFrame(Frame frame) {
-    final editing = _frameEdit;
-    if (editing == null) return;
-    _document = editing.before.replaceFrame(editing.frameId, frame);
+    if (_preview case _FrameEdit(:final before, :final frameId)) {
+      _document = before.replaceFrame(frameId, frame);
+    }
   }
 
-  void finishEditingFrame() {
-    final editing = _frameEdit;
-    _frameEdit = null;
-    if (editing != null) _recordChangeFrom(editing.before);
+  /// Whether a preview is under way: a frame's handle or margin dragged,
+  /// the Frame Size dialog open, or a cycle's handle dragged.
+  bool get hasPreview => _preview != null;
+
+  /// Keeps what the preview shows, in one undo step, or none if nothing
+  /// changed, as when a handle is pressed and let go.
+  void finishPreview() {
+    final preview = _preview;
+    _preview = null;
+    if (preview == null) return;
+    if (preview is _CycleResize && _sameDrawing(preview.before, _document)) {
+      _document = preview.before;
+    }
+    _recordChangeFrom(preview.before);
   }
 
-  void cancelEditingFrame() {
-    final editing = _frameEdit;
-    _frameEdit = null;
-    if (editing != null) _document = editing.before;
+  /// Puts the drawing back as it was before the preview. Undo, redo and
+  /// Delete do this first, so what's only shown never gets into the
+  /// history.
+  void cancelPreview() {
+    final preview = _preview;
+    _preview = null;
+    if (preview != null) _document = preview.before;
   }
-
-  ({int frameId, Document before})? _frameEdit;
 
   /// The bracket whose lines are at a point on the page, or null.
   int? bracketAt(Point2 pagePosition) =>
@@ -3234,14 +3319,21 @@ final class Editor {
     bool Function(AtomWarning)? shows,
   }) => _allWarningsOf(document).where(shows ?? _shows).toList();
 
-  List<AtomWarning> _allWarningsOf(Document document) => [
-    ...findWarnings(
-      document.molecule,
-      defined: readLegend(document, spanWidth).labels,
-    ),
-    ...legendWarnings(document, spanWidth),
-    ...formulaWarnings(document),
-  ];
+  List<AtomWarning> _allWarningsOf(Document document) => _allWarnings.of(
+    document,
+    spanWidth,
+    () => List.unmodifiable([
+      ...findWarnings(
+        document.molecule,
+        defined: readLegend(document, spanWidth).labels,
+      ),
+      ...legendWarnings(document, spanWidth),
+      ...formulaWarnings(document),
+    ]),
+  );
+
+  static final _allWarnings =
+      LayoutCache<Document, SpanWidth, List<AtomWarning>>();
 
   /// How SMILES and molfile exports differ from the drawing, for Export As,
   /// even while the canvas doesn't show it.
@@ -3495,7 +3587,7 @@ final class Editor {
   /// Whether Make Round would change [cycle].
   bool canMakeRound(ReactionCycle cycle) =>
       _gesture == null &&
-      _resizing == null &&
+      _preview == null &&
       !identical(_rounded(_document, cycle), _document);
 
   /// Places [cycle]'s members evenly on a circle, in the order of its
@@ -3503,7 +3595,7 @@ final class Editor {
   /// undo step ([roundPlacement]). Members keep their orientation, and what
   /// belongs to them follows. Returns whether anything changed.
   bool makeRound(ReactionCycle cycle) {
-    if (_gesture != null || _resizing != null) return false;
+    if (_gesture != null || _preview != null) return false;
     final before = _document;
     final rounded = _rounded(_document, cycle);
     if (identical(rounded, before)) return false;
@@ -3728,11 +3820,8 @@ final class Editor {
   ) {
     final handle = cycleRadiusHandle(cycle, near: near);
     if (handle == null) return;
-    _resizing = (
-      cycle: cycle,
-      grabbed: handle - pagePosition,
-      before: _document,
-    );
+    cancelPreview();
+    _preview = _CycleResize(_document, cycle, handle - pagePosition);
   }
 
   /// Resizes the circle so its handle follows the pointer at
@@ -3740,26 +3829,13 @@ final class Editor {
   /// evenly spaced, and the arcs follow, never smaller than Make Round
   /// would let it be.
   void resizeCycle(Point2 pagePosition) {
-    final resizing = _resizing;
-    if (resizing == null) return;
-    final circle = _circleOf(resizing.before, resizing.cycle);
-    if (circle == null) return;
-    final (centre, _) = circle;
-    final radius = (pagePosition + resizing.grabbed).distanceTo(centre);
-    _document = _rounded(resizing.before, resizing.cycle, radius: radius);
-  }
-
-  /// Keeps the size the handle gave, in one undo step.
-  void finishResizingCycle() {
-    final resizing = _resizing;
-    _resizing = null;
-    if (resizing != null) _recordChangeFrom(resizing.before);
-  }
-
-  void cancelResizingCycle() {
-    final resizing = _resizing;
-    _resizing = null;
-    if (resizing != null) _document = resizing.before;
+    if (_preview case _CycleResize(:final before, :final cycle, :final grabbed)) {
+      final circle = _circleOf(before, cycle);
+      if (circle == null) return;
+      final (centre, _) = circle;
+      final radius = (pagePosition + grabbed).distanceTo(centre);
+      _document = _rounded(before, cycle, radius: radius);
+    }
   }
 
   /// Whether [a] and [b] draw the same within rounding: every atom, text
@@ -4147,6 +4223,7 @@ final class Editor {
   /// Adds an electron pair beside [atomId], placed by itself in the open
   /// angles between its bonds and the pairs it has.
   void addElectronPair(int atomId) {
+    if (!_molecule.atoms.containsKey(atomId)) return;
     final before = _document;
     _molecule = _withElectronPairs(_molecule, atomId, (pairs) => [
       ...pairs,
@@ -4157,6 +4234,8 @@ final class Editor {
 
   /// Takes pair [index] off [atomId].
   void removeElectronPair(int atomId, int index) {
+    final pairs = _molecule.atoms[atomId]?.electronPairs.length ?? 0;
+    if (index < 0 || index >= pairs) return;
     final before = _document;
     _molecule = _withElectronPairs(_molecule, atomId, (pairs) => [
       for (final (i, pair) in pairs.indexed)
@@ -4196,6 +4275,7 @@ final class Editor {
   /// angles between its bonds: one makes the atom a doublet, a second a
   /// triplet, and a triplet stays as it is.
   void addRadical(int atomId) {
+    if (!_molecule.atoms.containsKey(atomId)) return;
     final before = _document;
     _molecule = _withOneMoreElectron(_molecule, atomId);
     _recordChangeFrom(before);
@@ -4216,8 +4296,11 @@ final class Editor {
   /// doublet, keeping the other dot where it is, and a doublet, or a
   /// singlet, whose pair is one dot here, none.
   void removeRadicalElectron(int atomId, int index) {
+    final atom = _molecule.atoms[atomId];
+    if (atom == null || atom.radical == Radical.none) return;
+    final dots = atom.radical == Radical.triplet ? 2 : 1;
+    if (index < 0 || index >= dots) return;
     final before = _document;
-    final atom = _molecule.atoms[atomId]!;
     _molecule = _withRadical(
       _molecule,
       atomId,
@@ -4233,7 +4316,9 @@ final class Editor {
   /// Takes the electron pair or radical electron [mark] off its atom.
   void removeElectronMark(ElectronMarkRef mark) {
     final (:atomId, :index) = mark;
-    final pairs = _molecule.atoms[atomId]!.electronPairs.length;
+    final atom = _molecule.atoms[atomId];
+    if (atom == null) return;
+    final pairs = atom.electronPairs.length;
     if (index < pairs) {
       removeElectronPair(atomId, index);
     } else {
@@ -4636,6 +4721,8 @@ final class Editor {
   void setLabelReading(int atomId, String label, {required bool element}) {
     final atom = _molecule.atoms[atomId];
     if (atom == null || !ambiguousLabels.containsKey(label)) return;
+    // The reading it has already is nothing to undo.
+    if (element ? _keepsElement(atom, label) : atom.alias == label) return;
     final before = _document;
     final molecule = _molecule;
     _molecule = _molecule.replaceAtom(
@@ -4761,7 +4848,7 @@ final class Editor {
   /// [molecule] with the atoms of [side] moved by [shift], in points on the
   /// page.
   static Molecule _movedBy(Molecule molecule, Set<int> side, Point2 shift) {
-    final by = pageToModel(shift) - pageToModel(const Point2(0, 0));
+    final by = pageShiftToModel(shift);
     var result = molecule;
     for (final id in side) {
       final atom = result.atoms[id]!;
@@ -5679,6 +5766,7 @@ final class Editor {
     load(history[index]);
     _undoStack.addAll(history.take(index));
     _redoStack.addAll(history.skip(index + 1).toList().reversed);
+    _dropOldestSteps();
   }
 
   /// Places an unsaturated ring of [size] at the pointer: sharing the atom
@@ -5924,18 +6012,24 @@ final class Editor {
     if (_templateDragCancelled || template.isEmpty) return;
     if (_beforeTemplate == null) {
       if (_gesture != null) return;
-      final bounds = _boundsOf(template, _allOf(template))!;
+      final bounds = _boundsWithFrames(
+        template,
+        _allOf(template),
+        template.frames.keys,
+      );
+      // Brackets alone enclose nothing to place.
+      if (bounds == null) return;
       final middle = (bounds.topLeft + bounds.bottomRight) * 0.5;
       final before = _document;
-      final (:document, :parts, frames: _) = _withPart(
+      final (:document, :parts, :frames) = _withPart(
         before,
         template,
-        _modelShift(pagePosition - middle),
+        pageShiftToModel(pagePosition - middle),
       );
       _document = document;
       _beforeTemplate = before;
       _placedRing = null;
-      _startMoving(parts, pagePosition, keepsSelection: true);
+      _startMoving(parts, pagePosition, keepsSelection: true, frames: frames);
       _gesture!.current = pageToModel(pagePosition);
     }
     move(pagePosition);
@@ -6158,6 +6252,7 @@ final class Editor {
       (_hoveredAtomId != null ||
           _hoveredBondId != null ||
           _hoveredChargeAtomId != null ||
+          _hoveredElectronMark != null ||
           _hoveredTextId != null ||
           _hoveredArrowId != null ||
           _hoveredBracketId != null ||
@@ -6176,8 +6271,9 @@ final class Editor {
     if (ring == null ||
         !_lightSelection ||
         !isRing(_molecule, ring) ||
-        _selectedTexts.isNotEmpty ||
-        _selectedArrows.isNotEmpty) {
+        _selectedParts.texts.isNotEmpty ||
+        _selectedParts.arrows.isNotEmpty ||
+        selectedFrameIds.isNotEmpty) {
       return null;
     }
     final selected = selectedAtomIds;
@@ -6588,13 +6684,6 @@ final class Editor {
     return true;
   }
 
-  /// The selected atoms with the bonds between them, and the selected texts
-  /// and arrows, for copying, or null when nothing is selected. Bonds keep
-  /// their order, so the copy's crossings keep which bond is in front.
-  /// Captions copied with part of their structure stay its captions, texts
-  /// on arrows copied with their arrow stay on it, and the others are free.
-  /// Arrows join the structures copied with them, and brackets come along
-  /// when all they enclose does, with the texts at their corners.
   /// The selected atoms as a group of their own, for Save as Group…, with an
   /// attachment point in place of the atom beyond the one bond joining them
   /// to the rest of their structure, or why they can't be one.
@@ -6642,6 +6731,13 @@ final class Editor {
     return (group: group, problem: drawnGroupProblem(group));
   }
 
+  /// The selected atoms with the bonds between them, and the selected texts
+  /// and arrows, for copying, or null when nothing is selected. Bonds keep
+  /// their order, so the copy's crossings keep which bond is in front.
+  /// Captions copied with part of their structure stay its captions, texts
+  /// on arrows copied with their arrow stay on it, and the others are free.
+  /// Arrows join the structures copied with them, and brackets come along
+  /// when all they enclose does, with the texts at their corners.
   Document? get selectedPart {
     final parts = _selectedParts;
     final frames = selectedFrameIds;
@@ -6794,17 +6890,13 @@ final class Editor {
     }
     final shift = _freeSpot(preferred, halfSize) - middle;
     final before = _document;
-    final added = _withPart(_document, part, _modelShift(shift));
+    final added = _withPart(_document, part, pageShiftToModel(shift));
     _document = added.document;
     _select(added.parts, frames: added.frames);
     _clearHoverIds();
     _recordChangeFrom(before);
     return true;
   }
-
-  /// [shift] on the page as a shift in model coordinates.
-  Point2 _modelShift(Point2 shift) =>
-      pageToModel(shift) - pageToModel(const Point2(0, 0));
 
   /// [part] with its atoms and bonds given the ids [atomIds] and [bondIds]
   /// map them to, or null when one of them isn't there.
@@ -7084,7 +7176,17 @@ final class Editor {
   /// single atom. A ring just placed is deleted as its popup's trash can
   /// deletes it, keeping what it shares with other rings. Returns whether
   /// anything was selected.
+  ///
+  /// A drag going on ends first, as what it moves or turns is gone after:
+  /// a template being dragged is taken out again, which is all there is
+  /// to delete then.
   bool deleteSelection() {
+    if (_beforeTemplate != null) {
+      cancel();
+      return true;
+    }
+    if (_gesture != null) cancel();
+    cancelPreview();
     final parts = _selectedParts;
     final frames = selectedFrameIds;
     if (_isEmpty(parts) && frames.isEmpty) return false;
@@ -7238,9 +7340,10 @@ final class Editor {
     );
   }
 
-  /// The middle of [selectionBounds], in molfile coordinates.
+  /// The middle of what turns and reflects of the selection, in molfile
+  /// coordinates. Its frames stay as they are then, so they don't count.
   Point2? _selectionCentre() {
-    final bounds = selectionBounds;
+    final bounds = _boundsOf(_document, _selectedParts);
     if (bounds == null) return null;
     return pageToModel((bounds.topLeft + bounds.bottomRight) * 0.5);
   }
@@ -7396,8 +7499,6 @@ final class Editor {
     _selection = toggled(parts.atoms, ids);
   }
 
-  /// Highlights the selection, or what the rectangle being dragged would
-  /// select, and draws the rotation handle.
   /// The rectangle being dragged to select, from where it was pressed to
   /// where the pointer is, if any.
   (Point2, Point2)? get _selectionBox {
@@ -7424,6 +7525,8 @@ final class Editor {
     final box => _framesEnclosed(document, _gesture!, box.$2),
   };
 
+  /// Highlights the selection, or what the rectangle being dragged would
+  /// select, and draws the rotation handle.
   List<DrawOp> _selectionOps(Document document) {
     final molecule = document.molecule;
     final gesture = _gesture;
@@ -7497,6 +7600,7 @@ final class Editor {
   /// on, close enough to merge when dropped: for each selected atom the
   /// nearest, and each only once, to the closest.
   static Map<int, int> _landings(Molecule moved, Set<int> selected) {
+    if (selected.length == moved.atoms.length) return const {};
     final candidates = <({int id, int target, double distance})>[];
     for (final id in selected) {
       final position = moved.atoms[id]!.position;
@@ -7922,11 +8026,9 @@ final class Editor {
     );
     if (visiblePage case final area?) {
       final (topLeft, bottomRight) = arrowBounds(moved);
-      final shift =
-          pageToModel(
-            shiftIntoView((topLeft: topLeft, bottomRight: bottomRight), area),
-          ) -
-          pageToModel(const Point2(0, 0));
+      final shift = pageShiftToModel(
+        shiftIntoView((topLeft: topLeft, bottomRight: bottomRight), area),
+      );
       moved = moved.copyWith(
         tail: moved.tail + shift,
         head: moved.head + shift,
@@ -8104,7 +8206,7 @@ final class Editor {
       );
       if (toPoint != null) {
         position =
-            position + pageToModel(toPoint) - pageToModel(const Point2(0, 0));
+            position + pageShiftToModel(toPoint);
       } else if (combinedSnap([
             ...round.snaps,
             ...joinedArrowShift(
@@ -8156,7 +8258,7 @@ final class Editor {
         bottomRight: bottomRight + padding,
       ), area);
       position =
-          position + pageToModel(shift) - pageToModel(const Point2(0, 0));
+          position + pageShiftToModel(shift);
     }
     return _withJoiningMoved(
       document,
@@ -8180,7 +8282,40 @@ final class Editor {
   /// angle. It
   /// stays on the page in view. Without [snaps], it neither snaps nor turns
   /// in steps.
+  ///
+  /// The last one is kept while nothing it's worked out from changes
+  /// ([_pendingInputs]), as a frame asks for it for the drawing and again
+  /// for the selection's handle.
   ({Point2 Function(Point2) move, double turn}) _selectionTransform(
+    _Gesture gesture,
+  ) {
+    final inputs = _pendingInputs;
+    if (_transformKept case (inputs: final kept, :final transform)
+        when identical(gesture, _gesture) && _sameInputs(kept, inputs)) {
+      return transform;
+    }
+    final transform = _selectionTransformOf(gesture);
+    if (identical(gesture, _gesture)) {
+      _transformKept = (inputs: inputs, transform: transform);
+    }
+    return transform;
+  }
+
+  ({
+    List<Object?> inputs,
+    ({Point2 Function(Point2) move, double turn}) transform,
+  })?
+  _transformKept;
+
+  static bool _sameInputs(List<Object?> a, List<Object?> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  ({Point2 Function(Point2) move, double turn}) _selectionTransformOf(
     _Gesture gesture,
   ) {
     final current = gesture.current;
@@ -8293,8 +8428,7 @@ final class Editor {
   /// anything else, and for a fragment with no such place nearby.
   Point2? _legendShift(_Gesture gesture, Point2 Function(Point2) placed) {
     final reach = snapDistance * AcsStyle.bondLength / modelBondLength;
-    Point2 toModel(Point2 shift) =>
-        pageToModel(shift) - pageToModel(const Point2(0, 0));
+    Point2 toModel(Point2 shift) => pageShiftToModel(shift);
     if (gesture.carriesDefinition) {
       final textId = _carriedDefinition(_document);
       if (textId == null) return const Point2(0, 0);
@@ -8332,19 +8466,18 @@ final class Editor {
   Point2? _attachmentShift(Point2 Function(Point2) placed, Set<int> selected) {
     Point2? shift;
     var nearest = snapDistance;
-    var here = _molecule;
-    for (final id in selected) {
-      final atom = _molecule.atoms[id];
-      if (atom == null) continue;
-      here = here.replaceAtom(
-        id,
-        _copyAtom(
-          atom,
-          chargeAngle: atom.chargeAngle,
-          position: placed(atom.position),
-        ),
-      );
-    }
+    // Only bonds out of the selection ask for it, which a drag of whole
+    // structures has none of.
+    Molecule? moved;
+    Molecule here() => moved ??= _molecule.replaceAtoms({
+      for (final id in selected)
+        if (_molecule.atoms[id] case final atom?)
+          id: _copyAtom(
+            atom,
+            chargeAngle: atom.chargeAngle,
+            position: placed(atom.position),
+          ),
+    });
     for (final MapEntry(key: bondId, value: bond) in _molecule.bonds.entries) {
       final beginSelected = selected.contains(bond.begin);
       if (beginSelected == selected.contains(bond.end)) continue;
@@ -8382,8 +8515,8 @@ final class Editor {
       final along = modelToPage(unitAt(angle)) - modelToPage(const Point2(0, 0));
       final room = pageToModel(
         Point2(
-          labelRoom(here, outside, along, spanWidth, bondId: bondId) +
-              labelRoom(here, inside, along * -1, spanWidth, bondId: bondId),
+          labelRoom(here(), outside, along, spanWidth, bondId: bondId) +
+              labelRoom(here(), inside, along * -1, spanWidth, bondId: bondId),
           0,
         ),
       ).x;
@@ -8458,7 +8591,7 @@ final class Editor {
     if (area == null || bounds == null) return placement;
     final shift = shiftIntoView(bounds, area);
     if (shift.x == 0 && shift.y == 0) return placement;
-    final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
+    final delta = pageShiftToModel(shift);
     return (
       move: (point) => placement.move(point) + delta,
       turn: placement.turn,
@@ -8491,29 +8624,30 @@ final class Editor {
     bool reflects = false,
   }) {
     final molecule = document.molecule;
-    var result = molecule;
-    for (final id in parts.atoms) {
-      final atom = molecule.atoms[id]!;
-      result = result.replaceAtom(
-        id,
-        _copyAtom(
-          atom,
-          position: move(atom.position),
-          chargeAngle: _turnedAngle(atom.chargeAngle, turn, reflects: reflects),
-          electronPairs: [
-            for (final pair in atom.electronPairs)
-              ElectronPair(
-                angle: _turnedAngle(pair.angle, turn, reflects: reflects),
-              ),
-          ],
-          radicalAngles: [
-            for (final angle in atom.radicalAngles)
-              _turnedAngle(angle, turn, reflects: reflects),
-          ],
-          hydrogensFirst: reflects ? !atom.hydrogensFirst : null,
-        ),
-      );
-    }
+    var result = molecule.replaceAtoms({
+      for (final id in parts.atoms)
+        if (molecule.atoms[id] case final atom?)
+          id: _copyAtom(
+            atom,
+            position: move(atom.position),
+            chargeAngle: _turnedAngle(
+              atom.chargeAngle,
+              turn,
+              reflects: reflects,
+            ),
+            electronPairs: [
+              for (final pair in atom.electronPairs)
+                ElectronPair(
+                  angle: _turnedAngle(pair.angle, turn, reflects: reflects),
+                ),
+            ],
+            radicalAngles: [
+              for (final angle in atom.radicalAngles)
+                _turnedAngle(angle, turn, reflects: reflects),
+            ],
+            hydrogensFirst: reflects ? !atom.hydrogensFirst : null,
+          ),
+    });
     if (reflects) {
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries) {
         final side = bond.doubleBondSide;
@@ -9356,7 +9490,7 @@ final class Editor {
     final before = _document;
     for (final (parts, pageShift) in moves) {
       if (pageShift.length < 1e-9) continue;
-      final shift = pageToModel(pageShift) - pageToModel(const Point2(0, 0));
+      final shift = pageShiftToModel(pageShift);
       _document = _transformed(_document, parts, (point) => point + shift, 0);
     }
     _recordChangeFrom(before);
@@ -9368,7 +9502,7 @@ final class Editor {
   /// undo step. Returns whether anything is selected.
   bool nudgeSelection(Point2 pageOffset) {
     if (_gesture != null || !hasSelection) return false;
-    final offset = pageToModel(pageOffset) - pageToModel(const Point2(0, 0));
+    final offset = pageShiftToModel(pageOffset);
     _stepSelection((point) => point + offset);
     return true;
   }
@@ -9378,11 +9512,17 @@ final class Editor {
   /// merge with them, as when the selection is dropped.
   void _stepSelection(Point2 Function(Point2) move) {
     final last = _selectionStep;
-    final continues = last != null && identical(last.after, _document);
+    final continues =
+        last != null &&
+        identical(last.after, _document) &&
+        _sameInputs(last.selected, _selectionSets);
     final before = _document;
     if (continues) {
       _document = last.unmerged;
       _selection = last.unmergedSelection;
+      // Undoing back to the nudge leaves later steps to redo, which
+      // nudging on replaces as any other change does.
+      _redoStack.clear();
     }
     final placement = _keptInView((move: move, turn: 0));
     final moved = _withFramesMoved(
@@ -9397,8 +9537,10 @@ final class Editor {
       ...selected.difference(landings.keys.toSet()),
       ...landings.values,
     };
-    if (continues) {
-      _document = _withLiveGroups(_document);
+    if (continues && _undoStack.isNotEmpty) {
+      // The step the first nudge recorded goes on, so what belongs to the
+      // selection follows from where that began.
+      _settleChangeFrom(_undoStack.last);
     } else {
       _recordChangeFrom(before);
     }
@@ -9406,28 +9548,106 @@ final class Editor {
       after: _document,
       unmerged: moved,
       unmergedSelection: selected,
+      selected: _selectionSets,
     );
   }
 
+  List<Set<int>> get _selectionSets => [
+    _selection,
+    _selectedTexts,
+    _selectedArrows,
+    _selectedFrames,
+  ];
+
   /// The drawing with what's being dragged where it would go, and the
   /// captions it moves along under their structures.
-  Document _pendingDocument() => laidOutAttachedTexts(
-    withPlusesCarried(
-      _document,
-      _withArrowFollowersCarried(_document, _pendingWithoutCaptions()),
+  ///
+  /// The screen asks for it several times a frame, for the drawing, the
+  /// warnings and what's highlighted, so the last one is kept until
+  /// something it's made from ([_pendingInputs]) changes.
+  Document _pendingDocument() {
+    final inputs = _pendingInputs;
+    if (_pendingKept case (inputs: final kept, :final pending)
+        when _sameInputs(kept, inputs)) {
+      return pending;
+    }
+    final pending = laidOutAttachedTexts(
+      withPlusesCarried(
+        _document,
+        _withArrowFollowersCarried(_document, _pendingWithoutCaptions()),
+        metrics,
+      ),
       metrics,
-    ),
-    metrics,
-  );
+    );
+    _pendingKept = (inputs: inputs, pending: pending);
+    return pending;
+  }
+
+  ({List<Object?> inputs, Document pending})? _pendingKept;
+
+  /// Everything [_pendingDocument] depends on besides the code: the
+  /// drawing, what's being dragged and how far, the selection it moves,
+  /// and the settings that decide where things snap and how large they
+  /// are. Compared by identity, so anything added here that changes makes
+  /// the pending drawing afresh, and anything left out would leave it
+  /// stale: a field [_pendingWithoutCaptions] comes to read belongs here.
+  List<Object?> get _pendingInputs {
+    final gesture = _gesture;
+    final page = visiblePage;
+    return [
+      _document,
+      gesture,
+      gesture?.lifted,
+      gesture?.current,
+      gesture?.lastPosition,
+      gesture?.markAngle,
+      gesture?.markAutomatic,
+      gesture?.end,
+      gesture?.endAtomId,
+      gesture?.withdrawn,
+      _shaping,
+      _joining,
+      _preview,
+      _ringDrag,
+      _beforeTemplate,
+      _hoveredSelectionPart,
+      _hoveredAtomId,
+      _hoveredBondId,
+      _hoveredTextId,
+      _hoveredArrowId,
+      _hoveredBracketId,
+      _hoveredFrameId,
+      _hoveredArrowEnd,
+      _hoveredChargeAtomId,
+      _hoveredElectronMark,
+      _hoveredRing,
+      _hoveredCycle,
+      _hoverPosition,
+      _selection,
+      _selectedTexts,
+      _selectedArrows,
+      _selectedFrames,
+      _lightSelection,
+      _snaps,
+      extendsSelection,
+      page?.topLeft.x,
+      page?.topLeft.y,
+      page?.bottomRight.x,
+      page?.bottomRight.y,
+      view.zoom,
+      view.handleScale,
+      spanWidth,
+      _circledCharges,
+      _electronPairLines,
+      bondEndLabels,
+      groupsVersion,
+    ];
+  }
 
   Document _pendingWithoutCaptions() {
-    if (_shaping case final shaping?
-        when _document.arrows.containsKey(shaping.arrowId)) {
-      return _document.replaceArrow(shaping.arrowId, shaping.shaped);
-    }
-    if (_joining case final joining?
-        when _document.arrows.containsKey(joining.arrowId)) {
-      return _document.replaceArrow(joining.arrowId, joining.joined);
+    if (_handledArrow case (:final arrowId, :final arrow)?
+        when _document.arrows.containsKey(arrowId)) {
+      return _document.replaceArrow(arrowId, arrow);
     }
     if (_ringDrag case final drag?) {
       // Joined as dropping it will join it, so what it joins shows first.
@@ -10004,6 +10224,42 @@ enum _PressKind {
 
   /// On the selection's rotation handle.
   rotationHandle,
+}
+
+/// What a preview changes, with the drawing [before] it.
+sealed class _Preview {
+  const _Preview(this.before);
+
+  final Document before;
+}
+
+final class _FrameResize extends _Preview {
+  const _FrameResize(super.before, this.frameId, this.handle);
+
+  final int frameId;
+  final FrameHandle handle;
+}
+
+final class _MarginDrag extends _Preview {
+  const _MarginDrag(super.before, this.frameId, this.side);
+
+  final int frameId;
+  final FrameSide side;
+}
+
+final class _FrameEdit extends _Preview {
+  const _FrameEdit(super.before, this.frameId);
+
+  final int frameId;
+}
+
+/// A round cycle's circle resized by its handle, pressed [grabbed] away
+/// from the handle's centre.
+final class _CycleResize extends _Preview {
+  const _CycleResize(super.before, this.cycle, this.grabbed);
+
+  final ReactionCycle cycle;
+  final Point2 grabbed;
 }
 
 final class _Gesture {

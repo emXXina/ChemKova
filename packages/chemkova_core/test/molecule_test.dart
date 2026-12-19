@@ -87,6 +87,30 @@ void main() {
       expect(() => molecule.moveBondToEnd(5), throwsArgumentError);
     });
 
+    test('replaces several atoms at once, keeping the bonds and the order', () {
+      final molecule = Molecule(
+        atoms: {0: carbon, 1: carbon, 2: carbon},
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      final moved = Atom(
+        ChemicalElement.parse('O'),
+        position: const Point2(3, 4),
+      );
+
+      final replaced = molecule.replaceAtoms({2: moved, 0: moved});
+
+      expect(replaced.atoms.keys, [0, 1, 2]);
+      expect(replaced.atoms[0], same(moved));
+      expect(replaced.atoms[1], same(carbon));
+      expect(replaced.atoms[2], same(moved));
+      expect(replaced.bonds, molecule.bonds);
+      expect(replaced.bondIdsOf(1), [0, 1]);
+      final (_, id) = replaced.addAtom(carbon);
+      expect(id, 3);
+      expect(molecule.replaceAtoms(const {}), same(molecule));
+      expect(() => molecule.replaceAtoms({5: moved}), throwsArgumentError);
+    });
+
     test('replacing a missing atom or bond is an error', () {
       expect(() => Molecule().replaceAtom(0, carbon), throwsArgumentError);
       expect(

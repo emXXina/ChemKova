@@ -590,20 +590,42 @@ class DrawingPainter extends CustomPainter {
     return path;
   }
 
-  static TextPainter _spanPainter(LabelSpan span, Color color) => TextPainter(
-    text: TextSpan(
-      text: span.text,
-      style: TextStyle(
-        color: color,
-        fontFamily: AcsStyle.fontFamily,
-        fontFamilyFallback: AcsStyle.fontFamilyFallback,
-        fontSize: spanFontSize(span),
-        fontWeight: span.bold ? FontWeight.bold : FontWeight.normal,
-        fontStyle: span.italic ? FontStyle.italic : FontStyle.normal,
+  /// [span] laid out in [color]. Remembered, and so never disposed by
+  /// those who ask, because laying text out is what painting a drawing
+  /// costs most, and every frame paints the same labels again.
+  static TextPainter _spanPainter(LabelSpan span, Color color) {
+    final key = (
+      span.text,
+      spanFontSize(span),
+      span.bold,
+      span.italic,
+      color.toARGB32(),
+    );
+    if (_spanPainters[key] case final painter?) return painter;
+    if (_spanPainters.length >= _maxRememberedWidths) {
+      for (final painter in _spanPainters.values) {
+        painter.dispose();
+      }
+      _spanPainters.clear();
+    }
+    return _spanPainters[key] = TextPainter(
+      text: TextSpan(
+        text: span.text,
+        style: TextStyle(
+          color: color,
+          fontFamily: AcsStyle.fontFamily,
+          fontFamilyFallback: AcsStyle.fontFamilyFallback,
+          fontSize: spanFontSize(span),
+          fontWeight: span.bold ? FontWeight.bold : FontWeight.normal,
+          fontStyle: span.italic ? FontStyle.italic : FontStyle.normal,
+        ),
       ),
-    ),
-    textDirection: TextDirection.ltr,
-  )..layout();
+      textDirection: TextDirection.ltr,
+    )..layout();
+  }
+
+  static final _spanPainters =
+      <(String, double, bool, bool, int), TextPainter>{};
 
   /// In points, with the font the screen draws in, so SVG exports place
   /// labels where the screen does. Remembered, because the editor measures
@@ -616,11 +638,9 @@ class DrawingPainter extends CustomPainter {
     final key = (span.text, spanFontSize(span), span.bold, span.italic);
     if (_widths[key] case final width?) return width;
     if (_widths.length >= _maxRememberedWidths) _widths.clear();
-    final painter = _spanPainter(span, Colors.black);
-    final width = painter
+    final width = _spanPainter(span, Colors.black)
         .getOffsetForCaret(TextPosition(offset: span.text.length), Rect.zero)
         .dx;
-    painter.dispose();
     return _widths[key] = width;
   }
 
@@ -643,13 +663,24 @@ class DrawingPainter extends CustomPainter {
               painter.computeDistanceToActualBaseline(TextBaseline.alphabetic),
         ),
       );
-      painter.dispose();
     }
+  }
+
+  /// The editor gives the same ops again for what hasn't changed, in a
+  /// new list, so the lists are compared op by op: a rebuild for something
+  /// else, such as a menu opening, then paints nothing.
+  static bool _sameOps(List<DrawOp> a, List<DrawOp> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
   }
 
   @override
   bool shouldRepaint(DrawingPainter oldDelegate) =>
-      oldDelegate.ops != ops ||
+      !_sameOps(oldDelegate.ops, ops) ||
       oldDelegate.pixelsPerPoint != pixelsPerPoint ||
       oldDelegate.handleScale != handleScale ||
       oldDelegate.origin.x != origin.x ||

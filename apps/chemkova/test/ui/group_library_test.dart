@@ -52,6 +52,22 @@ void main() {
     expect(groups.single.group!.reversed, 'teQ');
   });
 
+  test('scanning again gives the same groups while no file changed', () async {
+    await write('Qyx.chemkova', writeChemKovaFile(Document(molecule: ethyl)));
+    final reader = GroupLibrary();
+
+    final first = await reader.scan(library);
+    expect(reader.unchanged, isFalse);
+    final second = await reader.scan(library);
+    expect(reader.unchanged, isTrue);
+    expect(second, same(first));
+
+    await write('Qzz.chemkova', writeChemKovaFile(Document(molecule: ethyl)));
+    final third = await reader.scan(library);
+    expect(reader.unchanged, isFalse);
+    expect([for (final group in third) group.label], ['Qyx', 'Qzz']);
+  });
+
   test('a file made by hand takes its file name as its label', () async {
     await write(
       'Protecting/Qyx.chemkova',

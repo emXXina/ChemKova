@@ -276,6 +276,17 @@ final class Molecule {
       _nextBondId = nextBondId ?? _nextId(bonds.keys),
       _bondIdsByAtom = _buildAdjacency(atoms, bonds);
 
+  /// [from] with other [atoms] under the same ids. Its bonds and which atom
+  /// has which stay as they are, so they're taken over rather than checked
+  /// and sorted again, which moving a large structure would do for every
+  /// atom with every step.
+  Molecule._withAtoms(Molecule from, Map<int, Atom> atoms)
+    : atoms = Map.unmodifiable(atoms),
+      bonds = from.bonds,
+      _nextAtomId = from._nextAtomId,
+      _nextBondId = from._nextBondId,
+      _bondIdsByAtom = from._bondIdsByAtom;
+
   final Map<int, Atom> atoms;
   final Map<int, Bond> bonds;
   final int _nextAtomId;
@@ -311,17 +322,21 @@ final class Molecule {
       end.add(bondId);
     });
 
-    adjacency.forEach((atomId, bondIds) {
-      bondIds.sort(
-        (a, b) =>
-            bonds[a]!.otherAtom(atomId).compareTo(bonds[b]!.otherAtom(atomId)),
-      );
-    });
-    return adjacency;
+    return {
+      for (final MapEntry(key: atomId, value: bondIds) in adjacency.entries)
+        atomId: List.unmodifiable(
+          bondIds..sort(
+            (a, b) => bonds[a]!
+                .otherAtom(atomId)
+                .compareTo(bonds[b]!.otherAtom(atomId)),
+          ),
+        ),
+    };
   }
 
   /// Ordered by neighbouring atom id, which keeps SMILES output repeatable.
-  List<int> bondIdsOf(int atomId) => List.unmodifiable(_requireBonds(atomId));
+  /// The list can't be changed.
+  List<int> bondIdsOf(int atomId) => _requireBonds(atomId);
 
   List<int> _requireBonds(int atomId) =>
       _bondIdsByAtom[atomId] ??
@@ -432,7 +447,18 @@ final class Molecule {
 
   Molecule replaceAtom(int id, Atom atom) {
     _requireBonds(id);
-    return _copy(atoms: {...atoms, id: atom});
+    return Molecule._withAtoms(this, {...atoms, id: atom});
+  }
+
+  /// Each atom whose id is in [replaced] replaced by the atom given for
+  /// it, all at once.
+  Molecule replaceAtoms(Map<int, Atom> replaced) {
+    if (replaced.isEmpty) return this;
+    replaced.keys.forEach(_requireBonds);
+    return Molecule._withAtoms(this, {
+      for (final MapEntry(key: id, value: atom) in atoms.entries)
+        id: replaced[id] ?? atom,
+    });
   }
 
   Molecule replaceBond(int id, Bond bond) {

@@ -7,6 +7,7 @@ import 'package:chemkova_core/chemkova_core.dart'
     show Document, Frame, Point2, readChemKovaFile, writeChemKovaFile;
 
 import '../editor/frames.dart';
+import 'file_names.dart';
 
 /// A frame of the user's own: a `.chemkova` file in the library's Frames
 /// folder holding one frame, which File → Add Frame adds under the file's
@@ -95,7 +96,7 @@ final class FrameLibrary {
       }
       text = await file.readAsString();
     } on FileSystemException catch (error) {
-      return unusable((error.osError?.message ?? error.message).trim());
+      return unusable(reasonOf(error));
     }
     SavedFrame read() {
       final List<Frame> frames;
@@ -139,11 +140,11 @@ final class FrameLibrary {
   /// making its folders. Throws a [FileSystemException] if it can't.
   static Future<void> save(File file, FramePreset preset) async {
     await file.parent.create(recursive: true);
-    await file.writeAsString(
+    await writeWholeText(
+      file.path,
       writeChemKovaFile(
         Document(frames: {0: FramePresets.at(preset, const Point2(0, 0))}),
       ),
-      flush: true,
     );
   }
 

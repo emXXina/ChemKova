@@ -200,18 +200,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// selected under the move pointer, a drag moves it alone, and letting go
   /// without moving opens its label or popup, as holding texts and arrows
   /// opens theirs. Bonds to atoms outside it stretch.
-  ({Offset from, PointerDeviceKind kind, VoidCallback onLetGo})? _held;
+  ({Offset from, PointerDeviceKind kind, Document document, VoidCallback onLetGo})?
+  _held;
 
-  /// The last click, while a second one would still make it a double click.
-  _Click? _lastClick;
-
-  /// A click on an atom or bond waiting out the double-click window before
-  /// it adds its bond or changes the order, so a double-click, which opens
-  /// the label or the popup instead, never shows that. Anything else
-  /// happening first, a key, a press or the pointer moving off, lets it
-  /// take effect at once ([flushPendingClick]).
-  ({Point2 position, Offset at, int? atomId, int? bondId, Document before})?
-  _pendingClick;
   Timer? _doubleClickWindow;
 
   /// How far apart, in logical pixels, the two clicks of a double click may
@@ -240,12 +231,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// can be larger than the canvas, so its popup sits by the pointer.
   ({int id, Point2 at})? _editedFrame;
 
-  /// The pointer dragging a frame's handle, which resizes it.
-  int? _resizingFramePointer;
-
-  /// The pointer dragging a frame's margin by its dashed line, and the
-  /// side it drags, for the cursor.
-  int? _marginPointer;
+  /// The side of the margin being dragged by its dashed line, for the
+  /// cursor.
   FrameSide? _draggedMarginSide;
 
   /// The side of a frame's margin under the pointer, for the cursor.
@@ -340,23 +327,21 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _panPointer;
   Offset? _panLast;
 
-  /// The pointer dragging a shaping handle of the arrow whose popup is open,
-  /// and whether the pointer is over one or an end's handle, for the cursor.
-  int? _shapingPointer;
+  /// The handle a pointer is dragging until it's let go: a shaping or
+  /// joining handle of the arrow whose popup is open, a frame's handle or
+  /// margin line, or the radius handle of the cycle whose popup is open.
+  ({
+    int pointer,
+    int device,
+    void Function(Point2 pagePosition) onMove,
+    void Function(PointerUpEvent event) onUp,
+    VoidCallback onCancel,
+  })?
+  _handleDrag;
 
-  /// The pointer dragging a handle that joins items to an arrow's end.
-  int? _joiningPointer;
+  /// Whether the pointer is over a handle that's dragged so, or an arrow
+  /// end's handle, for the cursor.
   bool _overShapeHandle = false;
-
-  /// The shaping handle being dragged and where the press was, as a press
-  /// on a point that doesn't move opens the point's popup.
-  ArrowShapeHandle? _shapingHandle;
-  Offset? _shapingFrom;
-
-  /// The pointer dragging the radius handle of the cycle whose popup is
-  /// open. Whether the pointer is over it shows in [_overShapeHandle], as
-  /// it's dragged the same way.
-  int? _resizingPointer;
 
   /// The point on the arrow whose popup is open, which has its own popup
   /// with the trash can, in place of the arrow's.
@@ -616,11 +601,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedChargeAtomId != null || _editedElectronMark != null;
 
   void _onHover(PointerHoverEvent event) {
-    if (_pendingClick case final pending?
-        when (event.localPosition - pending.at).distance >
-            _doubleClickSlop) {
-      flushPendingClick();
-    }
     _hoverPosition = event.localPosition;
     _readModifiers();
     final arrowId = _editedArrowId;
@@ -685,11 +665,29 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_editor.hover(null)) widget.onChanged();
   }
 
+  /// Has the pointer of [event] drag a handle the editor was just told
+  /// of: [onMove] gets where it is on the page, and letting go keeps what
+  /// the drag shows, unless [onUp] and [onCancel] say otherwise.
+  void _startHandleDrag(
+    PointerDownEvent event, {
+    required void Function(Point2 pagePosition) onMove,
+    void Function(PointerUpEvent event)? onUp,
+    VoidCallback? onCancel,
+  }) {
+    setState(() {
+      _handleDrag = (
+        pointer: event.pointer,
+        device: event.device,
+        onMove: onMove,
+        onUp: onUp ?? (_) => _editor.finishPreview(),
+        onCancel: onCancel ?? _editor.cancelPreview,
+      );
+    });
+    widget.onChanged();
+  }
+
   void _onDown(PointerDownEvent event) {
     _trackPointer(event);
-    // A click still waiting takes effect first; this press may be its
-    // second click, which then takes it back again, unseen.
-    flushPendingClick(remember: true);
     // The middle button moves the view, as in most drawing programs.
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons == kMiddleMouseButton &&
@@ -719,62 +717,82 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _applyText();
       return;
     }
-    if (_editedArrowId case final arrowId? when _activePointer == null) {
-      final position = _toPage(event.localPosition);
-      if (_editor.arrowJoinHandleAt(arrowId, position) case final handle?) {
-        _editor.startJoiningArrow(arrowId, handle, position);
-        setState(() => _joiningPointer = event.pointer);
-        widget.onChanged();
-        return;
-      }
-      if (_editor.arrowShapeHandleAt(arrowId, position) case final handle?) {
-        _readModifiers();
-        _editor.startShapingArrow(arrowId, handle, position);
-        setState(() {
-          _shapingPointer = event.pointer;
-          _shapingHandle = handle;
-          _shapingFrom = event.localPosition;
-          _editedArrowPoint = null;
-        });
-        widget.onChanged();
-        return;
-      }
+    // The second click of a double click on what the first one opened a
+    // popup for leaves it open, rather than closing it or grabbing a handle
+    // that came with it.
+    if (_openingClick case final opened?
+        when (event.localPosition - opened).distance <= _doubleClickSlop) {
+      _openingClick = null;
+      return;
     }
-    // A frame's handle resizes it, whatever popup is open, which closes.
+    if (_handleDrag case final drag?) {
+      if (event.device != drag.device) return;
+      // A device can't press twice without releasing, so the release was
+      // lost.
+      drag.onCancel();
+      _handleDrag = null;
+      _draggedMarginSide = null;
+    }
     if (_activePointer == null) {
       final position = _toPage(event.localPosition);
+      if (_editedArrowId case final arrowId?) {
+        if (_editor.arrowJoinHandleAt(arrowId, position) case final handle?) {
+          _editor.startJoiningArrow(arrowId, handle, position);
+          _startHandleDrag(
+            event,
+            onMove: _editor.joinArrow,
+            onUp: (_) => _editor.finishJoiningArrow(),
+            onCancel: _editor.cancelJoiningArrow,
+          );
+          return;
+        }
+        if (_editor.arrowShapeHandleAt(arrowId, position) case final handle?) {
+          _readModifiers();
+          _editor.startShapingArrow(arrowId, handle, position);
+          _editedArrowPoint = null;
+          final from = event.localPosition;
+          _startHandleDrag(
+            event,
+            onMove: _editor.shapeArrow,
+            // A point pressed and let go without moving opens its popup.
+            onUp: (up) {
+              if (handle.part == ArrowShapePart.point &&
+                  _editedArrowId == arrowId &&
+                  (up.localPosition - from).distance <=
+                      computePanSlop(up.kind, null)) {
+                _editor.cancelShapingArrow();
+                _editedArrowPoint = (arrowId: arrowId, index: handle.index);
+              } else {
+                _editor.finishShapingArrow();
+              }
+            },
+            onCancel: _editor.cancelShapingArrow,
+          );
+          return;
+        }
+      }
+      // A frame's handle resizes it, whatever popup is open, which closes.
       if (_frameHandleUnder(position) case (:final frameId, :final handle)) {
         _stopEditing();
         _editor.startResizingFrame(frameId, handle);
-        setState(() => _resizingFramePointer = event.pointer);
-        widget.onChanged();
+        _startHandleDrag(event, onMove: _editor.resizeFrame);
         return;
       }
-    }
-    // A frame's dashed margin line drags that margin.
-    if (_activePointer == null) {
-      final position = _toPage(event.localPosition);
+      // A frame's dashed margin line drags that margin.
       if (_editor.frameMarginUnder(position) case (
         :final frameId,
         :final side,
       )) {
         _stopEditing();
         _editor.startDraggingMargin(frameId, side);
-        setState(() {
-          _marginPointer = event.pointer;
-          _draggedMarginSide = side;
-        });
-        widget.onChanged();
+        _draggedMarginSide = side;
+        _startHandleDrag(event, onMove: _editor.dragMargin);
         return;
       }
-    }
-    if (_editedCycle case (:final cycle, :final at)?
-        when _activePointer == null) {
-      final position = _toPage(event.localPosition);
-      if (_editor.isOnCycleRadiusHandle(cycle, at, position)) {
+      if (_editedCycle case (:final cycle, :final at)?
+          when _editor.isOnCycleRadiusHandle(cycle, at, position)) {
         _editor.startResizingCycle(cycle, at, position);
-        setState(() => _resizingPointer = event.pointer);
-        widget.onChanged();
+        _startHandleDrag(event, onMove: _editor.resizeCycle);
         return;
       }
     }
@@ -788,13 +806,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _ => null,
     };
     if (arrowEndsFirst != null) _stopEditing();
-    final opened = _openingClick;
-    if ((_editedRing != null || _editsMark) &&
-        opened != null &&
-        (event.localPosition - opened).distance <= _doubleClickSlop) {
-      _openingClick = null;
-      return;
-    }
     if (_editedBondId != null ||
         _editedRing != null ||
         _editedCycle != null ||
@@ -813,6 +824,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       // lost, for example to a file dialog that closed on a double-click.
       _longPress?.cancel();
       _editor.cancel();
+      _held = null;
     }
     _activePointer = event.pointer;
     _activeDevice = event.device;
@@ -839,27 +851,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final electronMark = _editor.pressActsOnSelection
         ? null
         : _editor.pressedElectronMark;
-    final lastClick = _lastClick;
-    _lastClick = null;
-    _doubleClickWindow?.cancel();
-    if (lastClick != null &&
-        lastClick.isFollowedBy(atomId, bondId, event.localPosition)) {
-      _editor.cancel();
-      if (bondId != null) {
-        // The first click already changed the bond's order; a double click
-        // means the popup, so that change goes again.
-        _editor.revertTo(lastClick.before);
-        _startEditingBond(bondId);
-        return;
-      }
-      // The first click already extended the atom with a bond; a double
-      // click means the label, so that bond goes again.
-      if (lastClick.before.molecule.atoms.containsKey(atomId)) {
-        _editor.revertTo(lastClick.before);
-      }
-      _startEditing(atomId!);
-      return;
-    }
     final ring =
         atomId == null && bondId == null && !_editor.pressActsOnSelection
         ? _editor.ringInsideAt(_toPage(event.localPosition))
@@ -875,6 +866,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _held = (
           from: event.localPosition,
           kind: event.kind,
+          document: _editor.document,
           onLetGo: cycle != null
               ? () => _startEditingCycle(cycle, position)
               : () => _startPasting(position),
@@ -892,8 +884,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         electronMark != null ||
         ring != null) {
       _longPress = Timer(kLongPressTimeout, () {
-        // Dragging away ends the chance of a long press.
-        if (_editor.pressedAtomId != atomId ||
+        // Dragging away ends the chance of a long press, as does a key
+        // that ends the press, such as undo.
+        if (!_editor.hasPress ||
+            _editor.pressedAtomId != atomId ||
             _editor.pressedBondId != bondId ||
             _editor.pressedTextId != textId ||
             _editor.pressedArrowId != arrowId ||
@@ -925,6 +919,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _held = (
             from: event.localPosition,
             kind: event.kind,
+            document: _editor.document,
             onLetGo: opens,
           );
           _editor.liftPress();
@@ -946,6 +941,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _held = (
             from: event.localPosition,
             kind: event.kind,
+            document: _editor.document,
             onLetGo: onLetGo,
           );
           _editor.startMoving(atomIds, _toPage(event.localPosition));
@@ -963,7 +959,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   void _onRightClick(PointerDownEvent event) {
     if (_isActivationClick || widget.isInputBlocked()) return;
     if (_activePointer != null) return;
-    _lastClick = null;
     // A point on the arrow whose popup is open opens its own popup, as a
     // click on it does.
     if (_editedArrowId case final arrowId?) {
@@ -980,13 +975,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       }
     }
     final wasEditing = _isEditing;
-    if (_editedAtomId != null) {
-      _applyLabel();
-    } else if (_textAnchor != null) {
-      _applyText();
-    } else if (wasEditing) {
-      _stopEditing();
-    }
+    _closePopup();
     final position = _toPage(event.localPosition);
     final (:chargeAtomId, :electronMark) = _editor.markAt(position);
     if (chargeAtomId != null || electronMark != null) {
@@ -1035,31 +1024,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onMove(PointerMoveEvent event) {
     _trackPointer(event);
-    if (event.pointer == _resizingPointer) {
-      _editor.resizeCycle(_toPage(event.localPosition));
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _resizingFramePointer) {
+    if (_handleDrag case final drag? when event.pointer == drag.pointer) {
       _readModifiers();
-      _editor.resizeFrame(_toPage(event.localPosition));
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _marginPointer) {
-      _readModifiers();
-      _editor.dragMargin(_toPage(event.localPosition));
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _shapingPointer) {
-      _readModifiers();
-      _editor.shapeArrow(_toPage(event.localPosition));
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _joiningPointer) {
-      _editor.joinArrow(_toPage(event.localPosition));
+      drag.onMove(_toPage(event.localPosition));
       widget.onChanged();
       return;
     }
@@ -1071,7 +1038,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (event.pointer != _activePointer) return;
     _readModifiers();
-    if (_held case (:final from, :final kind, onLetGo: _)?) {
+    if (_held case (:final from, :final kind, document: _, onLetGo: _)?) {
       // What's held stays put until the pointer clearly moves on.
       if ((event.localPosition - from).distance <= computePanSlop(kind, null)) {
         return;
@@ -1084,58 +1051,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onUp(PointerUpEvent event) {
     _trackPointer(event);
-    if (event.pointer == _resizingPointer) {
-      _editor.finishResizingCycle();
-      setState(() => _resizingPointer = null);
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _resizingFramePointer) {
-      _editor.finishResizingFrame();
-      setState(() => _resizingFramePointer = null);
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _marginPointer) {
-      _editor.finishDraggingMargin();
+    if (_handleDrag case final drag? when event.pointer == drag.pointer) {
       setState(() {
-        _marginPointer = null;
+        drag.onUp(event);
+        _handleDrag = null;
         _draggedMarginSide = null;
-      });
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _joiningPointer) {
-      _editor.finishJoiningArrow();
-      setState(() => _joiningPointer = null);
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _shapingPointer) {
-      final handle = _shapingHandle;
-      final from = _shapingFrom;
-      final clicked =
-          from != null &&
-          (event.localPosition - from).distance <=
-              computePanSlop(event.kind, null);
-      if (handle != null &&
-          handle.part == ArrowShapePart.point &&
-          clicked &&
-          _editedArrowId != null) {
-        _editor.cancelShapingArrow();
-        setState(
-          () => _editedArrowPoint = (
-            arrowId: _editedArrowId!,
-            index: handle.index,
-          ),
-        );
-      } else {
-        _editor.finishShapingArrow();
-      }
-      setState(() {
-        _shapingPointer = null;
-        _shapingHandle = null;
-        _shapingFrom = null;
       });
       widget.onChanged();
       return;
@@ -1147,13 +1067,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _longPress?.cancel();
-    if (_held case (from: _, kind: _, :final onLetGo)?) {
+    if (_held case (from: _, kind: _, :final document, :final onLetGo)?) {
       _held = null;
       _editor.cancel();
-      onLetGo();
+      // Undone or deleted by a key while held, it may be gone.
+      if (identical(_editor.document, document)) {
+        onLetGo();
+      } else {
+        widget.onChanged();
+      }
       return;
     }
-    final before = _editor.document;
     final clickedAtomId = _editor.isDragging ? null : _editor.pressedAtomId;
     final clickedBondId = _editor.pressedBondId;
     final wasClick = !_editor.isDragging && _editor.hasPress;
@@ -1191,24 +1115,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             !_editor.pressActsOnSelection
         ? _editor.cycleBandAt(position)
         : null;
-    if (wasClick &&
-        (clickedAtomId != null || clickedBondId != null) &&
-        clickedTextId == null &&
-        clickedArrowId == null &&
-        clickedBracketId == null &&
-        clickedFrameId == null &&
-        clickedChargeAtomId == null &&
-        clickedElectronMark == null) {
-      _deferClick(
-        position,
-        event.localPosition,
-        clickedAtomId,
-        clickedBondId,
-        before,
-      );
-      widget.onChanged();
-      return;
-    }
     _editor.release(position);
     if (clickedTextId != null) {
       _startEditingText(clickedTextId);
@@ -1216,14 +1122,17 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (clickedArrowId != null) {
       _startEditingArrow(clickedArrowId);
+      _rememberOpeningClick(event.localPosition);
       return;
     }
     if (clickedBracketId != null) {
       _startEditingBracket(clickedBracketId);
+      _rememberOpeningClick(event.localPosition);
       return;
     }
     if (clickedFrameId != null) {
       _startEditingFrame(clickedFrameId, position);
+      _rememberOpeningClick(event.localPosition);
       return;
     }
     if (clickedChargeAtomId != null || clickedElectronMark != null) {
@@ -1238,10 +1147,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (clickedCycle != null) {
       _startEditingCycle(clickedCycle, position);
+      _rememberOpeningClick(event.localPosition);
       return;
-    }
-    if (wasClick) {
-      _rememberClick(event.localPosition, clickedAtomId, clickedBondId, before);
     }
     widget.onChanged();
   }
@@ -1299,94 +1206,20 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _setView(view);
   }
 
-  void _deferClick(
-    Point2 position,
-    Offset at,
-    int? atomId,
-    int? bondId,
-    Document before,
-  ) {
-    _pendingClick = (
-      position: position,
-      at: at,
-      atomId: atomId,
-      bondId: bondId,
-      before: before,
-    );
-    _doubleClickWindow?.cancel();
-    _doubleClickWindow = Timer(kDoubleTapTimeout, flushPendingClick);
-  }
-
-  /// Lets a click on an atom or bond that's waiting out the double-click
-  /// window take effect now. With [remember], as for a press right after
-  /// it, that press may still be its second click, which takes the change
-  /// back and opens the label or popup instead.
-  void flushPendingClick({bool remember = false}) {
-    final pending = _pendingClick;
-    if (pending == null) return;
-    _pendingClick = null;
-    _doubleClickWindow?.cancel();
-    _editor.release(pending.position);
-    if (remember) {
-      _rememberClick(
-        pending.at,
-        pending.atomId,
-        pending.bondId,
-        pending.before,
-      );
-    }
-    widget.onChanged();
-  }
-
   void _rememberOpeningClick(Offset position) {
     _openingClick = position;
     _doubleClickWindow?.cancel();
     _doubleClickWindow = Timer(kDoubleTapTimeout, () => _openingClick = null);
   }
 
-  void _rememberClick(
-    Offset position,
-    int? atomId,
-    int? bondId,
-    Document before,
-  ) {
-    _lastClick = _Click(position, atomId, bondId, before);
-    _doubleClickWindow?.cancel();
-    _doubleClickWindow = Timer(kDoubleTapTimeout, () => _lastClick = null);
-  }
 
   void _onCancel(PointerCancelEvent event) {
-    flushPendingClick();
-    if (event.pointer == _resizingPointer) {
-      _editor.cancelResizingCycle();
-      setState(() => _resizingPointer = null);
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _resizingFramePointer) {
-      _editor.cancelResizingFrame();
-      setState(() => _resizingFramePointer = null);
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _marginPointer) {
-      _editor.cancelDraggingMargin();
+    if (_handleDrag case final drag? when event.pointer == drag.pointer) {
       setState(() {
-        _marginPointer = null;
+        drag.onCancel();
+        _handleDrag = null;
         _draggedMarginSide = null;
       });
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _shapingPointer) {
-      _editor.cancelShapingArrow();
-      setState(() => _shapingPointer = null);
-      widget.onChanged();
-      return;
-    }
-    if (event.pointer == _joiningPointer) {
-      _editor.cancelJoiningArrow();
-      setState(() => _joiningPointer = null);
       widget.onChanged();
       return;
     }
@@ -1402,14 +1235,31 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _onRingDragMove(DragTargetDetails<RingTemplate> details) {
+  /// Closes the popup that's open, keeping a label or text typed so far,
+  /// as clicking away does.
+  void _closePopup() {
+    if (_editedAtomId != null) {
+      _applyLabel();
+    } else if (_textAnchor != null) {
+      _applyText();
+    } else if (_isEditing) {
+      _stopEditing();
+    }
+  }
+
+  /// Where something dragged in from the panel is on the page. Whatever
+  /// popup is open closes, as what it's for may change under it.
+  Point2 _pageUnderDrag(Offset globalPosition) {
+    _closePopup();
     final box = context.findRenderObject()! as RenderBox;
-    if (_editedAtomId != null) _applyLabel();
-    if (_textAnchor != null) _applyText();
-    if (_editedBondId != null) _stopEditing();
+    return _toPage(box.globalToLocal(globalPosition));
+  }
+
+  void _onRingDragMove(DragTargetDetails<RingTemplate> details) {
+    final position = _pageUnderDrag(details.offset);
     widget.ringDragOverCanvas.value = true;
     _readModifiers();
-    _editor.dragRing(details.data, _toPage(box.globalToLocal(details.offset)));
+    _editor.dragRing(details.data, position);
     widget.onChanged();
   }
 
@@ -1427,16 +1277,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onTemplateDragMove(DragTargetDetails<Document> details) {
-    final box = context.findRenderObject()! as RenderBox;
-    if (_editedAtomId != null) _applyLabel();
-    if (_textAnchor != null) _applyText();
-    if (_editedBondId != null) _stopEditing();
+    final position = _pageUnderDrag(details.offset);
     widget.ringDragOverCanvas.value = true;
     _readModifiers();
-    _editor.dragTemplate(
-      details.data,
-      _toPage(box.globalToLocal(details.offset)),
-    );
+    _editor.dragTemplate(details.data, position);
     widget.onChanged();
   }
 
@@ -1474,24 +1318,25 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   );
 
   Point2 _hoverGroupDrag(Offset globalPosition) {
-    final box = context.findRenderObject()! as RenderBox;
-    if (_editedAtomId != null) _applyLabel();
-    if (_textAnchor != null) _applyText();
-    if (_editedBondId != null) _stopEditing();
-    final position = _toPage(box.globalToLocal(globalPosition));
+    final position = _pageUnderDrag(globalPosition);
     _editor.hover(position);
     widget.onChanged();
     return position;
   }
 
-  void _startEditingArrow(int arrowId) {
+  /// Opens a popup, which [open] says what for, once the pointer's
+  /// highlight and the selection are out of its way.
+  void _openPopup(VoidCallback open) {
     if (!mounted) return;
     _editor
       ..hover(null)
       ..clearSelection();
-    setState(() => _editedArrowId = arrowId);
+    setState(open);
     widget.onChanged();
   }
+
+  void _startEditingArrow(int arrowId) =>
+      _openPopup(() => _editedArrowId = arrowId);
 
   void _setArrowKind(int arrowId, ArrowKind kind) {
     _editor.setArrowKind(arrowId, kind);
@@ -1517,17 +1362,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _startEditingMark(int? chargeAtomId, ElectronMarkRef? electronMark) {
-    if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
-    setState(() {
-      _editedChargeAtomId = chargeAtomId;
-      _editedElectronMark = electronMark;
-    });
-    widget.onChanged();
-  }
+  void _startEditingMark(int? chargeAtomId, ElectronMarkRef? electronMark) => _openPopup(() {
+    _editedChargeAtomId = chargeAtomId;
+    _editedElectronMark = electronMark;
+  });
 
   /// Takes the charge off its atom, or the electron pair or radical
   /// electron.
@@ -1541,14 +1379,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _startEditingBracket(int bracketId) {
-    if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
-    setState(() => _editedBracketId = bracketId);
-    widget.onChanged();
-  }
+  void _startEditingBracket(int bracketId) =>
+      _openPopup(() => _editedBracketId = bracketId);
 
   void _setBracketKind(int bracketId, BracketKind kind) {
     _editor.setBracketKind(bracketId, kind);
@@ -1585,14 +1417,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     widget.onChanged();
   }
 
-  void _startEditingFrame(int frameId, Point2 at) {
-    if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
-    setState(() => _editedFrame = (id: frameId, at: at));
-    widget.onChanged();
-  }
+  void _startEditingFrame(int frameId, Point2 at) =>
+      _openPopup(() => _editedFrame = (id: frameId, at: at));
 
   /// Keeps the popup open, so several fields can be changed in a row; a
   /// change the frame can't take, such as margins wider than the page, is
@@ -1707,32 +1533,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _startEditingText(textId);
   }
 
-  void _startEditingBond(int bondId) {
-    if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
-    setState(() => _editedBondId = bondId);
-    widget.onChanged();
-  }
+  void _startEditingBond(int bondId) =>
+      _openPopup(() => _editedBondId = bondId);
 
-  void _startEditingRing(List<int> ring) {
-    if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
-    setState(() => _editedRing = ring);
-    widget.onChanged();
-  }
+  void _startEditingRing(List<int> ring) =>
+      _openPopup(() => _editedRing = ring);
 
-  void _startEditingCycle(ReactionCycle cycle, Point2 at) {
-    if (!mounted) return;
-    _editor
-      ..hover(null)
-      ..clearSelection();
-    setState(() => _editedCycle = (cycle: cycle, at: at));
-    widget.onChanged();
-  }
+  void _startEditingCycle(ReactionCycle cycle, Point2 at) =>
+      _openPopup(() => _editedCycle = (cycle: cycle, at: at));
 
   void _makeRound(ReactionCycle cycle) {
     _editor.makeRound(cycle);
@@ -1820,24 +1628,33 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     return false;
   }
 
-  void _stopEditing() => setState(() {
-    _overShapeHandle = false;
-    _editedArrowPoint = null;
-    _editedAtomId = null;
-    _editedBondId = null;
-    _editedTextId = null;
-    _fixedTextId = null;
-    _textAnchor = null;
-    _editedArrowId = null;
-    _editedBracketId = null;
-    _editedFrame = null;
-    _editedChargeAtomId = null;
-    _editedElectronMark = null;
-    _editedRing = null;
-    _editedCycle = null;
-    _pastePoint = null;
-    _openingClick = null;
-  });
+  void _stopEditing() {
+    // What's under a pointer that stayed where it was lights up again once
+    // the popup is gone, rather than at the pointer's next move.
+    if (_isEditing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) refreshHover();
+      });
+    }
+    setState(() {
+      _overShapeHandle = false;
+      _editedArrowPoint = null;
+      _editedAtomId = null;
+      _editedBondId = null;
+      _editedTextId = null;
+      _fixedTextId = null;
+      _textAnchor = null;
+      _editedArrowId = null;
+      _editedBracketId = null;
+      _editedFrame = null;
+      _editedChargeAtomId = null;
+      _editedElectronMark = null;
+      _editedRing = null;
+      _editedCycle = null;
+      _pastePoint = null;
+      _openingClick = null;
+    });
+  }
 
   /// Closes the popup and selects what it acted on, so the selection's
   /// popup opens on it.
@@ -2030,7 +1847,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _lifecycle.dispose();
     _longPress?.cancel();
     _doubleClickWindow?.cancel();
-    if (_pendingClick case final pending?) _editor.release(pending.position);
     _labelController.dispose();
     _labelFocus.dispose();
     _textController.dispose();
@@ -2177,11 +1993,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                       : SystemMouseCursors.resizeUpDown,
                 // Shaping handles turn an end, as end handles stretch it.
                 _
-                    when _shapingPointer != null ||
-                        _joiningPointer != null ||
-                        _resizingPointer != null ||
-                        _resizingFramePointer != null ||
-                        _overShapeHandle =>
+                    when _handleDrag != null || _overShapeHandle =>
                   SystemMouseCursors.precise,
                 // Texts and charges are moved by dragging them.
                 // Their ends are stretched, and Windows has no grab cursor.
@@ -2208,11 +2020,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 onPointerSignal: _onSignal,
                 onPointerPanZoomStart: _onPanZoomStart,
                 onPointerPanZoomUpdate: _onPanZoomUpdate,
-                child: ColoredBox(
-                  color: Colors.white,
-                  child: CustomPaint(
-                    painter: painter,
-                    child: const SizedBox.expand(),
+                // On a layer of its own, so the popups and fields on top
+                // changing don't paint the drawing again, nor it them.
+                child: RepaintBoundary(
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: CustomPaint(
+                      painter: painter,
+                      child: const SizedBox.expand(),
+                    ),
                   ),
                 ),
               ),
@@ -2230,7 +2046,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _textActions(anchor),
         ],
         if (editedBondId != null) _bondActions(editedBondId),
-        if (_editedArrowPoint case (:final arrowId, :final index)?)
+        // A point that's gone, as after an undo, leaves the arrow's popup.
+        if (_editedArrowPoint case (:final arrowId, :final index)?
+            when _editor.arrowPointAt(arrowId, index) != null)
           ?_arrowPointActions(arrowId, index)
         else if (_editedArrowId case final arrowId?)
           _arrowActions(arrowId),
@@ -2238,10 +2056,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           _bracketActions(bracketId),
         if (_editedFrame case (:final id, :final at)?) _frameActions(id, at),
         if (_editsMark) ?_markActions(),
-        if (_fixedTextId case final textId?)
-          _editor.isSign(textId)
-              ? _signActions(textId)
-              : _formulaActions(textId),
+        if (_fixedTextId case final textId?) _fixedTextActions(textId),
         if (editedRing != null) _ringActions(editedRing),
         if (_editedCycle case (:final cycle, :final at)?)
           _cycleActions(cycle, at),
@@ -2723,9 +2538,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Below a formula caption, whose popup without style buttons tells it
   /// from a typed text that looks the same. Unlink and Edit, a broken link,
   /// makes it typed text to change, and the style buttons come with that,
-  /// as the formula is styled as it's worked out.
-
-  Widget _formulaActions(int textId) {
+  /// as the formula is styled as it's worked out. A reaction plus or minus
+  /// has nothing to type or style, so its popup is without that too.
+  Widget _fixedTextActions(int textId) {
     final (topLeft, bottomRight) = textBounds(
       renderText(textId, _editor.document.texts[textId]!),
       DrawingPainter.spanWidth,
@@ -2736,27 +2551,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       [
         _selectAction(() => _selectItems(texts: {textId})),
         _actionDivider,
-        _button(PopupButtons.unlink, () => _editFormulaAsText(textId)),
-        _actionDivider,
-        _deleteAction(_deleteText),
-      ],
-      takesFocus: true,
-      top: topLeft.y,
-    );
-  }
-
-  /// Below a reaction plus or minus, which has nothing to type or style.
-  Widget _signActions(int textId) {
-    final (topLeft, bottomRight) = textBounds(
-      renderText(textId, _editor.document.texts[textId]!),
-      DrawingPainter.spanWidth,
-    );
-    return _actionBar(
-      _toScreen(Point2((topLeft.x + bottomRight.x) / 2, bottomRight.y)),
-      _popupGap(HighlightLayout.padding),
-      [
-        _selectAction(() => _selectItems(texts: {textId})),
-        _actionDivider,
+        if (!_editor.isSign(textId)) ...[
+          _button(PopupButtons.unlink, () => _editFormulaAsText(textId)),
+          _actionDivider,
+        ],
         _deleteAction(_deleteText),
       ],
       takesFocus: true,
@@ -3646,6 +3444,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
       _stopEditing();
+      widget.onChanged();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -4006,12 +3805,6 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 }
 
-/// Places an action bar next to what it acts on, inside the canvas. The
-/// canvas around it still takes clicks, because a layout only hits its
-/// child.
-/// A line with arrowheads at both ends and a bar across its middle.
-/// Acts once when pressed, and again and again while held, as scroll
-/// arrows do, with a mouse or a finger.
 /// Black, as green would vanish on the green highlight, and shown again
 /// whenever it's rebuilt with another key, so it doesn't blink out while
 /// it moves.
@@ -4047,6 +3840,8 @@ class _BlinkingCaretState extends State<_BlinkingCaret> {
       _shown ? const ColoredBox(color: Colors.black) : const SizedBox.expand();
 }
 
+/// Acts once when pressed, and again and again while held, as scroll
+/// arrows do, with a mouse or a finger.
 class _RepeatingButton extends StatefulWidget {
   const _RepeatingButton({
     required this.onPressed,
@@ -4322,6 +4117,9 @@ class _BalancedText extends StatelessWidget {
   );
 }
 
+/// Places an action bar next to what it acts on, inside the canvas. The
+/// canvas around it still takes clicks, because a layout only hits its
+/// child.
 class _ActionBarLayout extends SingleChildLayoutDelegate {
   _ActionBarLayout(
     this.anchor,
@@ -4377,33 +4175,6 @@ class _ActionBarLayout extends SingleChildLayoutDelegate {
       gap != oldDelegate.gap ||
       top != oldDelegate.top ||
       sides != oldDelegate.sides;
-}
-
-final class _Click {
-  const _Click(this.position, this.atomId, this.bondId, this.before);
-
-  final Offset position;
-
-  /// The atom or bond clicked; both are null for a click on empty space.
-  final int? atomId;
-  final int? bondId;
-
-  /// The drawing before the click changed it.
-  final Document before;
-
-  /// Whether a press on [pressedAtomId] or [pressedBondId] at [pressedAt]
-  /// makes this click a double click: on the same atom or bond, or on the
-  /// atom this click placed.
-  bool isFollowedBy(int? pressedAtomId, int? pressedBondId, Offset pressedAt) {
-    if ((pressedAt - position).distance > DrawingCanvasState._doubleClickSlop) {
-      return false;
-    }
-    if (pressedBondId != null) return bondId == pressedBondId;
-    if (pressedAtomId == null) return false;
-    return atomId == null && bondId == null
-        ? !before.molecule.atoms.containsKey(pressedAtomId)
-        : atomId == pressedAtomId;
-  }
 }
 
 /// Lays its text out as the label is drawn, so the field's caret and

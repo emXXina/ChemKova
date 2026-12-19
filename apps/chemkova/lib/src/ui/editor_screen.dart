@@ -204,6 +204,11 @@ class _EditorScreenState extends State<EditorScreen> {
   String? _importedFrom;
   late Document _savedDocument = _editor.document;
 
+  /// The empty drawing that stands in for the saved one after reopening a
+  /// session whose history no longer holds it, so every step shows unsaved
+  /// changes; null once the saved drawing is known.
+  Document? _savedStandIn;
+
   var _warningDisplay = WarningDisplay.compact;
   late var _settings = widget.settings;
 
@@ -273,9 +278,7 @@ class _EditorScreenState extends State<EditorScreen> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
-    _editor
-      ..showWarnings = _settings.showWarnings
-      ..showExportWarnings = _settings.exportWarningsOnCanvas;
+    _applySettings();
     if (widget.session case final session?) _restore(session);
     _savedSessionKey = _sessionKey;
     _lifecycle = AppLifecycleListener(
@@ -467,20 +470,31 @@ class _EditorScreenState extends State<EditorScreen> {
     _editor.loadHistory(session.history, session.historyIndex);
     // When no entry matches the file, a new document stands in for it, so
     // every step of the history shows unsaved changes.
+    _savedStandIn = session.savedIndex == null ? Document() : null;
     _savedDocument = switch (session.savedIndex) {
       final index? => session.history[index],
-      null => Document(),
+      null => _savedStandIn!,
     };
     _path = session.path;
     _importedFrom = session.importedFrom;
     _baseName = session.baseName;
     _warningDisplay = session.warningDisplay;
     _editor.view = session.view;
+  }
+
+  /// Has the drawing shown as [_settings] say. Circled charges and pairs
+  /// as lines lay the texts beside them out again, which changes nothing
+  /// the user drew, so a saved drawing stays saved.
+  void _applySettings() {
+    final before = _editor.document;
     _editor
+      ..showWarnings = _settings.showWarnings
+      ..showExportWarnings = _settings.exportWarningsOnCanvas
       ..circledCharges = _settings.circledCharges
       ..dashedDelocalisation = _settings.dashedDelocalisation
       ..electronPairLines = _settings.electronPairLines;
     bondEndLabels = _settings.bondEnds;
+    if (identical(_savedDocument, before)) _savedDocument = _editor.document;
   }
 
   late final AppLifecycleListener _lifecycle;
@@ -541,7 +555,13 @@ class _EditorScreenState extends State<EditorScreen> {
   /// problems such as a file briefly locked by a virus scanner go away.
   static const _sessionRetryDelay = Duration(seconds: 5);
 
-  Future<void> _saveSession() async {
+  /// The last session save, which closing waits for while it's under way,
+  /// so the window never closes on a session one change behind.
+  Future<void>? _sessionSaving;
+
+  Future<void> _saveSession() => _sessionSaving = _writeSession();
+
+  Future<void> _writeSession() async {
     _sessionTimer?.cancel();
     _sessionTimer = null;
     final store = widget.sessionStore;
@@ -553,7 +573,7 @@ class _EditorScreenState extends State<EditorScreen> {
     try {
       await store.save(_session(history, _editor.historyIndex, saved));
     } on FileSystemException catch (exception) {
-      error = (exception.osError?.message ?? exception.message).trim();
+      error = reasonOf(exception);
       if (mounted && _sessionTimer == null) {
         _sessionTimer = Timer(_sessionRetryDelay, _saveSession);
       }
@@ -585,14 +605,47 @@ class _EditorScreenState extends State<EditorScreen> {
   /// As if the unsaved changes had been undone: the drawing as last saved,
   /// with the undo history up to there. Changes that could be redone are
   /// left out too, because the user chose not to keep them.
+  ///
+  /// Where the history no longer holds the saved drawing and only an empty
+  /// one stands in for it ([_savedStandIn]), the file is read again, as
+  /// reopening empty under the file's name would look like the saved
+  /// drawing and the next Save would write over it. A file that can't be
+  /// read gives a new drawing without a file.
   Session _sessionWithoutUnsavedChanges() {
     final history = _editor.history;
+    final path = _path;
+    if (_savedIndexIn(history) == null &&
+        path != null &&
+        identical(_savedDocument, _savedStandIn)) {
+      try {
+        final onDisk = FileFormat.chemkova.read(
+          textOf(File(path).readAsBytesSync()),
+          widthOf: DrawingPainter.spanWidth,
+        );
+        return _session([onDisk], 0, 0);
+      } on FormatException {
+        return _newSession();
+      } on FileSystemException {
+        return _newSession();
+      }
+    }
     final kept = switch (_savedIndexIn(history)) {
       final saved? => history.sublist(0, saved + 1),
       null => [_savedDocument],
     };
     return _session(kept, kept.length - 1, kept.length - 1);
   }
+
+  Session _newSession() => Session(
+    history: [Document()],
+    historyIndex: 0,
+    savedIndex: 0,
+    path: null,
+    importedFrom: null,
+    baseName: 'Untitled',
+    warningDisplay: _warningDisplay,
+    view: _editor.view,
+  );
 
   /// Set while closing is being decided, so closing the window again in the
   /// meantime doesn't ask twice.
@@ -606,7 +659,11 @@ class _EditorScreenState extends State<EditorScreen> {
   /// the settings say to ask about unsaved changes.
   Future<AppExitResponse> _decideExit() async {
     // Saves a change still waiting for its pause, and retries a failed save.
-    if (_sessionTimer != null) await _saveSession();
+    if (_sessionTimer != null) {
+      await _saveSession();
+    } else {
+      await _sessionSaving;
+    }
     await _reloadSettings();
     if (!mounted) return AppExitResponse.exit;
     final store = widget.sessionStore;
@@ -692,6 +749,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _reloadSettings() async {
     final store = widget.settingsStore;
     if (store == null) return;
+    final before = _settings;
     final Settings settings;
     try {
       settings = await store.load();
@@ -700,7 +758,10 @@ class _EditorScreenState extends State<EditorScreen> {
     } on FileSystemException {
       return;
     }
-    if (mounted && settings != _settings) _useSettings(settings);
+    // A setting changed here while the file was read is newer than what
+    // was read, and is on its way into the file.
+    if (!mounted || !identical(before, _settings)) return;
+    if (settings != _settings) _useSettings(settings);
   }
 
   /// Settings that change the drawing go to the editor, which draws it.
@@ -718,13 +779,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     setState(() {
       _settings = settings;
-      _editor
-        ..showWarnings = settings.showWarnings
-        ..showExportWarnings = settings.exportWarningsOnCanvas
-        ..circledCharges = settings.circledCharges
-        ..dashedDelocalisation = settings.dashedDelocalisation
-        ..electronPairLines = settings.electronPairLines;
-      bondEndLabels = settings.bondEnds;
+      _applySettings();
     });
     if (otherLibrary) _scanLibrary();
   }
@@ -754,10 +809,19 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _scanGroups() async {
     final library = _libraryFolder;
     List<CustomGroup> groups;
+    var unchanged = false;
     try {
       groups = library == null ? const [] : await _groupLibrary.scan(library);
+      unchanged = library != null && _groupLibrary.unchanged;
     } on FileSystemException {
       groups = const [];
+    }
+    // Coming back to the window scans again, mostly to find nothing new,
+    // and new groups would have everything kept about labels worked out
+    // afresh.
+    if (unchanged && identical(groups, _customGroups)) {
+      _libraryRead.value++;
+      return;
     }
     useDrawnGroups([for (final group in groups) ?group.group]);
     forgetGroupPictures();
@@ -850,7 +914,7 @@ class _EditorScreenState extends State<EditorScreen> {
         try {
           await GroupLibrary.import(library, [theirs], _fileName);
         } on FileSystemException catch (error) {
-          final reason = (error.osError?.message ?? error.message).trim();
+          final reason = reasonOf(error);
           _showMessage('Couldn\'t add ${theirs.label}: $reason');
           return;
         }
@@ -879,7 +943,7 @@ class _EditorScreenState extends State<EditorScreen> {
         backwards: theirs.backwards,
       ));
     } on FileSystemException catch (error) {
-      final reason = (error.osError?.message ?? error.message).trim();
+      final reason = reasonOf(error);
       _showMessage('Couldn\'t replace ${mine.label}: $reason');
       return false;
     }
@@ -912,7 +976,7 @@ class _EditorScreenState extends State<EditorScreen> {
       final file = await GroupLibrary.newFile(library, spelling.label);
       await GroupLibrary.save(file, group, spelling);
     } on FileSystemException catch (error) {
-      final reason = (error.osError?.message ?? error.message).trim();
+      final reason = reasonOf(error);
       _showMessage('Couldn\'t save the group: $reason');
       return;
     }
@@ -1066,7 +1130,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
       await TemplateLibrary.save(file, document);
     } on FileSystemException catch (error) {
-      final reason = (error.osError?.message ?? error.message).trim();
+      final reason = reasonOf(error);
       _showMessage('Couldn\'t save the template: $reason');
       return;
     }
@@ -1118,7 +1182,7 @@ class _EditorScreenState extends State<EditorScreen> {
       }
       await FrameLibrary.save(file, FramePresets.of(frame, name: place.name));
     } on FileSystemException catch (error) {
-      final reason = (error.osError?.message ?? error.message).trim();
+      final reason = reasonOf(error);
       _showMessage('Couldn\'t save the frame: $reason');
       return;
     }
@@ -1478,7 +1542,7 @@ class _EditorScreenState extends State<EditorScreen> {
     try {
       await widget.settingsStore?.save(settings);
     } on FileSystemException catch (error) {
-      final reason = (error.osError?.message ?? error.message).trim();
+      final reason = reasonOf(error);
       _showMessage(
         'Couldn\'t save the setting, so it only lasts until this window '
         'closes: $reason',
@@ -1510,12 +1574,6 @@ class _EditorScreenState extends State<EditorScreen> {
         (_recorder?.isUnderWay ?? false)) {
       if (event is KeyDownEvent) _recorder?.toggle();
       return true;
-    }
-    // A click on an atom or bond waiting out the double-click window takes
-    // effect before any key, so a letter typed right after it labels the
-    // atom the click added.
-    if (event is KeyDownEvent && !_modifierKeys.contains(event.logicalKey)) {
-      _canvasKey.currentState?.flushPendingClick();
     }
     if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
         event.logicalKey == LogicalKeyboardKey.shiftRight) {
@@ -1798,17 +1856,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// How long after a letter key a second one still joins it.
   static const _elementKeyPause = Duration(milliseconds: 500);
 
-  static final _modifierKeys = {
-    LogicalKeyboardKey.shiftLeft,
-    LogicalKeyboardKey.shiftRight,
-    LogicalKeyboardKey.controlLeft,
-    LogicalKeyboardKey.controlRight,
-    LogicalKeyboardKey.altLeft,
-    LogicalKeyboardKey.altRight,
-    LogicalKeyboardKey.metaLeft,
-    LogicalKeyboardKey.metaRight,
-  };
-
   /// The arrow keys move the selection by a point on the page, or the view
   /// while nothing is selected, and repeat while held.
   static final _nudges = {
@@ -2060,7 +2107,6 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _open() async {
-    if (!await _saveOrDiscardFirst()) return;
     final file = await _nativeDialog(
       () => openFile(acceptedTypeGroups: _openTypes),
       (file) => file == null ? null : ('Opened', file.name),
@@ -2072,8 +2118,11 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
     try {
-      final text = await file.readAsString();
+      final text = textOf(await file.readAsBytes());
       final document = format.read(text, widthOf: DrawingPainter.spanWidth);
+      // Asked only now, as there's nothing to decide for a file that
+      // wasn't chosen or can't be opened.
+      if (!mounted || !await _saveOrDiscardFirst()) return;
       await _takeInGroups(
         format == FileFormat.chemkova
             ? readChemKovaGroupDefinitions(text)
@@ -2092,7 +2141,7 @@ class _EditorScreenState extends State<EditorScreen> {
     } on FormatException catch (error) {
       _showMessage('Couldn\'t open ${file.name}: ${error.message}');
     } on FileSystemException catch (error) {
-      _showMessage('Couldn\'t open ${file.name}: ${error.message}');
+      _showMessage('Couldn\'t open ${file.name}: ${reasonOf(error)}');
     }
   }
 
@@ -2300,25 +2349,40 @@ class _EditorScreenState extends State<EditorScreen> {
       );
     } on PlatformException catch (error) {
       _showMessage('Couldn\'t copy SMILES: ${error.message}');
+    } on StateError catch (error) {
+      _showMessage('Couldn\'t copy SMILES: ${error.message}');
     }
   }
 
   Future<void> _export(FileFormat format) async {
     final path = await _askForPath(format.label, format.extension, 'Export');
     if (path == null) return;
-    await _write(
+    await _writeExport(
       path,
-      format.write(_editor.document, widthOf: DrawingPainter.spanWidth),
+      () => format.write(_editor.document, widthOf: DrawingPainter.spanWidth),
     );
+  }
+
+  /// Writes what [contents] gives to [path], or says why the drawing
+  /// can't be written in that format.
+  Future<void> _writeExport(String path, String Function() contents) async {
+    final String text;
+    try {
+      text = contents();
+    } on StateError catch (error) {
+      _showMessage('Couldn\'t write ${_nameOf(path)}: ${error.message}');
+      return;
+    }
+    await _write(path, text);
   }
 
   Future<void> _exportRGroupMolfile() async {
     final format = FileFormat.molfile;
     final path = await _askForPath(format.label, format.extension, 'Export');
     if (path == null) return;
-    await _write(
+    await _writeExport(
       path,
-      writeRGroupMolfile(_editor.document, DrawingPainter.spanWidth),
+      () => writeRGroupMolfile(_editor.document, DrawingPainter.spanWidth),
     );
   }
 
@@ -2516,9 +2580,9 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<bool> _writeBytes(String path, List<int> contents) async {
     try {
-      await File(path).writeAsBytes(contents);
+      await writeWhole(path, contents);
     } on FileSystemException catch (error) {
-      _showMessage('Couldn\'t write ${_nameOf(path)}: ${error.message}');
+      _showMessage('Couldn\'t write ${_nameOf(path)}: ${reasonOf(error)}');
       return false;
     }
     try {
@@ -2526,7 +2590,7 @@ class _EditorScreenState extends State<EditorScreen> {
     } on FileSystemException catch (error) {
       _showMessage(
         'Saved ${_nameOf(path)}, but under the name of the file it replaced, '
-        'which couldn\'t be renamed: ${error.message}',
+        'which couldn\'t be renamed: ${reasonOf(error)}',
       );
     }
     return true;
@@ -2590,10 +2654,10 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!mounted) return;
     setState(() {
       if (kept != null) {
-        _editor.finishEditingFrame();
+        _editor.finishPreview();
         if (addedOver != null) _lastCustomFrame = FramePresets.of(kept);
       } else {
-        _editor.cancelEditingFrame();
+        _editor.cancelPreview();
         if (addedOver != null) _editor.revertTo(addedOver);
       }
     });

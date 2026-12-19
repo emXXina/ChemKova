@@ -1026,6 +1026,21 @@ final class Frame {
     name: clearName ? null : name ?? this.name,
     unit: unit ?? this.unit,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Frame &&
+      other.topLeft == topLeft &&
+      other.width == width &&
+      other.height == height &&
+      other.margins == margins &&
+      other.cutAtTextArea == cutAtTextArea &&
+      other.name == name &&
+      other.unit == unit;
+
+  @override
+  int get hashCode =>
+      Object.hash(topLeft, width, height, margins, cutAtTextArea, name, unit);
 }
 
 /// Everything drawn: the structures, the text around them and the arrows
@@ -1042,37 +1057,31 @@ final class Document {
     Map<int, Frame> frames = const {},
   }) : this._(
          molecule ?? Molecule(),
-         texts,
-         arrows,
-         groups,
-         brackets,
-         frames,
-         null,
-         null,
-         null,
-         null,
+         Map.unmodifiable(texts),
+         Map.unmodifiable(arrows),
+         List.unmodifiable(groups),
+         Map.unmodifiable(brackets),
+         Map.unmodifiable(frames),
+         _nextId(texts.keys),
+         _nextId(arrows.keys),
+         _nextId(brackets.keys),
+         _nextId(frames.keys),
        );
 
+  /// Takes its maps and list as they are, so they must be ones that can't
+  /// be changed.
   Document._(
     this.molecule,
-    Map<int, TextItem> texts,
-    Map<int, Arrow> arrows,
-    List<ItemGroup> groups,
-    Map<int, Bracket> brackets,
-    Map<int, Frame> frames,
-    int? nextTextId,
-    int? nextArrowId,
-    int? nextBracketId,
-    int? nextFrameId,
-  ) : texts = Map.unmodifiable(texts),
-      arrows = Map.unmodifiable(arrows),
-      groups = List.unmodifiable(groups),
-      brackets = Map.unmodifiable(brackets),
-      frames = Map.unmodifiable(frames),
-      _nextTextId = nextTextId ?? _nextId(texts.keys),
-      _nextArrowId = nextArrowId ?? _nextId(arrows.keys),
-      _nextBracketId = nextBracketId ?? _nextId(brackets.keys),
-      _nextFrameId = nextFrameId ?? _nextId(frames.keys);
+    this.texts,
+    this.arrows,
+    this.groups,
+    this.brackets,
+    this.frames,
+    this._nextTextId,
+    this._nextArrowId,
+    this._nextBracketId,
+    this._nextFrameId,
+  );
 
   static int _nextId(Iterable<int> ids) =>
       ids.fold(-1, (highest, id) => id > highest ? id : highest) + 1;
@@ -1108,11 +1117,13 @@ final class Document {
     int? nextFrameId,
   }) => Document._(
     molecule ?? this.molecule,
-    texts ?? this.texts,
-    arrows ?? this.arrows,
-    groups ?? this.groups,
-    brackets ?? this.brackets,
-    frames ?? this.frames,
+    // What stays is taken over as it is, the same map, rather than copied
+    // with every edit of something else.
+    texts == null ? this.texts : Map.unmodifiable(texts),
+    arrows == null ? this.arrows : Map.unmodifiable(arrows),
+    groups == null ? this.groups : List.unmodifiable(groups),
+    brackets == null ? this.brackets : Map.unmodifiable(brackets),
+    frames == null ? this.frames : Map.unmodifiable(frames),
     nextTextId ?? _nextTextId,
     nextArrowId ?? _nextArrowId,
     nextBracketId ?? _nextBracketId,
@@ -1181,6 +1192,7 @@ final class Document {
 
   Document replaceFrame(int id, Frame frame) {
     _require(frames, id, 'frame');
+    if (frames[id] == frame) return this;
     return _copy(frames: {...frames, id: frame});
   }
 

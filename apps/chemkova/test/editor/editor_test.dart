@@ -1615,6 +1615,22 @@ void main() {
   });
 
   group('undo and redo', () {
+    test('keeps the last ${Editor.mostUndoSteps} steps', () {
+      final editor = Editor();
+      for (var i = 0; i < Editor.mostUndoSteps + 3; i++) {
+        click(editor, Point2(i * 4, 0));
+      }
+      final history = editor.history;
+
+      expect(editor.historyIndex, Editor.mostUndoSteps);
+      expect(history.first.molecule.atoms, hasLength(3));
+
+      final longer = [for (var i = 0; i < 5; i++) history.first, ...history];
+      final restored = Editor()..loadHistory(longer, longer.length - 1);
+      expect(restored.historyIndex, Editor.mostUndoSteps);
+      expect(restored.molecule.atoms, hasLength(Editor.mostUndoSteps + 3));
+    });
+
     test('step back and forward through each change', () {
       final editor = Editor();
       final empty = editor.molecule;
@@ -3266,6 +3282,53 @@ void main() {
       expect(editor.molecule, same(before));
       editor.clearSelection();
       expect(editor.nudgeSelection(const Point2(1, 0)), isFalse);
+    });
+
+    test('a caption follows its structure on every nudge', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(
+                  ChemicalElement.parse('C'),
+                  position: const Point2(0, 0),
+                ),
+                1: Atom(
+                  ChemicalElement.parse('C'),
+                  position: const Point2(1.5, 0),
+                ),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+            texts: {
+              0: TextItem(
+                const [TextRun('1')],
+                position: const Point2(0.75, -2),
+                captionOf: 0,
+              ),
+            },
+          ),
+        );
+      editor
+        ..press(const Point2(-6, -6))
+        ..move(const Point2(22, 6))
+        ..release(const Point2(22, 6));
+      expect(editor.selectedAtomIds, {0, 1});
+      expect(editor.selectedTextIds, isEmpty);
+      Point2 gap() =>
+          editor.document.texts[0]!.position - positionOf(editor, 0);
+      // The first nudge lays the caption out under its structure.
+      editor.nudgeSelection(const Point2(5, 0));
+      final before = gap();
+
+      editor
+        ..nudgeSelection(const Point2(5, 0))
+        ..nudgeSelection(const Point2(0, 5));
+
+      expectPoint(gap(), before);
+      editor.undo();
+      expectPoint(positionOf(editor, 0), const Point2(0, 0));
     });
 
     test('turning keeps it on the page in view', () {

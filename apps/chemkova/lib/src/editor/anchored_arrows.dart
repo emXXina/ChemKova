@@ -16,6 +16,7 @@ import 'geometry.dart';
 import 'joined_arrows.dart';
 import 'joined_items.dart';
 import 'label_metrics.dart';
+import 'layout_cache.dart';
 import 'renderer.dart';
 
 /// An anchored arrow's ends on the page, the ways it leaves and arrives,
@@ -229,9 +230,7 @@ _Spot? _spotOf(
     case ArrowPartKind.electron:
       final at = atom(part.atomId);
       if (at == null) return null;
-      final marks = marksOf(molecule, part.atomId!, metrics).marks;
-      if (marks == null) return null;
-      final shapes = electronMarkShapes(marks, metrics.widthOf);
+      final shapes = _markShapesOf(molecule, part.atomId!, metrics);
       if (part.index! >= shapes.length) return null;
       final shape = shapes[part.index!];
       return (at: shape.centre, out: unitAt(shape.direction));
@@ -272,6 +271,35 @@ _Spot? _spotOf(
     ),
   );
 }
+
+/// The electron pairs and radical electrons of [atomId] in [molecule], as
+/// drawn, in their order.
+List<ElectronMarkShape> _markShapesOf(
+  Molecule molecule,
+  int atomId,
+  LabelMetrics metrics,
+) => _markShapes.of(
+  molecule,
+  atomId,
+  (atomId, metrics),
+  () => switch (marksOf(molecule, atomId, metrics).marks) {
+    final marks? => electronMarkShapes(marks, metrics.widthOf),
+    null => const [],
+  },
+);
+
+final _markShapes = StructureCache<(int, LabelMetrics), List<ElectronMarkShape>>(
+  same: (kept, fresh) {
+    if (kept.length != fresh.length) return false;
+    for (var i = 0; i < kept.length; i++) {
+      if (!samePlace(kept[i].centre, fresh[i].centre) ||
+          kept[i].direction != fresh[i].direction) {
+        return false;
+      }
+    }
+    return true;
+  },
+);
 
 /// The atoms [part] is about, which a curve near them isn't crowded by.
 Set<int> _atomsOf(Molecule molecule, ArrowPart part) => switch (part.kind) {
@@ -371,7 +399,7 @@ ArrowPart? arrowPartAt(
     }
     if (marks == null) continue;
     for (final (index, shape)
-        in electronMarkShapes(marks, metrics.widthOf).indexed) {
+        in _markShapesOf(molecule, id, metrics).indexed) {
       consider(
         ArrowPart.electron(id, index),
         toBox(shape.topLeft, shape.bottomRight),
@@ -409,7 +437,10 @@ Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
   for (final id in document.arrows.keys.toList()..sort()) {
     final arrow = document.arrows[id]!;
     if (!arrow.isAnchored) continue;
-    if (anchoredShape(shaped, arrow, metrics, id: id) case final placed?) {
+    // An arrow shaped as it is already stays the one it was, as it does
+    // with every frame for most arrows, so what's kept for it still holds.
+    if (anchoredShape(shaped, arrow, metrics, id: id) case final placed?
+        when !_shapedAlike(placed, arrow)) {
       shaped = shaped.replaceArrow(id, placed);
     }
   }
@@ -422,6 +453,18 @@ Document laidOutAnchoredArrows(Document document, LabelMetrics metrics) {
   }
   return result;
 }
+
+/// Whether [placed], [arrow] as [anchoredShape] shaped it, is no other
+/// than [arrow], to the last digit.
+bool _shapedAlike(Arrow placed, Arrow arrow) =>
+    placed.tail.x == arrow.tail.x &&
+    placed.tail.y == arrow.tail.y &&
+    placed.head.x == arrow.head.x &&
+    placed.head.y == arrow.head.y &&
+    placed.tailAngle == arrow.tailAngle &&
+    placed.headAngle == arrow.headAngle &&
+    placed.tailReach == arrow.tailReach &&
+    placed.headReach == arrow.headReach;
 
 bool _sameShape(Arrow a, Arrow b) {
   bool same(double? x, double? y) =>
@@ -472,7 +515,7 @@ Document _withRoom(Document document, LabelMetrics metrics) {
   );
   final samples = {
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
-      id: _samplesOf(ArrowPath(arrow)),
+      id: _sampled(arrow),
   };
   final molecule = document.molecule;
   var result = document;
@@ -499,15 +542,13 @@ Document _withRoom(Document document, LabelMetrics metrics) {
       final path = ArrowPath(smaller(arrow, next));
       if (through(path) > before) break;
       share = next;
-      final mine = _samplesOf(path);
+      final mine = _sample(path, arrow.kind);
       final roomy = crowded.every(
         (other) =>
             _gap(
               mine,
               shrinking.contains(other)
-                  ? _samplesOf(
-                      ArrowPath(smaller(document.arrows[other]!, next)),
-                    )
+                  ? _sampled(smaller(document.arrows[other]!, next))
                   : samples[other]!,
             ) >=
             _arrowRoom,
@@ -519,39 +560,250 @@ Document _withRoom(Document document, LabelMetrics metrics) {
   return result;
 }
 
-/// Points along [path] on the page, [_sampleStep] apart.
-List<Point2> _samplesOf(ArrowPath path) {
-  final steps = math.max(1, (path.length / _sampleStep).ceil());
-  return [for (var i = 0; i <= steps; i++) path.at(path.length * i / steps)];
+/// An arrow's line as points on the page, [_sampleStep] apart, the same
+/// from either end, with how close to each counts as running through the
+/// arrow, as near its head its width counts, the largest of those
+/// ([reach]), and the box round the points.
+typedef _Sampled = ({
+  List<Point2> points,
+  List<double> radii,
+  double reach,
+  _Region bounds,
+});
+
+_Sampled _sample(ArrowPath path, ArrowKind kind) {
+  const head = ArrowLayout.headLength;
+  final double line = switch (kind) {
+    ArrowKind.equilibrium || ArrowKind.retrosynthesis =>
+      ArrowLayout.lineGap / 2 + AcsStyle.lineWidth,
+    _ => AcsStyle.lineWidth / 2,
+  };
+  final steps = _stepsAlong(path.length);
+  final points = <Point2>[];
+  final radii = <double>[];
+  final bounds = _Region();
+  var reach = line;
+  for (var i = 0; i <= steps; i++) {
+    final s = path.length * i / steps;
+    final point = path.at(s);
+    final radius = path.length - s < head
+        ? math.max(line, ArrowLayout.headHalfWidth)
+        : line;
+    points.add(point);
+    radii.add(radius);
+    bounds.add(point);
+    reach = math.max(reach, radius);
+  }
+  return (points: points, radii: radii, reach: reach, bounds: bounds);
+}
+
+/// [arrow]'s line sampled, kept for the arrow, as every arrow after it is
+/// shaped clear of it and [_withRoom] measures each against all others.
+_Sampled _sampled(Arrow arrow) =>
+    _sampledArrows[arrow] ??= _sample(ArrowPath(arrow), arrow.kind);
+
+final _sampledArrows = Expando<_Sampled>();
+
+/// A box on the page that grows to hold what's added to it, for leaving
+/// out what lies too far from a curve to matter before each of its points
+/// is tested.
+final class _Region {
+  var left = double.infinity;
+  var top = double.infinity;
+  var right = double.negativeInfinity;
+  var bottom = double.negativeInfinity;
+
+  void add(Point2 point) {
+    left = math.min(left, point.x);
+    top = math.min(top, point.y);
+    right = math.max(right, point.x);
+    bottom = math.max(bottom, point.y);
+  }
+
+  void include(_Region other) {
+    left = math.min(left, other.left);
+    top = math.min(top, other.top);
+    right = math.max(right, other.right);
+    bottom = math.max(bottom, other.bottom);
+  }
+
+  /// Whether [box], grown by [by] on every side, reaches into it.
+  bool reachesBox(Box box, [double by = 0]) =>
+      box.bottomRight.x + by >= left &&
+      box.topLeft.x - by <= right &&
+      box.bottomRight.y + by >= top &&
+      box.topLeft.y - by <= bottom;
+
+  /// Whether anything [within] of [line] can lie in it.
+  bool reachesLine((Point2, Point2) line, double within) =>
+      math.max(line.$1.x, line.$2.x) + within >= left &&
+      math.min(line.$1.x, line.$2.x) - within <= right &&
+      math.max(line.$1.y, line.$2.y) + within >= top &&
+      math.min(line.$1.y, line.$2.y) - within <= bottom;
+
+  bool reachesPoint(Point2 point, double within) =>
+      point.x + within >= left &&
+      point.x - within <= right &&
+      point.y + within >= top &&
+      point.y - within <= bottom;
+
+  bool get isEmpty => left > right || top > bottom;
+
+  _Region grownBy(double by) => _Region()
+    ..left = left - by
+    ..top = top - by
+    ..right = right + by
+    ..bottom = bottom + by;
+
+  _Region movedBy(Point2 by) => _Region()
+    ..left = left + by.x
+    ..top = top + by.y
+    ..right = right + by.x
+    ..bottom = bottom + by.y;
+
+  bool reachesRegion(_Region other, double within) =>
+      other.right + within >= left &&
+      other.left - within <= right &&
+      other.bottom + within >= top &&
+      other.top - within <= bottom;
 }
 
 /// How close two sampled curves come, or infinity when the boxes round
-/// them lie further apart than [_arrowRoom].
-double _gap(List<Point2> a, List<Point2> b) {
-  Box around(List<Point2> points) => (
-    topLeft: Point2(
-      points.map((p) => p.x).reduce(math.min) - _arrowRoom,
-      points.map((p) => p.y).reduce(math.min) - _arrowRoom,
-    ),
-    bottomRight: Point2(
-      points.map((p) => p.x).reduce(math.max) + _arrowRoom,
-      points.map((p) => p.y).reduce(math.max) + _arrowRoom,
-    ),
-  );
-  final (boxA, boxB) = (around(a), around(b));
-  if (boxA.bottomRight.x < boxB.topLeft.x ||
-      boxB.bottomRight.x < boxA.topLeft.x ||
-      boxA.bottomRight.y < boxB.topLeft.y ||
-      boxB.bottomRight.y < boxA.topLeft.y) {
+/// them, each grown by [_arrowRoom], lie apart.
+double _gap(_Sampled a, _Sampled b) {
+  if (!a.bounds.reachesRegion(b.bounds, 2 * _arrowRoom)) {
     return double.infinity;
   }
   var nearest = double.infinity;
-  for (final p in a) {
-    for (final q in b) {
+  for (final p in a.points) {
+    for (final q in b.points) {
       nearest = math.min(nearest, p.distanceTo(q));
     }
   }
   return nearest;
+}
+
+/// What an arrow can run through or be crowded by in a molecule, in the
+/// order of its atoms and bonds: each atom's label box without its charge
+/// and its place, and each bond's ends, visible line and middle, on the
+/// page. Kept for the molecule, as every anchored arrow is judged against
+/// them, and sorted into squares of the page, so an arrow looks only at
+/// what's near it however large the drawing is.
+final class _Drawn {
+  _Drawn(Molecule molecule, LabelMetrics metrics)
+    : atoms = [...molecule.atoms.keys],
+      boxes = [
+        for (final id in molecule.atoms.keys)
+          atomBox(molecule, id, metrics, withCharges: false),
+      ],
+      places = [
+        for (final atom in molecule.atoms.values) modelToPage(atom.position),
+      ],
+      bonds = [
+        for (final bond in molecule.bonds.values) (bond.begin, bond.end),
+      ],
+      lines = [
+        for (final id in molecule.bonds.keys)
+          visibleBondEnds(molecule, id, metrics.widthOf),
+      ],
+      middles = [
+        for (final bond in molecule.bonds.values)
+          modelToPage(
+            (molecule.atoms[bond.begin]!.position +
+                    molecule.atoms[bond.end]!.position) *
+                0.5,
+          ),
+      ] {
+    for (final (i, box) in boxes.indexed) {
+      final around = _Region()
+        ..add(box.topLeft)
+        ..add(box.bottomRight)
+        ..add(places[i]);
+      _squaresOf(around.grownBy(_furthest), (square) {
+        (_atomsIn[square] ??= []).add(i);
+      });
+    }
+    for (final (i, (from, to)) in lines.indexed) {
+      final around = _Region()
+        ..add(from)
+        ..add(to)
+        ..add(middles[i]);
+      _squaresOf(around.grownBy(_furthest), (square) {
+        (_bondsIn[square] ??= []).add(i);
+      });
+    }
+  }
+
+  final List<int> atoms;
+  final List<Box> boxes;
+  final List<Point2> places;
+  final List<(int, int)> bonds;
+  final List<(Point2, Point2)> lines;
+  final List<Point2> middles;
+  final _atomsIn = <int, List<int>>{};
+  final _bondsIn = <int, List<int>>{};
+
+  /// The furthest from a curve anything here counts, in points: an atom
+  /// or a bond's middle crowding it.
+  static const _furthest = AnchoredArrowLayout.crowding;
+  static const _square = 4 * AcsStyle.bondLength;
+  static const _most = 0x7fff;
+
+  static int _squareAt(double at) =>
+      (at / _square).floor().clamp(-_most, _most) + _most;
+
+  static void _squaresOf(_Region region, void Function(int) each) {
+    final (left, right) = (_squareAt(region.left), _squareAt(region.right));
+    final (top, bottom) = (_squareAt(region.top), _squareAt(region.bottom));
+    for (var x = left; x <= right; x++) {
+      for (var y = top; y <= bottom; y++) {
+        each(x << 16 | y);
+      }
+    }
+  }
+
+  List<int> _near(_Region region, Map<int, List<int>> squares, int all) {
+    if (region.isEmpty) return const [];
+    final across =
+        (_squareAt(region.right) - _squareAt(region.left) + 1) *
+        (_squareAt(region.bottom) - _squareAt(region.top) + 1);
+    if (across > squares.length) return [for (var i = 0; i < all; i++) i];
+    final found = <int>{};
+    _squaresOf(region, (square) {
+      if (squares[square] case final here?) found.addAll(here);
+    });
+    return found.toList()..sort();
+  }
+
+  /// Which atoms and which bonds, by their place in the lists and in that
+  /// order, can count for a curve lying in [region]: all those no further
+  /// from it than [_furthest], and some more.
+  List<int> atomsNear(_Region region) => _near(region, _atomsIn, atoms.length);
+  List<int> bondsNear(_Region region) => _near(region, _bondsIn, bonds.length);
+}
+
+_Drawn _drawnOf(Molecule molecule, LabelMetrics metrics) =>
+    _drawn.of(molecule, metrics, () => _Drawn(molecule, metrics));
+
+final _drawn = LayoutCache<Molecule, LabelMetrics, _Drawn>();
+
+bool _inAny(List<Box> boxes, Point2 point) {
+  for (final (:topLeft, :bottomRight) in boxes) {
+    if (point.x >= topLeft.x &&
+        point.x <= bottomRight.x &&
+        point.y >= topLeft.y &&
+        point.y <= bottomRight.y) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _nearAny(List<(Point2, Point2)> lines, Point2 point, double within) {
+  for (final (from, to) in lines) {
+    if (distanceToSegment(point, from, to) < within) return true;
+  }
+  return false;
 }
 
 /// How many points along a curve, away from its ends, lie in the label of
@@ -561,36 +813,31 @@ int Function(ArrowPath) _crossingsOf(
   Set<int> own,
   LabelMetrics metrics,
 ) {
-  final molecule = document.molecule;
-  final boxes = [
-    for (final id in molecule.atoms.keys)
-      if (!own.contains(id)) atomBox(molecule, id, metrics, withCharges: false),
-  ];
-  final lines = [
-    for (final id in molecule.bonds.keys)
-      visibleBondEnds(molecule, id, metrics.widthOf),
-  ];
-  const halfLine = AcsStyle.lineWidth / 2;
+  final drawn = _drawnOf(document.molecule, metrics);
+  const lineReach = AcsStyle.lineWidth / 2 + _crossingMargin;
   return (path) {
-    var crossings = 0;
-    final steps = math.max(1, (path.length / _sampleStep).ceil());
+    final steps = _stepsAlong(path.length);
+    final points = <Point2>[];
+    final region = _Region();
     for (var i = 0; i <= steps; i++) {
       final s = path.length * i / steps;
       if (s < _endClearance || path.length - s < _endClearance) continue;
       final point = path.at(s);
-      final inBox = boxes.any(
-        (box) =>
-            point.x >= box.topLeft.x &&
-            point.x <= box.bottomRight.x &&
-            point.y >= box.topLeft.y &&
-            point.y <= box.bottomRight.y,
-      );
-      if (inBox ||
-          lines.any(
-            (line) =>
-                distanceToSegment(point, line.$1, line.$2) <
-                halfLine + _crossingMargin,
-          )) {
+      points.add(point);
+      region.add(point);
+    }
+    final boxes = [
+      for (final (i, id) in drawn.atoms.indexed)
+        if (!own.contains(id) && region.reachesBox(drawn.boxes[i]))
+          drawn.boxes[i],
+    ];
+    final lines = [
+      for (final line in drawn.lines)
+        if (region.reachesLine(line, lineReach)) line,
+    ];
+    var crossings = 0;
+    for (final point in points) {
+      if (_inAny(boxes, point) || _nearAny(lines, point, lineReach)) {
         crossings++;
       }
     }
@@ -896,6 +1143,7 @@ Arrow? anchoredShape(
     other: arrow.otherSide,
     widen: ownAtom == null,
     arrows: _arrowsBefore(document, id),
+    id: id,
   );
   if (shaped == null) return null;
   final ownChordDirection = (shaped.head - shaped.tail).unit;
@@ -1135,7 +1383,13 @@ Arrow? anchoredEndShaped(
             current < 0 ? maxAnchoredArrowAngle : -maxAnchoredArrowAngle,
           )
         : wanted;
-    final turn = toOwn ? 0.0 : -_signedAngle(ownWay, way);
+    // A file's reader takes turns under half a turn only.
+    final turn = toOwn
+        ? 0.0
+        : (-_signedAngle(ownWay, way)).clamp(
+            -math.pi * (1 - 1e-12),
+            math.pi * (1 - 1e-12),
+          );
     shaped = tail
         ? arrow.copyWith(tailTurn: turn)
         : arrow.copyWith(headTurn: turn);
@@ -1538,37 +1792,27 @@ const _ownMargin = -1.0;
 const _endClearance = 2.0;
 const _sampleStep = 1.0;
 
+/// How many steps a curve of [length] is sampled in: [_sampleStep] apart,
+/// but never more than [_mostSamples], so an arrow to something far off the
+/// page, as a damaged file or a slip of the hand leaves one, takes no
+/// longer to place than a long one. It's judged more coarsely for it.
+int _stepsAlong(double length) => length.isFinite
+    ? (length / _sampleStep).ceil().clamp(1, _mostSamples)
+    : 1;
+
+const _mostSamples = 600;
+
 /// Points along the other arrows of [document] that an anchored arrow,
 /// [id], or a new one with null, keeps clear of, each with how close to it
 /// counts as running through that arrow: those not anchored, which are
 /// laid out before anchored ones, and anchored ones with a lower id, which
 /// are shaped before it, so two arrows never each move for the other and
 /// swap sides on every layout. Near an arrow's head its width counts.
-List<({Point2 at, double radius})> _arrowsBefore(Document document, int? id) {
-  const head = ArrowLayout.headLength;
-  final result = <({Point2 at, double radius})>[];
-  for (final MapEntry(key: otherId, value: other) in document.arrows.entries) {
-    if (otherId == id) continue;
-    if (other.isAnchored && id != null && otherId > id) continue;
-    final path = ArrowPath(other);
-    final double line = switch (other.kind) {
-      ArrowKind.equilibrium || ArrowKind.retrosynthesis =>
-        ArrowLayout.lineGap / 2 + AcsStyle.lineWidth,
-      _ => AcsStyle.lineWidth / 2,
-    };
-    final steps = math.max(1, (path.length / _sampleStep).ceil());
-    for (var i = 0; i <= steps; i++) {
-      final s = path.length * i / steps;
-      result.add((
-        at: path.at(s),
-        radius: path.length - s < head
-            ? math.max(line, ArrowLayout.headHalfWidth)
-            : line,
-      ));
-    }
-  }
-  return result;
-}
+List<_Sampled> _arrowsBefore(Document document, int? id) => [
+  for (final MapEntry(key: otherId, value: other) in document.arrows.entries)
+    if (otherId != id && !(other.isAnchored && id != null && otherId > id))
+      _sampled(other),
+];
 
 /// How far a curve widened to loop round a structure keeps from the labels,
 /// texts and bonds it goes round, in points.
@@ -1583,7 +1827,8 @@ const _wideClearance = 0.2 * AcsStyle.bondLength;
 /// every candidate runs through something, the least widened of them that
 /// loops clear instead. Candidates as clear as each other keep the first,
 /// as round a symmetric structure, rather than rounding errors picking
-/// one, which change as the structure is dragged.
+/// one, which change as the structure is dragged. [id] is the arrow's own
+/// in [document], if it's there yet.
 _Shape? _clearest(
   Document document,
   Arrow arrow,
@@ -1591,7 +1836,8 @@ _Shape? _clearest(
   LabelMetrics metrics, {
   required bool other,
   bool widen = false,
-  List<({Point2 at, double radius})> arrows = const [],
+  List<_Sampled> arrows = const [],
+  int? id,
 }) {
   final molecule = document.molecule;
   final parts = [?arrow.tailPart, ?arrow.headPart];
@@ -1600,31 +1846,17 @@ _Shape? _clearest(
     for (final part in parts)
       if (part.kind == ArrowPartKind.atom) part.atomId!,
   };
-  Box grown(Box box, double by) => (
-    topLeft: box.topLeft - Point2(by, by),
-    bottomRight: box.bottomRight + Point2(by, by),
-  );
-  final boxes = [
-    for (final id in molecule.atoms.keys)
-      if (!atAtoms.contains(id))
-        grown(
-          atomBox(molecule, id, metrics, withCharges: false),
-          own.contains(id) ? _ownMargin : _crossingMargin,
-        ),
-    // Texts count as labels do, so an arrow onto a reagent written on an
-    // arrow comes in clear of the + before it.
+  final drawn = _drawnOf(molecule, metrics);
+  // Texts count as labels do, so an arrow onto a reagent written on an
+  // arrow comes in clear of the + before it.
+  final texts = _textBoxes.of(document.texts, metrics, () => [
     for (final MapEntry(key: id, value: text) in document.texts.entries)
       if (metrics.textBox(id, text) case (final topLeft, final bottomRight))
-        grown((topLeft: topLeft, bottomRight: bottomRight), _crossingMargin),
-  ];
-  final lines = [
-    for (final id in molecule.bonds.keys)
-      visibleBondEnds(molecule, id, metrics.widthOf),
-  ];
-  final crowders = _crowders(molecule, own);
+        (topLeft: topLeft, bottomRight: bottomRight),
+  ]);
   final structure = <int>{};
   for (final id in own) {
-    if (molecule.atoms.containsKey(id)) {
+    if (molecule.atoms.containsKey(id) && !structure.contains(id)) {
       structure.addAll(structureOf(molecule, id));
     }
   }
@@ -1635,69 +1867,192 @@ _Shape? _clearest(
                 .reduce((a, b) => a + b) *
             (1 / structure.length);
 
-  bool through(Point2 point) {
-    for (final (:topLeft, :bottomRight) in boxes) {
-      if (point.x >= topLeft.x &&
-          point.x <= bottomRight.x &&
-          point.y >= topLeft.y &&
-          point.y <= bottomRight.y) {
-        return true;
+  const halfLine = AcsStyle.lineWidth / 2;
+  const lineReach = halfLine + _crossingMargin;
+  // Other arrows are sampled a step apart, so half a step more keeps a
+  // curve crossing between two samples from slipping through.
+  const arrowReach = halfLine + _crossingMargin + _sampleStep / 2;
+
+  // What the curves are judged against, as far as it reaches into
+  // [within]. A curve widened to loop round a structure keeps well
+  // clear of what it goes round ([_Surroundings.aroundBoxes] and
+  // [_Surroundings.aroundLines]), other than the atoms it's anchored at
+  // and their bonds, which it starts and ends by.
+  _Surroundings surroundings(_Region within) {
+    Box grown(Box box, double by) => (
+      topLeft: box.topLeft - Point2(by, by),
+      bottomRight: box.bottomRight + Point2(by, by),
+    );
+    final found = _Surroundings();
+    final atomsNear = drawn.atomsNear(within);
+    final bondsNear = drawn.bondsNear(within);
+    for (final i in atomsNear) {
+      final id = drawn.atoms[i];
+      if (atAtoms.contains(id)) continue;
+      final box = drawn.boxes[i];
+      final isOwn = own.contains(id);
+      final margin = isOwn ? _ownMargin : _crossingMargin;
+      if (within.reachesBox(box, margin)) found.boxes.add(grown(box, margin));
+      if (widen && !isOwn && within.reachesBox(box, _wideClearance)) {
+        found.aroundBoxes.add(grown(box, _wideClearance));
       }
     }
-    const halfLine = AcsStyle.lineWidth / 2;
-    for (final (from, to) in lines) {
-      if (distanceToSegment(point, from, to) < halfLine + _crossingMargin) {
-        return true;
+    for (final box in texts) {
+      if (within.reachesBox(box, _crossingMargin)) {
+        found.boxes.add(grown(box, _crossingMargin));
+      }
+      if (widen && within.reachesBox(box, _wideClearance)) {
+        found.aroundBoxes.add(grown(box, _wideClearance));
       }
     }
-    // Other arrows are sampled a step apart, so half a step more keeps a
-    // curve crossing between two samples from slipping through.
-    for (final (:at, :radius) in arrows) {
-      if (point.distanceTo(at) <
-          halfLine + radius + _crossingMargin + _sampleStep / 2) {
-        return true;
+    for (final i in bondsNear) {
+      final (begin, end) = drawn.bonds[i];
+      final line = drawn.lines[i];
+      if (within.reachesLine(line, lineReach)) found.lines.add(line);
+      if (widen &&
+          !own.contains(begin) &&
+          !own.contains(end) &&
+          !atAtoms.contains(begin) &&
+          !atAtoms.contains(end) &&
+          within.reachesLine(line, _wideClearance)) {
+        found.aroundLines.add(line);
       }
     }
-    return false;
+    const crowding = AnchoredArrowLayout.crowding;
+    for (final i in atomsNear) {
+      if (own.contains(drawn.atoms[i])) continue;
+      final place = drawn.places[i];
+      if (within.reachesPoint(place, crowding)) found.crowders.add(place);
+    }
+    for (final i in bondsNear) {
+      final (begin, end) = drawn.bonds[i];
+      if (own.contains(begin) && own.contains(end)) continue;
+      final middle = drawn.middles[i];
+      if (within.reachesPoint(middle, crowding)) found.crowders.add(middle);
+    }
+    for (final sampled in arrows) {
+      if (!within.reachesRegion(
+        sampled.bounds,
+        arrowReach + sampled.reach + 1e-9,
+      )) {
+        continue;
+      }
+      for (final (i, at) in sampled.points.indexed) {
+        final radius = sampled.radii[i];
+        if (within.reachesPoint(at, arrowReach + radius + 1e-9)) {
+          found.arrows.add((at: at, radius: radius));
+        }
+      }
+    }
+    return found;
   }
 
-  // A curve widened to loop round a structure keeps well clear of what it
-  // goes round, other than the atoms it's anchored at and their bonds,
-  // which it starts and ends by.
-  final aroundBoxes = [
-    for (final id in molecule.atoms.keys)
-      if (!own.contains(id) && !atAtoms.contains(id))
-        grown(
-          atomBox(molecule, id, metrics, withCharges: false),
-          _wideClearance,
-        ),
-    for (final MapEntry(key: id, value: text) in document.texts.entries)
-      if (metrics.textBox(id, text) case (final topLeft, final bottomRight))
-        grown((topLeft: topLeft, bottomRight: bottomRight), _wideClearance),
-  ];
-  final aroundLines = [
-    for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
-      if (!own.contains(bond.begin) &&
-          !own.contains(bond.end) &&
-          !atAtoms.contains(bond.begin) &&
-          !atAtoms.contains(bond.end))
-        visibleBondEnds(molecule, id, metrics.widthOf),
-  ];
-  bool near(Point2 point) {
-    for (final (:topLeft, :bottomRight) in aroundBoxes) {
-      if (point.x >= topLeft.x &&
-          point.x <= bottomRight.x &&
-          point.y >= topLeft.y &&
-          point.y <= bottomRight.y) {
-        return true;
-      }
-    }
-    for (final (from, to) in aroundLines) {
-      if (distanceToSegment(point, from, to) < _wideClearance) return true;
-    }
-    return false;
+  // How far a candidate's tangents reach at [step]: its own for 0, then
+  // each of [_wideReaches].
+  double reachAt(int step, double own) =>
+      step == 0 ? own : _wideReaches[step - 1];
+
+  // A candidate with its tangents reaching as far as at [tailStep] and
+  // [headStep], where that's further than its own.
+  _Shape widened(_Shape shape, int tailStep, int headStep) {
+    final length = shape.tail.distanceTo(shape.head);
+    final ownTail =
+        (shape.tailReach ?? defaultArrowReach(shape.tailAngle)) * length;
+    final ownHead =
+        (shape.headReach ?? defaultArrowReach(shape.headAngle)) * length;
+    final tailReach = reachAt(tailStep, ownTail);
+    final headReach = reachAt(headStep, ownHead);
+    return (
+      tail: shape.tail,
+      head: shape.head,
+      tailAngle: shape.tailAngle,
+      headAngle: shape.headAngle,
+      tailReach: math.max(tailReach, ownTail) / length,
+      headReach: math.max(headReach, ownHead) / length,
+    );
   }
 
+  // Shaping an arrow again where nothing near it has changed, as for all
+  // the others while one structure is dragged, gives the curve it got
+  // before: the same candidates judged against the same surroundings,
+  // within the box all the curves tried then ran in. Moved as a whole,
+  // arrow and surroundings alike, as when a selection is dragged, it's the
+  // same again, so what's kept is which candidate won and how far it was
+  // widened, and the curve is made from this call's candidate. Each arrow
+  // keeps its own, by its [id], as the steps of a scheme are often the
+  // same but for what's around them.
+  final origin = candidates
+      .map((candidate) => candidate.shape?.tail)
+      .nonNulls
+      .firstOrNull;
+  final key = Object.hash(
+    id,
+    _Clearing.hashOf(candidates, origin, other: other, widen: widen),
+  );
+  if (keepsClearedCurves && origin != null) {
+    if (_clearings[key] case final kept?) {
+      final moved = origin - kept.origin;
+      if (kept.isFor(candidates, centre, moved, other: other, widen: widen) &&
+          kept.surroundings.sameAs(
+            surroundings(kept.reached.movedBy(moved)),
+            moved,
+          )) {
+        final winner = kept.winner;
+        if (winner == null) return null;
+        final shape = candidates[winner.index].shape!;
+        return switch (winner.steps) {
+          null => shape,
+          (final tailStep, final headStep) => widened(
+            shape,
+            tailStep,
+            headStep,
+          ),
+        };
+      }
+    }
+  }
+  // Every curve lies among its ends and the ends of its tangents, so
+  // nothing further from the candidates' ends than their longest tangent
+  // can count, which leaves most of a large drawing out from the start.
+  final within = _Region();
+  var longest = widen ? _wideReaches.reduce(math.max) : 0.0;
+  for (final candidate in candidates) {
+    if (candidate.shape case final shape?) {
+      within
+        ..add(shape.tail)
+        ..add(shape.head);
+      final length = shape.tail.distanceTo(shape.head);
+      longest = math.max(
+        longest,
+        math.max(
+              shape.tailReach ?? defaultArrowReach(shape.tailAngle),
+              shape.headReach ?? defaultArrowReach(shape.headAngle),
+            ) *
+            length,
+      );
+    }
+  }
+  final all = surroundings(within.grownBy(longest + 1e-6));
+  final reached = _Region();
+  _Shape? keeping(_Scored? best) {
+    if (origin != null) {
+      if (_clearings.length >= _Clearing.most) _clearings.clear();
+      _clearings[key] = _Clearing(
+        candidates,
+        centre,
+        origin,
+        other: other,
+        widen: widen,
+        reached: reached,
+        surroundings: surroundings(reached),
+        winner: best == null ? null : (index: best.index, steps: best.steps),
+      );
+    }
+    return best?.candidate.shape;
+  }
+
+  // A widened curve counts only where it runs clear, so [wide] stops at
+  // its first crossing, with no crowding worked out.
   (int, double) scored(_Shape shape, {bool wide = false}) {
     final path = ArrowPath.between(
       shape.tail,
@@ -1707,17 +2062,66 @@ _Shape? _clearest(
       tailReach: shape.tailReach,
       headReach: shape.headReach,
     );
-    var crossings = 0;
-    var crowding = 0.0;
     // Sampled the same from either end, so an arrow and its reverse score
     // the same.
-    final steps = math.max(1, (path.length / _sampleStep).ceil());
+    final steps = _stepsAlong(path.length);
+    // Only what lies within reach of the box round the curve's ends and
+    // its tangents' ends, which it runs among, can count, which leaves
+    // out most of what's around before each point is tested.
+    final region = _Region();
+    path.controls.forEach(region.add);
+    reached.include(region);
+    final boxes = all.boxes.where(region.reachesBox).toList();
+    final lines = [
+      for (final line in all.lines)
+        if (region.reachesLine(line, lineReach)) line,
+    ];
+    final arrowsNear = [
+      for (final arrow in all.arrows)
+        if (region.reachesPoint(arrow.at, arrowReach + arrow.radius + 1e-9))
+          arrow,
+    ];
+    final aroundBoxes = wide
+        ? all.aroundBoxes.where(region.reachesBox).toList()
+        : const <Box>[];
+    final aroundLines = wide
+        ? [
+            for (final line in all.aroundLines)
+              if (region.reachesLine(line, _wideClearance)) line,
+          ]
+        : const <(Point2, Point2)>[];
+    final crowders = [
+      for (final crowder in all.crowders)
+        if (region.reachesPoint(crowder, AnchoredArrowLayout.crowding))
+          crowder,
+    ];
+
+    bool through(Point2 point) {
+      if (_inAny(boxes, point) || _nearAny(lines, point, lineReach)) {
+        return true;
+      }
+      for (final (:at, :radius) in arrowsNear) {
+        if (point.distanceTo(at) <
+            halfLine + radius + _crossingMargin + _sampleStep / 2) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    bool near(Point2 point) =>
+        _inAny(aroundBoxes, point) ||
+        _nearAny(aroundLines, point, _wideClearance);
+
+    var crossings = 0;
+    var crowding = 0.0;
     for (var i = 0; i <= steps; i++) {
       final s = path.length * i / steps;
       final point = path.at(s);
       if (s >= _endClearance &&
           path.length - s >= _endClearance &&
           (through(point) || wide && near(point))) {
+        if (wide) return (1, 0);
         crossings++;
       }
       for (final crowder in crowders) {
@@ -1732,9 +2136,15 @@ _Shape? _clearest(
   }
 
   final scores = <_Scored>[
-    for (final candidate in candidates)
+    for (final (index, candidate) in candidates.indexed)
       if (candidate.shape case final shape?)
-        (candidate: candidate, score: scored(shape), widening: 0.0),
+        (
+          candidate: candidate,
+          score: scored(shape),
+          widening: 0.0,
+          index: index,
+          steps: null,
+        ),
   ];
   bool clearer(_Scored a, _Scored b) {
     final (aCrossings, aCrowding) = a.score;
@@ -1758,13 +2168,18 @@ _Shape? _clearest(
   }
 
   var best = clearestOf(scores);
-  if (best == null) return null;
+  if (best == null) return keeping(null);
   // Where every curve runs through something, such as from a lone pair
   // facing away from where the electrons go, across its own structure,
   // the same ways with longer tangents may loop round it; only those that
   // run clear are kept, the least widened first.
   if (widen && best.score.$1 > 0) {
     final wide = <_Scored>[];
+    // The clearest of [wide] so far, as [clearestOf] finds it.
+    _Scored? leastWide;
+    bool lessWide(double widening, _Scored than) =>
+        (widening - than.widening).abs() <= 1e-9 ||
+        widening < than.widening;
     for (final entry in [...scores]) {
       final shape = entry.candidate.shape!;
       final length = shape.tail.distanceTo(shape.head);
@@ -1773,35 +2188,42 @@ _Shape? _clearest(
           (shape.tailReach ?? defaultArrowReach(shape.tailAngle)) * length;
       final ownHead =
           (shape.headReach ?? defaultArrowReach(shape.headAngle)) * length;
-      for (final tailReach in [ownTail, ..._wideReaches]) {
-        for (final headReach in [ownHead, ..._wideReaches]) {
+      for (var tailStep = 0; tailStep <= _wideReaches.length; tailStep++) {
+        for (var headStep = 0; headStep <= _wideReaches.length; headStep++) {
+          final tailReach = reachAt(tailStep, ownTail);
+          final headReach = reachAt(headStep, ownHead);
           if (tailReach <= ownTail && headReach <= ownHead) continue;
-          final widened = (
-            tail: shape.tail,
-            head: shape.head,
-            tailAngle: shape.tailAngle,
-            headAngle: shape.headAngle,
-            tailReach: math.max(tailReach, ownTail) / length,
-            headReach: math.max(headReach, ownHead) / length,
-          );
-          final score = scored(widened, wide: true);
+          final widening =
+              math.max(tailReach - ownTail, 0.0) +
+              math.max(headReach - ownHead, 0.0);
+          // One widened this much more than the clearest so far can't
+          // take its place, so it needn't be tried. With [other], the
+          // other groups' curves are all needed.
+          if (!other && leastWide != null && !lessWide(widening, leastWide)) {
+            continue;
+          }
+          final wider = widened(shape, tailStep, headStep);
+          final score = scored(wider, wide: true);
           if (score.$1 > 0) continue;
           wide.add((
             candidate: (
-              shape: widened,
+              shape: wider,
               group: entry.candidate.group,
               turning: entry.candidate.turning,
             ),
             score: score,
-            widening:
-                math.max(tailReach - ownTail, 0) +
-                math.max(headReach - ownHead, 0),
+            widening: widening,
+            index: entry.index,
+            steps: (tailStep, headStep),
           ));
+          if (leastWide == null || clearer(wide.last, leastWide)) {
+            leastWide = wide.last;
+          }
         }
       }
     }
     scores.addAll(wide);
-    best = clearestOf(wide) ?? best;
+    best = leastWide ?? best;
   }
   if (other) {
     final group = best.candidate.group;
@@ -1809,16 +2231,201 @@ _Shape? _clearest(
         clearestOf(scores.where((entry) => entry.candidate.group != group)) ??
         best;
   }
-  return best.candidate.shape;
+  return keeping(best);
 }
+
+/// Whether [_clearest] gives the curve it found before where nothing has
+/// changed. Tests turn it off to check that it finds the same either way.
+var keepsClearedCurves = true;
+
+final _clearings = <int, _Clearing>{};
+
+/// What [_clearest] judges curves against, in the order it goes through
+/// them: label and text boxes and bond lines to run through, each grown by
+/// its margin, those a widened curve keeps clear of, the points that crowd
+/// a curve, and points along other arrows.
+final class _Surroundings {
+  final boxes = <Box>[];
+  final lines = <(Point2, Point2)>[];
+  final aroundBoxes = <Box>[];
+  final aroundLines = <(Point2, Point2)>[];
+  final crowders = <Point2>[];
+  final arrows = <({Point2 at, double radius})>[];
+
+  /// Whether [moved] is this, everything [by] further on.
+  bool sameAs(_Surroundings moved, Point2 by) {
+    bool boxes(List<Box> a, List<Box> b) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_movedBy(a[i].topLeft, b[i].topLeft, by) ||
+            !_movedBy(a[i].bottomRight, b[i].bottomRight, by)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    bool lines(List<(Point2, Point2)> a, List<(Point2, Point2)> b) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_movedBy(a[i].$1, b[i].$1, by) ||
+            !_movedBy(a[i].$2, b[i].$2, by)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    if (crowders.length != moved.crowders.length ||
+        arrows.length != moved.arrows.length) {
+      return false;
+    }
+    for (var i = 0; i < crowders.length; i++) {
+      if (!_movedBy(crowders[i], moved.crowders[i], by)) return false;
+    }
+    for (var i = 0; i < arrows.length; i++) {
+      if (!_movedBy(arrows[i].at, moved.arrows[i].at, by) ||
+          arrows[i].radius != moved.arrows[i].radius) {
+        return false;
+      }
+    }
+    return boxes(this.boxes, moved.boxes) &&
+        lines(this.lines, moved.lines) &&
+        boxes(aroundBoxes, moved.aroundBoxes) &&
+        lines(aroundLines, moved.aroundLines);
+  }
+}
+
+/// How far two numbers may differ and still count as the same, in points,
+/// radians or shares: far more than sums round by when a drawing moves,
+/// and far less than anything drawn.
+const _sameWithin = 1e-9;
+
+bool _same(double? a, double? b) =>
+    a == null ? b == null : b != null && (a - b).abs() <= _sameWithin;
+
+/// Whether [moved] is [point], [by] further on.
+bool _movedBy(Point2? point, Point2? moved, Point2 by) => point == null
+    ? moved == null
+    : moved != null &&
+          _same(point.x + by.x, moved.x) &&
+          _same(point.y + by.y, moved.y);
+
+/// What [_clearest] found, with all it found it from: the candidates, the
+/// middle of the arrow's structures, the box every curve it tried lay in
+/// ([reached]) and the [surroundings] reaching into that box, all placed
+/// by the first candidate's tail ([origin]). Nothing further away was
+/// looked at, so the same again gives the same.
+final class _Clearing {
+  _Clearing(
+    this.candidates,
+    this.centre,
+    this.origin, {
+    required this.other,
+    required this.widen,
+    required this.reached,
+    required this.surroundings,
+    required this.winner,
+  });
+
+  /// How many are kept before they're dropped to start afresh, as dragging
+  /// a structure leaves one behind for each of its arrows with every step.
+  static const most = 4096;
+
+  final List<_Candidate> candidates;
+  final Point2? centre;
+  final Point2 origin;
+  final bool other;
+  final bool widen;
+  final _Region reached;
+  final _Surroundings surroundings;
+
+  /// Which candidate won, and the steps its tangents were made to reach
+  /// to if it was widened ([_Scored.steps]), or null where there was none.
+  final ({int index, (int, int)? steps})? winner;
+
+  /// The same for candidates that are the same but for where they are, as
+  /// far as rounding allows: numbers are rounded to a millionth, so two a
+  /// hair apart on either side of a step differ, and are worked out
+  /// afresh.
+  static int hashOf(
+    List<_Candidate> candidates,
+    Point2? origin, {
+    required bool other,
+    required bool widen,
+  }) {
+    int rounded(double? value) => value == null ? -1 : (value * 1e6).round();
+    return Object.hashAll([
+      other,
+      widen,
+      for (final candidate in candidates) ...[
+        candidate.group,
+        candidate.turning,
+        if (candidate.shape case final shape?) ...[
+          rounded(shape.tail.x - origin!.x),
+          rounded(shape.tail.y - origin.y),
+          rounded(shape.head.x - origin.x),
+          rounded(shape.head.y - origin.y),
+          rounded(shape.tailAngle),
+          rounded(shape.headAngle),
+          rounded(shape.tailReach),
+          rounded(shape.headReach),
+        ],
+      ],
+    ]);
+  }
+
+  /// Whether [candidates] and [centre] are those this was found from,
+  /// [moved] further on.
+  bool isFor(
+    List<_Candidate> candidates,
+    Point2? centre,
+    Point2 moved, {
+    required bool other,
+    required bool widen,
+  }) {
+    if (other != this.other ||
+        widen != this.widen ||
+        candidates.length != this.candidates.length ||
+        !_movedBy(this.centre, centre, moved)) {
+      return false;
+    }
+    for (final (i, candidate) in candidates.indexed) {
+      final kept = this.candidates[i];
+      if (candidate.group != kept.group || candidate.turning != kept.turning) {
+        return false;
+      }
+      final (shape, keptShape) = (candidate.shape, kept.shape);
+      if (shape == null || keptShape == null) {
+        if (shape != null || keptShape != null) return false;
+        continue;
+      }
+      if (!_movedBy(keptShape.tail, shape.tail, moved) ||
+          !_movedBy(keptShape.head, shape.head, moved) ||
+          !_same(keptShape.tailAngle, shape.tailAngle) ||
+          !_same(keptShape.headAngle, shape.headAngle) ||
+          !_same(keptShape.tailReach, shape.tailReach) ||
+          !_same(keptShape.headReach, shape.headReach)) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+final _textBoxes = LayoutCache<Map<int, TextItem>, LabelMetrics, List<Box>>();
 
 /// A candidate with its crossings of labels and bonds and its crowding,
 /// and how much longer, in points, its tangents reach than ChemKova's own
-/// for its ways.
+/// for its ways; which of the candidates it is, or was widened from, and
+/// to which steps of [_wideReaches] its tangents were made to reach then,
+/// counted from 1, with 0 for its own reach.
 typedef _Scored = ({
   _Candidate candidate,
   (int, double) score,
   double widening,
+  int index,
+  (int, int)? steps,
 });
 
 /// How far the tangents of an arrow running through something may reach
@@ -1968,8 +2575,8 @@ _End? _beyondMark(
     return out.cross(m).abs() < half + headHalf;
   }
 
-  if (marks.marks case final electrons?) {
-    for (final shape in electronMarkShapes(electrons, metrics.widthOf)) {
+  if (marks.marks != null) {
+    for (final shape in _markShapesOf(document.molecule, atomId, metrics)) {
       if (through(shape.topLeft, shape.bottomRight)) {
         final way = unitAt(shape.direction);
         return (

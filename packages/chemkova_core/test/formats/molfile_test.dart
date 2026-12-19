@@ -32,6 +32,17 @@ String molfile({
 
 void main() {
   group('reading', () {
+    test('skips a blank line among the properties', () {
+      final molecule = readMolfile(
+        molfile(
+          atoms: [atomLine('C'), atomLine('O')],
+          properties: ['', 'M  CHG  1   2  -1', '   ', 'M  END'],
+        ),
+      );
+
+      expect(molecule.atoms.values.last.charge, -1);
+    });
+
     test('reads atoms, positions and bonds', () {
       final molecule = readMolfile(
         molfile(

@@ -213,6 +213,11 @@ _Ctab _readCtab(
   }
   final atomCount = _intField(counts, 0, 3, lineNumber: offset + 4);
   final bondCount = _intField(counts, 3, 3, lineNumber: offset + 4);
+  if (atomCount < 0 || bondCount < 0) {
+    throw FormatException(
+      'Line ${offset + 4}: a molfile can\'t have fewer than no atoms or bonds',
+    );
+  }
   if (lines.length < 4 + atomCount + bondCount) {
     throw const FormatException('Molfile ends before all atoms and bonds');
   }
@@ -260,7 +265,8 @@ _Ctab _readCtab(
   // which hold the structure.
   final groups = [
     for (final (:label, :atoms) in superatoms.values)
-      if (label != null && atoms.every((index) => index <= atomCount))
+      if (label != null &&
+          atoms.every((index) => index >= 1 && index <= atomCount))
         (label: label, atomIds: {for (final index in atoms) index - 1}),
   ];
   if (contract) {
@@ -737,6 +743,7 @@ _readProperties(
       continue;
     }
 
+    if (line.trim().isEmpty) continue;
     final type = line.startsWith('M  ') ? _field(line, 3, 3) : null;
     if (type == 'STY') {
       final count = _intField(line, 6, 3, lineNumber: lineNumber);

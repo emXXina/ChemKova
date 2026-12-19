@@ -71,21 +71,43 @@ final class Session {
 
   // The names of WarningDisplay values are written into the session, so
   // renaming them resets the setting once.
-  String encode() => jsonEncode({
-    'format': 'chemkova-session',
-    'version': sessionFormatVersion,
-    'history': [
-      for (final document in history) chemKovaDocumentToJson(document),
-    ],
-    'historyIndex': historyIndex,
-    'savedIndex': ?savedIndex,
-    'path': ?path,
-    'importedFrom': ?importedFrom,
-    'baseName': baseName,
-    'warnings': warningDisplay.name,
-    // Older versions ignore it, so it needs no new version.
-    'view': view.toJson(),
-  });
+  //
+  // The session is written after every change with the whole undo history
+  // in it, which grows with every step, so each drawing's JSON is kept
+  // once it's written ([_encoded]) and only the new ones are worked out.
+  String encode() {
+    final before = jsonEncode({
+      'format': 'chemkova-session',
+      'version': sessionFormatVersion,
+    });
+    final after = jsonEncode({
+      'historyIndex': historyIndex,
+      'savedIndex': ?savedIndex,
+      'path': ?path,
+      'importedFrom': ?importedFrom,
+      'baseName': baseName,
+      'warnings': warningDisplay.name,
+      // Older versions ignore it, so it needs no new version.
+      'view': view.toJson(),
+    });
+    return '${before.substring(0, before.length - 1)},'
+        '"history":[${history.map(_encoded).join(',')}],'
+        '${after.substring(1)}';
+  }
+
+  /// [document] as JSON, kept for it. Drawings carry the definitions of
+  /// the custom groups they use, so it's written afresh once those change.
+  static String _encoded(Document document) {
+    if (_documents[document] case (:final groups, :final json)
+        when groups == groupsVersion) {
+      return json;
+    }
+    final json = jsonEncode(chemKovaDocumentToJson(document));
+    _documents[document] = (groups: groupsVersion, json: json);
+    return json;
+  }
+
+  static final _documents = Expando<({int groups, String json})>();
 
   /// Throws a [FormatException] if [text] isn't a session, is damaged, or was
   /// written by a newer version of ChemKova.
@@ -121,18 +143,36 @@ final class Session {
           }
         }
       }
-      return Session(
-        history: [
-          for (final entry in entries)
+      final historyIndex = _field<int>(document, 'historyIndex');
+      final savedIndex = _field<int?>(document, 'savedIndex');
+      // An undo step that can't be read is left out rather than losing
+      // the drawing with it; only the drawing itself must be readable.
+      final history = <Document>[];
+      final kept = <int, int>{};
+      for (final (i, entry) in entries.indexed) {
+        try {
+          history.add(
             // Before version 3, each entry was a molecule on its own.
             version < 3
                 ? Document(
                     molecule: chemKovaMoleculeFromJson(entry, version: version),
                   )
                 : chemKovaDocumentFromJson(entry, version: version),
-        ],
-        historyIndex: _field<int>(document, 'historyIndex'),
-        savedIndex: _field<int?>(document, 'savedIndex'),
+          );
+          kept[i] = history.length - 1;
+        } on FormatException {
+          if (i == historyIndex) rethrow;
+        }
+      }
+      return Session(
+        history: history,
+        historyIndex:
+            kept[historyIndex] ??
+            (throw RangeError.index(historyIndex, entries, 'historyIndex')),
+        savedIndex:
+            savedIndex == null || savedIndex < 0 || savedIndex >= entries.length
+            ? savedIndex
+            : kept[savedIndex],
         path: _field<String?>(document, 'path'),
         importedFrom: _field<String?>(document, 'importedFrom'),
         baseName: _field<String>(document, 'baseName'),

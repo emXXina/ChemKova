@@ -4,6 +4,7 @@
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'atom_label.dart';
+import 'layout_cache.dart';
 import 'ring_template.dart';
 
 /// A problem with one atom, or with a text, such as an R-group definition
@@ -111,10 +112,95 @@ enum WarningDisplay {
 
 /// [defined] holds the labels a legend defines (see `readLegend`), which
 /// settles that free text ChemKova doesn't know stands for something.
+///
+/// Kept for each molecule and found structure by structure, as finding
+/// them takes the stereo analysis and the screen asks with every frame.
 List<AtomWarning> findWarnings(
   Molecule molecule, {
   Set<String> defined = const {},
 }) {
+  final key = (defined.toList()..sort()).join('\n');
+  final found = _warnings.of(
+    molecule,
+    key,
+    () => List<AtomWarning>.unmodifiable(
+      _joinedWarnings(molecule, defined, key),
+    ),
+  );
+  assert(
+    !checksKeptStructures ||
+        _asked++ % 64 != 0 ||
+        _sameWarnings(found, _allAtOnce(_findWarnings(molecule, defined))),
+    'The warnings found structure by structure are not the molecule\'s',
+  );
+  return found;
+}
+
+var _asked = 0;
+
+final _warnings = LayoutCache<Molecule, String, List<AtomWarning>>();
+
+/// A structure's warnings: those of each atom, and those on whole rings.
+typedef _Found = ({Map<int, List<AtomWarning>> atoms, List<AtomWarning> rings});
+
+/// Kept for each structure, as nothing outside it changes them, and
+/// dragging one makes a new molecule with every frame.
+final _structureWarnings = StructureCache<String, _Found>(
+  same: (kept, fresh) => _sameWarnings(_allAtOnce(kept), _allAtOnce(fresh)),
+);
+
+List<AtomWarning> _allAtOnce(_Found found) => [
+  for (final warnings in found.atoms.values) ...warnings,
+  ...found.rings,
+];
+
+bool _sameWarnings(List<AtomWarning> a, List<AtomWarning> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].atomId != b[i].atomId ||
+        a[i].message != b[i].message ||
+        a[i].bondIds.join(',') != b[i].bondIds.join(',')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// The warnings of each structure of [molecule], in the order they'd be
+/// found in for the whole molecule: atom by atom, then the rings.
+List<AtomWarning> _joinedWarnings(
+  Molecule molecule,
+  Set<String> defined,
+  String key,
+) {
+  final structures = <Object, _Found>{};
+  for (final id in molecule.atoms.keys) {
+    final structure = structureKey(molecule, id);
+    structures[structure] ??= _structureWarnings.of(molecule, id, key, () {
+      final atoms = {
+        for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+          if (identical(structureKey(molecule, id), structure)) id: atom,
+      };
+      return _findWarnings(
+        Molecule(
+          atoms: atoms,
+          bonds: {
+            for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
+              if (atoms.containsKey(bond.begin)) id: bond,
+          },
+        ),
+        defined,
+      );
+    });
+  }
+  return [
+    for (final id in molecule.atoms.keys)
+      ...?structures[structureKey(molecule, id)]!.atoms[id],
+    for (final found in structures.values) ...found.rings,
+  ];
+}
+
+_Found _findWarnings(Molecule molecule, Set<String> defined) {
   // SMILES analyses the structure with groups such as Me as their atoms, so
   // the warnings must too: a drawn CH₃ and a Me label are then identical
   // neighbours, and Me and Et no longer are. Expanding keeps the ids of the
@@ -123,34 +209,39 @@ List<AtomWarning> findWarnings(
   final stereo = analyzeStereo(expanded);
   final depthOnly = _depthOnlyAtCentres(expanded, stereo);
   final chargeNeeded = chargesMissing(molecule);
-  return [
-    for (final atomId in molecule.atoms.keys) ...[
-      // It's a bond short until it has the charge, which its ring's warning
-      // asks for already.
-      if (_drawingGroupWarning(molecule, atomId) case final warning?)
-        warning
-      else if (!chargeNeeded.containsKey(atomId))
-        ?_atomWarning(molecule, atomId, defined),
-      if (stereo.ignoredCentres[atomId] case final problem?)
-        _stereoWarning(resolveDrawnBonds(expanded), atomId, problem),
-      if (depthOnly[atomId] case final bondIds?)
-        _depthOnlyWarning(expanded, atomId, bondIds),
+  return (
+    atoms: {
+      for (final atomId in molecule.atoms.keys)
+        atomId: [
+          // It's a bond short until it has the charge, which its ring's
+          // warning asks for already.
+          if (_drawingGroupWarning(molecule, atomId) case final warning?)
+            warning
+          else if (!chargeNeeded.containsKey(atomId))
+            ?_atomWarning(molecule, atomId, defined),
+          if (stereo.ignoredCentres[atomId] case final problem?)
+            _stereoWarning(resolveDrawnBonds(expanded), atomId, problem),
+          if (depthOnly[atomId] case final bondIds?)
+            _depthOnlyWarning(expanded, atomId, bondIds),
+        ],
+    },
+    rings: [
+      // On the whole ring, as its charge can go on any of its carbons.
+      for (final ring in circledRings(molecule, missingCharges: true))
+        if ([
+              for (final id in ring)
+                if (chargeNeeded.containsKey(id)) id,
+            ]
+            case [final first, ...final others])
+          AtomWarning(
+            first,
+            _missingChargeMessage(others.isEmpty ? chargeNeeded[first]! : 0),
+            bondIds: ringBonds(molecule, ring),
+            aboutExports: true,
+            unfinished: true,
+          ),
     ],
-    // On the whole ring, as its charge can go on any of its carbons.
-    for (final ring in circledRings(molecule, missingCharges: true))
-      if ([
-            for (final id in ring)
-              if (chargeNeeded.containsKey(id)) id,
-          ]
-          case [final first, ...final others])
-        AtomWarning(
-          first,
-          _missingChargeMessage(others.isEmpty ? chargeNeeded[first]! : 0),
-          bondIds: ringBonds(molecule, ring),
-          aboutExports: true,
-          unfinished: true,
-        ),
-  ];
+  );
 }
 
 /// For a label the drawing carries its own definition of, which reads as

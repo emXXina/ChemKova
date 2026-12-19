@@ -354,16 +354,25 @@ final class ArrowPath {
   ];
 
   Point2 _point(int piece, double t) {
-    final [a, b, c, d] = controls.sublist(3 * piece, 3 * piece + 4);
+    final first = 3 * piece;
+    final a = controls[first];
+    final b = controls[first + 1];
+    final c = controls[first + 2];
+    final d = controls[first + 3];
     final s = 1 - t;
-    return a * (s * s * s) +
-        b * (3 * s * s * t) +
-        c * (3 * s * t * t) +
-        d * (t * t * t);
+    final (ka, kb, kc, kd) = (s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t);
+    return Point2(
+      a.x * ka + b.x * kb + c.x * kc + d.x * kd,
+      a.y * ka + b.y * kb + c.y * kc + d.y * kd,
+    );
   }
 
   Point2 _derivative(int piece, double t) {
-    final [a, b, c, d] = controls.sublist(3 * piece, 3 * piece + 4);
+    final first = 3 * piece;
+    final a = controls[first];
+    final b = controls[first + 1];
+    final c = controls[first + 2];
+    final d = controls[first + 3];
     final s = 1 - t;
     return (b - a) * (3 * s * s) +
         (c - b) * (6 * s * t) +

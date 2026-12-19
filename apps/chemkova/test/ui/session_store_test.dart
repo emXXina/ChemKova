@@ -60,6 +60,29 @@ void main() {
     expect(await store.file.exists(), isFalse);
   });
 
+  test('keeps a copy of a session it can\'t read', () async {
+    final store = await claim();
+    await store.save(session([Document(), methane]));
+    await store.file.writeAsString('{"format": "chemkova-session"');
+
+    await expectLater(
+      store.load(),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          contains('.json.unreadable'),
+        ),
+      ),
+    );
+    await store.save(session([Document(), methane]));
+
+    expect(
+      await File('${store.file.path}.unreadable').readAsString(),
+      '{"format": "chemkova-session"',
+    );
+  });
+
   test('reopens the most recently saved session', () async {
     final older = File(inFolder('older.json'));
     final newer = File(inFolder('newer.json'));

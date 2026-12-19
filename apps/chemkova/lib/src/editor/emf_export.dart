@@ -180,32 +180,12 @@ Uint8List writeEmf(
   for (final op in layout.ops) {
     switch (op) {
       case LineOp(:final from, :final to, :final width):
-        final pen = handleFor(
-          ('pen', length(width)),
-          (handle) => records.add(_extCreatePen, [
-            handle, 0, 0, 0, 0, // ihPen, then no brush bitmap.
-            _geometricRoundPen, length(width), _solidBrush, _black, 0, 0,
-          ]),
-        );
-        if (pen != selectedPen) {
-          records.add(_selectObject, [pen]);
-          selectedPen = pen;
-        }
+        selectPen(length(width));
         records
           ..add(_moveToEx, [x(from.x), y(from.y)])
           ..add(_lineTo, [x(to.x), y(to.y)]);
       case CircleOp(:final centre, :final radius, :final width):
-        final pen = handleFor(
-          ('pen', length(width)),
-          (handle) => records.add(_extCreatePen, [
-            handle, 0, 0, 0, 0, // ihPen, then no brush bitmap.
-            _geometricRoundPen, length(width), _solidBrush, _black, 0, 0,
-          ]),
-        );
-        if (pen != selectedPen) {
-          records.add(_selectObject, [pen]);
-          selectedPen = pen;
-        }
+        selectPen(length(width));
         // Unfilled, so the circle shows only its outline.
         records.add(_selectObject, [_stockNullBrush]);
         selectedBrush = null;

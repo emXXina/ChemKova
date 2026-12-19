@@ -4,6 +4,7 @@
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'drawing.dart';
+import 'layout_cache.dart';
 import 'renderer.dart';
 
 /// What the size of labels, texts and charges depends on: [widthOf], the
@@ -33,6 +34,24 @@ final class LabelMetrics {
       renderText(id, text, circledCharges: circledCharges);
 
   /// The corners of [text]'s box on the page, as [textBounds] gives them.
-  (Point2, Point2) textBox(int? id, TextItem text) =>
-      textBounds(this.text(id, text), widthOf);
+  /// Kept for each text, as every layout measures every text it lays
+  /// others out by.
+  (Point2, Point2) textBox(int? id, TextItem text) => _textBoxes.of(
+    text,
+    (id, widthOf, circledCharges),
+    () => textBounds(this.text(id, text), widthOf),
+  );
+
+  static final _textBoxes =
+      LayoutCache<TextItem, (int?, SpanWidth, bool), (Point2, Point2)>();
+
+  @override
+  bool operator ==(Object other) =>
+      other is LabelMetrics &&
+      other.widthOf == widthOf &&
+      other.circledCharges == circledCharges &&
+      other.electronPairLines == electronPairLines;
+
+  @override
+  int get hashCode => Object.hash(widthOf, circledCharges, electronPairLines);
 }

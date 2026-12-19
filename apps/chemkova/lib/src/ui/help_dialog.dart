@@ -35,7 +35,7 @@ const List<HelpSection> helpSections = [
         'Moves only that atom or bond, stretching the bonds to it.',
       ),
       (
-        'Double-click, right-click, or hold and let go',
+        'Right-click, or hold and let go',
         'On an atom, opens its label for typing, with charges, an electron '
             'pair, a radical and the trash can below. On a bond, opens its '
             'popup with every kind of bond.',

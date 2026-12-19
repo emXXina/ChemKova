@@ -1772,7 +1772,7 @@ List<ItemRef> _joinedByPluses(Document document, ItemRef ref) {
 
 /// [document] with item [ref] moved whole by [shift] on the page.
 Document _movedItem(Document document, ItemRef ref, Point2 shift) {
-  final delta = pageToModel(shift) - pageToModel(const Point2(0, 0));
+  final delta = pageShiftToModel(shift);
   if (ref.textId case final textId?) {
     final text = document.texts[textId]!;
     return document.replaceText(textId, text.movedTo(text.position + delta));

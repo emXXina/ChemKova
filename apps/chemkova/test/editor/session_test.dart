@@ -56,6 +56,41 @@ void main() {
     expect(read.warningDisplay, WarningDisplay.full);
   });
 
+  test('writes the same text again for drawings it wrote before', () {
+    final first = session();
+    final again = Session(
+      history: first.history,
+      historyIndex: 2,
+      savedIndex: null,
+      path: null,
+      importedFrom: null,
+      baseName: 'ethane',
+      warningDisplay: WarningDisplay.full,
+    );
+
+    expect(first.encode(), first.encode());
+    expect(
+      (jsonDecode(again.encode()) as Map<String, Object?>)['history'],
+      (jsonDecode(first.encode()) as Map<String, Object?>)['history'],
+    );
+    expect(Session.decode(again.encode()).historyIndex, 2);
+  });
+
+  test('leaves out an undo step it can\'t read, keeping the drawing', () {
+    final json = jsonDecode(session().encode()) as Map<String, Object?>;
+    (json['history']! as List<Object?>)[0] = {'molecule': 'damaged'};
+
+    final read = Session.decode(jsonEncode(json));
+
+    expect(read.history, hasLength(2));
+    expect(read.historyIndex, 0);
+    expect(read.history[0].molecule.atoms, hasLength(1));
+    expect(read.savedIndex, isNull);
+
+    (json['history']! as List<Object?>)[1] = {'molecule': 'damaged'};
+    expect(() => Session.decode(jsonEncode(json)), throwsFormatException);
+  });
+
   test('carries the definitions of the custom groups it uses', () {
     final group = Molecule(
       atoms: {

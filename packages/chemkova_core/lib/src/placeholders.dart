@@ -193,10 +193,11 @@ Placeholder? findPlaceholder(String? label) {
     final apostrophes => apostrophes.length,
   };
   final number = match[1] ?? match[2];
+  if (number != null && writtenNumber(number) == null) return null;
   return Placeholder._(
     PlaceholderKind.rGroup,
     'R${number == null ? '' : '^$number'}${"'" * primes}',
-    number: number == null ? null : int.parse(number),
+    number: number == null ? null : writtenNumber(number),
     primes: primes,
   );
 }
@@ -241,7 +242,8 @@ final _repeated = RegExp(r'^(.+)_([2-9]|[1-9]\d+)$');
   if (match == null) return null;
   final placeholder = findPlaceholder(match[1]);
   if (placeholder == null) return null;
-  return (placeholder: placeholder, count: int.parse(match[2]!));
+  final count = writtenNumber(match[2]!);
+  return count == null ? null : (placeholder: placeholder, count: count);
 }
 
 /// The placeholder an atom labelled [alias] with [charge] stands for, and

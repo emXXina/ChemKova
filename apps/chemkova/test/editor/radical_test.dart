@@ -45,6 +45,27 @@ double degreesOf(ElectronMarkShape shape) {
 int dotsOf(ElectronMarkShape shape) => shape.ops.whereType<PolygonOp>().length;
 
 void main() {
+  test('taking away a dot that is not there changes nothing', () {
+    final editor = Editor()
+      ..load(
+        Document(
+          molecule: propaneWith(
+            Atom(carbon, position: origin, radical: Radical.doublet),
+          ),
+        ),
+      );
+    final before = editor.document;
+
+    editor
+      ..removeRadicalElectron(1, 1)
+      ..removeRadicalElectron(1, -1)
+      ..removeRadicalElectron(7, 0);
+
+    expect(editor.document, same(before));
+    editor.removeRadicalElectron(1, 0);
+    expect(editor.molecule.atoms[1]!.radical, Radical.none);
+  });
+
   group('drawing', () {
     test('a radical on a bare chain carbon is one dot on the open side', () {
       final drawing = renderMolecule(

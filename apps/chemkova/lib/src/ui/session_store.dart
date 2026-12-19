@@ -150,9 +150,24 @@ final class FileSessionStore implements SessionStore {
 
   /// Null if this session wasn't saved yet. Throws a [FormatException] or a
   /// [FileSystemException] if it can't be read.
+  ///
+  /// A session that can't be understood is kept beside it as
+  /// `<session>.unreadable` first, as the next save writes over it, and
+  /// the exception's message says where.
   Future<Session?> load() async {
     if (!await file.exists()) return null;
-    return Session.decode(await file.readAsString());
+    final text = await file.readAsString();
+    try {
+      return Session.decode(text);
+    } on FormatException catch (error) {
+      final copy = File('${file.path}.unreadable');
+      try {
+        await file.copy(copy.path);
+      } on FileSystemException {
+        throw error;
+      }
+      throw FormatException('${error.message}. It is kept as ${copy.path}');
+    }
   }
 
   /// Writes a temporary file and renames it over the session, so a crash

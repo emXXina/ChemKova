@@ -28,6 +28,10 @@ __pycache__/
 # website/stats/update_stats.py.
 /website/public/stats/
 
+# The frame benchmark's earlier runs, whose times are one PC's
+# (apps/chemkova/benchmark/frames.dart).
+/apps/chemkova/benchmark/history.csv
+
 # Release builds from apps/chemkova/tool/build-linux-release.sh.
 /dist/
 

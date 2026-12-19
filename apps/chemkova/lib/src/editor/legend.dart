@@ -10,6 +10,7 @@ import 'atom_label.dart';
 import 'coordinates.dart';
 import 'drawing.dart';
 import 'geometry.dart';
+import 'layout_cache.dart';
 import 'renderer.dart';
 import 'text_format.dart';
 import 'warnings.dart';
@@ -224,7 +225,12 @@ const _textReach = 10 * AcsStyle.bondLength;
 bool isDefinitionText(TextItem text, Molecule molecule) =>
     _definitionParts(text, _unknownLabels(molecule)) != null;
 
-Legend readLegend(Document document, SpanWidth widthOf) {
+Legend readLegend(Document document, SpanWidth widthOf) =>
+    _legends.of(document, widthOf, () => _readLegend(document, widthOf));
+
+final _legends = LayoutCache<Document, SpanWidth, Legend>();
+
+Legend _readLegend(Document document, SpanWidth widthOf) {
   final texts = <(int, List<String>, List<String>, Point2, Point2)>[];
   final unknown = _unknownLabels(document.molecule);
   for (final MapEntry(key: id, value: text) in document.texts.entries) {
@@ -393,7 +399,7 @@ Document withDefinitionLaidOut(
     final boxes = [for (final id in option.atomIds) _atomBox(molecule, id)];
     final shift = Point2(cursor - at.x, line - at.y);
     if (shift.length > 1e-9) {
-      final by = pageToModel(shift) - pageToModel(const Point2(0, 0));
+      final by = pageShiftToModel(shift);
       for (final id in option.atomIds) {
         final atom = molecule.atoms[id]!;
         molecule = molecule.replaceAtom(
@@ -544,7 +550,17 @@ Point2 definitionSnapShift(
 /// a placeholder with more bonds than RGfiles can mark attachment points
 /// for get one on their texts too, which Export As lists, as Save molfile
 /// with R groups… leaves them out ([writeRGroupMolfile]).
-List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) {
+List<AtomWarning> legendWarnings(Document document, SpanWidth widthOf) =>
+    _legendWarnings.of(
+      document,
+      widthOf,
+      () => List.unmodifiable(_legendWarningsOf(document, widthOf)),
+    );
+
+final _legendWarnings =
+    LayoutCache<Document, SpanWidth, List<AtomWarning>>();
+
+List<AtomWarning> _legendWarningsOf(Document document, SpanWidth widthOf) {
   final legend = readLegend(document, widthOf);
   if (legend.definitions.isEmpty) return const [];
   final molecule = document.molecule;
