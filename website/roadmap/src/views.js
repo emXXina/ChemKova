@@ -303,8 +303,8 @@ function groupedList(ctx, items, { order, ...opts }) {
 }
 
 // A project's items that a milestone of the roadmap doesn't list, counted by where they are: in
-// another version, planned for later, done, new, under consideration, or (for visitors) not public
-// yet.
+// another version (planned, in progress, or finished for a release not out yet), planned for
+// later, done (shipped), new, under consideration, or (for visitors) not public yet.
 function elsewhere(ctx, project, shownHere) {
   if (project.type !== 'epic' || !project.parts) return [];
   const here = new Set(shownHere.map((c) => c.id));
@@ -313,6 +313,9 @@ function elsewhere(ctx, project, shownHere) {
   for (const c of project.parts) {
     if (here.has(c.id)) continue;
     if (c.hidden && !ctx.admin) add('private', { kind: 'private' });
+    // Finished for a release that isn't out yet counts with that release; done is only what has
+    // shipped, as under Done.
+    else if (c.upcoming) add(`v${c.upcoming}`, { kind: 'version', version: c.upcoming });
     else if (c.status === 'done') add('done', { kind: 'done' });
     else if (['planned', 'progress'].includes(c.status)) add(c.milestone ? `v${c.milestone}` : 'later', c.milestone ? { kind: 'version', version: c.milestone } : { kind: 'later' });
     else add(c.status, { kind: c.status });

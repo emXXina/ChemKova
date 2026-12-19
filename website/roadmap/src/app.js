@@ -196,6 +196,10 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const openIds = new Set(open.map((m) => m.id));
     const openVersions = new Set(open.map((m) => m.version));
     const unshipped = (i) => i.status === 'done' && (openIds.has(i.milestone_id) || openVersions.has(i.done_version));
+    // A project counts its finished items with the release they're in until it's out.
+    for (const p of shown) for (const c of p.parts ?? []) {
+      if (unshipped(c)) c.upcoming = openIds.has(c.milestone_id) ? c.milestone : c.done_version;
+    }
     const sections = open.map((m, n) => ({
       id: n === 0 ? 'next' : `v${m.version.replace(/\./g, '-')}`,
       title: n === 0 ? ctx.t.next : m.version,

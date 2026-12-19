@@ -118,6 +118,12 @@ test('a project has no votes, stays out of Ideas, shows progress, and says on th
   const roadmap = await (await s.req('/roadmap')).text();
   assert.doesNotMatch(roadmap, /<progress/);
   assert.match(roadmap, new RegExp(`<li class="more">.*<a href="/roadmap/${epic}">Also in this project: 1 done</a></li>`));
+  // Finished for a release that isn't out yet counts with that release, not as done.
+  s.store.addMilestone('1.3.0');
+  const m = s.store.openMilestones().find((x) => x.version === '1.3.0').id;
+  s.store.createItem({ title: 'Excel', status: 'done', milestone_id: m, parent_id: epic }, t);
+  const roadmap2 = await (await s.req('/roadmap')).text();
+  assert.match(roadmap2, new RegExp(`<a href="/roadmap/${epic}">Also in this project: 1 in 1\\.3\\.0, 1 done</a>`));
   assert.match(roadmap, new RegExp(`<span class="n">1</span><a class="title" href="/roadmap/${epic}"><svg class="epic-icon"`));
   assert.match(roadmap, /<\/details>|<span class="vote none" aria-hidden="true"><\/span>/);
   assert.match(roadmap, new RegExp(`<a class="title" href="/roadmap/${a}">Word</a>.*?<button class="vote" type="button" data-item="${a}"`));
