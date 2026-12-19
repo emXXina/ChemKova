@@ -292,7 +292,7 @@ test('the owner edits the title, details and text in place, each without touchin
   const page = await (await s.req(`/roadmap/${id}`, { cookie: s.adminCookie })).text();
   assert.doesNotMatch(page, /admin-edit/);
   assert.match(page, /<div class="title-box" data-editable>\s*<h1 data-view>Old title<button class="edit-pencil inline"/);
-  assert.match(page, /<details class="pick">\s*<summary class="chip badge outline" title="Change the status"[^>]*><span class="dot"><\/span>Planned/);
+  assert.match(page, /<details class="pick">\s*<summary class="chip badge outline" title="Change the status"[^>]*><svg[^>]*><rect[^]*?<\/svg>Planned/);
   assert.match(page, /<button type="submit" name="status" value="planned" aria-current="true">/);
   assert.match(page, /<summary class="chip add" title="Add a milestone, a project, or hide it"/);
   assert.match(page, /<form class="inline-edit sent-edit"[^>]*>\s*<textarea name="body"[^>]*data-emoji="Add a smiley" data-md>The text<\/textarea>/);
@@ -528,13 +528,13 @@ test('the lists show only what their tab doesn\'t already say', async () => {
   s.store.createItem({ title: 'Crash on save', type: 'bug' }, t);
   s.store.createItem({ title: 'Old fix', type: 'bug', status: 'done', done_version: '1.0.0' }, t);
   const bugs = await (await s.req('/roadmap?tab=bugs')).text();
-  assert.doesNotMatch(bugs, /class="(type|labels|state)"/);
-  assert.match(bugs, /<span class="n">1<\/span>/);
+  assert.doesNotMatch(bugs, /class="(n|type|labels|state)"/);
   assert.doesNotMatch(bugs, /<span class="label">New/);
   assert.match(await (await s.req('/roadmap?tab=bugs', { cookie: s.adminCookie })).text(), /<span class="owner-labels"><span class="label pill new">New<\/span><\/span>/);
   const done = await (await s.req('/roadmap?tab=done')).text();
-  assert.match(done, /Old fix<\/a><span class="type">Bug<\/span>/);
+  assert.match(done, /<h3 class="kind-h">Fixed<\/h3>\s*<ol class="items">\s*<li><a class="title" href="\/roadmap\/\d+">Old fix<\/a><\/li>/);
   assert.doesNotMatch(done, /class="vote/);
+  assert.match(done, /<section class="milestone release" id="other" aria-labelledby="other-h">\s*<details open>\s*<summary><h2 id="other-h">Without a version<span class="fold" aria-hidden="true"><\/span><\/h2><\/summary>/);
   assert.doesNotMatch(done, /<small>[^<]*items?<\/small>/);
   await s.close();
 });

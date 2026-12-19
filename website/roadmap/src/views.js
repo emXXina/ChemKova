@@ -160,7 +160,14 @@ const STATE_ICONS = {
   progress: '<path d="M8 5L8 1.75" opacity="1"/><path d="M10.12 5.88L12.42 3.58" opacity="0.89"/><path d="M11 8L14.25 8" opacity="0.78"/><path d="M10.12 10.12L12.42 12.42" opacity="0.67"/><path d="M8 11L8 14.25" opacity="0.56"/><path d="M5.88 10.12L3.58 12.42" opacity="0.45"/><path d="M5 8L1.75 8" opacity="0.34"/><path d="M5.88 5.88L3.58 3.58" opacity="0.23"/>',
   planned: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.75h11M5.5 2v3M10.5 2v3"/>',
   declined: '<circle cx="8" cy="8" r="5.5"/><path d="M4.25 11.75l7.5-7.5"/>',
+  // Only in a project's list of items, where every status shows.
+  new: '<circle cx="8" cy="8" r="2.25" fill="currentColor" stroke="none"/>',
+  considering: '<circle cx="8" cy="8" r="5.5" stroke-dasharray="2.2 2.1"/>',
 };
+
+function stateSvg(s) {
+  return STATE_ICONS[s] ? `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${STATE_ICONS[s]}</svg>` : '';
+}
 
 function stateOf(item, { showPlanned = false, inDone = false } = {}) {
   if (item.status === 'done') return inDone ? '' : 'done';
@@ -176,7 +183,7 @@ function stateMark(ctx, item, o) {
   if (!s) return '';
   const name = ctx.t.statuses[s];
   const version = !o.showPlanned ? '' : s === 'done' ? item.done_version || '' : s === 'declined' ? '' : item.milestone || (s === 'planned' ? ctx.t.later : '');
-  return `<span class="state s-${s}" title="${esc(version ? `${name} · ${version}` : name)}"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${STATE_ICONS[s]}</svg><span class="visually-hidden">${esc(name)}</span>${version ? `<span class="ver">${esc(version)}</span>` : ''}</span>`;
+  return `<span class="state s-${s}" title="${esc(version ? `${name} · ${version}` : name)}">${stateSvg(s)}<span class="visually-hidden">${esc(name)}</span>${version ? `<span class="ver">${esc(version)}</span>` : ''}</span>`;
 }
 
 // For the owner, in a column of their own before the status: what's new, hidden or suspicious.
@@ -314,6 +321,19 @@ function elsewhere(ctx, project, shownHere) {
   return [...count.values()].sort((a, b) => rank[a.kind] - rank[b.kind] || semverCompare(a.version, b.version));
 }
 
+// A release under Done, sorted like the changelog its milestone drafted: what's new, improved,
+// fixed, and other work.
+const RELEASE_KINDS = [['new', ['feature', 'epic']], ['improved', ['improvement']], ['fixed', ['bug']], ['other', ['task']]];
+
+function releaseList(ctx, items) {
+  if (!items.length) return `<p class="empty">${ctx.t.emptyList}</p>`;
+  return RELEASE_KINDS.map(([kind, types]) => {
+    const group = items.filter((i) => types.includes(i.type));
+    return group.length ? `<h3 class="kind-h">${ctx.t.releaseKinds[kind]}</h3>
+            ${itemList(ctx, group, { votes: false, inDone: true })}` : '';
+  }).join('\n            ');
+}
+
 function itemList(ctx, items, opts = {}) {
   if (!items.length) return `<p class="empty">${ctx.t.emptyList}</p>`;
   const o = forList(ctx, items, opts);
@@ -360,16 +380,19 @@ export function overview(ctx, { tab, sections, counts }) {
   if (tab === 'roadmap' || tab === 'done') {
     const roadmap = tab === 'roadmap';
     content = `<div class="groups">
-${roadmap ? '' : `          <p class="note">${t.doneNote}</p>\n`}${sections.length ? sections.map((s) => `          <section class="milestone" id="${s.id}" aria-labelledby="${s.id}-h">
-            <h2 id="${s.id}-h">${esc(s.title)}${s.note ? ` <small>${esc(s.note)}</small>` : ''}</h2>
-            ${roadmap ? groupedList(ctx, s.items, { order: (a, b) => a.sort_order - b.sort_order, movable: true, numbered: true, voteAtEnd: true }) : itemList(ctx, s.items, { type: true, votes: false, inDone: true })}
+${roadmap ? '' : `          <p class="note">${t.doneNote}</p>\n`}${sections.length ? sections.map((s) => `          <section class="milestone${roadmap ? '' : ' release'}" id="${s.id}" aria-labelledby="${s.id}-h">
+            ${roadmap ? `<h2 id="${s.id}-h">${esc(s.title)}${s.note ? ` <small>${esc(s.note)}</small>` : ''}</h2>
+            ${groupedList(ctx, s.items, { order: (a, b) => a.sort_order - b.sort_order, movable: true, numbered: true, voteAtEnd: true })}` : `<details open>
+            <summary><h2 id="${s.id}-h">${esc(s.title)}${s.note ? ` <small>${esc(s.note)}</small>` : ''}<span class="fold" aria-hidden="true"></span></h2></summary>
+            ${releaseList(ctx, s.items)}
+            </details>`}
           </section>`).join('\n') : `<p class="empty">${roadmap ? t.emptyRoadmap : t.emptyList}</p>`}
 ${roadmap && sections.length ? `          <p class="note vote-note">${t.voteNote}</p>\n` : ''}        </div>`;
   } else {
     content = sections.map((s) => `<section class="milestone">
         ${s.note ? `<p class="note">${esc(s.note)}</p>` : ''}
         ${s.title ? `<h2>${esc(s.title)}</h2>` : ''}
-        ${itemList(ctx, s.items, { showPlanned: true, type: tab === 'hidden', numbered: tab !== 'hidden' })}
+        ${itemList(ctx, s.items, { showPlanned: true, type: tab === 'hidden' })}
         ${s.extra || ''}
       </section>`).join('\n');
   }
@@ -497,7 +520,7 @@ function pick(ctx, item, { label, cls = '', name, options, title = label }) {
                 <form class="menu" method="post" action="${ctx.url(`/${item.id}/edit`)}" data-stay>
                   ${options.map((o) => o.heading
     ? `<p class="menu-heading">${esc(o.heading)}</p>`
-    : `<button type="submit" name="${o.name || name}" value="${esc(o.value)}"${o.current ? ' aria-current="true"' : ''}>${o.dot ? `<span class="dot ${o.dot}" aria-hidden="true"></span>` : ''}<span>${esc(o.label)}</span></button>`).join('\n                  ')}
+    : `<button type="submit" name="${o.name || name}" value="${esc(o.value)}"${o.current ? ' aria-current="true"' : ''}>${o.icon ? `<span class="icon s-${o.icon}">${stateSvg(o.icon)}</span>` : ''}<span>${esc(o.label)}</span></button>`).join('\n                  ')}
                 </form>
               </details>`;
 }
@@ -511,8 +534,8 @@ function ownerMeta(ctx, item, data) {
   const open = data.milestones.filter((m) => !m.closed_at || m.id === item.milestone_id);
   const out = [];
   out.push(pick(ctx, item, {
-    label: `<span class="dot"></span>${t.statuses[item.status]}`, cls: ` badge${badge ? ` ${badge}` : ''}`, name: 'status', title: 'Change the status',
-    options: EDIT_STATUSES.map((s) => ({ value: s, label: t.statuses[s], current: s === item.status, dot: `s-${s}` })),
+    label: `${stateSvg(item.status)}${t.statuses[item.status]}`, cls: ` badge${badge ? ` ${badge}` : ''}`, name: 'status', title: 'Change the status',
+    options: EDIT_STATUSES.map((s) => ({ value: s, label: t.statuses[s], current: s === item.status, icon: s })),
   }));
   out.push(isProjectWithItems
     ? `<span class="chip still" title="A project with items stays a project. Move its items out first.">${t.types[item.type]}</span>`
@@ -603,7 +626,7 @@ function itemMeta(ctx, item, data) {
   const { t } = ctx;
   const badge = BADGE[item.status] ?? 'grey';
   return [
-    `<li class="badge${badge ? ` ${badge}` : ''}"><span class="dot"></span>${t.statuses[item.status]}</li>`,
+    `<li class="badge${badge ? ` ${badge}` : ''}">${stateSvg(item.status)}${t.statuses[item.status]}</li>`,
     `<li>${t.types[item.type]}</li>`,
     item.milestone && item.status !== 'done' ? `<li>${t.milestone} <b>${esc(item.milestone)}</b></li>` : '',
     item.done_version ? `<li>${t.doneIn(`<b>${esc(item.done_version)}</b>`)}</li>` : '',
@@ -624,13 +647,13 @@ function partsList(ctx, item, data) {
   const progress = all ? `<span class="parts-progress"><progress value="${done}" max="${all}">${esc(t.progress(done, all))}</progress><span>${esc(t.progress(done, all))}</span></span>` : '';
   const back = `<input type="hidden" name="back" value="${ctx.url(`/${item.id}`)}">`;
   const row = (c) => {
-    const st = `<span class="st"><span class="dot" aria-hidden="true"></span>${t.statuses[c.status]}</span>`;
+    const st = `<span class="st">${stateSvg(c.status)}${t.statuses[c.status]}</span>`;
     // For the owner, the status opens a menu of the others, and a cross and a trash can at the
     // end take the item out of the project or delete it; each comes back to the project.
     const status = ctx.admin ? `<details class="pick st-pick">
-                <summary class="st" title="Change the status" aria-label="Change the status of ${esc(c.title)}"><span class="dot" aria-hidden="true"></span>${t.statuses[c.status]}<span class="chev" aria-hidden="true"></span></summary>
+                <summary class="st" title="Change the status" aria-label="Change the status of ${esc(c.title)}">${stateSvg(c.status)}${t.statuses[c.status]}<span class="chev" aria-hidden="true"></span></summary>
                 <form class="menu" method="post" action="${ctx.url(`/${c.id}/edit`)}" data-stay>${back}
-                  ${EDIT_STATUSES.map((s) => `<button type="submit" name="status" value="${s}"${s === c.status ? ' aria-current="true"' : ''}><span class="dot s-${s}" aria-hidden="true"></span><span>${t.statuses[s]}</span></button>`).join('')}
+                  ${EDIT_STATUSES.map((s) => `<button type="submit" name="status" value="${s}"${s === c.status ? ' aria-current="true"' : ''}><span class="icon s-${s}">${stateSvg(s)}</span><span>${t.statuses[s]}</span></button>`).join('')}
                 </form>
               </details>` : st;
     const actions = ctx.admin ? `<span class="row-actions">

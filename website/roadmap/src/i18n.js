@@ -17,6 +17,7 @@ const en = {
   results: (n, q) => `${n} ${n === 1 ? 'result' : 'results'} for “${q}”`,
   next: 'Next',
   later: 'Later',
+  releaseKinds: { new: 'New', improved: 'Improved', fixed: 'Fixed', other: 'Other' },
   // What else a project holds, beside its items of one milestone on the roadmap.
   alsoInProject: (bits) => `Also in this project: ${bits.map((b) => ({
     version: `${b.n} in ${b.version}`, later: `${b.n} later`, done: `${b.n} done`, new: `${b.n} new`, considering: `${b.n} under consideration`, private: `${b.n} not public yet`,
@@ -156,6 +157,7 @@ const de = {
   results: (n, q) => `${n} ${n === 1 ? 'Treffer' : 'Treffer'} für „${q}“`,
   next: 'Als Nächstes',
   later: 'Später',
+  releaseKinds: { new: 'Neu', improved: 'Verbessert', fixed: 'Behoben', other: 'Sonstiges' },
   alsoInProject: (bits) => `Außerdem in diesem Projekt: ${bits.map((b) => ({
     version: `${b.n} in ${b.version}`, later: `${b.n} später`, done: `${b.n} fertig`, new: `${b.n} neu`, considering: `${b.n} in Prüfung`, private: `${b.n} noch nicht öffentlich`,
   })[b.kind]).join(', ')}`,

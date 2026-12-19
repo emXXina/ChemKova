@@ -130,6 +130,79 @@
   font-weight: 400;
 }
 
+/* Under Done, a release's version is headed like a milestone on the roadmap, and its items are
+   sorted under small headings like its changelog, each level a step further in. */
+.milestone.release {
+  margin-bottom: 2.75rem;
+}
+
+/* A release folds away under its version, which opens and closes it like a project on the
+   roadmap. */
+.milestone.release summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.milestone.release:has(> details:not([open])) {
+  margin-bottom: 1rem;
+}
+
+.milestone.release summary::-webkit-details-marker {
+  display: none;
+}
+
+.milestone.release summary h2 {
+  align-items: center;
+}
+
+.milestone.release .fold {
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: -0.2rem 0 0 0.125rem;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.milestone.release details:not([open]) .fold {
+  margin-top: 0;
+  transform: rotate(-45deg);
+}
+
+.milestone.release summary:hover h2 {
+  color: var(--green);
+}
+
+/* Version, then kind, then items, each a step further in. */
+.milestone.release .kind-h {
+  margin-left: 1.25rem;
+}
+
+.milestone.release .items {
+  margin-left: 2.5rem;
+}
+
+@media (max-width: 40rem) {
+  .milestone.release .kind-h {
+    margin-left: 0.75rem;
+  }
+
+  .milestone.release .items {
+    margin-left: 1.5rem;
+  }
+}
+
+.kind-h {
+  margin: 1.25rem 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .roadmap .note,
 .roadmap .empty {
   margin-top: 0;
@@ -557,11 +630,12 @@
   font-weight: 600;
 }
 
-.badge .dot {
-  width: 0.4375rem;
-  height: 0.4375rem;
-  border-radius: 50%;
-  background: currentColor;
+/* The status under an item's title, with the same mark as in the lists. */
+.badge svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-left: -0.125rem;
 }
 
 .badge.outline {
@@ -794,7 +868,7 @@
 
 .parts li {
   display: grid;
-  grid-template-columns: 8.5rem 1fr auto;
+  grid-template-columns: 10.5rem 1fr auto;
   gap: 0.75rem;
   align-items: center;
   padding: 0.5rem 0.875rem;
@@ -818,23 +892,35 @@
   gap: 0.4375rem;
 }
 
-.parts .dot {
-  width: 0.4375rem;
-  height: 0.4375rem;
+.parts .st svg,
+.pick > .menu .icon svg {
   flex: none;
-  box-sizing: border-box;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.parts .s-done .st svg {
+  stroke-width: 2;
+}
+
+.pick > .menu .icon {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.pick > .menu .icon.s-planned,
+.pick > .menu .icon.s-progress,
+.pick > .menu .icon.s-done {
+  color: var(--green);
+}
+
+.parts .s-planned .st {
+  color: var(--green);
 }
 
 .parts .s-progress .st {
   color: var(--green);
   font-weight: 600;
-}
-
-.parts .s-progress .dot,
-.parts .s-done .dot {
-  background: currentColor;
 }
 
 .parts .s-done .st {
@@ -899,10 +985,6 @@
   border-bottom: 1.5px solid currentColor;
   opacity: 0.6;
   transform: rotate(45deg);
-}
-
-.parts .pick > .menu .dot {
-  border: 0;
 }
 
 .parts .row-actions {
@@ -1829,24 +1911,6 @@ button.link.danger {
   border-right: 2px solid var(--green);
   border-bottom: 2px solid var(--green);
   transform: rotate(45deg);
-}
-
-.pick > .menu .dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--muted);
-}
-
-.pick > .menu .dot.s-considering,
-.pick > .menu .dot.s-planned {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--green);
-}
-
-.pick > .menu .dot.s-progress,
-.pick > .menu .dot.s-done {
-  background: var(--green);
 }
 
 .pick > .menu.end {
