@@ -8,7 +8,7 @@ blank_issues_enabled: true
 contact_links:
   - name: Report a problem
     url: https://chemkova.com/roadmap/new?type=bug
-    about: No GitHub account needed. Others can vote for it, and you can follow it there.
+    about: No GitHub account needed.
   - name: Suggest an idea
     url: https://chemkova.com/roadmap/new
-    about: Suggest a feature and vote for the ones you'd like most.
+    about: No GitHub account needed. Suggest a feature and vote for the ones you'd like most.
