@@ -4,7 +4,7 @@ Guidance for Claude Code (claude.ai/code) when working in this repository. It's 
 
 How the editor behaves, feature by feature, is in `docs/editor-reference.md`, kept apart so it isn't loaded with every request. Before changing or explaining a feature, read its section there (find it by its `## ` heading rather than reading the whole file), and update that section when the behaviour changes.
 
-Keep this file and the reference up to date as decisions are made and the project changes. Planned features live on Roadmap & Ideas (<https://chemkova.com/roadmap>, see `website/roadmap/`): mark items done there, with the commits they were done in, and add features as they come up. Known limitations are in `KNOWN-LIMITATIONS.md`; add them there as they come up.
+Keep this file and the reference up to date as decisions are made and the project changes. Planned features live on Roadmap & Ideas (<https://chemkova.com/roadmap>, see `website/roadmap/`), which only the owner can change, signed in on the site. When work finishes an item, Claude says so at the end and suggests a done comment naming the commits; when a new feature or task comes up, it suggests adding an item. Known limitations are in `KNOWN-LIMITATIONS.md`; add them there as they come up.
 
 ## What ChemKova is
 
