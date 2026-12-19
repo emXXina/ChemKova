@@ -113,8 +113,8 @@ test('an epic adds up its own votes and its children\'s, and shows progress', as
   const done = await (await s.req('/roadmap?tab=done')).text();
   assert.match(done, new RegExp(`<a class="parent" href="/roadmap/${epic}">.*Office add-in</a>`));
   const ideas = await (await s.req('/roadmap?tab=ideas')).text();
-  assert.match(ideas, /<details open><summary>.*Office add-in.*<ol class="items sub">.*Word/s);
-  assert.doesNotMatch(ideas, /class="parent"|<progress/);
+  assert.match(ideas, new RegExp(`<a class="title" href="/roadmap/${a}">Word</a><a class="parent" href="/roadmap/${epic}">.*Office add-in</a>`));
+  assert.doesNotMatch(ideas, /<details open>|<ol class="items sub">|<progress/);
   assert.doesNotMatch(await (await s.req('/roadmap')).text(), /<progress/);
   await s.close();
 });

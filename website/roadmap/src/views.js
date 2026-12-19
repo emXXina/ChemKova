@@ -203,11 +203,10 @@ function rowContent(ctx, item, n, moveIds, showPlanned, fold = '') {
   return `<span class="n">${n}</span>${voteButton(ctx, item)}${parent ? `<span class="what">${title}${parent}</span>` : title}${fold}${labels(ctx, item, showPlanned)}<span class="type">${ctx.t.types[item.type]}</span>${move}`;
 }
 
-// On the roadmap and under Ideas, items are listed under their project, which folds them away,
-// so on the roadmap a project spread over several milestones heads its items in each of them,
-// whatever milestone it has itself. The project takes its own place in the order (sort_order
-// on the roadmap, votes under Ideas, where it has its items' votes), and its items keep theirs
-// among themselves. How many of its items are done shows only on its own page, as a milestone
+// On the roadmap, items are listed under their project, which folds them away, so a project
+// spread over several milestones heads its items in each of them, whatever milestone it has
+// itself. The project takes its own place in the order, and its items keep theirs among
+// themselves. Under Ideas, items stand alone in the order of their votes, each naming its project. How many of its items are done shows only on its own page, as a milestone
 // lists only some of them.
 function groupedList(ctx, items, { order, movable = false, showPlanned = false }) {
   if (!items.length) return `<p class="empty">${ctx.t.emptyList}</p>`;
@@ -300,9 +299,7 @@ ${roadmap ? '' : `          <p class="note">${t.doneNote}</p>\n`}${sections.leng
     content = sections.map((s) => `<section class="milestone">
         ${s.note ? `<p class="note">${esc(s.note)}</p>` : ''}
         ${s.title ? `<h2>${esc(s.title)} <small>${t.items(s.items.length)}</small></h2>` : ''}
-        ${tab === 'ideas'
-    ? groupedList(ctx, s.items, { order: (a, b) => b.votes - a.votes || b.created_at.localeCompare(a.created_at), showPlanned: true })
-    : itemList(ctx, s.items, { numbered: tab !== 'hidden', showPlanned: true })}
+        ${itemList(ctx, s.items, { numbered: tab !== 'hidden', showPlanned: true })}
         ${s.extra || ''}
       </section>`).join('\n');
   }
