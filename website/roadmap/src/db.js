@@ -224,6 +224,10 @@ export class Store {
     return this.q('SELECT * FROM items WHERE id = ?').get(id);
   }
 
+  githubItems() {
+    return this.q("SELECT * FROM items WHERE source = 'github' AND github_issue IS NOT NULL ORDER BY id").all();
+  }
+
   itemByIssue(issue) {
     return this.q('SELECT * FROM items WHERE github_issue = ?').get(issue);
   }
