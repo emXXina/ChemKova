@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase } from './src/db.js';
 import { createApp } from './src/app.js';
 import { sign } from './src/guard.js';
+import { parseCommits } from './src/commits.js';
+import { execFileSync } from 'node:child_process';
 
 const secret = 'development-only-secret-development-only';
 const port = Number(process.env.PORT) || 8710;
@@ -67,10 +69,19 @@ if (!store.allItems().items.length) {
   add({ title: 'Buy cheap pills', status: 'new', hidden: 1, hold_reason: 'link,fast' }, 0, 10);
 }
 
+// The commits for link previews come straight from this clone.
+let commits = new Map();
+try {
+  commits = parseCommits(execFileSync('git', ['log', '--format=%H%x09%cs%x09%s'], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+} catch {
+  console.log('No git here, so commit links have no previews.');
+}
+
 const app = createApp({
   store,
+  commits,
   config: {
-    secret, publicUrl: `http://localhost:${port}`, secureCookies: false, ownerEmail: 'owner@example.com',
+    secret, publicUrl: `http://localhost:${port}`, secureCookies: false, ownerEmail: 'owner@example.com', lookUpCommits: false,
     filesDir: join(dirname(dbFile), 'files'),
   },
 });

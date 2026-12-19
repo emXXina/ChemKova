@@ -82,7 +82,7 @@ ChemKova is in early development, and what it becomes depends on the people who 
 - **Questions, ideas, or just want to share what you drew?** Join the [Discussions](https://github.com/emXXina/ChemKova/discussions).
 - **Want to fix or build something yourself?** Pull requests are welcome; see [For developers](#for-developers) below.
 
-Reports and ideas need no account; the Discussions and pull requests need a free GitHub account. You can write in English or German. [Roadmap & Ideas](https://chemkova.com/roadmap) shows what's planned and what's done, and [ROADMAP.md](ROADMAP.md) lists it in more detail.
+Reports and ideas need no account; the Discussions and pull requests need a free GitHub account. You can write in English or German. [Roadmap & Ideas](https://chemkova.com/roadmap) shows what's planned and what's done, and [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) lists what ChemKova can't do yet.
 
 ---
 ---
@@ -171,7 +171,7 @@ ChemKova steckt noch in den Anfängen, und was daraus wird, hängt von den Leute
 - **Fragen, Ideen, oder willst du einfach zeigen, was du gezeichnet hast?** Komm in die [Discussions](https://github.com/emXXina/ChemKova/discussions).
 - **Willst du selbst etwas reparieren oder bauen?** Pull Requests sind willkommen; mehr dazu unter [For developers](#for-developers) (auf Englisch).
 
-Für Meldungen und Ideen brauchst du kein Konto; für die Discussions und Pull Requests ein kostenloses GitHub-Konto. Du kannst auf Deutsch oder Englisch schreiben. [Roadmap & Ideen](https://chemkova.com/de/roadmap) zeigt, was geplant und was fertig ist, und [ROADMAP.md](ROADMAP.md) (auf Englisch) listet es ausführlicher.
+Für Meldungen und Ideen brauchst du kein Konto; für die Discussions und Pull Requests ein kostenloses GitHub-Konto. Du kannst auf Deutsch oder Englisch schreiben. [Roadmap & Ideen](https://chemkova.com/de/roadmap) zeigt, was geplant und was fertig ist, und [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md) (auf Englisch) listet, was ChemKova noch nicht kann.
 
 
 ---

@@ -91,6 +91,12 @@ CREATE TABLE IF NOT EXISTS events (
   part_change TEXT,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS commits (
+  hash TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  looked_up_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -471,6 +477,17 @@ export class Store {
   markMail(id, error, now) {
     if (error) this.q('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?').run(error, id);
     else this.q('UPDATE outbox SET sent_at = ?, last_error = NULL WHERE id = ?').run(now, id);
+  }
+
+  // Commits, as GitHub described them when first looked up; a commit never changes.
+
+  commit(prefix) {
+    const rows = this.q('SELECT * FROM commits WHERE hash >= ? AND hash < ? LIMIT 2').all(prefix, `${prefix}g`);
+    return rows.length === 1 ? rows[0] : null;
+  }
+
+  addCommit({ hash, date, subject }, now) {
+    this.q('INSERT OR REPLACE INTO commits (hash, date, subject, looked_up_at) VALUES (?, ?, ?, ?)').run(hash, date, subject, now);
   }
 
   getMeta(key) {

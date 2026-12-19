@@ -476,7 +476,7 @@ function pictureHtml(ctx, name, files) {
 // Texts are Markdown (public/markdown.js); links work in the owner's own, and she ticks their
 // checkboxes.
 function textHtml(ctx, text, owner, files) {
-  return markdown(text, { owner, checks: owner && ctx.admin, picture: (name) => pictureHtml(ctx, name, files) });
+  return markdown(text, { owner, checks: owner && ctx.admin, picture: (name) => pictureHtml(ctx, name, files), preview: ctx.preview });
 }
 
 // checkUrl is where ticking one of its checkboxes is saved, for the owner.
@@ -624,7 +624,7 @@ function kindIcon(type) {
   return `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${KIND_ICONS[type] || KIND_ICONS.feature}</svg>`;
 }
 
-function dateText(ctx, iso) {
+export function dateText(ctx, iso) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', day: 'numeric', month: 'numeric', year: 'numeric' })
     .formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
   return ctx.t.date(parts.day, ctx.t.months[Number(parts.month) - 1], parts.year);
@@ -813,7 +813,7 @@ export function itemPage(ctx, item, data) {
         ${ctx.admin ? `<div class="notes" data-editable>
           ${editPencil('Edit the private notes')}
           <h3>Private notes</h3>
-          ${item.notes.trim() ? `<div class="text md" data-view data-check="${ctx.url(`/${item.id}/check-notes`)}">${markdown(item.notes, { owner: true, checks: true })}</div>` : '<p class="empty" data-view>None yet. Only you see them.</p>'}
+          ${item.notes.trim() ? `<div class="text md" data-view data-check="${ctx.url(`/${item.id}/check-notes`)}">${markdown(item.notes, { owner: true, checks: true, preview: ctx.preview })}</div>` : '<p class="empty" data-view>None yet. Only you see them.</p>'}
           ${inlineEdit(ctx, ctx.url(`/${item.id}/notes`), 'notes', item.notes, 'Private notes', 20000, false)}
         </div>
         ${moreActions(ctx, item, data)}` : ''}

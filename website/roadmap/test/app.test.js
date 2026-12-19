@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { start, VOTER_A, VOTER_B } from './helpers.js';
+import { parseCommits } from '../src/commits.js';
 
 test('an idea shows at once, with a vote from its author and an alert for the owner', async () => {
   const s = await start();
@@ -1003,5 +1004,49 @@ test('a merged item\'s screenshots stay with its text, shown on the item it was 
   assert.match(entry, /<a class="inline-pic" href="\/roadmap\/files\/(\d+)">/);
   const id = entry.match(/files\/(\d+)/)[1];
   assert.equal((await s.req(`/roadmap/files/${id}`)).status, 200);
+  await s.close();
+});
+
+test('pointing at a commit or an item linked in the owner\'s texts shows a preview, if the visitor may see it', async () => {
+  const commits = parseCommits(`${'3f9c2a1b7d'.padEnd(40, '0')}\t2026-12-14\tadds frames to lay drawings out on pages\n`);
+  const s = await start({ commits });
+  const t = '2026-12-15T11:00:00Z';
+  const shown = s.store.createItem({ title: 'Frames', type: 'feature', status: 'planned', source: 'own' }, t);
+  const hidden = s.store.createItem({ title: 'Secret plan', source: 'own', hidden: 1 }, t);
+  const own = s.store.createItem({ title: 'Plan', source: 'own',
+    body: `Done in 3f9c2a1b7d and 1234abc. See https://chemkova.com/roadmap/${shown}, [this](https://chemkova.com/de/roadmap/${hidden}) and https://example.com` }, t);
+  const page = await (await s.req(`/roadmap/${own}`)).text();
+  assert.match(page, /<a class="commit previewed" href="https:\/\/github.com\/emXXina\/ChemKova\/commit\/3f9c2a1b7d">3f9c2a1<span class="link-preview" role="tooltip"><span class="lp-title">Adds frames to lay drawings out on pages<\/span><span class="lp-meta">3f9c2a1 · 14 December 2026<\/span><\/span><\/a>/);
+  assert.match(page, /<a class="commit" href="[^"]+1234abc">1234abc<\/a>/);
+  assert.match(page, new RegExp(`<a class="previewed" href="https://chemkova.com/roadmap/${shown}">[^<]+<span class="link-preview" role="tooltip"><span class="lp-title">Frames</span><span class="lp-meta">Feature · Planned</span>`));
+  assert.match(page, new RegExp(`<a href="https://chemkova.com/de/roadmap/${hidden}">this</a>`));
+  assert.match(page, /<a href="https:\/\/example.com">https:\/\/example.com<\/a>/);
+  const admin = await (await s.req(`/roadmap/${own}`, { cookie: s.adminCookie })).text();
+  assert.match(admin, /<span class="lp-title">Secret plan<\/span>/);
+  await s.close();
+});
+
+test('the server asks GitHub about a commit the owner names, once, and keeps what it says', async () => {
+  const asked = [];
+  const sha = 'abc1234'.padEnd(40, '5');
+  const fetchImpl = async (url) => {
+    asked.push(url);
+    if (url.endsWith('/abc1234')) return new Response(JSON.stringify({ sha, commit: { message: 'fixes the arrows\n\nlong text', committer: { date: '2026-12-18T20:00:00Z' } } }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  const s = await start({ fetchImpl });
+  const t = '2026-12-15T11:00:00Z';
+  const own = s.store.createItem({ title: 'Plan', source: 'own', body: 'Done in abc1234 and def5678.' }, t);
+  assert.doesNotMatch(await (await s.req(`/roadmap/${own}`)).text(), /link-preview/);
+  assert.equal(asked.length, 0);
+  const page = await (await s.req(`/roadmap/${own}`, { cookie: s.adminCookie })).text();
+  assert.deepEqual(asked.sort(), ['https://api.github.com/repos/emXXina/ChemKova/commits/abc1234', 'https://api.github.com/repos/emXXina/ChemKova/commits/def5678']);
+  assert.match(page, /<span class="lp-title">Fixes the arrows<\/span><span class="lp-meta">abc1234 · 18 December 2026<\/span>/);
+  assert.match(await (await s.req(`/roadmap/${own}`)).text(), /<span class="lp-title">Fixes the arrows<\/span>/);
+  await s.req(`/roadmap/${own}`, { cookie: s.adminCookie });
+  assert.equal(asked.length, 2);
+  s.clock.ms += 11 * 60e3;
+  await s.req(`/roadmap/${own}`, { cookie: s.adminCookie });
+  assert.deepEqual(asked.slice(2), ['https://api.github.com/repos/emXXina/ChemKova/commits/def5678']);
   await s.close();
 });

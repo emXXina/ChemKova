@@ -8,6 +8,7 @@ import { OPEN, TYPES, EDIT_STATUSES, semverCompare } from './db.js';
 import { strings } from './i18n.js';
 import { sign, verify, formToken, holdReasons, suspicion, VOTER, RATE_WINDOW_MS, LINK } from './guard.js';
 import * as views from './views.js';
+import { COMMIT_HASH, findCommit } from './commits.js';
 import { MAX_UPLOAD_BYTES, checkFiles, parseMultipart, removeFiles, safeName, storeFile } from './files.js';
 
 const STATIC = {
@@ -69,7 +70,7 @@ async function parseBody(req, limit = MAX_BODY) {
 
 const clean = (value, max) => String(value ?? '').replace(/\r\n/g, '\n').trim().slice(0, max + 1);
 
-export function createApp({ store, config, now = () => new Date(), fetchImpl = fetch, kickMail = () => {} }) {
+export function createApp({ store, config, now = () => new Date(), fetchImpl = fetch, kickMail = () => {}, commits = new Map() }) {
   const statics = Object.fromEntries(Object.entries(STATIC).map(([k, [type, url]]) => [k, [type, readFileSync(url)]]));
   // Each page links the files with their content's hash, so a browser fetches a changed file at once.
   const assets = Object.fromEntries(Object.entries(statics).map(([k, [, body]]) => [
@@ -151,7 +152,64 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
       },
     };
     if (signedIn) ctx.status = status();
+    ctx.preview = (target) => linkPreview(ctx, target);
     return ctx;
+  }
+
+  // The owner's texts on an item's page: her item, its private notes, her comments and her
+  // items merged into it.
+  function ownTexts(item) {
+    const merged = store.mergedInto(item.id);
+    return [item, ...merged].filter((i) => i.source === 'own').map((i) => i.body)
+      .concat(item.notes, store.comments([item.id, ...merged.map((i) => i.id)]).filter((c) => c.by_owner).map((c) => c.body));
+  }
+
+  // Commits named in her texts that the server doesn't know yet are asked of GitHub when she
+  // opens the page, as every save leads back to it, and kept, so their links show a preview from
+  // then on, for everyone. Visitors' texts link no commits, so only she makes it ask. A commit
+  // that can't be found waits ten minutes before it's asked for again, and the page waits for
+  // GitHub at most three seconds.
+  const lookupFailed = new Map();
+  async function lookUpCommits(texts) {
+    if (config.lookUpCommits === false) return;
+    const t = now().getTime();
+    const wanted = new Set(texts.flatMap((text) => String(text ?? '').match(COMMIT_HASH) ?? []));
+    const missing = [...wanted].filter((h) => !store.commit(h) && !findCommit(commits, h) && !(t - (lookupFailed.get(h) ?? -Infinity) < 600e3));
+    if (!missing.length) return;
+    let timer;
+    await Promise.race([
+      Promise.all(missing.slice(0, 20).map((h) => lookUpCommit(h, t))),
+      new Promise((resolve) => { timer = setTimeout(resolve, 3000); }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  async function lookUpCommit(prefix, t) {
+    try {
+      const r = await fetchImpl(`https://api.github.com/repos/emXXina/ChemKova/commits/${prefix}`, {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'chemkova-roadmap' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+      const j = await r.json();
+      store.addCommit({ hash: j.sha, date: j.commit.committer.date.slice(0, 10), subject: j.commit.message.split('\n')[0] }, iso());
+    } catch {
+      lookupFailed.set(prefix, t);
+    }
+  }
+
+  // Pointing at a commit shows its message and date, and at a link to an item its title and
+  // status, if the visitor may see it.
+  function linkPreview(ctx, target) {
+    if (!target.startsWith('http')) {
+      const c = store.commit(target) ?? findCommit(commits, target);
+      return c && { title: c.subject.charAt(0).toUpperCase() + c.subject.slice(1), meta: `${c.hash.slice(0, 7)} · ${views.dateText(ctx, `${c.date}T12:00:00Z`)}` };
+    }
+    if (!target.startsWith(`${config.publicUrl}/`)) return null;
+    const m = /^\/(?:de\/)?roadmap\/(\d+)\/?(?:[?#].*)?$/.exec(target.slice(config.publicUrl.length));
+    const item = m && store.item(Number(m[1]));
+    if (!visible(ctx, item)) return null;
+    return { title: item.title, meta: `${ctx.t.types[item.type]} · ${ctx.t.statuses[item.status]}` };
   }
 
   function visible(ctx, item) {
@@ -741,6 +799,7 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
     const m = rest.match(/^\/(\d+)(?:\/([a-z-]+))?$/);
     if (m) {
       const item = store.item(Number(m[1]));
+      if (item && ctx.signedIn && !m[2] && !post) await lookUpCommits(ownTexts(item));
       if (item && item.status === 'duplicate' && item.duplicate_of && !m[2]) return redirect(res, ctx.url(`/${item.duplicate_of}`));
       if (!visible(ctx, item)) return send(res, views.notFoundPage(ctx));
       if (!m[2] && !post) {

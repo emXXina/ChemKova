@@ -38,16 +38,29 @@ const STYLES = [
   [/(?<![\w_])_(?=[^\s_])([^_\n]{0,1000}?[^\s_])_(?![\w_])/g, 'em'],
 ];
 
+// What opts.preview(target) gives for a commit hash or a link, shown while pointing at it.
+function previewHtml(opts, target) {
+  const p = opts.preview?.(target);
+  if (!p) return '';
+  return `<span class="link-preview" role="tooltip"><span class="lp-title">${esc(p.title)}</span>${p.meta ? `<span class="lp-meta">${esc(p.meta)}</span>` : ''}</span>`;
+}
+
+function link(opts, href, label, cls = '') {
+  const tip = previewHtml(opts, cls === 'commit' ? label.full : href);
+  const classes = [cls, tip ? 'previewed' : ''].filter(Boolean).join(' ');
+  return `<a${classes ? ` class="${classes}"` : ''} href="${esc(href)}">${esc(label.text ?? label)}${tip}</a>`;
+}
+
 function inline(text, opts) {
   const kept = [];
   const keep = (html) => `\x00${kept.push(html) - 1}\x00`;
   let s = text.replace(/`([^`\n]{1,2000})`/g, (m, code) => keep(`<code>${esc(code)}</code>`));
   s = s.replace(PICTURE_TOKEN, (m, name) => keep(opts.picture?.(name) ?? esc(m)));
   if (opts.owner) {
-    s = s.replace(/\[([^\]\n]{1,300})\]\((https?:\/\/[^\s()<>]{1,2000})\)/g, (m, label, url) => keep(`<a href="${esc(url)}">${esc(label)}</a>`));
+    s = s.replace(/\[([^\]\n]{1,300})\]\((https?:\/\/[^\s()<>]{1,2000})\)/g, (m, label, url) => keep(link(opts, url, label)));
     s = s.replace(OWNER_LINKS, (m) => keep(m.startsWith('http')
-      ? `<a href="${esc(m)}">${esc(m)}</a>`
-      : `<a class="commit" href="https://github.com/emXXina/ChemKova/commit/${m}">${m.slice(0, 7)}</a>`));
+      ? link(opts, m, m)
+      : link(opts, `https://github.com/emXXina/ChemKova/commit/${m}`, { text: m.slice(0, 7), full: m }, 'commit')));
   }
   s = esc(s);
   for (const [pattern, tag] of STYLES) {
@@ -58,6 +71,7 @@ function inline(text, opts) {
 }
 
 // opts: owner (her links), checks (her ticks can be changed), picture(name) → HTML or null,
+// preview(commit hash or URL) → { title, meta } or null, shown while pointing at the link,
 // quoted (inside a quote, where the server finds no checkboxes).
 export function markdown(text, opts = {}) {
   const state = { n: 0 };

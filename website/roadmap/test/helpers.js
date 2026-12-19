@@ -11,13 +11,13 @@ import { sign, formToken } from '../src/guard.js';
 
 export const SECRET = 'test-secret-test-secret-test-secret-1234';
 
-export async function start({ fetchImpl, config = {} } = {}) {
+export async function start({ fetchImpl, config = {}, commits } = {}) {
   const store = openDatabase(':memory:');
   const clock = { ms: Date.parse('2026-12-15T12:00:00Z') };
   const now = () => new Date(clock.ms);
   const filesDir = config.filesDir || mkdtempSync(join(tmpdir(), 'roadmap-files-'));
   const app = createApp({
-    store, now, fetchImpl,
+    store, now, fetchImpl, commits,
     config: {
       secret: SECRET, publicUrl: 'https://chemkova.com', secureCookies: false,
       githubClientId: 'cid', githubClientSecret: 'csecret', adminGithubId: '42',

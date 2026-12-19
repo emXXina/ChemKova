@@ -5,7 +5,7 @@ How a version gets from the repository to people's computers. The order matters:
 ## Before
 
 - `.\tool\check.ps1` passes in the Windows clone, and the app has been tried there and in the WSL clone.
-- `ROADMAP.md` is up to date.
+- Roadmap & Ideas is up to date, with the release's items done in its milestone, and so is `KNOWN-LIMITATIONS.md`.
 - Both clones are on `main` with nothing uncommitted, and pulled.
 - `apps/chemkova/windows/visual-cpp-runtime-license.txt` holds the Visual C++ runtime's terms; the Windows build refuses to start without it.
 - `.github/workflows/windows.yml`, `linux.yml` and `macos.yml` pin the same Flutter version as the clones.
