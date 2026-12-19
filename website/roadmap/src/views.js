@@ -186,6 +186,23 @@ function stateMark(ctx, item, o) {
   return `<span class="state s-${s}" title="${esc(version ? `${name} · ${version}` : name)}">${stateSvg(s)}<span class="visually-hidden">${esc(name)}</span>${version ? `<span class="ver">${esc(version)}</span>` : ''}</span>`;
 }
 
+// The menu a status opens for the owner: every status it can have, sent to the item's /edit, which
+// comes back to the page the menu stands on.
+function statusMenu(ctx, item, back) {
+  return `<form class="menu" method="post" action="${ctx.url(`/${item.id}/edit`)}" data-stay><input type="hidden" name="back" value="${esc(back)}">
+                  ${EDIT_STATUSES.map((s) => `<button type="submit" name="status" value="${s}"${s === item.status ? ' aria-current="true"' : ''}><span class="icon s-${s}">${stateSvg(s)}</span><span>${ctx.t.statuses[s]}</span></button>`).join('')}
+                </form>`;
+}
+
+// For the owner, the mark opens that menu, and so does the empty place of an item without one.
+function statePick(ctx, item, o) {
+  const mark = stateMark(ctx, item, o) || '<span class="state none"></span>';
+  return `<details class="pick state-pick">
+                <summary title="Change the status" aria-label="Change the status of ${esc(item.title)}, now ${esc(ctx.t.statuses[item.status])}">${mark}</summary>
+                ${statusMenu(ctx, item, ctx.path)}
+              </details>`;
+}
+
 // For the owner, in a column of their own before the status: what's new, hidden or suspicious.
 function ownerLabels(ctx, item) {
   if (!ctx.admin) return '';
@@ -251,7 +268,7 @@ function rowContent(ctx, item, o, n = '', fold = '') {
     parent ? `<span class="what">${title}${parent}</span>` : title,
     fold,
     o.owned ? `<span class="owner-labels">${ownerLabels(ctx, item)}</span>` : '',
-    o.labelled ? `<span class="labels">${stateMark(ctx, item, o)}</span>` : '',
+    o.labelled ? `<span class="labels">${ctx.admin ? statePick(ctx, item, o) : stateMark(ctx, item, o)}</span>` : '',
     o.type ? `<span class="type">${ctx.t.types[item.type]}</span>` : '',
     o.voteAtEnd ? voteButton(ctx, item) : '',
     move,
@@ -259,7 +276,7 @@ function rowContent(ctx, item, o, n = '', fold = '') {
 }
 
 function forList(ctx, items, o) {
-  return { ...o, owned: items.some((i) => ownerLabels(ctx, i)), labelled: items.some((i) => stateMark(ctx, i, o)) };
+  return { ...o, owned: items.some((i) => ownerLabels(ctx, i)), labelled: ctx.admin || items.some((i) => stateMark(ctx, i, o)) };
 }
 
 // On the roadmap, items are listed under their project, which folds them away, so a project
@@ -648,16 +665,15 @@ function partsList(ctx, item, data) {
   const done = item.children_done ?? 0;
   const all = item.children ?? 0;
   const progress = all ? `<span class="parts-progress"><progress value="${done}" max="${all}">${esc(t.progress(done, all))}</progress><span>${esc(t.progress(done, all))}</span></span>` : '';
-  const back = `<input type="hidden" name="back" value="${ctx.url(`/${item.id}`)}">`;
+  const here = ctx.url(`/${item.id}`);
+  const back = `<input type="hidden" name="back" value="${here}">`;
   const row = (c) => {
     const st = `<span class="st">${stateSvg(c.status)}${t.statuses[c.status]}</span>`;
     // For the owner, the status opens a menu of the others, and a cross and a trash can at the
     // end take the item out of the project or delete it; each comes back to the project.
     const status = ctx.admin ? `<details class="pick st-pick">
                 <summary class="st" title="Change the status" aria-label="Change the status of ${esc(c.title)}">${stateSvg(c.status)}${t.statuses[c.status]}<span class="chev" aria-hidden="true"></span></summary>
-                <form class="menu" method="post" action="${ctx.url(`/${c.id}/edit`)}" data-stay>${back}
-                  ${EDIT_STATUSES.map((s) => `<button type="submit" name="status" value="${s}"${s === c.status ? ' aria-current="true"' : ''}><span class="icon s-${s}">${stateSvg(s)}</span><span>${t.statuses[s]}</span></button>`).join('')}
-                </form>
+                ${statusMenu(ctx, c, here)}
               </details>` : st;
     const actions = ctx.admin ? `<span class="row-actions">
                 <form method="post" action="${ctx.url(`/${c.id}/edit`)}" data-stay>${back}<input type="hidden" name="parent_id" value=""><button class="icon" type="submit" aria-label="Take ${esc(c.title)} out of this project" title="Take out of this project">${CROSS}</button></form>

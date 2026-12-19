@@ -606,6 +606,26 @@ test('the owner changes the status of a project\'s items, takes them out and del
   await s.close();
 });
 
+test('the owner changes an item\'s status from its mark in the lists, or from the empty place of one', async () => {
+  const s = await start();
+  const t = '2026-12-15T11:00:00Z';
+  const idea = s.store.createItem({ title: 'Polymers', status: 'considering' }, t);
+  const going = s.store.createItem({ title: 'Peptides', status: 'progress' }, t);
+  const page = await (await s.req('/roadmap?tab=ideas', { cookie: s.adminCookie })).text();
+  const pick = (id, mark) => new RegExp(`<details class="pick state-pick">\\s*<summary [^>]*>${mark}[\\s\\S]*?</summary>\\s*<form class="menu" method="post" action="/roadmap/${id}/edit" data-stay><input type="hidden" name="back" value="/roadmap\\?tab=ideas">`);
+  assert.match(page, pick(idea, '<span class="state none"></span>'));
+  assert.match(page, pick(going, '<span class="state s-progress"'));
+  assert.doesNotMatch(await (await s.req('/roadmap?tab=ideas')).text(), /state-pick|state none/);
+  let r = await s.req(`/roadmap/${idea}/edit`, { method: 'POST', form: { status: 'progress', back: '/roadmap?tab=ideas' }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), '/roadmap?tab=ideas');
+  assert.equal(s.store.item(idea).status, 'progress');
+  r = await s.req(`/roadmap/${idea}/edit`, { method: 'POST', form: { status: 'done', back: '/roadmap' }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), '/roadmap');
+  r = await s.req(`/roadmap/${idea}/edit`, { method: 'POST', form: { status: 'planned', back: '/roadmap//example.com' }, cookie: s.adminCookie });
+  assert.equal(r.headers.get('location'), `/roadmap/${idea}`);
+  await s.close();
+});
+
 test('signed in, the owner is herself in the public view too, and can mark what she sent as a visitor as hers', async () => {
   const s = await start();
   const t = '2026-12-15T11:00:00Z';

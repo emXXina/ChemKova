@@ -434,8 +434,9 @@ export function createApp({ store, config, now = () => new Date(), fetchImpl = f
 
   async function adminItem(ctx, req, res, item, action) {
     const form = await parseBody(req);
-    // From a project's list of items, the change leads back to the project.
-    const back = /^\/(de\/)?roadmap\/\d+$/.test(form.back || '') ? form.back : ctx.url(`/${item.id}`);
+    // From a project's list of items, the change leads back to the project, and from a list of the
+    // overview to its tab, with its search.
+    const back = /^\/(de\/)?roadmap(\/\d+)?(\?[\w=&%.+~*-]*)?$/.test(form.back || '') ? form.back : ctx.url(`/${item.id}`);
     if (action === 'edit') {
       // A project with items stays a project, and a project is never part of another.
       let type = TYPES.includes(form.type) ? form.type : item.type;

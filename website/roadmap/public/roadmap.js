@@ -330,6 +330,16 @@ function setUp(root) {
   // The menus of the details under an item's title: one open at a time, closed by a click
   // elsewhere or Escape.
   for (const menu of root.querySelectorAll('details.pick')) {
+    // A status menu in a project's line on the roadmap stands inside the summary that folds the
+    // project: its clicks open it and send its form, and never reach that summary.
+    if (menu.parentElement.closest('summary')) {
+      menu.addEventListener('click', (event) => {
+        event.preventDefault();
+        const button = event.target.closest('button');
+        if (button) button.form.requestSubmit(button);
+        else if (event.target.closest('summary') === menu.querySelector(':scope > summary')) menu.open = !menu.open;
+      });
+    }
     menu.addEventListener('toggle', () => {
       if (!menu.open) return;
       for (const other of document.querySelectorAll('details.pick[open]')) if (other !== menu) other.open = false;

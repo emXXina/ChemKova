@@ -263,6 +263,30 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* For the owner the mark opens the status's menu, and so does the empty place of a mark that isn't
+   there. Three classes, so a project's folding summary around it doesn't style it. */
+.items .state.none {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+.items .labels .state-pick > summary {
+  display: flex;
+  gap: 0;
+  padding: 0;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+
+.items .labels .state-pick > summary:hover,
+.items .labels .state-pick > summary:focus-visible,
+.items .labels .state-pick[open] > summary {
+  background: var(--surface);
+  box-shadow: 0 0 0 0.25rem var(--surface), 0 0 0 calc(0.25rem + 1px) var(--border);
+  outline: none;
+}
+
 /* A project's items hang from it on a line drawn down from its icon, with a branch to each title,
    and sit closer together than the rows around them. On the roadmap the votes stand at the end, so
    the line stands under the project's icon: after the rank (1.25rem) and the gap after it

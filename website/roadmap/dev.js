@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Runs the roadmap on this computer with example items, beside the website's
-// own pages, for trying it out: node dev.js, then http://localhost:8710/roadmap.
+// own pages, for trying it out: node dev.js, then http://localhost:8710/roadmap
+// (PORT sets another port).
 // /dev-admin signs in as the owner without GitHub. Never run this on the server.
 // npm run dev restarts it whenever a file changes; what you enter is kept in
 // data/dev.sqlite, so delete that file to start again from the examples.
@@ -17,6 +18,7 @@ import { createApp } from './src/app.js';
 import { sign } from './src/guard.js';
 
 const secret = 'development-only-secret-development-only';
+const port = Number(process.env.PORT) || 8710;
 const site = fileURLToPath(new URL('../public/', import.meta.url));
 const dbFile = process.env.ROADMAP_DB || fileURLToPath(new URL('./data/dev.sqlite', import.meta.url));
 mkdirSync(dirname(dbFile), { recursive: true });
@@ -68,7 +70,7 @@ if (!store.allItems().items.length) {
 const app = createApp({
   store,
   config: {
-    secret, publicUrl: 'http://localhost:8710', secureCookies: false, ownerEmail: 'owner@example.com',
+    secret, publicUrl: `http://localhost:${port}`, secureCookies: false, ownerEmail: 'owner@example.com',
     filesDir: join(dirname(dbFile), 'files'),
   },
 });
@@ -96,5 +98,5 @@ const handler = async (req, res) => {
     res.end('Not found');
   }
 };
-http.createServer(handler).listen(8710, '127.0.0.1', () => console.log('http://localhost:8710/roadmap (sign in: http://localhost:8710/dev-admin)'));
-http.createServer(handler).listen(8710, '::1').on('error', () => {});
+http.createServer(handler).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/roadmap (sign in: http://localhost:${port}/dev-admin)`));
+http.createServer(handler).listen(port, '::1').on('error', () => {});
