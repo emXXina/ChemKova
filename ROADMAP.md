@@ -409,6 +409,7 @@ Grouped by the day they were finished, newest first. A day ends at 5 am, so work
 ### Saturday, 28 November 2026
 
 - [x] Help → Report a Problem opens a new GitHub issue with the version and operating system filled in
+- [x] Help → Report a Problem opens the bug report form on chemkova.com/roadmap instead, so no GitHub account is needed, and Help → Suggest an Idea opens the form for ideas there
 - [x] Legal, in the menu bar after Help, with Licenses, and Privacy Notice and Impressum opening the website's pages
 - [x] Licenses, under Legal, shows ChemKova's license and every third-party one, Material Icons' and the Visual C++ runtime's included, and the release builds put the license texts beside the program
 - [x] ChemKova is licensed under GPL-3.0-or-later, with a `LICENSE` file and an SPDX header in every source file

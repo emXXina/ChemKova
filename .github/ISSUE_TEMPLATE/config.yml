@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# GitHub's "New issue" shows these as choices, leading to Roadmap & Ideas, which needs no
+# account. Blank issues stay, for developers and for ChemKova 1.0.x, whose Help → Report a
+# Problem opens github.com/emXXina/ChemKova/issues/new directly.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a problem
+    url: https://chemkova.com/roadmap/new?type=bug
+    about: No GitHub account needed. Others can vote for it, and you can follow it there.
+  - name: Suggest an idea
+    url: https://chemkova.com/roadmap/new
+    about: Suggest a feature and vote for the ones you'd like most.

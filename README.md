@@ -17,7 +17,8 @@
 <p align="center">
   <a href="https://github.com/emXXina/ChemKova/releases/latest"><b>Download</b></a> ·
   <a href="https://chemkova.com">Website</a> ·
-  <a href="https://github.com/emXXina/ChemKova/issues">Report a problem</a> ·
+  <a href="https://chemkova.com/roadmap/new?type=bug">Report a problem</a> ·
+  <a href="https://chemkova.com/roadmap">Roadmap &amp; Ideas</a> ·
   <a href="https://github.com/emXXina/ChemKova/discussions">Discussions</a>
 </p>
 
@@ -76,12 +77,12 @@ ChemKova is made for everyone who draws chemistry, from first-semester students 
 
 ChemKova is in early development, and what it becomes depends on the people who use it. You don't need to know anything about programming to help.
 
-- **Something doesn't work, or looks wrong?** [Open an issue](https://github.com/emXXina/ChemKova/issues/new). Say what you did, what you expected and what happened instead, with your ChemKova version and operating system. A screenshot or the `.chemkova` file helps a lot.
-- **Missing a feature?** Open an issue for it too, and say what you'd use it for.
+- **Something doesn't work, or looks wrong?** [Report a problem](https://chemkova.com/roadmap/new?type=bug) on the website, or use Help → Report a Problem in ChemKova, which fills in your version and system. Say what you did, what you expected and what happened instead. A screenshot or the `.chemkova` file helps a lot.
+- **Missing a feature?** [Suggest an idea](https://chemkova.com/roadmap/new), say what you'd use it for, and vote for the ideas you'd like most on [Roadmap & Ideas](https://chemkova.com/roadmap).
 - **Questions, ideas, or just want to share what you drew?** Join the [Discussions](https://github.com/emXXina/ChemKova/discussions).
 - **Want to fix or build something yourself?** Pull requests are welcome; see [For developers](#for-developers) below.
 
-You need a free GitHub account to write, and you can write in English or German. The [roadmap](ROADMAP.md) shows what's done and what's planned.
+Reports and ideas need no account; the Discussions and pull requests need a free GitHub account. You can write in English or German. [Roadmap & Ideas](https://chemkova.com/roadmap) shows what's planned and what's done, and [ROADMAP.md](ROADMAP.md) lists it in more detail.
 
 ---
 ---
@@ -105,7 +106,8 @@ You need a free GitHub account to write, and you can write in English or German.
 <p align="center">
   <a href="https://github.com/emXXina/ChemKova/releases/latest"><b>Herunterladen</b></a> ·
   <a href="https://chemkova.com/de/index.html">Website</a> ·
-  <a href="https://github.com/emXXina/ChemKova/issues">Problem melden</a> ·
+  <a href="https://chemkova.com/de/roadmap/new?type=bug">Problem melden</a> ·
+  <a href="https://chemkova.com/de/roadmap">Roadmap &amp; Ideen</a> ·
   <a href="https://github.com/emXXina/ChemKova/discussions">Discussions</a>
 </p>
 
@@ -164,12 +166,12 @@ ChemKova ist für alle gemacht, die Chemie zeichnen, vom ersten Semester bis zur
 
 ChemKova steckt noch in den Anfängen, und was daraus wird, hängt von den Leuten ab, die damit zeichnen. Um zu helfen, musst du nichts übers Programmieren wissen.
 
-- **Etwas funktioniert nicht oder sieht falsch aus?** [Öffne ein Issue](https://github.com/emXXina/ChemKova/issues/new). Schreib, was du getan hast, was du erwartet hast und was stattdessen passiert ist, und nenn deine ChemKova-Version und dein Betriebssystem. Ein Screenshot oder die `.chemkova`-Datei hilft sehr.
-- **Dir fehlt eine Funktion?** Öffne auch dafür ein Issue und schreib, wofür du sie brauchen würdest.
+- **Etwas funktioniert nicht oder sieht falsch aus?** [Melde das Problem](https://chemkova.com/de/roadmap/new?type=bug) auf der Website, oder nimm in ChemKova Help → Report a Problem, das deine Version und dein System schon einträgt. Schreib, was du getan hast, was du erwartet hast und was stattdessen passiert ist. Ein Screenshot oder die `.chemkova`-Datei hilft sehr.
+- **Dir fehlt eine Funktion?** [Schlag eine Idee vor](https://chemkova.com/de/roadmap/new), schreib, wofür du sie brauchen würdest, und stimm auf [Roadmap & Ideen](https://chemkova.com/de/roadmap) für die Ideen, die du dir am meisten wünschst.
 - **Fragen, Ideen, oder willst du einfach zeigen, was du gezeichnet hast?** Komm in die [Discussions](https://github.com/emXXina/ChemKova/discussions).
 - **Willst du selbst etwas reparieren oder bauen?** Pull Requests sind willkommen; mehr dazu unter [For developers](#for-developers) (auf Englisch).
 
-Zum Schreiben brauchst du ein kostenloses GitHub-Konto, und du kannst auf Deutsch oder Englisch schreiben. Die [Roadmap](ROADMAP.md) (auf Englisch) zeigt, was schon fertig und was geplant ist.
+Für Meldungen und Ideen brauchst du kein Konto; für die Discussions und Pull Requests ein kostenloses GitHub-Konto. Du kannst auf Deutsch oder Englisch schreiben. [Roadmap & Ideen](https://chemkova.com/de/roadmap) zeigt, was geplant und was fertig ist, und [ROADMAP.md](ROADMAP.md) (auf Englisch) listet es ausführlicher.
 
 
 ---

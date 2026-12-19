@@ -2146,7 +2146,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (!opened) {
       _showMessage(
         "Couldn't open the browser. Please report the problem at "
-        'github.com/emXXina/ChemKova/issues.',
+        'chemkova.com/roadmap.',
       );
     }
   }
@@ -4224,6 +4224,11 @@ class _AppMenuBar extends StatelessWidget {
                     onPressed: onReportProblem,
                     trailingIcon: const OutgoingLinkIcon(),
                     child: const Text('Report a Problem'),
+                  ),
+                  MenuItemButton(
+                    onPressed: () => onOpenWebPage(ideaUrl),
+                    trailingIcon: const OutgoingLinkIcon(),
+                    child: const Text('Suggest an Idea'),
                   ),
                 ],
                 child: const Text('Help'),

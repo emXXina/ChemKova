@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 M. Pauline Peters
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// A new GitHub issue with the questions the README asks of a report, and
-/// the version and system filled in, as people rarely know them.
+/// The bug report form of Roadmap & Ideas on chemkova.com, with the version
+/// and system filled in, as people rarely know them. The form asks what was
+/// done, what was expected and what happened instead.
 Uri problemReportUrl({required String version, required String system}) =>
-    Uri.https('github.com', '/emXXina/ChemKova/issues/new', {
-      'body': '**What I did:**\n\n\n'
-          '**What I expected:**\n\n\n'
-          '**What happened instead:**\n\n\n'
-          'A screenshot or the `.chemkova` file helps a lot: '
-          'drag it into this box.\n\n'
-          '---\n'
-          'ChemKova $version on $system\n',
+    Uri.https('chemkova.com', '/roadmap/new', {
+      'type': 'bug',
+      'version': '$version on $system',
     });
+
+/// The form of Roadmap & Ideas for suggesting a feature, which others can
+/// vote for.
+final ideaUrl = Uri.https('chemkova.com', '/roadmap/new');
