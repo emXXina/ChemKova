@@ -278,7 +278,8 @@ const List<HelpSection> helpSections = [
             'any atom, expanded, and exported as its atoms.',
       ),
       (
-        'Settings → Add Custom Groups from Opened Drawings',
+        'Add Custom Groups from Opened Drawings in Settings → Library…\'s '
+            'Groups tab',
         'On, opening or pasting a drawing adds the custom groups it uses '
             'that you don\'t have yet, so groups spread through a team.',
       ),
@@ -310,8 +311,8 @@ const List<HelpSection> helpSections = [
       (
         'Click the small tab on the canvas\'s edge beside the Templates panel',
         'Hides the panel, so the canvas has the whole window. The tab stays '
-            'at the window\'s edge and shows the panel again. Settings → '
-            'Templates Panel → Hidden does the same.',
+            'at the window\'s edge and shows the panel again. Hidden under '
+            'Settings → Templates Panel does the same.',
       ),
     ],
   ),

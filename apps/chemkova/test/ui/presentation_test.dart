@@ -19,6 +19,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Presentation Mode'));
     await tester.pumpAndSettle();
+    // The Settings panel stays open after a change.
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
   }
 
   Future<void> placeKeys(WidgetTester tester, String place) async {

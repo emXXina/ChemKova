@@ -985,7 +985,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   /// A folder that can't be read, such as a network drive that's offline,
   /// shows no custom templates rather than an error each time the window
-  /// gets the focus; Library… in the Settings menu says why.
+  /// gets the focus; Library… in the Settings panel says why.
   Future<void> _scanTemplates() async {
     final library = _libraryFolder;
     List<TemplateSection> sections;
@@ -1239,6 +1239,9 @@ class _EditorScreenState extends State<EditorScreen> {
         },
         onFrameChanged: _libraryView,
         onOpenFolder: _openFolder,
+        addGroupsFromDrawings: _settings.addGroupsFromDrawings,
+        onAddGroupsFromDrawingsChanged: (add) =>
+            _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
         libraryRead: _libraryRead,
         shownLibrary: _shownLibrary,
       ),
@@ -1432,8 +1435,10 @@ class _EditorScreenState extends State<EditorScreen> {
     _ => null,
   };
 
-  Future<void> _setTemplatesSide(PanelSide side) =>
-      _changeSettings(_settings.copyWith(templatesSide: side));
+  /// Shows the panel there, also when it was hidden.
+  Future<void> _setTemplatesSide(PanelSide side) => _changeSettings(
+    _settings.copyWith(templatesSide: side, templatesHidden: false),
+  );
 
   Future<void> _hideTemplates(bool hidden) =>
       _changeSettings(_settings.copyWith(templatesHidden: hidden));
@@ -2734,9 +2739,6 @@ class _EditorScreenState extends State<EditorScreen> {
           endCardOnShorts: _settings.endCardOnShorts,
           onEndCardOnShortsChanged: (on) =>
               _changeSettings(_settings.copyWith(endCardOnShorts: on)),
-          addGroupsFromDrawings: _settings.addGroupsFromDrawings,
-          onAddGroupsFromDrawingsChanged: (add) =>
-              _changeSettings(_settings.copyWith(addGroupsFromDrawings: add)),
           checkForNewVersions: _settings.checkForNewVersions,
           onCheckForNewVersionsChanged: widget.noticeChecker == null
               ? null
@@ -3845,8 +3847,6 @@ class _AppMenuBar extends StatelessWidget {
     required this.onRecordingFrameChosen,
     required this.endCardOnShorts,
     required this.onEndCardOnShortsChanged,
-    required this.addGroupsFromDrawings,
-    required this.onAddGroupsFromDrawingsChanged,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
     required this.checkForNewVersions,
     required this.onCheckForNewVersionsChanged,
@@ -3921,8 +3921,6 @@ class _AppMenuBar extends StatelessWidget {
           : recordingArea);
   final bool endCardOnShorts;
   final ValueChanged<bool> onEndCardOnShortsChanged;
-  final bool addGroupsFromDrawings;
-  final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
   final bool checkForNewVersions;
 
@@ -4045,9 +4043,22 @@ class _AppMenuBar extends StatelessWidget {
                 ],
                 child: const Text('File'),
               ),
-              // All settings in one menu, so it's clear what can be changed.
+              // All settings in one panel, which stays open while they're
+              // changed, so several can be changed in one go, each showing on
+              // the drawing at once.
               SubmenuButton(
                 style: _topLevelMenuStyle,
+                // No taller than the room below the menu bar, scrolling in a
+                // low window, as Flutter otherwise moves a tall menu up over
+                // the bar, where it would cover Settings while it stays open.
+                menuStyle: MenuStyle(
+                  maximumSize: WidgetStatePropertyAll(
+                    Size(
+                      double.infinity,
+                      math.max(200, MediaQuery.sizeOf(context).height - 56),
+                    ),
+                  ),
+                ),
                 onOpen: () {
                   onOpenChanged(true);
                   onSettingsMenuOpened();
@@ -4055,46 +4066,34 @@ class _AppMenuBar extends StatelessWidget {
                 onClose: () => onOpenChanged(false),
                 menuChildren: [
                   const _MenuHeading('View'),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: warningsOn,
                     onChanged: (on) => onWarningsChanged(on ?? false),
                     child: const Text('Show Drawing Warnings'),
                   ),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: exportWarningsOnCanvas,
                     onChanged: (on) =>
                         onExportWarningsOnCanvasChanged(on ?? false),
                     child: const Text('Show Export Warnings on the Canvas'),
                   ),
-                  SubmenuButton(
-                    // Lines its name up with the checkboxes' labels.
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    menuChildren: [
-                      for (final (side, name) in const [
-                        (PanelSide.left, 'Left'),
-                        (PanelSide.right, 'Right'),
-                        (PanelSide.top, 'Top'),
-                        (PanelSide.bottom, 'Bottom'),
-                      ])
-                        RadioMenuButton(
-                          value: side,
-                          groupValue: templatesSide,
-                          onChanged: (side) {
-                            if (side != null) onTemplatesSideChanged(side);
-                          },
-                          child: Text(name),
-                        ),
-                      const Divider(),
-                      CheckboxMenuButton(
-                        value: templatesHidden,
-                        onChanged: (on) =>
-                            onTemplatesHiddenChanged(on ?? false),
-                        child: const Text('Hidden'),
-                      ),
+                  _SettingChoices<PanelSide?>(
+                    title: 'Templates Panel',
+                    choices: const [
+                      (PanelSide.left, 'Left'),
+                      (PanelSide.right, 'Right'),
+                      (PanelSide.top, 'Top'),
+                      (PanelSide.bottom, 'Bottom'),
+                      (null, 'Hidden'),
                     ],
-                    child: const Text('Templates Panel'),
+                    chosen: templatesHidden ? null : templatesSide,
+                    onChosen: (side) => side == null
+                        ? onTemplatesHiddenChanged(true)
+                        : onTemplatesSideChanged(side),
                   ),
-                  CheckboxMenuButton(
+                  const Divider(height: 1),
+                  const _MenuHeading('Presenting and Recording'),
+                  _SettingCheckbox(
                     value: presenting,
                     onChanged: (on) => onPresentingChanged(on ?? false),
                     child: const Text('Presentation Mode'),
@@ -4185,69 +4184,42 @@ class _AppMenuBar extends StatelessWidget {
                     ],
                     child: const Text('Recording Area'),
                   ),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: endCardOnShorts,
                     onChanged: (on) => onEndCardOnShortsChanged(on ?? false),
                     child: const Text('End Card on Shorts'),
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Style'),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: circledCharges,
                     onChanged: (on) => onCircledChargesChanged(on ?? false),
                     child: const Text('Circled Charges'),
                   ),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: dashedDelocalisation,
                     onChanged: (on) =>
                         onDashedDelocalisationChanged(on ?? false),
                     child: const Text('Dashed Delocalisation'),
                   ),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: electronPairLines,
                     onChanged: (on) => onElectronPairLinesChanged(on ?? false),
                     child: const Text('Electron Pairs as Lines'),
                   ),
-                  SubmenuButton(
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    menuChildren: [
-                      for (final (ends, name) in const [
-                        (BondEnds.nothing, 'Nothing'),
-                        (BondEnds.hydrogens, 'CH₃, CH₂ or CH'),
-                        (BondEnds.methyl, 'Me for Methyl'),
-                      ])
-                        RadioMenuButton(
-                          value: ends,
-                          groupValue: bondEnds,
-                          onChanged: (ends) {
-                            if (ends != null) onBondEndsChanged(ends);
-                          },
-                          child: Text(name),
-                        ),
+                  _SettingChoices<BondEnds>(
+                    title: 'Bond Ends',
+                    choices: const [
+                      (BondEnds.nothing, 'Nothing'),
+                      (BondEnds.hydrogens, 'CH₃, CH₂ or CH'),
+                      (BondEnds.methyl, 'Me for Methyl'),
                     ],
-                    child: const Text('Bond Ends'),
-                  ),
-                  const Divider(height: 1),
-                  const _MenuHeading('Keyboard'),
-                  MenuItemButton(
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    onPressed: onNumberKeys,
-                    child: const Text('Number Keys…'),
+                    chosen: bondEnds,
+                    onChosen: onBondEndsChanged,
                   ),
                   const Divider(height: 1),
                   const _MenuHeading('Files'),
-                  MenuItemButton(
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    onPressed: onLibrary,
-                    child: const Text('Library…'),
-                  ),
-                  CheckboxMenuButton(
-                    value: addGroupsFromDrawings,
-                    onChanged: (add) =>
-                        onAddGroupsFromDrawingsChanged(add ?? false),
-                    child: const Text('Add Custom Groups from Opened Drawings'),
-                  ),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: askAboutUnsavedChangesWhenClosing,
                     onChanged: (ask) =>
                         onAskAboutUnsavedChangesWhenClosingChanged(
@@ -4255,9 +4227,7 @@ class _AppMenuBar extends StatelessWidget {
                         ),
                     child: const Text('Ask About Unsaved Changes When Closing'),
                   ),
-                  const Divider(height: 1),
-                  const _MenuHeading('Updates'),
-                  CheckboxMenuButton(
+                  _SettingCheckbox(
                     value: checkForNewVersions,
                     onChanged: switch (onCheckForNewVersionsChanged) {
                       final changed? => (check) => changed(check ?? false),
@@ -4265,6 +4235,11 @@ class _AppMenuBar extends StatelessWidget {
                     },
                     child: const Text('Check for New Versions'),
                   ),
+                  const Divider(height: 1),
+                  _SettingsButtons([
+                    ('Number Keys…', onNumberKeys),
+                    ('Library…', onLibrary),
+                  ]),
                 ],
                 child: const Text('Settings'),
               ),
@@ -4366,6 +4341,171 @@ class _MenuHeading extends StatelessWidget {
         style: theme.textTheme.labelMedium?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
         ),
+      ),
+    );
+  }
+}
+
+/// A checkbox in the Settings panel, which keeps it open. Its box is drawn
+/// at 16 pixels rather than Flutter's 18, as the full size looked heavy
+/// beside the text and the design's 15 a little small.
+class _SettingCheckbox extends StatelessWidget {
+  const _SettingCheckbox({
+    required this.value,
+    required this.onChanged,
+    required this.child,
+  });
+
+  final bool value;
+  final ValueChanged<bool?>? onChanged;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return MenuItemButton(
+      closeOnActivate: false,
+      onPressed: switch (onChanged) {
+        final changed? => () => changed(!value),
+        null => null,
+      },
+      leadingIcon: ExcludeFocus(
+        child: IgnorePointer(
+          child: SizedBox.square(
+            dimension: Checkbox.width,
+            // Centred on the label's line box, the box sat a pixel above
+            // the letters, as Segoe UI's line box reaches further above
+            // them than below.
+            child: Transform.translate(
+              offset: const Offset(0, 1),
+              child: Transform.scale(
+                scale: 16 / Checkbox.width,
+                child: Checkbox(value: value, onChanged: onChanged),
+              ),
+            ),
+          ),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// A setting with a few choices in the Settings panel: its name, with the
+/// choices joined in one bar below it, the chosen one filled, so every choice
+/// shows at once rather than in a submenu, and choosing keeps the panel open.
+/// Lined up with the checkboxes.
+class _SettingChoices<T> extends StatelessWidget {
+  const _SettingChoices({
+    required this.title,
+    required this.choices,
+    required this.chosen,
+    required this.onChosen,
+  });
+
+  final String title;
+  final List<(T, String)> choices;
+  final T chosen;
+  final ValueChanged<T> onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final left = math.max(8.0, 12 + theme.visualDensity.baseSizeAdjustment.dx);
+    final label = theme.textTheme.labelLarge;
+    const radius = BorderRadius.all(Radius.circular(6));
+    return Padding(
+      padding: EdgeInsets.fromLTRB(left, 6, left, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: label),
+          const SizedBox(height: 6),
+          DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.outline),
+              borderRadius: radius,
+            ),
+            child: ClipRRect(
+              borderRadius: radius,
+              child: IntrinsicHeight(
+                child: Row(
+                  children: [
+                    for (final (i, (value, name)) in choices.indexed) ...[
+                      if (i > 0) VerticalDivider(width: 1, thickness: 1, color: colors.outline),
+                      // Widths follow the names, so the bar fills the panel
+                      // without making the panel wider than its longest name
+                      // needs.
+                      Expanded(
+                        flex: name.length + 4,
+                        child: Semantics(
+                          button: true,
+                          selected: value == chosen,
+                          inMutuallyExclusiveGroup: true,
+                          child: Material(
+                            color: value == chosen ? colors.primary : Colors.transparent,
+                            child: InkWell(
+                              onTap: () => onChosen(value),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                child: Text(
+                                  name,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: label?.copyWith(
+                                    color: value == chosen ? colors.onPrimary : colors.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Settings panel's buttons that open a dialog, at its bottom. Each
+/// closes the panel first, as the dialog takes over.
+class _SettingsButtons extends StatelessWidget {
+  const _SettingsButtons(this.buttons);
+
+  final List<(String, VoidCallback)> buttons;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final left = math.max(8.0, 12 + theme.visualDensity.baseSizeAdjustment.dx);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(left, 8, left, 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (name, onPressed) in buttons)
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.all(Radius.circular(6)),
+                ),
+              ),
+              onPressed: () {
+                MenuController.maybeOf(context)?.close();
+                onPressed();
+              },
+              child: Text(name),
+            ),
+        ],
       ),
     );
   }

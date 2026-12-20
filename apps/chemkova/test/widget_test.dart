@@ -1781,10 +1781,17 @@ void main() {
     }
 
     await openSettings();
+    // Below the bottom of the test's window, as the panel scrolls.
+    await tester.ensureVisible(find.text('Circled Charges'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Circled Charges'));
     await tester.pumpAndSettle();
     expect(settings.settings.circledCharges, isTrue);
     expect(editor.circledCharges, isTrue);
+    // A second click on Settings closes the panel, which stays open after a
+    // change.
+    await openSettings();
+    expect(find.text('Circled Charges'), findsNothing);
 
     // Another window switched it off.
     settings.settings = const Settings();
@@ -1800,6 +1807,8 @@ void main() {
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Show Drawing Warnings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
     }
 
@@ -2208,10 +2217,13 @@ void main() {
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
 
-        final checkbox = tester.widget<CheckboxMenuButton>(
-          find.widgetWithText(
-            CheckboxMenuButton,
-            'Ask About Unsaved Changes When Closing',
+        final checkbox = tester.widget<Checkbox>(
+          find.descendant(
+            of: find.widgetWithText(
+              MenuItemButton,
+              'Ask About Unsaved Changes When Closing',
+            ),
+            matching: find.byType(Checkbox),
           ),
         );
         expect(checkbox.value, isTrue);
@@ -2556,14 +2568,35 @@ void main() {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Templates Panel'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Bottom'));
       await tester.pumpAndSettle();
 
       expect(
         panel(tester).top,
         greaterThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).bottom),
+      );
+    });
+
+    testWidgets('Settings → Templates Panel hides it, and a side shows it '
+        'there again', (tester) async {
+      final settings = MemorySettingsStore();
+      await tester.pumpWidget(ChemKovaApp(settingsStore: settings));
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Hidden'));
+      await tester.pumpAndSettle();
+      expect(settings.settings.templatesHidden, isTrue);
+      expect(find.byType(TemplatePanel), findsNothing);
+
+      // The panel stays open for the next choice.
+      await tester.tap(find.text('Left'));
+      await tester.pumpAndSettle();
+      expect(settings.settings.templatesHidden, isFalse);
+      expect(settings.settings.templatesSide, PanelSide.left);
+      expect(
+        panel(tester).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(DrawingCanvas)).left),
       );
     });
   });

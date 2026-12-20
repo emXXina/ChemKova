@@ -12,7 +12,7 @@ import 'theme.dart';
 
 /// Settings → Number Keys…: what each number key places over empty canvas
 /// or a bond, a template, and over an atom, a group. A change counts at
-/// once, as the Settings menu's do, so it only needs Close.
+/// once, as the Settings panel's do, so it only needs Close.
 class NumberKeysDialog extends StatefulWidget {
   const NumberKeysDialog({
     super.key,

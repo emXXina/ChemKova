@@ -49,6 +49,8 @@ class LibraryDialog extends StatefulWidget {
     required this.onGroupChanged,
     required this.onFrameChanged,
     required this.onOpenFolder,
+    required this.addGroupsFromDrawings,
+    required this.onAddGroupsFromDrawingsChanged,
     required this.libraryRead,
     required this.shownLibrary,
   });
@@ -87,6 +89,11 @@ class LibraryDialog extends StatefulWidget {
   /// Opens the Templates, Groups or Frames folder, made if it's missing.
   final void Function(Directory folder) onOpenFolder;
 
+  /// Whether opening or pasting a drawing adds the custom groups it carries
+  /// that the library doesn't have, a setting shown on the Groups tab.
+  final bool addGroupsFromDrawings;
+  final ValueChanged<bool> onAddGroupsFromDrawingsChanged;
+
   /// Notifies whenever the window reads the library, whatever made it,
   /// such as getting the focus back after files were changed in a file
   /// manager, so the dialog shows what the panel does, then taken from
@@ -101,6 +108,7 @@ class LibraryDialog extends StatefulWidget {
 class _LibraryDialogState extends State<LibraryDialog>
     with SingleTickerProviderStateMixin {
   late var _view = widget.view;
+  late var _addGroups = widget.addGroupsFromDrawings;
   late final _tabs = TabController(length: 3, vsync: this)
     ..addListener(() => setState(() {}));
   @override
@@ -483,6 +491,17 @@ class _LibraryDialogState extends State<LibraryDialog>
                 'Groups folder, show up here.'
           : 'Your own groups, read as labels like those ChemKova knows.',
       GroupLibrary.groupsFolder(library),
+    ),
+    CheckboxListTile(
+      value: _addGroups,
+      onChanged: (add) {
+        setState(() => _addGroups = add ?? false);
+        widget.onAddGroupsFromDrawingsChanged(_addGroups);
+      },
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: const Text('Add Custom Groups from Opened Drawings'),
     ),
     const SizedBox(height: 8),
     for (final group in _view.groups) _groupRow(group),
