@@ -951,6 +951,228 @@ void main() {
       expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
     });
 
+    test('a link with both bonds on one side, as CH(CO2Na) or CO2, moves '
+        'nothing and shows both alike', () {
+      final carbon = ChemicalElement.parse('C');
+      for (final label in ['CH(CO2Na)', 'NMe', 'CO2']) {
+        final editor = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(carbon),
+                  1: Atom(
+                    carbon,
+                    alias: 'R',
+                    position: const Point2(-1.299, 0.75),
+                  ),
+                  2: Atom(
+                    carbon,
+                    alias: 'R',
+                    position: const Point2(-1.299, -0.75),
+                  ),
+                },
+                bonds: {0: const Bond(0, 1), 1: const Bond(0, 2)},
+              ),
+            ),
+          );
+
+        editor.setAtomLabel(0, label);
+        expectPoint(positionOf(editor, 1), const Point2(-1.299, 0.75));
+        expectPoint(positionOf(editor, 2), const Point2(-1.299, -0.75));
+        double shown(int bondId) {
+          final (from, to) = visibleBondEnds(
+            editor.molecule,
+            bondId,
+            editor.spanWidth,
+          );
+          return from.distanceTo(to);
+        }
+
+        expect(shown(1), closeTo(shown(0), 1e-6), reason: label);
+      }
+    });
+
+    test('a chain drawn on past a link zigzags from its bond as drawn', () {
+      final carbon = ChemicalElement.parse('C');
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(
+                  carbon,
+                  position: unitAt(5 * math.pi / 6) * modelBondLength,
+                ),
+                1: Atom(carbon),
+                2: Atom(
+                  carbon,
+                  position: unitAt(math.pi / 6) * modelBondLength,
+                ),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ),
+        );
+      editor.setAtomLabel(1, 'CO2');
+      final onward = positionOf(editor, 2);
+
+      // From the O of CO₂ the onward bond goes up at 30°, so the next one
+      // goes down at 30°, not 120° from the line to the C.
+      click(editor, onward);
+      final next = editor.molecule.atoms.keys.reduce(math.max);
+      expectPoint(
+        positionOf(editor, next) - onward,
+        unitAt(-math.pi / 6) * modelBondLength,
+      );
+    });
+
+    test('a steep bond past a link moves nothing, typed, drawn or turned', () {
+      final carbon = ChemicalElement.parse('C');
+      final steep = unitAt(5 * math.pi / 12) * modelBondLength;
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(
+                  carbon,
+                  position: unitAt(7 * math.pi / 6) * modelBondLength,
+                ),
+                1: Atom(carbon),
+                2: Atom(carbon, position: steep),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ),
+        );
+      double shown(int bondId) {
+        final (from, to) = visibleBondEnds(
+          editor.molecule,
+          bondId,
+          editor.spanWidth,
+        );
+        return from.distanceTo(to);
+      }
+
+      // At 75° it doesn't get past the O of CO₂, so it's drawn from the C,
+      // as long as the other bond.
+      editor.setAtomLabel(1, 'CO2');
+      expectPoint(positionOf(editor, 2), steep);
+      expect(shown(1), closeTo(shown(0), 1e-6));
+
+      // Turned a step and back, nothing has grown.
+      void turn(double angle) {
+        editor.selectAll();
+        final handle = editor.drawing.whereType<RotationHandleOp>().single;
+        final (:topLeft, :bottomRight) = editor.selectionBounds!;
+        final centre = pageToModel((topLeft + bottomRight) * 0.5);
+        final start = (pageToModel(handle.centre) - centre).angle;
+        final to = modelToPage(centre + unitAt(start - angle) * 3);
+        editor
+          ..press(handle.centre)
+          ..move(to)
+          ..release(to)
+          ..clearSelection();
+      }
+
+      turn(math.pi / 12);
+      turn(-math.pi / 12);
+      expect(
+        positionOf(editor, 2).distanceTo(positionOf(editor, 1)),
+        closeTo(modelBondLength, 1e-6),
+      );
+
+      // Drawn steeply from the label, the new bond keeps the ACS length.
+      final drawn = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(
+                  carbon,
+                  position: unitAt(7 * math.pi / 6) * modelBondLength,
+                ),
+                1: Atom(carbon, alias: 'CO2'),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ),
+        );
+      drag(drawn, origin, steep);
+      final added = drawn.molecule.atoms.keys.reduce(math.max);
+      expectPoint(positionOf(drawn, added), steep);
+    });
+
+    test('turning a link keeps its bonds as long as they show', () {
+      final carbon = ChemicalElement.parse('C');
+      Editor zigzag(String label) => Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(
+                  carbon,
+                  position: unitAt(5 * math.pi / 6) * modelBondLength,
+                ),
+                1: Atom(carbon),
+                2: Atom(
+                  carbon,
+                  position: unitAt(math.pi / 6) * modelBondLength,
+                ),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ),
+        )
+        ..setAtomLabel(1, label);
+      double shown(Editor editor, int bondId) {
+        final (from, to) = visibleBondEnds(
+          editor.molecule,
+          bondId,
+          editor.spanWidth,
+        );
+        return from.distanceTo(to);
+      }
+
+      void turn(Editor editor, double angle) {
+        final handle = editor.drawing.whereType<RotationHandleOp>().single;
+        final (:topLeft, :bottomRight) = editor.selectionBounds!;
+        final centre = pageToModel((topLeft + bottomRight) * 0.5);
+        final start = (pageToModel(handle.centre) - centre).angle;
+        final to = modelToPage(centre + unitAt(start - angle) * 3);
+        editor
+          ..press(handle.centre)
+          ..move(to)
+          ..release(to);
+      }
+
+      for (final label in ['CO2', 'COOH', 'CH(CO2Na)']) {
+        // As unturned, where a far bond from the ) of CH(CO2Na) keeps the
+        // bracket's margin.
+        final unturned = zigzag(label);
+        final usual = [shown(unturned, 0), shown(unturned, 1)];
+        for (final angle in [math.pi / 3, math.pi / 2, math.pi]) {
+          final editor = zigzag(label)..selectAll();
+          turn(editor, angle);
+          for (final bondId in [0, 1]) {
+            final length = shown(editor, bondId);
+            expect(
+              usual.any((other) => (length - other).abs() < 0.5),
+              isTrue,
+              reason: '$label turned by $angle, bond $bondId: $length',
+            );
+          }
+        }
+      }
+
+      // Only what's turned moves: the bond to an atom left out stretches.
+      final part = zigzag('CO2')..select(atoms: {1, 2});
+      final left = positionOf(part, 0);
+      turn(part, math.pi / 2);
+      expectPoint(positionOf(part, 0), left);
+    });
+
     group('a metal written with its ligands or state', () {
       final carbon = ChemicalElement.parse('C');
 

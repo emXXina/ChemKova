@@ -4778,18 +4778,41 @@ final class Editor {
   /// less far that way than before.
   Molecule _withRoomForLabel(Molecule before, Molecule after, int atomId) {
     var result = after;
-    final shift =
-        farLabelOffset(result, atomId, spanWidth) -
-        farLabelOffset(before, atomId, spanWidth);
-    final bondId = farBond(result, atomId) ?? farBond(before, atomId);
-    if (shift.abs() >= 1e-6 && bondId != null) {
-      result = _movedBy(
-        result,
-        _beyond(result, atomId, result.bonds[bondId]!.otherAtom(atomId)),
-        Point2(shift, 0),
-      );
-    }
     final at = modelToPage(after.atoms[atomId]!.position);
+    // Only while the far bond goes on past the far letter does it start
+    // there ([goesPastFarLetter]), so only then does what's beyond it move
+    // along: a steep one is drawn from the atom, and moved, it would only
+    // be longer than the other bonds.
+    if (farBond(before, atomId) case final bondId?) {
+      final other = before.bonds[bondId]!.otherAtom(atomId);
+      final offset = farLabelOffset(before, atomId, spanWidth);
+      if (goesPastFarLetter(
+        at,
+        modelToPage(before.atoms[other]!.position),
+        offset,
+      )) {
+        result = _movedBy(
+          result,
+          _beyond(result, atomId, other),
+          Point2(-offset, 0),
+        );
+      }
+    }
+    if (farBond(result, atomId) case final bondId?) {
+      final other = result.bonds[bondId]!.otherAtom(atomId);
+      final offset = farLabelOffset(result, atomId, spanWidth);
+      if (goesPastFarLetter(
+        at,
+        modelToPage(result.atoms[other]!.position) + Point2(offset, 0),
+        offset,
+      )) {
+        result = _movedBy(
+          result,
+          _beyond(result, atomId, other),
+          Point2(offset, 0),
+        );
+      }
+    }
     final moves = <(Set<int>, Point2)>[];
     for (final bondId in after.bondIdsOf(atomId)) {
       final other = after.bonds[bondId]!.otherAtom(atomId);
@@ -4860,7 +4883,12 @@ final class Editor {
           final shift = farBond(result, atomId) == bondId
               ? farLabelOffset(result, atomId, spanWidth)
               : 0.0;
-          if (shift != 0) {
+          if (shift != 0 &&
+              goesPastFarLetter(
+                modelToPage(result.atoms[atomId]!.position),
+                modelToPage(result.atoms[other]!.position) + Point2(shift, 0),
+                shift,
+              )) {
             result = _movedBy(
               result,
               _beyond(result, atomId, other),
@@ -4885,6 +4913,128 @@ final class Editor {
       }
     }
     return result;
+  }
+
+  /// [turned], [before] with [atoms] turned by the rotation handle, with
+  /// the room labels make along their bonds ([_withRoomForLabel]) made again
+  /// for the bonds' new directions, live while it's turned, so what's
+  /// dropped is what was seen: a bond that starts at a label's far letter,
+  /// as CO₂'s onward bond, starts there only while it goes on past it, and
+  /// a bond past R¹'s raised number or a metal's state gets the room it
+  /// needs that way. Only the room a bond showed is taken away, so one drawn
+  /// before labels made room isn't shortened.
+  Molecule _withLabelRoomTurned(
+    Molecule before,
+    Molecule turned,
+    Set<int> atoms,
+    Point2 Function(Point2) move,
+  ) {
+    bool makesRoom(Atom atom) =>
+        atom.alias != null || atom.element.symbol != 'C';
+    final bondIds = [
+      for (final MapEntry(key: id, value: bond) in before.bonds.entries)
+        if (atoms.contains(bond.begin) &&
+            atoms.contains(bond.end) &&
+            (makesRoom(before.atoms[bond.begin]!) ||
+                makesRoom(before.atoms[bond.end]!)))
+          id,
+    ];
+    if (bondIds.isEmpty) return turned;
+    final kept = _roomsShown[before];
+    final shown = kept != null && kept.$1 == spanWidth
+        ? kept.$2
+        : (_roomsShown[before] = (spanWidth, <int, Point2>{})).$2;
+    final bare = _withSidesMoved(turned, atoms, {
+      for (final id in bondIds)
+        id: () {
+          final from = before.atoms[before.bonds[id]!.begin]!.position;
+          final room = shown.putIfAbsent(
+            id,
+            () => pageShiftToModel(_labelRoomOf(before, id)),
+          );
+          return move(from) - move(from + room);
+        }(),
+    });
+    return _withSidesMoved(bare, atoms, {
+      for (final id in bondIds)
+        id: pageShiftToModel(_labelRoomOf(bare, id, needed: true)),
+    });
+  }
+
+  /// The room each bond of the molecule a turn starts from shows, in molfile
+  /// units ([_labelRoomOf]), the same in every frame of the turn, kept with
+  /// the label widths it was measured with.
+  final _roomsShown = Expando<(SpanWidth, Map<int, Point2>)>();
+
+  /// The room labels make along bond [bondId], from its begin to its end on
+  /// the page: what it shows, or what it [needed] at its direction. A bond
+  /// starting at a label's far letter has that letter's offset across, and
+  /// any other the room [labelRoom] and [crowdedRoom] give it, of which it
+  /// shows what it's longer than the ACS length.
+  Point2 _labelRoomOf(Molecule molecule, int bondId, {bool needed = false}) {
+    final bond = molecule.bonds[bondId]!;
+    final from = modelToPage(molecule.atoms[bond.begin]!.position);
+    final to = modelToPage(molecule.atoms[bond.end]!.position);
+    var room = const Point2(0, 0);
+    for (final (atomId, at, other, sign) in [
+      (bond.begin, from, to, 1.0),
+      (bond.end, to, from, -1.0),
+    ]) {
+      if (farBond(molecule, atomId) != bondId) continue;
+      final offset = farLabelOffset(molecule, atomId, spanWidth);
+      final shifted = needed ? other + Point2(offset, 0) : other;
+      if (goesPastFarLetter(at, shifted, offset)) {
+        room = room + Point2(offset * sign, 0);
+      }
+    }
+    final rest = needed ? to - from : to - from - room;
+    if (rest.length == 0) return room;
+    final along =
+        labelRoom(molecule, bond.begin, rest, spanWidth, bondId: bondId) +
+        labelRoom(molecule, bond.end, rest * -1, spanWidth, bondId: bondId) +
+        crowdedRoom(molecule, bondId, bond.begin, rest, spanWidth);
+    final shown = needed
+        ? along
+        : math.min(along, math.max(0.0, rest.length - AcsStyle.bondLength));
+    return room + rest.unit * shown;
+  }
+
+  /// [molecule] with what's beyond each bond moved by its shift, in molfile
+  /// units from its begin to its end: the smaller of its two sides that lies
+  /// all in [atoms], as for a typed label, so nothing outside what's turned
+  /// moves. A bond in a ring has no side to move.
+  static Molecule _withSidesMoved(
+    Molecule molecule,
+    Set<int> atoms,
+    Map<int, Point2> shifts,
+  ) {
+    final by = <int, Point2>{};
+    for (final MapEntry(key: bondId, value: shift) in shifts.entries) {
+      if (shift.length < 1e-9) continue;
+      final bond = molecule.bonds[bondId]!;
+      final ends = _beyond(molecule, bond.begin, bond.end);
+      final begins = _beyond(molecule, bond.end, bond.begin);
+      bool movable(Set<int> side) =>
+          side.isNotEmpty && atoms.containsAll(side);
+      final (side, signed) =
+          movable(ends) && (!movable(begins) || ends.length <= begins.length)
+          ? (ends, shift)
+          : movable(begins)
+          ? (begins, shift * -1)
+          : (const <int>{}, shift);
+      for (final id in side) {
+        by[id] = (by[id] ?? const Point2(0, 0)) + signed;
+      }
+    }
+    if (by.isEmpty) return molecule;
+    return molecule.replaceAtoms({
+      for (final MapEntry(key: id, value: shift) in by.entries)
+        id: _copyAtom(
+          molecule.atoms[id]!,
+          chargeAngle: molecule.atoms[id]!.chargeAngle,
+          position: molecule.atoms[id]!.position + shift,
+        ),
+    });
   }
 
   /// [molecule] with the atoms of [side] moved by [shift], in points on the
@@ -5942,7 +6092,7 @@ final class Editor {
   void _placeRing(RingTemplate template, RingTarget target) {
     final previous = _document;
     final before = _molecule;
-    _molecule = addRing(before, template, target);
+    _molecule = addRing(before, template, target, widthOf: spanWidth);
     final atoms = _placedAtoms(before, _molecule, target);
     _clearHoverIds();
     _recordChangeFrom(previous);
@@ -6112,6 +6262,7 @@ final class Editor {
     molecule,
     drag.template,
     _ringTargetAt(drag.pagePosition, drag.template),
+    widthOf: spanWidth,
   );
 
   /// The atom or bond under the pointer, or else what [template] around it
@@ -7777,7 +7928,16 @@ final class Editor {
     }
     final (:move, :turn) = _selectionTransform(gesture);
     var moved = _transformed(document, parts, move, turn);
-    if (gesture.kind == _PressKind.rotationHandle) return moved;
+    if (gesture.kind == _PressKind.rotationHandle) {
+      return moved.withMolecule(
+        _withLabelRoomTurned(
+          document.molecule,
+          moved.molecule,
+          parts.atoms,
+          move,
+        ),
+      );
+    }
     moved = _withFramesMoved(moved, _selectedFramesIn(document), move);
     if (gesture.carriesDefinition && snaps) {
       if (_carriedDefinition(document) case final textId?) {
@@ -9640,8 +9800,18 @@ final class Editor {
   /// something it's made from ([_pendingInputs]) changes.
   Document _pendingDocument() {
     final inputs = _pendingInputs;
-    if (_pendingKept case (inputs: final kept, :final pending)
-        when _sameInputs(kept, inputs)) {
+    final turn = _turnStep();
+    if (_pendingKept case (inputs: final kept, :final pending, turn: final was)
+        when _sameInputs(kept, inputs) ||
+            turn != null &&
+                was == turn &&
+                _sameInputs(
+                  kept.sublist(_pointerInputs),
+                  inputs.sublist(_pointerInputs),
+                )) {
+      // A turn snaps in steps, so most moves of the pointer turn it as far
+      // as the frame before: that drawing stays, and what's drawn from it.
+      _pendingKept = (inputs: inputs, pending: pending, turn: turn);
       return pending;
     }
     final pending = laidOutAttachedTexts(
@@ -9652,11 +9822,31 @@ final class Editor {
       ),
       metrics,
     );
-    _pendingKept = (inputs: inputs, pending: pending);
+    _pendingKept = (inputs: inputs, pending: pending, turn: turn);
     return pending;
   }
 
-  ({List<Object?> inputs, Document pending})? _pendingKept;
+  ({List<Object?> inputs, Document pending, Object? turn})? _pendingKept;
+
+  /// While the rotation handle turns the selection, how it's placed: the
+  /// turn and where two points go, which say all the move does, or null
+  /// otherwise.
+  Object? _turnStep() {
+    final gesture = _gesture;
+    if (gesture == null ||
+        gesture.kind != _PressKind.rotationHandle ||
+        gesture.current == null) {
+      return null;
+    }
+    final (:move, :turn) = _selectionTransform(gesture);
+    final a = move(const Point2(0, 0));
+    final b = move(const Point2(1, 0));
+    return (turn, a.x, a.y, b.x, b.y);
+  }
+
+  /// How many of [_pendingInputs] come first and only say where the pointer
+  /// is, which a turn snapped to the same step doesn't depend on.
+  static const _pointerInputs = 2;
 
   /// Everything [_pendingDocument] depends on besides the code: the
   /// drawing, what's being dragged and how far, the selection it moves,
@@ -9668,11 +9858,11 @@ final class Editor {
     final gesture = _gesture;
     final page = visiblePage;
     return [
+      gesture?.current,
+      gesture?.lastPosition,
       _document,
       gesture,
       gesture?.lifted,
-      gesture?.current,
-      gesture?.lastPosition,
       gesture?.markAngle,
       gesture?.markAutomatic,
       gesture?.end,
@@ -9990,6 +10180,7 @@ final class Editor {
   Point2 _freeDirection(int atomId) {
     final centre = _molecule.atoms[atomId]!.position;
     final neighbours = _neighbours(atomId);
+    final drawn = drawnNeighbours(_molecule, atomId, spanWidth);
     // An attachment point leads on to the right, as after a definition's
     // text.
     if (neighbours.isEmpty) {
@@ -10000,7 +10191,7 @@ final class Editor {
 
     if (neighbours.length == 1) {
       final neighbourId = neighbours.single;
-      final back = (_molecule.atoms[neighbourId]!.position - centre).angle;
+      final back = (drawn.values.single - centre).angle;
       final a = unitAt(back + 2 * math.pi / 3);
       final b = unitAt(back - 2 * math.pi / 3);
       final previous = _incomingDirection(neighbourId, atomId);
@@ -10016,8 +10207,7 @@ final class Editor {
     }
 
     final angles = [
-      for (final id in neighbours)
-        (_molecule.atoms[id]!.position - centre).angle,
+      for (final at in drawn.values) (at - centre).angle,
     ]..sort();
     var gapStart = angles.last;
     var widestGap = angles.first + 2 * math.pi - angles.last;
@@ -10032,12 +10222,13 @@ final class Editor {
   }
 
   /// The direction of a bond leading into [atomId] from somewhere other than
-  /// [excluding]. A new bond parallel to it continues a zigzag.
+  /// [excluding], as it's drawn ([drawnNeighbours]). A new bond parallel to
+  /// it continues a zigzag.
   Point2? _incomingDirection(int atomId, int excluding) {
-    for (final other in _neighbours(atomId)) {
-      if (other == excluding) continue;
-      return _molecule.atoms[atomId]!.position -
-          _molecule.atoms[other]!.position;
+    final drawn = drawnNeighbours(_molecule, atomId, spanWidth);
+    for (final bondId in _molecule.bondIdsOf(atomId)) {
+      if (_molecule.bonds[bondId]!.otherAtom(atomId) == excluding) continue;
+      return _molecule.atoms[atomId]!.position - drawn[bondId]!;
     }
     return null;
   }

@@ -497,6 +497,24 @@ final _bands = StructureCache<(int, SpanWidth, double), (Point2, Point2)>(
   return (ends[bond.begin]!, ends[bond.end]!);
 }
 
+/// Where each bond of [atomId] is drawn from at its other end, in molfile
+/// coordinates, by bond: its neighbour, or the far letter of the label it
+/// leaves from, as from the O of CO₂, so what's drawn on from [atomId]
+/// keeps the chain's angles with the bonds as they're seen rather than
+/// with the atoms behind the label.
+Map<int, Point2> drawnNeighbours(
+  Molecule molecule,
+  int atomId,
+  SpanWidth widthOf,
+) => {
+  for (final bondId in molecule.bondIdsOf(atomId))
+    bondId: () {
+      final bond = molecule.bonds[bondId]!;
+      final (from, to) = bondEnds(molecule, bondId, widthOf);
+      return pageToModel(bond.begin == atomId ? to : from);
+    }(),
+};
+
 /// [positions], with the end of a link in a chain, such as CO₂, moved to
 /// its label's far letter for the bond it passes on, as in ChemDraw, so the
 /// bond doesn't cross the label's other letters, and other labelled ends
@@ -549,16 +567,13 @@ final _movedEnds = StructureCache<(int, SpanWidth), (Point2?, Point2?)>(
     if (at.distanceTo(other) == 0) continue;
     // Every bond of a metal written with its ligands or its state, as
     // LₙPd⁽ᴵᴵ⁾, is a bond to the metal, never to an L or the state beside
-    // it, so it points at the symbol and stops where it meets the letters
-    // it passes: a bond going up to the right stops at the raised state,
-    // and its mirror image going down runs on to the symbol.
-    final far =
-        !_isMetal(molecule.atoms[atomId]!) &&
-        farBond(molecule, atomId) == bondId;
-    if (far) {
+    // it, so none is its far bond ([farBond]): it points at the symbol and
+    // stops where it meets the letters it passes: a bond going up to the
+    // right stops at the raised state, and its mirror image going down runs
+    // on to the symbol.
+    if (farBond(molecule, atomId) == bondId) {
       final (:offset, :letter, :width) = _farLetter(molecule, atomId, widthOf);
-      // From the far letter while the bond still goes on past it.
-      if ((other.x - at.x - offset) * offset.sign > _labelClearance) {
+      if (goesPastFarLetter(at, other, offset)) {
         final start = Point2(at.x + offset, at.y);
         ends[atomId] = _brackets.contains(letter)
             ? _fromBracket(start, other, width)
@@ -571,16 +586,19 @@ final _movedEnds = StructureCache<(int, SpanWidth), (Point2?, Point2?)>(
     // from the usual clearance, which the bond is then drawn from: the end
     // stands that much before where the bond starts, behind the atom for a
     // letter narrower than the clearance.
-    final letters = _labelExit(molecule, atomId, at, other, widthOf);
-    final exit = far
-        ? math.max(letters, _boxExit(molecule, atomId, at, other, widthOf))
-        : letters;
+    final exit = _labelExit(molecule, atomId, at, other, widthOf);
     if ((exit - _labelClearance).abs() < 1e-9) continue;
     final direction = (other - at).unit;
     ends[atomId] = at + direction * (exit - _labelClearance);
   }
   return (ends[bond.begin], ends[bond.end]);
 }
+
+/// Whether a bond from [at] to [other] starts at the far letter of [at]'s
+/// label, [offset] to the right of it, as its [farBond] does while it goes
+/// on past that letter by more than a letter's clearance.
+bool goesPastFarLetter(Point2 at, Point2 other, double offset) =>
+    (other.x - at.x - offset) * offset.sign > _labelClearance;
 
 /// How far from [at] towards [other] the label of [atomId], a metal or
 /// other free text, reaches along a bond or along its mirror image top to
@@ -589,7 +607,7 @@ final _movedEnds = StructureCache<(int, SpanWidth), (Point2?, Point2?)>(
 /// each other, such as to R¹ above and R² below, end at mirrored atoms,
 /// though only the upper one passes the raised state and the lower one is
 /// drawn on to the symbol.
-double _metalExit(
+double _mirroredExit(
   Molecule molecule,
   int atomId,
   Point2 at,
@@ -631,7 +649,7 @@ double labelRoom(
   final other = at + direction.unit * (100 * AcsStyle.bondLength);
   return math.max(
     0,
-    _metalExit(molecule, atomId, at, other, widthOf) - _labelClearance,
+    _mirroredExit(molecule, atomId, at, other, widthOf) - _labelClearance,
   );
 }
 
@@ -700,41 +718,6 @@ Point2 _fromBracket(Point2 start, Point2 other, double width) {
     baseline + _descent * fontSize,
   ));
   return start + direction * (exit - _labelClearance);
-}
-
-/// How far from [at] towards [other] a line leaves the box around the
-/// capitals of [atomId]'s label, with the ACS margin around them.
-/// Subscripts below the line aren't part of it: [_labelExit] keeps a bond
-/// clear of the ones it passes, while a count at the label's other end, as
-/// the 2 of B(R)₂, is nowhere near a bond going straight down from the B,
-/// which the box's bottom with the subscripts' drop cut 2.5 pt shorter
-/// than one going up.
-double _boxExit(
-  Molecule molecule,
-  int atomId,
-  Point2 at,
-  Point2 other,
-  SpanWidth widthOf,
-) {
-  final label = fullLabel(molecule, atomId);
-  final widths = [for (final span in label.spans) widthOf(span)];
-  final lefts = spanLefts(
-    LabelOp(at, label.spans, leadIndex: label.leadIndex),
-    widths,
-  );
-  const margin = AcsStyle.marginWidth;
-  final left = lefts.first - margin;
-  final right = spansRight(lefts, widths) + margin;
-  const halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
-  final top = at.y - halfCap - margin;
-  final bottom = at.y + halfCap + margin;
-  final direction = (other - at).unit;
-  var exit = double.infinity;
-  if (direction.x > 0) exit = math.min(exit, (right - at.x) / direction.x);
-  if (direction.x < 0) exit = math.min(exit, (left - at.x) / direction.x);
-  if (direction.y > 0) exit = math.min(exit, (bottom - at.y) / direction.y);
-  if (direction.y < 0) exit = math.min(exit, (top - at.y) / direction.y);
-  return math.min(exit, at.distanceTo(other));
 }
 
 /// How far from [at] towards [other] a bond leaving [atomId] must start to
@@ -856,21 +839,14 @@ double _farExit(
   return inside;
 }
 
-/// [onwardLabelOffset] in molfile units, for each atom, as
-/// [expandAbbreviation] takes it.
+/// [farLabelOffset] in molfile units, for each atom, as
+/// [expandAbbreviation] takes it: for a link, where the drawing starts its
+/// onward bond, which is its far bond whenever it has one.
 double Function(int atomId) onwardOffsets(
   Molecule molecule,
   SpanWidth widthOf,
 ) => (atomId) =>
-    pageToModel(Point2(onwardLabelOffset(molecule, atomId, widthOf), 0)).x;
-
-/// How far, in points to the right, the far letter of a link in a chain,
-/// such as the O of CO₂, lies from its atom, where its [onwardBond] starts,
-/// or 0 for other atoms.
-double onwardLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
-    onwardBond(molecule, atomId) == null
-    ? 0
-    : _farLetterOffset(molecule, atomId, widthOf);
+    pageToModel(Point2(farLabelOffset(molecule, atomId, widthOf), 0)).x;
 
 /// How far, in points to the right, the far letter of [atomId]'s label
 /// lies from the atom, where its [farBond] starts, or 0 without one.
@@ -884,21 +860,31 @@ double farLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
 /// other free text, such as COOH drawn with a second bond, the one that
 /// goes off furthest past the label's end, unless it's so steep that it
 /// clears the text anyway. Null for atoms without free text, and for
-/// metals, whose bonds all go to the symbol ([_metalExit]).
+/// metals, whose bonds all go to the symbol ([_labelExit]). A link's onward
+/// bond that goes back the way its label came, as when both bonds of CO₂
+/// go to the left, is none either: it goes to the symbol as a metal's
+/// bonds do, so it shows as much as the other one.
 int? farBond(Molecule molecule, int atomId) {
-  if (onwardBond(molecule, atomId) case final onward?) return onward;
   final atom = molecule.atoms[atomId]!;
-  final bondIds = molecule.bondIdsOf(atomId);
-  if (atom.alias == null || bondIds.length < 2 || _isMetal(atom)) return null;
+  if (atom.alias == null || _isMetal(atom)) return null;
   final backwards = labelWrittenBackwards(molecule, atomId);
+  double along(int bondId) {
+    final other = molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!;
+    final offset = other.position - atom.position;
+    if (offset.length == 0) return 0;
+    return backwards ? -offset.unit.x : offset.unit.x;
+  }
+
+  if (onwardBond(molecule, atomId) case final onward?) {
+    return along(onward) > 0 ? onward : null;
+  }
+  final bondIds = molecule.bondIdsOf(atomId);
+  if (bondIds.length < 2) return null;
   int? far;
   var furthest = 0.6;
   for (final bondId in bondIds) {
-    final other = molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!;
-    final offset = other.position - atom.position;
-    if (offset.length == 0) continue;
-    final along = backwards ? -offset.unit.x : offset.unit.x;
-    if (along > furthest) (far, furthest) = (bondId, along);
+    final a = along(bondId);
+    if (a > furthest) (far, furthest) = (bondId, a);
   }
   return far;
 }

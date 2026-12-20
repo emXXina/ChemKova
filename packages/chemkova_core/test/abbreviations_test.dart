@@ -107,6 +107,18 @@ void main() {
     const chain = [Point2(-1.5, 0), Point2(1.5, 0)];
     expect(onwardBond(labelled(chain), 0), 1);
     expect(onwardBond(labelled(chain, reflected: true), 0), 0);
+    // A link bonded onward through its first atom has none.
+    for (final link in ['NMe', 'CH(CO2Na)']) {
+      final molecule = labelled(chain);
+      expect(
+        onwardBond(
+          molecule.replaceAtom(0, Atom(carbon, alias: link)),
+          0,
+        ),
+        isNull,
+        reason: link,
+      );
+    }
   });
 
   test('knows groups written either way round, with their charges', () {

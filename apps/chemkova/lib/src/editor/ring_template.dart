@@ -6,7 +6,9 @@ import 'dart:math' as math;
 import 'package:chemkova_core/chemkova_core.dart';
 
 import 'coordinates.dart';
+import 'drawing.dart' show SpanWidth, estimateSpanWidth;
 import 'geometry.dart';
+import 'renderer.dart' show drawnNeighbours;
 import 'snapping.dart';
 
 /// A ring of [size] atoms, saturated or with as many alternating double
@@ -263,13 +265,14 @@ Molecule addRing(
   RingTarget target, {
   double rotation = 0,
   int doubleBondShift = 0,
+  SpanWidth widthOf = estimateSpanWidth,
 }) {
   if (template.conformation != null) {
     return _addConformation(molecule, template, target, rotation);
   }
   final (result, edges) = _build(
     molecule,
-    _vertices(molecule, template.size, target, rotation),
+    _vertices(molecule, template.size, target, rotation, widthOf),
   );
   return template.unsaturated
       ? _alternate(result, edges, doubleBondShift)
@@ -379,11 +382,12 @@ int doubleBondArrangements(
   RingTemplate template,
   RingTarget target, {
   double rotation = 0,
+  SpanWidth widthOf = estimateSpanWidth,
 }) {
   if (!template.unsaturated) return 0;
   final (result, edges) = _build(
     molecule,
-    _vertices(molecule, template.size, target, rotation),
+    _vertices(molecule, template.size, target, rotation, widthOf),
   );
   return _arrangements(result, edges).length;
 }
@@ -488,8 +492,9 @@ List<_Vertex> _vertices(
   Molecule molecule,
   int size,
   RingTarget target,
-  double rotation,
-) {
+  double rotation, [
+  SpanWidth widthOf = estimateSpanWidth,
+]) {
   final step = 2 * math.pi / size;
   if (target.bondId case final bondId?) {
     final bond = molecule.bonds[bondId]!;
@@ -520,7 +525,7 @@ List<_Vertex> _vertices(
   final radius = ringRadius(size);
   if (target.atomId case final atomId?) {
     final atom = molecule.atoms[atomId]!.position;
-    final direction = _freeDirection(molecule, atomId) + rotation;
+    final direction = _freeDirection(molecule, atomId, widthOf) + rotation;
     final centre = atom + unitAt(direction) * radius;
     final start = direction + math.pi;
     return [
@@ -566,14 +571,13 @@ int _freeSide(Molecule molecule, Bond bond, Point2 normal, Point2? hint) {
 /// The angle, from [atomId], at which its ring's centre lies: the middle of
 /// the widest gap between its bonds, which puts a chain end's ring straight
 /// on, or up and to the right for a lone atom, which stands a hexagon on a
-/// corner like a ring drawn in space.
-double _freeDirection(Molecule molecule, int atomId) {
+/// corner like a ring drawn in space. Bonds count as they're drawn
+/// ([drawnNeighbours]), as from the far letter of CO₂.
+double _freeDirection(Molecule molecule, int atomId, SpanWidth widthOf) {
   final centre = molecule.atoms[atomId]!.position;
   final angles = [
-    for (final bondId in molecule.bondIdsOf(atomId))
-      (molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position -
-              centre)
-          .angle,
+    for (final at in drawnNeighbours(molecule, atomId, widthOf).values)
+      (at - centre).angle,
   ]..sort();
   if (angles.isEmpty) return math.pi / 6;
   var gapStart = angles.last;

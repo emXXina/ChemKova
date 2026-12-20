@@ -27,6 +27,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:chemkova/src/editor/coordinates.dart';
+import 'package:chemkova/src/editor/drawing.dart' show RotationHandleOp;
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -272,6 +273,35 @@ final scenarios = <String, void Function(Editor, Timings)>{
   'drag everything': (editor, timings) {
     editor.selectAll();
     _drag(editor, timings, _firstBondMiddle(editor));
+    editor.clearSelection();
+  },
+  'turn everything': (editor, timings) {
+    // With labels that make room along their bonds, links and end groups,
+    // which turning works out again in every frame.
+    final molecule = editor.molecule;
+    for (final MapEntry(key: id, value: atom) in molecule.atoms.entries) {
+      final symbol = atom.element.symbol;
+      if (symbol == 'O' && molecule.bondIdsOf(id).length == 2) {
+        editor.setAtomLabel(id, 'CO2');
+      } else if (symbol == 'Cl') {
+        editor.setAtomLabel(id, 'OMe');
+      }
+    }
+    editor.selectAll();
+    final handle = editor.drawing.whereType<RotationHandleOp>().single.centre;
+    final (:topLeft, :bottomRight) = editor.selectionBounds!;
+    final centre = (topLeft + bottomRight) * 0.5;
+    final radius = handle.distanceTo(centre);
+    final start = (handle - centre).angle;
+    editor.press(handle);
+    for (var i = 1; i <= 60; i++) {
+      final point = centre + unitAt(start + i * 0.05 + 0.01 * run) * radius;
+      timings.time(() {
+        editor.move(point);
+        frame(editor);
+      });
+    }
+    editor.cancel();
     editor.clearSelection();
   },
   'select with a box': (editor, timings) {

@@ -634,12 +634,25 @@ String _formula(Molecule molecule, Set<int> atomIds) {
 /// last atom: the one whose neighbour lies furthest along the label as it
 /// reads, left to right, or right to left when it's written the other way
 /// round. Null unless [atomId] is labelled with a link and has two bonds or
-/// more.
+/// more, and for a link bonded onward through its first atom, as NMe or
+/// CH(CO₂Na), whose bonds all go to the atom it's drawn on.
 int? onwardBond(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   final alias = atom.alias;
   if (alias == null) return null;
-  if (findAbbreviation(alias, charge: atom.charge)?.bonds != 2) return null;
+  // Read with its bonds, as the label is drawn and expanded.
+  final link = findAbbreviation(
+    alias,
+    charge: atom.charge,
+    bonds: molecule.bondIdsOf(atomId).length,
+  );
+  return link == null ? null : _onwardBondAs(molecule, atomId, link);
+}
+
+/// [onwardBond] with [atomId]'s label read as [link].
+int? _onwardBondAs(Molecule molecule, int atomId, Abbreviation link) {
+  final out = link._fragment.out;
+  if (link.bonds != 2 || out == null || out == 0) return null;
   final bondIds = molecule.bondIdsOf(atomId);
   if (bondIds.length < 2) return null;
   double x(int bondId) =>
@@ -687,7 +700,7 @@ Molecule? expandAbbreviation(
   final first = group.atoms[0]!;
   final position = atom.position;
   final out = fragment.out;
-  final outBond = out != null && out != 0 ? onwardBond(molecule, atomId) : null;
+  final outBond = _onwardBondAs(molecule, atomId, abbreviation);
   final beyond = outBond == null
       ? const <int>{}
       : _side(molecule, atomId, molecule.bonds[outBond]!.otherAtom(atomId));

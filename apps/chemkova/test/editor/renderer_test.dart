@@ -794,7 +794,10 @@ void main() {
       final onward = renderMolecule(molecule).whereType<LineOp>().singleWhere(
         (line) => line.to.distanceTo(methyl) < 1e-6,
       );
-      expect(onward.from.x, greaterThan(atom.x + AcsStyle.fontSize * 0.6));
+      // Cut past where it would leave the P alone, as it passes the o and
+      // the l, as a metal's bonds are.
+      final alone = atom + (methyl - atom).unit * 5.2;
+      expect(onward.from.x, greaterThan(alone.x + 0.5));
     });
 
     test('is centred with a bond to the left and more to the right', () {
