@@ -30,10 +30,12 @@ bool RestoreWindowPlacement(HWND window) {
   return maximized;
 }
 
-void SaveWindowPlacement(HWND window) {
+void SaveWindowPlacement(HWND window, const WINDOWPLACEMENT* instead) {
   WINDOWPLACEMENT placement{};
   placement.length = sizeof(placement);
-  if (!GetWindowPlacement(window, &placement)) {
+  if (instead != nullptr) {
+    placement = *instead;
+  } else if (!GetWindowPlacement(window, &placement)) {
     return;
   }
   HKEY key;

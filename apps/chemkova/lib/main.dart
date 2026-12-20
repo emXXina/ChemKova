@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'src/editor/recording_setup.dart';
 import 'src/editor/session.dart';
 import 'src/editor/settings.dart';
 import 'src/ui/app_folder.dart';
@@ -14,13 +15,14 @@ import 'src/ui/export_font_files.dart';
 import 'src/ui/file_names.dart';
 import 'src/ui/label_font.dart';
 import 'src/ui/licenses.dart';
+import 'src/ui/new_window.dart';
 import 'src/ui/notice_check.dart';
 import 'src/ui/recording/recording_scope.dart';
 import 'src/ui/session_store.dart';
 import 'src/ui/settings_store.dart';
 import 'src/ui/theme.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   registerExtraLicenses();
   exportFontLoader = loadExportFonts;
@@ -56,6 +58,7 @@ Future<void> main() async {
       session: session,
       sessionStore: sessionStore,
       restoreError: restoreError,
+      recording: recordingFromArguments(arguments),
       settings: settings,
       settingsError: settingsError,
       settingsStore: settingsStore,
@@ -72,6 +75,7 @@ class ChemKovaApp extends StatelessWidget {
     this.session,
     this.sessionStore,
     this.restoreError,
+    this.recording,
     this.settings = const Settings(),
     this.settingsError,
     this.settingsStore,
@@ -81,6 +85,10 @@ class ChemKovaApp extends StatelessWidget {
   });
 
   final Session? session;
+
+  /// The Presenting and Recording setup of the window that opened this one,
+  /// for a window without a session of its own.
+  final RecordingSetup? recording;
   final SessionStore? sessionStore;
   final String? restoreError;
   final Settings settings;
@@ -111,6 +119,7 @@ class ChemKovaApp extends StatelessWidget {
         session: session,
         sessionStore: sessionStore,
         restoreError: restoreError,
+        recording: recording,
         settings: settings,
         settingsError: settingsError,
         settingsStore: settingsStore,

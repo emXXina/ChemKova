@@ -14,6 +14,9 @@
 // maximized.
 bool RestoreWindowPlacement(HWND window);
 
-void SaveWindowPlacement(HWND window);
+// Keeps where |window| is, or |instead| where given, such as where it was
+// before it took a recording's shape.
+void SaveWindowPlacement(HWND window,
+                         const WINDOWPLACEMENT* instead = nullptr);
 
 #endif  // RUNNER_WINDOW_PLACEMENT_H_

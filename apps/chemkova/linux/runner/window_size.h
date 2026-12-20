@@ -13,4 +13,10 @@
 // desktop.
 void window_size_restore_and_keep(GtkWindow* window);
 
+// Keeps the size |window| has now for the next start, while it takes a
+// recording's shape, until window_size_release; after that, the size it
+// has then and from then on.
+void window_size_hold(GtkWindow* window);
+void window_size_release(GtkWindow* window);
+
 #endif  // RUNNER_WINDOW_SIZE_H_

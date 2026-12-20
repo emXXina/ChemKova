@@ -10,6 +10,17 @@
 #include "video_encoder.h"
 #include "window_placement.h"
 
+namespace {
+
+// The size the editor expects the window to get, as [width, height].
+flutter::EncodableValue SizeValue(LogicalSize size) {
+  return flutter::EncodableValue(flutter::EncodableList{
+      flutter::EncodableValue(size.width),
+      flutter::EncodableValue(size.height)});
+}
+
+}  // namespace
+
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
@@ -49,12 +60,15 @@ bool FlutterWindow::OnCreate() {
             result->Error("bad_arguments", "The shape is missing.");
             return;
           }
-          recording_area_.Fit(GetHandle(), *aspect);
-          result->Success();
+          result->Success(SizeValue(recording_area_.Fit(GetHandle(), *aspect)));
           return;
         }
         if (call.method_name() == "restoreRecordingArea") {
-          recording_area_.Restore(GetHandle());
+          result->Success(SizeValue(recording_area_.Restore(GetHandle())));
+          return;
+        }
+        if (call.method_name() == "forgetRecordingArea") {
+          recording_area_.Forget();
           result->Success();
           return;
         }
@@ -225,9 +239,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // The window still has its position here, unlike in OnDestroy.
+  // The window still has its position here, unlike in OnDestroy. In a
+  // recording's shape, it reopens where it was before it.
   if (message == WM_DESTROY) {
-    SaveWindowPlacement(hwnd);
+    SaveWindowPlacement(hwnd, recording_area_.saved());
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

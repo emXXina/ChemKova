@@ -42,6 +42,7 @@ import '../editor/notices.dart';
 import '../editor/number_keys.dart';
 import '../editor/pdf_export.dart';
 import '../editor/problem_report.dart';
+import '../editor/recording_setup.dart';
 import '../editor/renderer.dart' show bondEndLabels;
 import '../editor/ring_template.dart';
 import '../editor/session.dart';
@@ -69,16 +70,18 @@ import 'outgoing_link.dart';
 import 'png_export.dart';
 import 'popup_buttons_dialog.dart';
 import 'presentation.dart';
-import 'presentation_caption_dialog.dart';
 import 'recording/recorder.dart';
+import 'recording/recording_panel.dart';
 import 'recording/recording_scope.dart';
 import 'recording/save_recording.dart';
+import 'recording/window_shape.dart';
 import 'save_group_dialog.dart';
 import 'session_store.dart';
 import 'settings_store.dart';
 import 'template_library.dart';
 import 'template_panel.dart';
 import 'template_place_dialog.dart';
+import 'choice_bar.dart';
 import 'copyable_area.dart';
 import 'new_window.dart';
 import 'shortcut_keys.dart';
@@ -97,6 +100,7 @@ class EditorScreen extends StatefulWidget {
     this.session,
     this.sessionStore,
     this.restoreError,
+    this.recording,
     this.settings = const Settings(),
     this.settingsError,
     this.settingsStore,
@@ -107,6 +111,10 @@ class EditorScreen extends StatefulWidget {
 
   /// The session to reopen, as ChemKova was when it was last closed.
   final Session? session;
+
+  /// The Presenting and Recording setup of the window that opened this one,
+  /// for a window whose session has none.
+  final RecordingSetup? recording;
 
   /// Keeps the session up to date while drawing, or nothing without one,
   /// such as in tests.
@@ -224,11 +232,28 @@ class _EditorScreenState extends State<EditorScreen> {
   /// checks this to keep that click from drawing.
   var _menuOpen = false;
 
-  /// Set while Settings → Presentation Mode is on, for this window only.
+  /// Listens for the keys and the halo while [_recordingLook] shows either.
   PresentationController? _presentation;
 
-  /// Presentation mode's caption, kept while the window is open.
-  var _presentationCaption = const PresentationCaption();
+  /// What this window's Presenting and Recording panel sets, kept in its
+  /// session: from the session, else from the window that opened it, else,
+  /// as after updating, from what the settings held for every window.
+  late RecordingSetup _recording =
+      widget.session?.recording ??
+      widget.recording ??
+      RecordingSetup.fromSettings(widget.settings);
+
+  /// The panel's Apply Without Recording, off at every start.
+  var _applyingRecording = false;
+
+  var _recordingPanelOpen = false;
+
+  /// The shape the window was given, width divided by height, while it has
+  /// it; null while it has its own.
+  double? _shapedAspect;
+
+  /// Closes the menus, as Ctrl+Shift+R does before the countdown.
+  final _menuController = MenuController();
 
   /// The window's recorder, from the `RecordingScope` above the navigator.
   RecordingController? _recorder;
@@ -315,24 +340,138 @@ class _EditorScreenState extends State<EditorScreen> {
       ?..addListener(_onRecorderChanged)
       ..chooseRegion = _recordedFrame
       ..tidyForEnding = _forgetHoverForEnding
-      ..shorterSide = _settings.recordingResolution.shorterSide
-      ..aspect = _settings.recordingArea.aspect
-      ..endCardOnShorts = _settings.endCardOnShorts;
+      ..onRecordButton = _toggleRecordingPanel;
+    _pushRecording();
   }
 
-  /// The frame Settings → Recording Area chose in this window, kept for the
+  /// The recorder takes what it needs of [_recording] for the next take.
+  void _pushRecording() {
+    _recorder
+      ?..shorterSide = _recording.resolution.shorterSide
+      ..aspect = _recording.area.aspect
+      ..endCardOnShorts = _recording.endCard;
+  }
+
+  /// Whether the setup applies: while Apply Without Recording is on, or
+  /// from the countdown until the take is saved, discarded or cancelled.
+  bool get _recordingLook => _applyingRecording || _takeActive;
+
+  /// From the countdown until the take is saved, discarded or cancelled,
+  /// the save dialog included, so nothing changes behind it.
+  var _takeActive = false;
+
+  void _setRecording(RecordingSetup setup) {
+    if (setup == _recording) return;
+    if (setup.area == RecordingArea.frame && _recordingFrame == null) {
+      final frames = _recordingFrameChoices;
+      if (frames.isNotEmpty) _recordingFrameId = frames.first.$1;
+    }
+    setState(() => _recording = setup);
+    _pushRecording();
+    _syncLook();
+  }
+
+  void _setApplyingRecording(bool on) {
+    if (on == _applyingRecording) return;
+    setState(() => _applyingRecording = on);
+    _syncLook();
+  }
+
+  void _toggleRecordingPanel() =>
+      setState(() => _recordingPanelOpen = !_recordingPanelOpen);
+
+  void _openRecordingPanel() {
+    _menuController.close();
+    setState(() => _recordingPanelOpen = true);
+  }
+
+  void _closeRecordingPanel() {
+    if (_recordingPanelOpen) setState(() => _recordingPanelOpen = false);
+  }
+
+  /// Closes what the countdown and the video mustn't show, then starts it.
+  void _record() {
+    _menuController.close();
+    _closeRecordingPanel();
+    _recorder?.toggle();
+  }
+
+  /// Brings the presentation parts and the window's shape in line with
+  /// [_recordingLook] and the setup; [countdown] fits the window to the
+  /// shape again as a take starts, in case it was moved to another screen.
+  void _syncLook({bool countdown = false}) {
+    _syncPresentation();
+    final aspect = _recordingLook ? _recording.area.aspect : null;
+    if (aspect == _shapedAspect && !(countdown && aspect != null)) return;
+    final restoring = aspect == null;
+    _shapedAspect = aspect;
+    if (restoring) {
+      _shapeWindow(null);
+    } else {
+      _shapeWindow(aspect);
+    }
+  }
+
+  /// The canvas keeps the zoom and its middle while the window changes, as
+  /// the zoom is the user's, rather than fitting the drawing as for a
+  /// resize by hand.
+  Future<void> _shapeWindow(double? aspect) async {
+    _canvasKey.currentState?.expectWindowSize(null);
+    try {
+      final size = await shapeWindow(aspect);
+      if (size != null) _canvasKey.currentState?.expectWindowSize(size);
+    } on MissingPluginException {
+      _canvasKey.currentState?.stopExpectingWindowSize();
+    }
+  }
+
+  /// A window resized by hand while it has a recording's shape keeps the
+  /// size it was given, and the shape becomes As It Is, so Shape always
+  /// says what the window is; the runner forgets the place from before, so
+  /// nothing gives it back later.
+  void _windowResizedByHand() {
+    if (_shapedAspect == null) return;
+    _shapedAspect = null;
+    setState(
+      () => _recording = _recording.copyWith(area: RecordingArea.window),
+    );
+    _pushRecording();
+    forgetWindowPlace();
+  }
+
+  /// Presentation's listener exists while its keys or halo show, and the
+  /// halo is drawn over the record button too.
+  void _syncPresentation() {
+    final wanted = _recordingLook && (_recording.showsKeys || _recording.halo);
+    if (wanted && _presentation == null) {
+      setState(() => _presentation = PresentationController());
+    } else if (!wanted && _presentation != null) {
+      // Once the frame without it is built, so nothing listens any more.
+      final presentation = _presentation!;
+      setState(() => _presentation = null);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => presentation.dispose(),
+      );
+    }
+    final presentation = _presentation;
+    _recorder?.overButton.value = presentation != null && _recording.halo
+        ? PointerHighlights(controller: presentation)
+        : null;
+  }
+
+  /// The frame the recording panel chose in this window, kept for the
   /// window rather than as a setting, as each drawing has frames of its
   /// own; null, or a frame since deleted, records the window as it is.
   int? _recordingFrameId;
 
   /// The frame chosen for recordings, while the drawing still has it.
   int? get _recordingFrame =>
-      _settings.recordingArea == RecordingArea.frame &&
+      _recording.area == RecordingArea.frame &&
           _editor.document.frames.containsKey(_recordingFrameId)
       ? _recordingFrameId
       : null;
 
-  /// The drawing's frames in reading order, for Settings → Recording Area,
+  /// The drawing's frames in reading order, for the recording panel's Frame,
   /// named as they're named on the canvas, or else by their size, such as
   /// "Frame: 120 × 80 mm", and numbered where two read alike.
   List<(int, String)> get _recordingFrameChoices {
@@ -360,14 +499,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _chooseRecordingFrame(int id) {
     _recordingFrameId = id;
-    if (_settings.recordingArea == RecordingArea.frame) {
+    if (_recording.area == RecordingArea.frame) {
       setState(() {});
     } else {
-      _changeSettings(_settings.copyWith(recordingArea: RecordingArea.frame));
+      _setRecording(_recording.copyWith(area: RecordingArea.frame));
     }
   }
 
-  /// The frame a take shows, as chosen under Settings → Recording Area,
+  /// The frame a take shows, as chosen in the recording panel,
   /// followed through the take as the view moves: its cutting edge, as
   /// exports of only frames cut there. The video shows the canvas there,
   /// without the view controls, and the drawing as the canvas paints it
@@ -435,6 +574,15 @@ class _EditorScreenState extends State<EditorScreen> {
     if (underWay != _takeUnderWay && mounted) {
       setState(() => _takeUnderWay = underWay);
     }
+    final active = (_recorder?.phase ?? RecordingPhase.idle) !=
+        RecordingPhase.idle;
+    if (active != _takeActive && mounted) {
+      setState(() {
+        _takeActive = active;
+        if (active) _recordingPanelOpen = false;
+      });
+      _syncLook(countdown: active);
+    }
     final recorder = _recorder;
     if (recorder == null ||
         recorder.phase != RecordingPhase.stopped ||
@@ -461,6 +609,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _numberKeyTimer?.cancel();
     _ringDragOverCanvas.dispose();
     _libraryRead.dispose();
+    _recorder?.onRecordButton = null;
     if (_presentation != null) _recorder?.overButton.value = null;
     _presentation?.dispose();
     super.dispose();
@@ -536,6 +685,7 @@ class _EditorScreenState extends State<EditorScreen> {
     _baseName,
     _warningDisplay,
     _editor.view,
+    _recording,
   );
 
   /// Every change to the drawing or its file goes through here, so the
@@ -600,6 +750,7 @@ class _EditorScreenState extends State<EditorScreen> {
         baseName: _baseName,
         warningDisplay: _warningDisplay,
         view: _editor.view,
+        recording: _recording,
       );
 
   /// As if the unsaved changes had been undone: the drawing as last saved,
@@ -645,6 +796,7 @@ class _EditorScreenState extends State<EditorScreen> {
     baseName: 'Untitled',
     warningDisplay: _warningDisplay,
     view: _editor.view,
+    recording: _recording,
   );
 
   /// Set while closing is being decided, so closing the window again in the
@@ -767,16 +919,6 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Settings that change the drawing go to the editor, which draws it.
   void _useSettings(Settings settings) {
     final otherLibrary = settings.libraryFolder != _settings.libraryFolder;
-    _recorder
-      ?..shorterSide = settings.recordingResolution.shorterSide
-      ..aspect = settings.recordingArea.aspect
-      ..endCardOnShorts = settings.endCardOnShorts;
-    // The window takes the recording's shape as soon as it's chosen; a
-    // frame on the canvas leaves it as it is.
-    if (settings.recordingArea != _settings.recordingArea &&
-        settings.recordingArea != RecordingArea.frame) {
-      _recorder?.fitWindow();
-    }
     setState(() {
       _settings = settings;
       _applySettings();
@@ -1443,6 +1585,24 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _hideTemplates(bool hidden) =>
       _changeSettings(_settings.copyWith(templatesHidden: hidden));
 
+  /// Hidden by the setting, or by the recording setup while it applies,
+  /// which leaves the setting as it is.
+  bool get _templatesHidden =>
+      _settings.templatesHidden ||
+      (_recordingLook && _recording.hideTemplates);
+
+  /// Its tab shows it again, also when the recording setup hid it, which
+  /// then stops hiding it.
+  void _toggleTemplates() {
+    if (!_templatesHidden) {
+      _hideTemplates(true);
+    } else if (_settings.templatesHidden) {
+      _hideTemplates(false);
+    } else {
+      _setRecording(_recording.copyWith(hideTemplates: false));
+    }
+  }
+
   Future<void> _toggleTemplateSection(String id) {
     final closed = {..._settings.closedTemplateSections};
     if (!closed.remove(id)) closed.add(id);
@@ -1503,29 +1663,6 @@ class _EditorScreenState extends State<EditorScreen> {
     if (check) await _checkNotices();
   }
 
-  void _setPresenting(bool on) {
-    if (on == (_presentation != null)) return;
-    if (on) {
-      final presentation = PresentationController();
-      setState(() => _presentation = presentation);
-      _recorder?.overButton.value = PointerHighlights(controller: presentation);
-      return;
-    }
-    // Once the frame without it is built, so nothing listens any more.
-    final presentation = _presentation!;
-    setState(() => _presentation = null);
-    _recorder?.overButton.value = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) => presentation.dispose());
-  }
-
-  Future<void> _editPresentationCaption() async {
-    final caption = await showDialog<PresentationCaption>(
-      context: context,
-      builder: (_) => PresentationCaptionDialog(caption: _presentationCaption),
-    );
-    if (caption == null || !mounted) return;
-    setState(() => _presentationCaption = caption);
-  }
 
   /// Not in tests, nor where there's no app folder to keep what was read.
   Widget? _noticeBell() {
@@ -1610,7 +1747,7 @@ class _EditorScreenState extends State<EditorScreen> {
     if (event is! KeyDownEvent) return false;
     // Also over a dialog, as recordings show dialogs too.
     if (_recordShortcut.accepts(event, HardwareKeyboard.instance)) {
-      _recorder?.toggle();
+      _record();
       return true;
     }
     // Dialogs on top, such as "Save changes first?", pause shortcuts.
@@ -1622,6 +1759,16 @@ class _EditorScreenState extends State<EditorScreen> {
         action();
         return true;
       }
+    }
+    // Esc closes the recording panel once nothing on the canvas is under
+    // way, such as a drag or a popup, which it ends first.
+    if (event.logicalKey == LogicalKeyboardKey.escape &&
+        _recordingPanelOpen &&
+        !_isTyping &&
+        !_editor.hasPress &&
+        !(_canvasKey.currentState?.isBusy ?? false)) {
+      _closeRecordingPanel();
+      return true;
     }
     if (event.logicalKey == LogicalKeyboardKey.escape && !_isTyping) {
       // Drops what's being dragged, such as a bond or a moved selection,
@@ -2105,7 +2252,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> _newWindow() async {
     try {
-      await startAnotherWindow();
+      await startAnotherWindow(recording: _recording);
     } on ProcessException catch (error) {
       _showMessage('Couldn\'t open another window: ${error.message}');
     }
@@ -2685,7 +2832,8 @@ class _EditorScreenState extends State<EditorScreen> {
           builder: (context, constraints) => Stack(
             children: [
               Positioned.fill(child: _editorBody(constraints)),
-              if (_presentation case final presentation?)
+              if (_presentation case final presentation?
+                  when _recording.halo)
                 Positioned.fill(
                   child: PointerHighlights(controller: presentation),
                 ),
@@ -2716,29 +2864,8 @@ class _EditorScreenState extends State<EditorScreen> {
               _settings.askAboutUnsavedChangesWhenClosing,
           onAskAboutUnsavedChangesWhenClosingChanged:
               _setAskAboutUnsavedChangesWhenClosing,
-          presenting: _presentation != null,
-          onPresentingChanged: _setPresenting,
-          onEditPresentationCaption: _presentation == null
-              ? null
-              : _editPresentationCaption,
-          presentationKeysPlace: _settings.presentationKeysPlace,
-          onPresentationKeysPlaceChanged: (place) =>
-              _changeSettings(_settings.copyWith(presentationKeysPlace: place)),
-          recordingResolution: _settings.recordingResolution,
-          onRecordingResolutionChanged: (resolution) => _changeSettings(
-            _settings.copyWith(recordingResolution: resolution),
-          ),
-          recordingArea: _settings.recordingArea,
-          onRecordingAreaChanged: (area) {
-            _recordingFrameId = null;
-            _changeSettings(_settings.copyWith(recordingArea: area));
-          },
-          recordingFrames: _recordingFrameChoices,
-          recordingFrame: _recordingFrame,
-          onRecordingFrameChosen: _chooseRecordingFrame,
-          endCardOnShorts: _settings.endCardOnShorts,
-          onEndCardOnShortsChanged: (on) =>
-              _changeSettings(_settings.copyWith(endCardOnShorts: on)),
+          menuController: _menuController,
+          onPresentingAndRecording: _openRecordingPanel,
           checkForNewVersions: _settings.checkForNewVersions,
           onCheckForNewVersionsChanged: widget.noticeChecker == null
               ? null
@@ -2772,7 +2899,16 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
       ),
       const Divider(height: 1),
-      Expanded(child: _canvasWithTemplates()),
+      // The recording panel hangs below the red dot, always in this one
+      // place, so it keeps its fields' focus whatever the caption does.
+      Expanded(
+        child: Stack(
+          children: [
+            Positioned.fill(child: _canvasWithTemplates()),
+            if (_recordingPanelOpen) _recordingPanelLayer(),
+          ],
+        ),
+      ),
       // A very short window has no room for it next to the menu.
       if (_sessionError case final error?) _SessionErrorBar(error),
       if (constraints.maxHeight >= _minimumHeightForWarnings) ...[
@@ -2905,17 +3041,20 @@ class _EditorScreenState extends State<EditorScreen> {
   /// between it and the canvas.
   static const _templatesEdgeReach = 5.0;
 
-  bool get _showsCaption =>
-      _presentation != null && !_presentationCaption.isEmpty;
+  PresentationCaption get _caption =>
+      PresentationCaption(line: _recording.captionLine, title: _recording.title);
+
+  bool get _showsCaption => _recordingLook && !_caption.isEmpty;
 
   Widget _drawingCanvas() => DrawingCanvas(
     key: _canvasKey,
     showsViewControls: !_showsCaption,
     sideMargins: _canvasEdges,
-    fitsAtTop: _settings.recordingArea == RecordingArea.short,
+    fitsAtTop: _recordingLook && _recording.area == RecordingArea.short,
     popupMargins: EdgeInsets.symmetric(horizontal: _shortsMargin),
     recordedFrame: _frameBeingRecorded,
     onLongPressMoves: () => _presentation?.pickedUp(),
+    onWindowResizedByHand: _windowResizedByHand,
     editor: _editor,
     onChanged: () => setState(() {}),
     isInputBlocked: () => _menuOpen,
@@ -2937,12 +3076,43 @@ class _EditorScreenState extends State<EditorScreen> {
     },
   );
 
+  /// The Presenting and Recording panel over the canvas's top right, [right]
+  /// in from it, beside Fit, the zoom and the arrows rather than over them,
+  /// as they're needed for arranging the drawing, where the canvas is wide
+  /// enough. It doesn't shrink the canvas, and leaves the rest of it to
+  /// the drawing's clicks.
+  /// Below the red dot, at the window's right, whatever the window shows:
+  /// moved aside for the view controls or kept inside a Short's margins, it
+  /// jumped as Apply Without Recording hid the Templates panel and changed
+  /// the margins.
+  Widget _recordingPanelLayer() => Positioned.fill(
+    child: Padding(
+      padding: const EdgeInsets.all(DrawingCanvasState.viewControlsInset),
+      child: Align(alignment: Alignment.topRight, child: _recordingPanel()),
+    ),
+  );
+
+  Widget _recordingPanel() => RecordingPanel(
+    setup: _recording,
+    onChanged: _setRecording,
+    frames: _recordingFrameChoices,
+    chosenFrame: _recordingFrame,
+    onFrameChosen: _chooseRecordingFrame,
+    applying: _applyingRecording,
+    onApplyingChanged: _setApplyingRecording,
+    onRecord: _record,
+    onClose: _closeRecordingPanel,
+  );
+
+
   /// How far in from the window's left and right edges a Short keeps what's
   /// read, the menus, the Templates panel's contents and the key caps,
   /// while their backgrounds reach the edges: YouTube's Shorts player fills
   /// a phone's screen, taller than 9:16, and cuts the video's sides, which
-  /// left only "ile" of File in the first Shorts. Nothing for other areas.
-  double get _shortsMargin => _settings.recordingArea == RecordingArea.short
+  /// left only "ile" of File in the first Shorts. Nothing for other areas,
+  /// nor while the recording setup doesn't apply.
+  double get _shortsMargin =>
+      _recordingLook && _recording.area == RecordingArea.short
       ? (MediaQuery.sizeOf(context).width * 0.05).roundToDouble()
       : 0;
 
@@ -2950,7 +3120,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// Templates panel, or at both while it's hidden.
   EdgeInsets get _canvasEdges {
     final margin = _shortsMargin;
-    if (_settings.templatesHidden) {
+    if (_templatesHidden) {
       return EdgeInsets.symmetric(horizontal: margin);
     }
     return switch (_settings.templatesSide) {
@@ -3009,11 +3179,11 @@ class _EditorScreenState extends State<EditorScreen> {
         _templatesDropSide = null;
       }),
     );
-    final hidden = _settings.templatesHidden;
+    final hidden = _templatesHidden;
     final handle = _TemplatesHandle(
       side: side,
       hidden: hidden,
-      onPressed: () => _hideTemplates(!hidden),
+      onPressed: _toggleTemplates,
     );
     final drawing = Stack(
       children: [
@@ -3037,13 +3207,13 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         },
         if (_presentation case final presentation?
-            when _settings.presentationKeysPlace != PresentationKeysPlace.none)
+            when _recording.showsKeys)
           Positioned.fill(
             child: Padding(
               padding: canvasEdges,
               child: PresentationPanel(
                 controller: presentation,
-                place: _settings.presentationKeysPlace,
+                place: _recording.keys,
               ),
             ),
           ),
@@ -3063,8 +3233,8 @@ class _EditorScreenState extends State<EditorScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       PresentationCaptionStrip(
-                        caption: _presentationCaption,
-                        onPressed: _editPresentationCaption,
+                        caption: _caption,
+                        onPressed: _openRecordingPanel,
                       ),
                       Expanded(child: drawing),
                     ],
@@ -3833,20 +4003,8 @@ class _AppMenuBar extends StatelessWidget {
     required this.onAddFrame,
     required this.savedFrames,
     required this.askAboutUnsavedChangesWhenClosing,
-    required this.presenting,
-    required this.onPresentingChanged,
-    required this.onEditPresentationCaption,
-    required this.presentationKeysPlace,
-    required this.onPresentationKeysPlaceChanged,
-    required this.recordingResolution,
-    required this.onRecordingResolutionChanged,
-    required this.recordingArea,
-    required this.onRecordingAreaChanged,
-    required this.recordingFrames,
-    required this.recordingFrame,
-    required this.onRecordingFrameChosen,
-    required this.endCardOnShorts,
-    required this.onEndCardOnShortsChanged,
+    required this.menuController,
+    required this.onPresentingAndRecording,
     required this.onAskAboutUnsavedChangesWhenClosingChanged,
     required this.checkForNewVersions,
     required this.onCheckForNewVersionsChanged,
@@ -3893,34 +4051,10 @@ class _AppMenuBar extends StatelessWidget {
   /// be used is greyed out.
   final List<SavedFrame> savedFrames;
   final bool askAboutUnsavedChangesWhenClosing;
-  final bool presenting;
-  final ValueChanged<bool> onPresentingChanged;
 
-  /// Null, greying the item out, while presentation mode is off.
-  final VoidCallback? onEditPresentationCaption;
-  final PresentationKeysPlace presentationKeysPlace;
-  final ValueChanged<PresentationKeysPlace> onPresentationKeysPlaceChanged;
-  final RecordingResolution recordingResolution;
-  final ValueChanged<RecordingResolution> onRecordingResolutionChanged;
-  final RecordingArea recordingArea;
-  final ValueChanged<RecordingArea> onRecordingAreaChanged;
-
-  /// The drawing's frames, by id, with their names in the menu.
-  final List<(int, String)> recordingFrames;
-
-  /// The frame chosen for recordings in this window, while it's there.
-  final int? recordingFrame;
-  final ValueChanged<int> onRecordingFrameChosen;
-
-  /// What Settings → Recording Area shows chosen: the frame, or else the
-  /// area, the window as it is when no frame is chosen in this window.
-  Object get _recordingChoice =>
-      recordingFrame ??
-      (recordingArea == RecordingArea.frame
-          ? RecordingArea.window
-          : recordingArea);
-  final bool endCardOnShorts;
-  final ValueChanged<bool> onEndCardOnShortsChanged;
+  /// Closes the open menus, as Ctrl+Shift+R does before the countdown.
+  final MenuController menuController;
+  final VoidCallback onPresentingAndRecording;
   final ValueChanged<bool> onAskAboutUnsavedChangesWhenClosingChanged;
   final bool checkForNewVersions;
 
@@ -3965,6 +4099,7 @@ class _AppMenuBar extends StatelessWidget {
       children: [
         Expanded(
           child: MenuBar(
+            controller: menuController,
             style: const MenuStyle(
               elevation: WidgetStatePropertyAll(0),
               backgroundColor: WidgetStatePropertyAll(Colors.transparent),
@@ -4092,104 +4227,6 @@ class _AppMenuBar extends StatelessWidget {
                         : onTemplatesSideChanged(side),
                   ),
                   const Divider(height: 1),
-                  const _MenuHeading('Presenting and Recording'),
-                  _SettingCheckbox(
-                    value: presenting,
-                    onChanged: (on) => onPresentingChanged(on ?? false),
-                    child: const Text('Presentation Mode'),
-                  ),
-                  MenuItemButton(
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    onPressed: onEditPresentationCaption,
-                    child: const Text('Presentation Caption…'),
-                  ),
-                  SubmenuButton(
-                    // Lines its name up with the checkboxes' labels.
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    menuChildren: [
-                      for (final (place, name) in const [
-                        (PresentationKeysPlace.topLeft, 'Top Left'),
-                        (PresentationKeysPlace.middleLeft, 'Middle Left'),
-                        (PresentationKeysPlace.bottomLeft, 'Bottom Left'),
-                        (PresentationKeysPlace.topRight, 'Top Right'),
-                        (PresentationKeysPlace.middleRight, 'Middle Right'),
-                        (PresentationKeysPlace.bottomRight, 'Bottom Right'),
-                        (PresentationKeysPlace.none, 'None'),
-                      ])
-                        RadioMenuButton(
-                          value: place,
-                          groupValue: presentationKeysPlace,
-                          onChanged: (place) {
-                            if (place != null) {
-                              onPresentationKeysPlaceChanged(place);
-                            }
-                          },
-                          child: Text(name),
-                        ),
-                    ],
-                    child: const Text('Presentation Keys'),
-                  ),
-                  SubmenuButton(
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    menuChildren: [
-                      for (final (resolution, name) in const [
-                        (RecordingResolution.p1080, '1080p (Full HD)'),
-                        (RecordingResolution.p1440, '1440p'),
-                        (RecordingResolution.p2160, '2160p (4K)'),
-                      ])
-                        RadioMenuButton(
-                          value: resolution,
-                          groupValue: recordingResolution,
-                          onChanged: (resolution) {
-                            if (resolution != null) {
-                              onRecordingResolutionChanged(resolution);
-                            }
-                          },
-                          child: Text(name),
-                        ),
-                    ],
-                    child: const Text('Recording Resolution'),
-                  ),
-                  SubmenuButton(
-                    leadingIcon: const SizedBox(width: Checkbox.width),
-                    menuChildren: [
-                      for (final (area, name) in const [
-                        (RecordingArea.window, 'Window as It Is'),
-                        (RecordingArea.short, 'Short (9:16)'),
-                        (RecordingArea.square, 'Square (1:1)'),
-                        (RecordingArea.wide, 'Wide (16:9)'),
-                      ])
-                        RadioMenuButton<Object>(
-                          value: area,
-                          groupValue: _recordingChoice,
-                          onChanged: (_) => onRecordingAreaChanged(area),
-                          child: Text(name),
-                        ),
-                      const Divider(height: 1),
-                      // Greyed out without frames, to show they can be.
-                      if (recordingFrames.isEmpty)
-                        const RadioMenuButton<Object>(
-                          value: RecordingArea.frame,
-                          groupValue: null,
-                          onChanged: null,
-                          child: Text('Frame on the Canvas'),
-                        ),
-                      for (final (id, name) in recordingFrames)
-                        RadioMenuButton<Object>(
-                          value: id,
-                          groupValue: _recordingChoice,
-                          onChanged: (_) => onRecordingFrameChosen(id),
-                          child: Text(name),
-                        ),
-                    ],
-                    child: const Text('Recording Area'),
-                  ),
-                  _SettingCheckbox(
-                    value: endCardOnShorts,
-                    onChanged: (on) => onEndCardOnShortsChanged(on ?? false),
-                    child: const Text('End Card on Shorts'),
-                  ),
-                  const Divider(height: 1),
                   const _MenuHeading('Style'),
                   _SettingCheckbox(
                     value: circledCharges,
@@ -4237,8 +4274,8 @@ class _AppMenuBar extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                   _SettingsButtons([
-                    ('Number Keys…', onNumberKeys),
-                    ('Library…', onLibrary),
+                    [('Number Keys…', onNumberKeys), ('Library…', onLibrary)],
+                    [('Presenting and Recording…', onPresentingAndRecording)],
                   ]),
                 ],
                 child: const Text('Settings'),
@@ -4410,65 +4447,15 @@ class _SettingChoices<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final left = math.max(8.0, 12 + theme.visualDensity.baseSizeAdjustment.dx);
-    final label = theme.textTheme.labelLarge;
-    const radius = BorderRadius.all(Radius.circular(6));
     return Padding(
       padding: EdgeInsets.fromLTRB(left, 6, left, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: label),
+          Text(title, style: theme.textTheme.labelLarge),
           const SizedBox(height: 6),
-          DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              border: Border.all(color: colors.outline),
-              borderRadius: radius,
-            ),
-            child: ClipRRect(
-              borderRadius: radius,
-              child: IntrinsicHeight(
-                child: Row(
-                  children: [
-                    for (final (i, (value, name)) in choices.indexed) ...[
-                      if (i > 0) VerticalDivider(width: 1, thickness: 1, color: colors.outline),
-                      // Widths follow the names, so the bar fills the panel
-                      // without making the panel wider than its longest name
-                      // needs.
-                      Expanded(
-                        flex: name.length + 4,
-                        child: Semantics(
-                          button: true,
-                          selected: value == chosen,
-                          inMutuallyExclusiveGroup: true,
-                          child: Material(
-                            color: value == chosen ? colors.primary : Colors.transparent,
-                            child: InkWell(
-                              onTap: () => onChosen(value),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                child: Text(
-                                  name,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  style: label?.copyWith(
-                                    color: value == chosen ? colors.onPrimary : colors.onSurface,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
+          ChoiceBar(choices: choices, chosen: chosen, onChosen: onChosen),
         ],
       ),
     );
@@ -4478,9 +4465,11 @@ class _SettingChoices<T> extends StatelessWidget {
 /// The Settings panel's buttons that open a dialog, at its bottom. Each
 /// closes the panel first, as the dialog takes over.
 class _SettingsButtons extends StatelessWidget {
-  const _SettingsButtons(this.buttons);
+  const _SettingsButtons(this.rows);
 
-  final List<(String, VoidCallback)> buttons;
+  /// In rows of their own, as a Wrap would ask for the width of all of them
+  /// in one row and widen the panel.
+  final List<List<(String, VoidCallback)>> rows;
 
   @override
   Widget build(BuildContext context) {
@@ -4488,22 +4477,29 @@ class _SettingsButtons extends StatelessWidget {
     final left = math.max(8.0, 12 + theme.visualDensity.baseSizeAdjustment.dx);
     return Padding(
       padding: EdgeInsets.fromLTRB(left, 8, left, 8),
-      child: Wrap(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
-        runSpacing: 8,
         children: [
-          for (final (name, onPressed) in buttons)
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(6)),
-                ),
-              ),
-              onPressed: () {
-                MenuController.maybeOf(context)?.close();
-                onPressed();
-              },
-              child: Text(name),
+          for (final row in rows)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                for (final (name, onPressed) in row)
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: BorderRadius.all(Radius.circular(6)),
+                      ),
+                    ),
+                    onPressed: () {
+                      MenuController.maybeOf(context)?.close();
+                      onPressed();
+                    },
+                    child: Text(name),
+                  ),
+              ],
             ),
         ],
       ),

@@ -135,20 +135,28 @@ final class Settings {
   /// canvas more than above it, so it starts on the right.
   final PanelSide templatesSide;
 
-  /// Where presentation mode shows the keys pressed, kept so every
-  /// recording shows them in the same place.
+  /// Where presentation mode showed the keys pressed.
+  /// Read only for a window whose session has no recording setup yet
+  /// (`RecordingSetup.fromSettings`); the setup is per window since
+  /// 20 December 2026, and nothing changes this any more.
   final PresentationKeysPlace presentationKeysPlace;
 
-  /// 1080 pixels on the shorter side suits Shorts and the website; larger
-  /// ones are for cutting and zooming in a video editor.
+  /// The recordings' size by their shorter side.
+  /// Read only for a window whose session has no recording setup yet
+  /// (`RecordingSetup.fromSettings`); the setup is per window since
+  /// 20 December 2026, and nothing changes this any more.
   final RecordingResolution recordingResolution;
 
-  /// Kept, as a series of clips, such as Shorts, wants every one alike.
+  /// The recordings' shape.
+  /// Read only for a window whose session has no recording setup yet
+  /// (`RecordingSetup.fromSettings`); the setup is per window since
+  /// 20 December 2026, and nothing changes this any more.
   final RecordingArea recordingArea;
 
-  /// Whether recordings with a Short's shape end on a card with the icon,
-  /// what ChemKova is and its address, so a Short seen alone says where it
-  /// comes from.
+  /// Whether Shorts end on the end card.
+  /// Read only for a window whose session has no recording setup yet
+  /// (`RecordingSetup.fromSettings`); the setup is per window since
+  /// 20 December 2026, and nothing changes this any more.
   final bool endCardOnShorts;
 
   /// Whether the panel shows its Groups tab rather than its Templates.

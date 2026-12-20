@@ -32,12 +32,14 @@ import 'package:material_ui/material_ui.dart'
         Rect,
         MaterialApp,
         Positioned,
-        RadioMenuButton,
+        InkWell,
         Scaffold,
         Stack,
         Text,
         ValueListenableBuilder,
         ValueNotifier;
+
+import 'recording_panel_helpers.dart';
 
 void main() {
   final record = find.byTooltip('Record (Ctrl+Shift+R)');
@@ -46,15 +48,22 @@ void main() {
   final countdown = find.byKey(recordingCountdownKey);
   String? shown(WidgetTester tester) => tester.widget<Text>(countdown).data;
 
-  testWidgets('the record button counts down, and a second click cancels', (
-    tester,
-  ) async {
+  testWidgets('the red dot opens the panel and closes it, its Record counts '
+      'down, and a second click cancels', (tester) async {
     await tester.pumpWidget(const ChemKovaApp());
     await tester.pump();
-    expect(record, findsOneWidget);
+    expect(recordingDot, findsOneWidget);
 
-    await tester.tap(record);
-    await tester.pump();
+    await tester.tap(recordingDot);
+    await tester.pumpAndSettle();
+    expect(recordingPanel, findsOneWidget);
+    expect(countdown, findsNothing);
+    await tester.tap(recordingDot);
+    await tester.pumpAndSettle();
+    expect(recordingPanel, findsNothing);
+
+    await tapInRecordingPanel(tester, find.text('Record'));
+    expect(recordingPanel, findsNothing);
     expect(shown(tester), '3');
     await tester.pump(const Duration(seconds: 1));
     expect(shown(tester), '2');
@@ -62,7 +71,7 @@ void main() {
     await tester.tap(cancel);
     await tester.pump();
     expect(countdown, findsNothing);
-    expect(record, findsOneWidget);
+    expect(recordingDot, findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     expect(stop, findsNothing);
   });
@@ -96,15 +105,15 @@ void main() {
     await tester.pumpWidget(const ChemKovaApp());
     await tester.pump();
 
-    await tester.tap(record);
+    await pressCtrlShiftR(tester);
     await tester.pump();
     expect(shown(tester), '3');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(countdown, findsNothing);
-    expect(record, findsOneWidget);
+    expect(recordingDot, findsOneWidget);
 
-    await tester.tap(record);
+    await pressCtrlShiftR(tester);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
@@ -126,7 +135,7 @@ void main() {
     expect(recordedDot, findsOneWidget);
     final slot = tester.getRect(recordedDot);
 
-    await tester.tap(record);
+    await pressCtrlShiftR(tester);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
@@ -144,7 +153,7 @@ void main() {
     final controller = RecordingScope.maybeOf(
       tester.element(find.byType(WindowCapture)),
     )!;
-    await tester.tap(record);
+    await pressCtrlShiftR(tester);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
@@ -166,7 +175,7 @@ void main() {
     final controller = RecordingScope.maybeOf(
       tester.element(find.byType(WindowCapture)),
     )!;
-    await tester.tap(record);
+    await pressCtrlShiftR(tester);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
@@ -181,22 +190,18 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('Settings → Recording Resolution sets the video\'s size', (
+  testWidgets('the panel\'s Resolution sets the video\'s size', (
     tester,
   ) async {
     await tester.pumpWidget(const ChemKovaApp());
     await tester.pump();
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Recording Resolution'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('2160p (4K)'));
-    await tester.pumpAndSettle();
+    await tapInRecordingPanel(tester, find.text('2160p (4K)'));
+    await closeRecordingPanel(tester);
 
     final controller = RecordingScope.maybeOf(
       tester.element(find.byType(WindowCapture)),
     )!;
-    await tester.tap(record);
+    await pressCtrlShiftR(tester);
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(seconds: 1));
     }
@@ -240,8 +245,8 @@ void main() {
       ));
     });
 
-    testWidgets('the window takes the area\'s shape when it\'s chosen and '
-        'keeps it after recording', (tester) async {
+    testWidgets('the window takes the shape from the countdown until the '
+        'take is over, or while Apply Without Recording is on', (tester) async {
       final calls = <MethodCall>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -252,15 +257,6 @@ void main() {
       addTearDown(
         () => messenger.setMockMethodCallHandler(windowChannel, null),
       );
-      Future<void> chooseArea(String name) async {
-        await tester.tap(find.text('Settings'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Recording Area'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(name));
-        await tester.pumpAndSettle();
-      }
-
       List<Object?> windowCalls() => [
         for (final call in calls)
           if (call.method != 'setTitle') (call.method, call.arguments),
@@ -268,25 +264,36 @@ void main() {
 
       await tester.pumpWidget(const ChemKovaApp());
       await tester.pump();
-      await chooseArea('Short (9:16)');
-      expect(windowCalls(), [('fitRecordingArea', 9 / 16)]);
+      // Choosing the shape alone leaves the window as it is.
+      await tapInRecordingPanel(tester, find.text('9:16'));
+      await closeRecordingPanel(tester);
+      expect(windowCalls(), isEmpty);
 
-      // Again for the countdown, in case the window was resized meanwhile.
-      await tester.tap(record);
+      await pressCtrlShiftR(tester);
+      expect(windowCalls(), [('fitRecordingArea', 9 / 16)]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
+      expect(windowCalls().last, ('restoreRecordingArea', null));
+
+      calls.clear();
+      await toggleApplying(tester);
+      expect(windowCalls(), [('fitRecordingArea', 9 / 16)]);
+      // Again for the countdown, in case the window was moved meanwhile,
+      // and given back neither after the take nor before the switch is off.
+      await pressCtrlShiftR(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(windowCalls(), [
         ('fitRecordingArea', 9 / 16),
         ('fitRecordingArea', 9 / 16),
       ]);
-
-      await chooseArea('Window as It Is');
+      await toggleApplying(tester);
       expect(windowCalls().last, ('restoreRecordingArea', null));
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('a Short keeps the menus and the Templates panel clear of '
-        'its sides, which phones cut off', (tester) async {
+        'its sides, which phones cut off, while it applies', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.pump();
       final width = tester.getSize(find.byType(WindowCapture)).width;
@@ -296,18 +303,19 @@ void main() {
       final groups = groupsRight();
       final panel = tester.getSize(find.byType(TemplatePanel)).width;
 
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Recording Area'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Short (9:16)'));
-      await tester.pumpAndSettle();
+      await tapInRecordingPanel(tester, find.text('9:16'));
+      await closeRecordingPanel(tester);
+      expect(fileLeft(), file);
 
+      await toggleApplying(tester);
       final margin = (width * 0.05).roundToDouble();
       expect(fileLeft(), closeTo(file + margin, 0.5));
       expect(groupsRight(), closeTo(groups - margin, 0.5));
       // The panel's contents keep their room.
       expect(tester.getSize(find.byType(TemplatePanel)).width, panel);
+
+      await toggleApplying(tester);
+      expect(fileLeft(), file);
     });
   });
 
@@ -322,19 +330,16 @@ void main() {
     }
 
     Future<void> chooseFrameArea(WidgetTester tester) async {
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Recording Area'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Frame: A4 in Word'));
-      await tester.pumpAndSettle();
+      await tapInRecordingPanel(tester, find.text('Frame'));
+      await tapInRecordingPanel(tester, find.text('Frame: A4 in Word'));
+      await closeRecordingPanel(tester);
     }
 
     Future<RecordingController> startRecording(WidgetTester tester) async {
       final controller = RecordingScope.maybeOf(
         tester.element(find.byType(WindowCapture)),
       )!;
-      await tester.tap(record);
+      await pressCtrlShiftR(tester);
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
@@ -345,19 +350,16 @@ void main() {
     testWidgets('is greyed out while the drawing has no frame', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.pump();
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Recording Area'));
-      await tester.pumpAndSettle();
-      final item = tester.widget<RadioMenuButton<Object>>(
-        find.ancestor(
-          of: find.text('Frame on the Canvas'),
-          matching: find.byType(RadioMenuButton<Object>),
-        ),
+      await openRecordingPanel(tester);
+      InkWell frame() => tester.widget<InkWell>(
+        find.ancestor(of: find.text('Frame'), matching: find.byType(InkWell)),
       );
-      expect(item.onChanged, isNull);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      expect(frame().onTap, isNull);
+      await closeRecordingPanel(tester);
+      await addFrame(tester);
+      await openRecordingPanel(tester);
+      expect(frame().onTap, isNotNull);
+      await closeRecordingPanel(tester);
     });
 
     testWidgets('leaves what lies outside the canvas white', (tester) async {
@@ -421,15 +423,10 @@ void main() {
       await tester.pump();
       await addFrame(tester);
       await addFrame(tester);
-      await tester.tap(find.text('Settings'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Recording Area'));
-      await tester.pumpAndSettle();
+      await tapInRecordingPanel(tester, find.text('Frame'));
       expect(find.text('Frame: A4 in Word'), findsOneWidget);
       expect(find.text('Frame: A4 in Word (2)'), findsOneWidget);
-      expect(find.text('Frame on the Canvas'), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      await closeRecordingPanel(tester);
     });
 
     testWidgets('a red border shows around it from the countdown on, and '
@@ -442,7 +439,7 @@ void main() {
           (tester.widget<CustomPaint>(border).painter as dynamic).frame
               as Rect?;
 
-      await tester.tap(record);
+      await pressCtrlShiftR(tester);
       await tester.pump();
       expect(border, findsOneWidget);
       expect(borderFrame(), isNull);
@@ -609,7 +606,7 @@ void main() {
     testWidgets('Ctrl+Shift+R stops the recording', (tester) async {
       await tester.pumpWidget(const ChemKovaApp());
       await tester.pump();
-      await tester.tap(record);
+      await pressCtrlShiftR(tester);
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(seconds: 1));
       }

@@ -3,7 +3,13 @@ import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
-    let flutterViewController = FlutterViewController()
+    // A window opened by File → New Window gets the opening window's
+    // recording setup as an argument, which Dart only sees when passed on.
+    let project = FlutterDartProject()
+    project.dartEntrypointArguments = CommandLine.arguments.filter {
+      $0.hasPrefix("--chemkova-")
+    }
+    let flutterViewController = FlutterViewController(project: project)
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
@@ -14,12 +20,16 @@ class MainFlutterWindow: NSWindow {
     registerVideoChannel(messenger: flutterViewController.engine.binaryMessenger)
 
     // macOS keeps the window's place and size itself under this name.
-    self.setFrameAutosaveName("MainWindow")
+    self.setFrameAutosaveName(MainFlutterWindow.autosaveName)
 
     super.awakeFromNib()
   }
 
+  private static let autosaveName = "MainWindow"
+
   // Where the window was before it was first given a recording's shape.
+  // macOS saves the frame whenever it changes, so saving is off meanwhile,
+  // and the next start, even after a crash, has the frame from before.
   private var frameBeforeRecordingArea: NSRect?
 
   // Handles chemkova/window as the Windows and Linux runners do, because
@@ -43,9 +53,13 @@ class MainFlutterWindow: NSWindow {
           result(FlutterMethodNotImplemented)
           return
         }
-        self.fitRecordingArea(aspect)
+        result(self.fitRecordingArea(aspect))
+        return
       case "restoreRecordingArea":
-        self.restoreRecordingArea()
+        result(self.restoreRecordingArea())
+        return
+      case "forgetRecordingArea":
+        self.forgetRecordingArea()
       default:
         result(FlutterMethodNotImplemented)
         return
@@ -58,10 +72,15 @@ class MainFlutterWindow: NSWindow {
   // as large as the screen allows beside the menu bar and the Dock, at the
   // top and centred, as `windows/runner/recording_area.cpp` does. A full
   // screen window is left alone, as it has the screen's shape.
-  private func fitRecordingArea(_ aspect: Double) {
+  // Returns the content's size it now has, as [width, height] in points,
+  // which Flutter's logical pixels are.
+  private func fitRecordingArea(_ aspect: Double) -> [Double] {
     guard aspect > 0, !styleMask.contains(.fullScreen), let screen = screen ?? NSScreen.main
-    else { return }
-    if frameBeforeRecordingArea == nil { frameBeforeRecordingArea = frame }
+    else { return contentSize }
+    if frameBeforeRecordingArea == nil {
+      frameBeforeRecordingArea = frame
+      setFrameAutosaveName("")
+    }
     let visible = screen.visibleFrame
     // The title bar, which the frame has and the content hasn't.
     let around = NSSize(
@@ -69,7 +88,7 @@ class MainFlutterWindow: NSWindow {
       height: frame.height - contentRect(forFrameRect: frame).height)
     let roomWidth = visible.width - around.width
     let roomHeight = visible.height - around.height
-    guard roomWidth > 0, roomHeight > 0 else { return }
+    guard roomWidth > 0, roomHeight > 0 else { return contentSize }
     var width = roomWidth
     var height = (width / aspect).rounded()
     if height > roomHeight {
@@ -83,11 +102,27 @@ class MainFlutterWindow: NSWindow {
         x: visible.minX + ((visible.width - size.width) / 2).rounded(),
         y: visible.maxY - size.height, width: size.width, height: size.height),
       display: true)
+    return contentSize
   }
 
-  private func restoreRecordingArea() {
-    guard let before = frameBeforeRecordingArea else { return }
+  private func restoreRecordingArea() -> [Double] {
+    if let before = frameBeforeRecordingArea {
+      frameBeforeRecordingArea = nil
+      setFrame(before, display: true)
+      setFrameAutosaveName(MainFlutterWindow.autosaveName)
+    }
+    return contentSize
+  }
+
+  // The user resized the window in a recording's shape, which it keeps.
+  private func forgetRecordingArea() {
+    guard frameBeforeRecordingArea != nil else { return }
     frameBeforeRecordingArea = nil
-    setFrame(before, display: true)
+    setFrameAutosaveName(MainFlutterWindow.autosaveName)
+  }
+
+  private var contentSize: [Double] {
+    let content = contentRect(forFrameRect: frame).size
+    return [Double(content.width), Double(content.height)]
   }
 }

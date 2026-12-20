@@ -25,7 +25,8 @@ ChemKova is a chemical structure drawing app, planned as an alternative to ChemS
 - **Text labels elsewhere:** outside the popups, commands show their names as text, for example in menus. Icons alone aren't enough there, and hover tooltips don't count as an explanation. The only exceptions are things everyone knows and looks for:
   - the undo and redo arrows,
   - the bell beside them, which lists notices such as new versions,
-  - the red record dot after the bell, and the stop square with the time it turns into,
+  - the red record dot after the bell, which opens the Presenting and Recording panel, and the stop square with the time it turns into,
+  - the × that closes the Presenting and Recording panel,
   - the − and + buttons beside the zoom percentage,
   - the four small arrows below them, which move the view,
   - the ⓘ button that shows an option's details,

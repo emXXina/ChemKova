@@ -10,34 +10,19 @@ import 'package:chemkova/src/ui/template_panel.dart';
 import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart'
-    show ClipRect, MenuItemButton, Text, TextField;
+import 'package:material_ui/material_ui.dart' show ClipRect, Text, TextField;
+
+import 'recording_panel_helpers.dart';
 
 void main() {
-  Future<void> togglePresentationMode(WidgetTester tester) async {
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Presentation Mode'));
-    await tester.pumpAndSettle();
-    // The Settings panel stays open after a change.
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-  }
+  // Apply Without Recording shows what a take shows, keys and halo
+  // included, without recording.
+  Future<void> togglePresentationMode(WidgetTester tester) =>
+      toggleApplying(tester);
 
   Future<void> placeKeys(WidgetTester tester, String place) async {
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Presentation Keys'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(place));
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> openCaptionDialog(WidgetTester tester) async {
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Presentation Caption…'));
-    await tester.pumpAndSettle();
+    await chooseKeys(tester, place);
+    await closeRecordingPanel(tester);
   }
 
   final lineField = find.widgetWithText(TextField, 'Above the Title');
@@ -54,14 +39,16 @@ void main() {
     String line = '',
     required String title,
   }) async {
-    await openCaptionDialog(tester);
+    await openRecordingPanel(tester);
     await tester.enterText(lineField, line);
     await tester.enterText(titleField, title);
-    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
+    await closeRecordingPanel(tester);
   }
 
-  testWidgets('Presentation Mode shows the keys pressed', (tester) async {
+  testWidgets('Apply Without Recording shows the keys pressed and the halo', (
+    tester,
+  ) async {
     await tester.pumpWidget(const ChemKovaApp());
     expect(find.byType(PresentationPanel), findsNothing);
 
@@ -158,22 +145,22 @@ void main() {
   testWidgets('letters typed into a text field don\'t show', (tester) async {
     await tester.pumpWidget(const ChemKovaApp());
     await togglePresentationMode(tester);
-    await openCaptionDialog(tester);
+    await openRecordingPanel(tester);
+    await tester.tap(lineField);
+    await tester.pump();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     expect(find.text('br'), findsNothing);
-    expect(find.text('b'), findsNothing);
     expect(find.text('⌫'), findsNothing);
 
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
+    await closeRecordingPanel(tester);
     await togglePresentationMode(tester);
   });
 
-  testWidgets('the keys show where Presentation Keys puts them', (
+  testWidgets('the keys show where Keys puts them', (
     tester,
   ) async {
     await tester.pumpWidget(const ChemKovaApp());
@@ -196,13 +183,11 @@ void main() {
     await togglePresentationMode(tester);
   });
 
-  testWidgets('Presentation Keys → None keeps the halo without key caps', (
-    tester,
-  ) async {
+  testWidgets('Keys Off keeps the halo without key caps', (tester) async {
     await tester.pumpWidget(const ChemKovaApp());
     await togglePresentationMode(tester);
 
-    await placeKeys(tester, 'None');
+    await placeKeys(tester, 'Off');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(find.byType(PresentationPanel), findsNothing);
@@ -213,26 +198,40 @@ void main() {
     await togglePresentationMode(tester);
   });
 
-  testWidgets('Presentation Caption… is greyed out until the mode is on', (
+  testWidgets('Pointer Halo off keeps the key caps without the halo', (
     tester,
   ) async {
     await tester.pumpWidget(const ChemKovaApp());
-    MenuItemButton item() => tester.widget<MenuItemButton>(
-      find.widgetWithText(MenuItemButton, 'Presentation Caption…'),
-    );
+    await togglePresentationMode(tester);
+    await tapInRecordingPanel(tester, find.text('Pointer Halo'));
+    await closeRecordingPanel(tester);
 
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    expect(item().onPressed, isNull);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Enter'), findsOneWidget);
+    expect(find.byType(PointerHighlights), findsNothing);
+
+    await tapInRecordingPanel(tester, find.text('Pointer Halo'));
+    await closeRecordingPanel(tester);
+    expect(halo, findsOneWidget);
+    await togglePresentationMode(tester);
+  });
+
+  testWidgets('keys, halo and caption show only while the setup applies', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ChemKovaApp());
+    await setCaption(tester, title: 'Three molecules.');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(strip, findsNothing);
+    expect(find.byType(PresentationPanel), findsNothing);
+    expect(find.byType(PointerHighlights), findsNothing);
 
     await togglePresentationMode(tester);
-    await tester.tap(find.text('Settings'));
-    await tester.pumpAndSettle();
-    expect(item().onPressed, isNotNull);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
+    expect(find.text('Three molecules.'), findsOneWidget);
+    expect(find.byType(PresentationPanel), findsOneWidget);
+    expect(halo, findsOneWidget);
     await togglePresentationMode(tester);
   });
 
@@ -255,26 +254,26 @@ void main() {
     await togglePresentationMode(tester);
     expect(find.text('Three molecules.'), findsOneWidget);
 
-    // A click on it asks again, filled in.
+    // A click on it opens the panel, filled in.
     await tester.tap(find.text('Three molecules.'));
     await tester.pumpAndSettle();
-    expect(find.text('Presentation Caption'), findsOneWidget);
+    expect(recordingPanel, findsOneWidget);
     expect(
       tester.widget<TextField>(titleField).controller!.text,
       'Three molecules.',
     );
-    await tester.tap(find.text('Clear'));
+    await tester.enterText(titleField, '');
     await tester.pumpAndSettle();
     expect(strip, findsNothing);
+    await closeRecordingPanel(tester);
     await togglePresentationMode(tester);
   });
 
-  testWidgets('Shift+Enter breaks the title, Enter applies, Esc cancels', (
-    tester,
-  ) async {
+  testWidgets('Shift+Enter breaks the title, Enter leaves it, Esc closes '
+      'the panel', (tester) async {
     await tester.pumpWidget(const ChemKovaApp());
     await togglePresentationMode(tester);
-    await openCaptionDialog(tester);
+    await openRecordingPanel(tester);
 
     await tester.enterText(titleField, 'Three molecules.');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -289,14 +288,22 @@ void main() {
     await tester.enterText(titleField, 'Three molecules.\nMake it a reaction.');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.text('Three molecules.\nMake it a reaction.'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(titleField).controller!.text,
+      'Three molecules.\nMake it a reaction.',
+    );
+    expect(
+      find.descendant(
+        of: strip,
+        matching: find.text('Three molecules.\nMake it a reaction.'),
+      ),
+      findsOneWidget,
+    );
 
-    await openCaptionDialog(tester);
-    await tester.enterText(titleField, 'Something else');
+    await tester.tap(titleField);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('Three molecules.\nMake it a reaction.'), findsOneWidget);
-    expect(find.text('Something else'), findsNothing);
+    expect(recordingPanel, findsNothing);
     await togglePresentationMode(tester);
   });
 

@@ -12,7 +12,6 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Widget, WidgetsBinding;
 
-import '../window_title.dart' show windowChannel;
 import 'end_card.dart';
 import 'recorded_pointer.dart';
 import 'window_capture.dart';
@@ -203,23 +202,28 @@ class RecordingController extends ChangeNotifier {
   /// don't show it.
   final slot = ValueNotifier<ui.Rect?>(null);
 
-  /// The next video's shorter side, in pixels, as Settings → Recording
-  /// Resolution chooses; the editor keeps it up to date.
+  /// The next video's shorter side, in pixels, as the Presenting and
+  /// Recording panel's Resolution chooses; the editor keeps it up to date.
   var shorterSide = 1080;
 
-  /// The shape the window takes while recording, width divided by height,
-  /// as Settings → Recording Area chooses, or null for the window as it is;
-  /// the editor keeps it up to date.
+  /// The shape the window has while recording, width divided by height, as
+  /// the panel's Shape chooses, or null for the window as it is; the editor
+  /// keeps it up to date, and gives the window that shape.
   double? aspect;
 
-  /// Whether Shorts end on the end card, as Settings → End Card on Shorts
-  /// chooses; the editor keeps it up to date. Only a video with a Short's
-  /// shape does.
+  /// Whether Shorts end on the end card, as the panel's End Card chooses;
+  /// the editor keeps it up to date. Only a video with a Short's shape
+  /// does.
   var endCardOnShorts = true;
 
-  /// The part of the window the next take shows alone, as Settings →
-  /// Recording Area chooses: asked when the countdown starts, and null, or
-  /// giving null, for the whole window; the editor keeps it up to date.
+  /// What the red dot does before a take, opening the editor's Presenting
+  /// and Recording panel; null starts the countdown, as Ctrl+Shift+R does.
+  /// The editor keeps it up to date.
+  VoidCallback? onRecordButton;
+
+  /// The part of the window the next take shows alone, as the panel's Shape
+  /// chooses: asked when the countdown starts, and null, or giving null,
+  /// for the whole window; the editor keeps it up to date.
   RecordedRegion? Function()? chooseRegion;
 
   /// Asked just before a take's clean picture, to leave out what only marks
@@ -293,30 +297,11 @@ class RecordingController extends ChangeNotifier {
     }
   }
 
-  /// Gives the window the shape of [aspect], as soon as it's chosen, and
-  /// again when the countdown starts, in case the window was resized or
-  /// maximized meanwhile; it keeps the shape after recording. With no
-  /// aspect, it gets back the place it had before it was first given one.
-  /// The runners that can't, such as macOS for now, keep it as it is.
-  Future<void> fitWindow() async {
-    final aspect = this.aspect;
-    try {
-      if (aspect == null) {
-        await windowChannel.invokeMethod<void>('restoreRecordingArea');
-      } else {
-        await windowChannel.invokeMethod<void>('fitRecordingArea', aspect);
-      }
-    } on MissingPluginException {
-      // Recordings keep the window's own shape there.
-    }
-  }
-
   void _startCountdown() {
     _phase = RecordingPhase.countdown;
     _countdown = countdownSeconds;
     // Asked now, so the red border shows what will be recorded.
     _region = chooseRegion?.call();
-    if (aspect != null) fitWindow();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       _countdown--;
       if (_countdown > 0) {

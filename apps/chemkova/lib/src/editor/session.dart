@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'recording_setup.dart';
 import 'view.dart';
 import 'warnings.dart';
 
@@ -23,8 +24,9 @@ import 'warnings.dart';
 const sessionFormatVersion = 9;
 
 /// What ChemKova reopens with: the drawing, its undo history and its file,
-/// how warnings are shown, and the part of the page in view. Unsaved changes are kept too, so closing
-/// ChemKova loses nothing.
+/// how warnings are shown, the part of the page in view, and what the
+/// window's Presenting and Recording panel sets. Unsaved changes are kept
+/// too, so closing ChemKova loses nothing.
 final class Session {
   Session({
     required this.history,
@@ -36,6 +38,7 @@ final class Session {
     required this.warningDisplay,
     this.view = const CanvasView(),
     this.groupDefinitions = const [],
+    this.recording,
   }) {
     RangeError.checkValidIndex(historyIndex, history, 'historyIndex');
     if (savedIndex case final saved?) {
@@ -60,6 +63,10 @@ final class Session {
   /// The definitions of custom groups its drawings carry, each label once,
   /// read only so a library that lost them can add them back.
   final List<GroupDefinition> groupDefinitions;
+
+  /// Null for a session written before the panel, which takes what the
+  /// settings held instead.
+  final RecordingSetup? recording;
 
   /// An empty drawing with no file and nothing to undo or redo, as in a
   /// newly started ChemKova, so there is nothing worth reopening.
@@ -89,6 +96,8 @@ final class Session {
       'warnings': warningDisplay.name,
       // Older versions ignore it, so it needs no new version.
       'view': view.toJson(),
+      // Older versions ignore it too.
+      if (recording case final recording?) 'recording': recording.toJson(),
     });
     return '${before.substring(0, before.length - 1)},'
         '"history":[${history.map(_encoded).join(',')}],'
@@ -181,6 +190,9 @@ final class Session {
             WarningDisplay.compact,
         view: CanvasView.fromJson(document['view']),
         groupDefinitions: definitions.values.toList(),
+        recording: document.containsKey('recording')
+            ? RecordingSetup.fromJson(document['recording'])
+            : null,
       );
     } on RangeError catch (error) {
       throw FormatException('${error.message}');

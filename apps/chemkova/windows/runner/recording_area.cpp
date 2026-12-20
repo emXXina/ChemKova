@@ -10,11 +10,26 @@
 
 #pragma comment(lib, "dwmapi.lib")
 
-void RecordingArea::Fit(HWND window, double aspect) {
-  if (aspect <= 0) return;
+namespace {
+
+// Windows resizes a window at once, so it already has the size here, which
+// Flutter only hears of a moment later.
+LogicalSize ClientSizeOf(HWND window) {
+  RECT client{};
+  GetClientRect(window, &client);
+  const UINT dpi = GetDpiForWindow(window);
+  const double scale = dpi == 0 ? 1.0 : dpi / 96.0;
+  return {(client.right - client.left) / scale,
+          (client.bottom - client.top) / scale};
+}
+
+}  // namespace
+
+LogicalSize RecordingArea::Fit(HWND window, double aspect) {
+  if (aspect <= 0) return ClientSizeOf(window);
   if (!saved_) {
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
-    if (!GetWindowPlacement(window, &placement)) return;
+    if (!GetWindowPlacement(window, &placement)) return ClientSizeOf(window);
     saved_ = placement;
   }
   if (IsZoomed(window)) ShowWindow(window, SW_RESTORE);
@@ -22,14 +37,14 @@ void RecordingArea::Fit(HWND window, double aspect) {
   MONITORINFO monitor{sizeof(MONITORINFO)};
   if (!GetMonitorInfo(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST),
                       &monitor)) {
-    return;
+    return ClientSizeOf(window);
   }
   const RECT work = monitor.rcWork;
 
   RECT outer;
   RECT client;
   if (!GetWindowRect(window, &outer) || !GetClientRect(window, &client)) {
-    return;
+    return ClientSizeOf(window);
   }
   // Windows 10 and 11 draw no border where the window rectangle has room
   // for resizing, so only the visible frame is fitted into the work area.
@@ -49,7 +64,7 @@ void RecordingArea::Fit(HWND window, double aspect) {
 
   const int roomWidth = (work.right - work.left) - visibleFrameWidth;
   const int roomHeight = (work.bottom - work.top) - visibleFrameHeight;
-  if (roomWidth <= 0 || roomHeight <= 0) return;
+  if (roomWidth <= 0 || roomHeight <= 0) return ClientSizeOf(window);
   int width = roomWidth;
   int height = static_cast<int>(std::lround(width / aspect));
   if (height > roomHeight) {
@@ -64,11 +79,14 @@ void RecordingArea::Fit(HWND window, double aspect) {
   const int top = work.top - hiddenTop;
   SetWindowPos(window, nullptr, left, top, width + frameWidth,
                height + frameHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+  return ClientSizeOf(window);
 }
 
-void RecordingArea::Restore(HWND window) {
-  if (!saved_) return;
-  WINDOWPLACEMENT placement = *saved_;
-  saved_.reset();
-  SetWindowPlacement(window, &placement);
+LogicalSize RecordingArea::Restore(HWND window) {
+  if (saved_) {
+    WINDOWPLACEMENT placement = *saved_;
+    saved_.reset();
+    SetWindowPlacement(window, &placement);
+  }
+  return ClientSizeOf(window);
 }

@@ -201,8 +201,10 @@ class _RecordButton extends StatelessWidget {
         listenable: controller,
         builder: (context, _) => switch (controller.phase) {
           RecordingPhase.idle => IconButton(
-            onPressed: controller.toggle,
-            tooltip: keyNames('Record (Ctrl+Shift+R)'),
+            onPressed: controller.onRecordButton ?? controller.toggle,
+            tooltip: controller.onRecordButton == null
+                ? keyNames('Record (Ctrl+Shift+R)')
+                : keyNames('Presenting and Recording (Ctrl+Shift+R records)'),
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.fiber_manual_record, color: _red),
           ),

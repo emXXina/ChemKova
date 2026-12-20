@@ -6,11 +6,15 @@
 namespace {
 
 constexpr char kGroup[] = "Window";
+constexpr char kData[] = "chemkova-window-size";
 
 struct WindowSize {
   int width;
   int height;
   gboolean maximized;
+  // While the window has a recording's shape, the size from before it is
+  // kept rather than the shape's.
+  gboolean held;
 };
 
 gchar* folder_path() {
@@ -49,14 +53,34 @@ void on_size_allocate(GtkWidget* widget, GdkRectangle*, gpointer user_data) {
     return;
   }
   auto* size = static_cast<WindowSize*>(user_data);
+  if (size->held) return;
   gtk_window_get_size(GTK_WINDOW(widget), &size->width, &size->height);
 }
 
 gboolean on_window_state(GtkWidget*, GdkEventWindowState* event,
                          gpointer user_data) {
-  static_cast<WindowSize*>(user_data)->maximized =
+  auto* size = static_cast<WindowSize*>(user_data);
+  if (size->held) return FALSE;
+  size->maximized =
       (event->new_window_state & GDK_WINDOW_STATE_MAXIMIZED) != 0;
   return FALSE;
+}
+
+void set_held(GtkWindow* window, gboolean held) {
+  auto* size =
+      static_cast<WindowSize*>(g_object_get_data(G_OBJECT(window), kData));
+  if (size == nullptr) return;
+  size->held = held;
+  if (held) return;
+  // The size it has now, as the size-allocate that follows may not come
+  // when it doesn't change.
+  GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
+  if (gdk_window != nullptr &&
+      (gdk_window_get_state(gdk_window) &
+       (GDK_WINDOW_STATE_MAXIMIZED | GDK_WINDOW_STATE_FULLSCREEN |
+        GDK_WINDOW_STATE_TILED)) == 0) {
+    gtk_window_get_size(window, &size->width, &size->height);
+  }
 }
 
 // Saved when closing is asked for, as the window is still whole then, and
@@ -73,6 +97,10 @@ void on_destroy(GtkWidget*, gpointer user_data) {
 void free_size(gpointer data, GClosure*) { g_free(data); }
 
 }  // namespace
+
+void window_size_hold(GtkWindow* window) { set_held(window, TRUE); }
+
+void window_size_release(GtkWindow* window) { set_held(window, FALSE); }
 
 void window_size_restore_and_keep(GtkWindow* window) {
   auto* size = g_new0(WindowSize, 1);
@@ -91,6 +119,7 @@ void window_size_restore_and_keep(GtkWindow* window) {
       gtk_window_maximize(window);
     }
   }
+  g_object_set_data(G_OBJECT(window), kData, size);
   g_signal_connect(window, "size-allocate", G_CALLBACK(on_size_allocate),
                    size);
   g_signal_connect(window, "window-state-event", G_CALLBACK(on_window_state),

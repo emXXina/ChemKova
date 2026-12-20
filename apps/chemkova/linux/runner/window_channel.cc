@@ -20,6 +20,15 @@ void free_channel(gpointer data) {
   delete channel;
 }
 
+// The size the editor expects the Flutter view to get, as [width, height]
+// in logical pixels, which GTK's are.
+void respond_size(FlMethodCall* call, int width, int height) {
+  g_autoptr(FlValue) size = fl_value_new_list();
+  fl_value_append_take(size, fl_value_new_float(width));
+  fl_value_append_take(size, fl_value_new_float(height));
+  fl_method_call_respond_success(call, size, nullptr);
+}
+
 void handle_call(FlMethodChannel*, FlMethodCall* call, gpointer user_data) {
   auto* self = static_cast<WindowChannel*>(user_data);
   const gchar* method = fl_method_call_get_name(call);
@@ -31,11 +40,25 @@ void handle_call(FlMethodChannel*, FlMethodCall* call, gpointer user_data) {
              fl_value_get_type(args) == FL_VALUE_TYPE_FLOAT) {
     // The window holds the Flutter view alone.
     GtkWidget* view = gtk_bin_get_child(GTK_BIN(self->window));
-    if (view != nullptr) {
-      self->recording_area.Fit(self->window, view, fl_value_get_float(args));
+    int width;
+    int height;
+    if (view != nullptr &&
+        self->recording_area.Fit(self->window, view, fl_value_get_float(args),
+                                 &width, &height)) {
+      respond_size(call, width, height);
+      return;
     }
   } else if (strcmp(method, "restoreRecordingArea") == 0) {
-    self->recording_area.Restore(self->window);
+    GtkWidget* view = gtk_bin_get_child(GTK_BIN(self->window));
+    int width;
+    int height;
+    if (view != nullptr &&
+        self->recording_area.Restore(self->window, view, &width, &height)) {
+      respond_size(call, width, height);
+      return;
+    }
+  } else if (strcmp(method, "forgetRecordingArea") == 0) {
+    self->recording_area.Forget(self->window);
   } else {
     fl_method_call_respond_not_implemented(call, nullptr);
     return;

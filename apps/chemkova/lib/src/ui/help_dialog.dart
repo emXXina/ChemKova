@@ -1088,74 +1088,87 @@ const List<HelpSection> helpSections = [
             '100% is the usual size for drawing, and 50% is print size.',
       ),
       (
-        'Settings → Presentation Mode',
-        'For lectures and clips: shows the keys as they\'re pressed, such '
+        'The red dot after the bell, or Settings → Presenting and Recording…',
+        'Opens the Presenting and Recording panel, which sets up this '
+            'window\'s presentations and recordings: the shape, a caption, '
+            'where the key caps show, the pointer\'s halo, the resolution, '
+            'hiding the Templates panel and the end card. It stays open '
+            'while you edit the drawing, and closes with Esc, the ×, Record '
+            'or another click on the dot. The setup is kept with the window '
+            'and copied to a new window.',
+      ),
+      (
+        'Apply Without Recording, in that panel',
+        'For lectures, or to arrange the drawing before a take: shows '
+            'everything a recording shows, without recording. The window '
+            'takes the shape, as tall as the screen allows, the caption '
+            'shows above the canvas, the keys show as they\'re pressed, such '
             'as Ctrl+Z, letters typed together, such as Br, drags, and keys '
             'held during a click or drag, such as Shift + drag, but not '
-            'what\'s typed into a text field. A green halo follows the '
-            'pointer and a ring marks each click. Notices wait until it\'s '
-            'off, and exports never show any of it.',
+            'what\'s typed into a text field, and a green halo follows the '
+            'pointer with a ring at each click. Resizing the window by hand '
+            'sets the shape to As It Is. Turning it off gives the window '
+            'back its place. Exports never show any of it.',
       ),
       (
-        'Settings → Presentation Keys',
-        'Where presentation mode shows the keys: in a corner of the canvas '
-            'or halfway down its left or right side, or None for the '
-            'pointer\'s halo alone.',
+        'Ctrl+Shift+R, or Record in that panel',
+        'Records the window as a video with the panel\'s setup: after a '
+            'countdown of 3 seconds, until Ctrl+Shift+R, Esc or the stop '
+            'button; Esc also cancels the countdown. Ctrl+Shift+R closes the '
+            'menus and the panel first. The video ends before whatever '
+            'stopped it, so it doesn\'t close on Ctrl and Shift or a click on '
+            'the button, and the pointer, the halo and the key caps fade out '
+            'at its end, so it ends on the drawing alone. Then asks where to '
+            'save it; cancelling that asks whether to discard it. The button '
+            'and the countdown aren\'t in the video, the mouse pointer is '
+            'drawn into it with the shape it had, and pauses longer than 0.7 '
+            'seconds are shortened, so you can stop and think. It\'s saved '
+            'as an MP4 video, on Linux through ffmpeg, or without it as a '
+            'folder of numbered PNG pictures.',
       ),
       (
-        'Ctrl+Shift+R, or the red dot after the bell',
-        'Records the window as a video: after a countdown of 3 seconds, '
-            'until Ctrl+Shift+R, Esc or the stop button; Esc also cancels '
-            'the countdown. The video ends before whatever stopped it, so '
-            'it doesn\'t close on Ctrl and Shift or a click on the button, '
-            'and the pointer, the halo and the key caps fade out at its '
-            'end, so it ends on the drawing alone. Then asks where to '
-            'save it; cancelling that asks whether to discard it. The '
-            'button and the countdown aren\'t in the video, the mouse '
-            'pointer is drawn into it with the shape it had, and pauses '
-            'longer than 0.7 seconds are shortened, so you can stop and '
-            'think. It\'s saved as an MP4 video, on Linux through ffmpeg, '
-            'or without it as a folder of numbered PNG pictures.',
+        'Shape, in that panel',
+        'The shape of recordings: As It Is, 9:16 (for YouTube Shorts), 1:1 '
+            'or 16:9, which the window takes from the countdown to the end '
+            'of the take, or while Apply Without Recording is on. A 9:16 '
+            'window keeps the menus, the Templates panel and the key caps a '
+            'little away from its sides, which phones cut off. Frame lists '
+            'the drawing\'s frames by name: choosing one records only that '
+            'frame, in its shape, following it as the view moves or zooms. '
+            'While counting down and recording, a red border shows what\'s '
+            'recorded, around the frame or the window; videos don\'t show '
+            'it.',
       ),
       (
-        'Settings → Recording Resolution',
-        'How large recordings are, by their shorter side: 1080p (the '
-            'default), 1440p or 2160p (4K). They\'re drawn at that size, '
-            'so a larger one is sharper, but takes longer to save and '
-            'makes a larger file.',
-      ),
-      (
-        'Settings → Recording Area',
-        'The shape of recordings: the window as it is, or Short (9:16, '
-            'for YouTube Shorts), Square (1:1) or Wide (16:9). The window '
-            'takes the shape at once, as tall as the screen allows, and '
-            'keeps it; Window as It Is gives it back its earlier place. A '
-            'Short keeps the menus, the Templates panel and the key caps a '
-            'little away from its sides, which phones cut off. Below them, the drawing\'s frames are listed by name: choosing '
-            'one records only that frame, in its shape, following it as the '
-            'view moves or zooms. The frame is chosen for this window; '
-            'without one, the window is recorded as it is. While counting '
-            'down and recording, a red border shows what\'s recorded, '
-            'around the frame or the window; videos don\'t show it.',
-      ),
-      (
-        'Settings → End Card on Shorts',
-        'Ends recordings with a Short\'s shape on a card: the finished '
-            'drawing shows on its own for a second, then a white band fades '
-            'in across its lower third for 2 seconds, holding the ChemKova '
-            'icon, what ChemKova is and chemkova.com. On at first.',
-      ),
-      (
-        'Settings → Presentation Caption…',
-        'In presentation mode, a title at the top of the canvas for clips, '
-            'with an optional grey line above it, such as Aspirin scheme · '
-            '4/10. '
+        'Above the Title and Title, in that panel',
+        'A caption at the top of the canvas for clips, with an optional '
+            'grey line above the title, such as Aspirin scheme · 4/10. '
             'Shift+Enter starts a new line in the title. Set it before '
             'zooming, as it makes the canvas smaller. While recording, Fit, '
             'the zoom and the arrows are hidden so they don\'t cover it; '
             'Ctrl+scroll still zooms.',
       ),
-      ('Click the caption in presentation mode', 'Changes it, or clears it.'),
+      ('Click the caption', 'Opens the Presenting and Recording panel.'),
+      (
+        'Key Caps Position and Pointer Halo, in that panel',
+        'Where the keys show: in a corner of the canvas or halfway down its '
+            'left or right side, or Off. Pointer Halo turns the green halo '
+            'and the click rings on or off. Both show by default.',
+      ),
+      (
+        'Resolution, in that panel',
+        'How large recordings are, by their shorter side: 1080p (the '
+            'default), 1440p or 2160p (4K). They\'re drawn at that size, so '
+            'a larger one is sharper, but takes longer to save and makes a '
+            'larger file.',
+      ),
+      (
+        'End Card, in that panel',
+        'Ends 9:16 recordings on a card: the finished drawing shows on its '
+            'own for a second, then a white band fades in across its lower '
+            'third for 2 seconds, holding the ChemKova icon, what ChemKova is '
+            'and chemkova.com. On at first.',
+      ),
     ],
   ),
   (

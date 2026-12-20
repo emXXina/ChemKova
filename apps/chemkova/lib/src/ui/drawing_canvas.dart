@@ -87,7 +87,13 @@ class DrawingCanvas extends StatefulWidget {
     this.popupMargins = EdgeInsets.zero,
     this.recordedFrame,
     this.onLongPressMoves,
+    this.onWindowResizedByHand,
   });
+
+  /// Called after a layout where the window changed size by the user's
+  /// hand, as told apart from a size [DrawingCanvasState.expectWindowSize]
+  /// said ChemKova gives it and from the screen's scale changing.
+  final VoidCallback? onWindowResizedByHand;
 
   /// Called when a press held long enough picks up what's under it, so a
   /// drag from then on moves it, such as a structure held by its bond or a
@@ -538,22 +544,113 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   CanvasView? _fittedOnResize;
   double _zoomBeforeResize = CanvasView.defaultZoom;
 
+  /// The screen's pixels per logical pixel at the last layout.
+  double _windowRatio = 0;
+
+  /// While ChemKova gives the window a recording's shape or its own back,
+  /// the size it said the window gets, or null where it couldn't say, and
+  /// once the window got there, that size, so a resize back to it isn't
+  /// taken for one by hand; [_expecting] until it's there, for at most
+  /// [_expectedFor].
+  Size? _givenWindow;
+  var _expecting = false;
+  final _expectedSince = Stopwatch();
+  static const _expectedFor = Duration(seconds: 1);
+
+  /// How far the window may end up from the size it was given, in logical
+  /// pixels, as the runners round.
+  static const _givenSlack = 2.0;
+
+  /// Keeps the zoom, and what was in the canvas's middle there, while the
+  /// window takes [size], in logical pixels, or a size ChemKova can't tell
+  /// for null, rather than zooming out to fit the drawing as a resize by
+  /// hand does, until it has it or a second has passed.
+  void expectWindowSize(Size? size) {
+    _givenWindow = size;
+    _expecting = true;
+    _expectedSince
+      ..reset()
+      ..start();
+    if (size != null && _near(_windowSize, size)) _expecting = false;
+  }
+
+  /// For a runner that couldn't change the window after all.
+  void stopExpectingWindowSize() {
+    _expecting = false;
+    _givenWindow = null;
+  }
+
+  static bool _near(Size a, Size b) =>
+      (a.width - b.width).abs() <= _givenSlack &&
+      (a.height - b.height).abs() <= _givenSlack;
+
+  /// Whether [window] is a size ChemKova gave the window, or one on its
+  /// way there.
+  bool _givenWindowSize(Size window) {
+    final given = _givenWindow;
+    if (_expecting && _expectedSince.elapsed > _expectedFor) {
+      _expecting = false;
+    }
+    if (_expecting) {
+      if (given != null && _near(window, given)) _expecting = false;
+      return true;
+    }
+    return given != null && _near(window, given);
+  }
+
+  /// Keeps the zoom and the page point in the canvas's middle, as when the
+  /// window takes a recording's shape, and counts that zoom as the one from
+  /// before any resize, so a later resize by hand fits from there.
+  void _keepZoomAndMiddle(Point2 oldSize, Point2 size) {
+    final view = _editor.view;
+    final kept = oldSize.x > 0 && oldSize.y > 0
+        ? CanvasView(
+            origin:
+                view.toPage(oldSize * 0.5) - size * (0.5 / view.pixelsPerPoint),
+            zoom: view.zoom,
+          )
+        : view;
+    _zoomBeforeResize = kept.zoom;
+    _fittedOnResize = null;
+    if (identical(kept, view)) return;
+    _editor.view = kept;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_editor.view, kept)) return;
+      _setView(kept);
+    });
+  }
+
   /// Fits the drawing into the canvas when the window was resized, during
   /// layout so the new size never shows the old view. The canvas changing
   /// size inside the window, as when a warning shows below it, keeps the
   /// view, so the drawing doesn't move under the pointer. A first layout,
   /// or one from or to nothing, as when the window is minimised, keeps the
   /// view, as does an empty drawing.
-  void _resized(Point2 size, Size window) {
+  void _resized(Point2 size, Size window, double ratio) {
+    final oldSize = _canvasSize;
     _canvasSize = size;
     final old = _windowSize;
+    final oldRatio = _windowRatio;
     _windowSize = window;
+    _windowRatio = ratio;
     if (old == window ||
         old.isEmpty ||
         window.isEmpty ||
         size.x <= 0 ||
         size.y <= 0) {
       return;
+    }
+    if (_givenWindowSize(window)) {
+      _keepZoomAndMiddle(oldSize, size);
+      return;
+    }
+    _givenWindow = null;
+    // The screen's scale changes as the window moves to another monitor,
+    // which isn't the user resizing it.
+    if (ratio == oldRatio && widget.onWindowResizedByHand != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onWindowResizedByHand?.call();
+      });
     }
     final bounds = _editor.drawingBounds;
     if (bounds == null) return;
@@ -583,6 +680,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final screen = _editor.view.toScreen(page);
     return Offset(screen.x, screen.y);
   }
+
+  /// Whether something on the canvas is under way that Esc ends first, such
+  /// as a popup or a label being typed.
+  bool get isBusy => _isEditing;
 
   bool get _isEditing =>
       _editedAtomId != null ||
@@ -1911,6 +2012,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         _resized(
           Point2(constraints.biggest.width, constraints.biggest.height),
           MediaQuery.sizeOf(context),
+          MediaQuery.devicePixelRatioOf(context),
         );
         _editor.visiblePage = _editor.view.visiblePage(_canvasSize);
         // Zoomed or moved, the drawing reaches past the canvas, and mustn't
