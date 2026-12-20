@@ -1064,6 +1064,17 @@ final class _Fragment {
   }) : layout = _layOut(molecule, parents, closures, out),
        drawn = false;
 
+  /// A formula whose [layout] was worked out with bonds it no longer has,
+  /// as a salt's ions.
+  _Fragment.laidOut(
+    this.molecule,
+    this.parents,
+    this.closures,
+    this.layout, {
+    this.whole = false,
+  }) : out = null,
+       drawn = false;
+
   /// A group laid out as the user drew it.
   _Fragment.drawn(this.molecule, this.layout)
     : parents = const {},
@@ -1732,7 +1743,14 @@ final class _Composer {
   final int charge;
   final int chargedAtom;
 
-  int _chargeOf(int atom) => atom == chargedAtom ? charge : 0;
+  int _typedChargeOf(int atom) => atom == chargedAtom ? charge : 0;
+
+  int _chargeOf(int atom) => _typedChargeOf(atom) + (_ions[atom] ?? 0);
+
+  /// The charges of a salt's ions, and the bonds between them, which are
+  /// read as bonds to lay the ions out and then left out.
+  final _ions = <int, int>{};
+  final _ionic = <int>{};
 
   /// Whether the formula is a molecule of its own, with no bond to the
   /// rest, rather than a group.
@@ -1782,6 +1800,7 @@ final class _Composer {
       }
       if (whole) _placePendingHydrogens();
       _raiseBondOrders();
+      _ionize();
     } on _NotAGroup {
       return null;
     }
@@ -1789,14 +1808,17 @@ final class _Composer {
     final explicit = <int, int>{};
     for (var atom = 0; atom < _elements.length; atom++) {
       if (_closed.contains(atom)) continue;
+      if (_isMetal(atom) && _ions.containsKey(atom)) continue;
       final used = _used(atom);
-      final maximum = maximumValence(_elements[atom], _chargeOf(atom));
+      final maximum = _maximum(atom);
       if (maximum == null || used > maximum) return null;
-      final left = implicitHydrogenCount(
-        _elements[atom],
-        bondOrderSum: used,
-        charge: _chargeOf(atom),
-      );
+      final left = _isMetal(atom)
+          ? maximum - used
+          : implicitHydrogenCount(
+              _elements[atom],
+              bondOrderSum: used,
+              charge: _chargeOf(atom),
+            );
       if (left > (whole ? 0 : 1) || (left == 1 && out != null)) return null;
       if (left == 1) out = atom;
       // Written hydrogens the element wouldn't get by itself stay fixed.
@@ -1812,7 +1834,7 @@ final class _Composer {
       atoms: {
         for (final (id, element) in _elements.indexed)
           id:
-              _groupAtoms[id] ??
+              _groupAtomWithIon(id) ??
               Atom(
                 element,
                 isotope: _isotopes[id],
@@ -1822,14 +1844,110 @@ final class _Composer {
       },
       bonds: {
         for (final (id, (a, b)) in _bonds.indexed)
+          if (!_ionic.contains(id))
+            id: Bond(a, b, order: BondOrder.values[_orders[id] - 1]),
+      },
+    );
+    if (_ionic.isEmpty) {
+      return _Fragment(molecule, _parents, _closures, out: out, whole: whole);
+    }
+    final bonded = Molecule(
+      atoms: molecule.atoms,
+      bonds: {
+        for (final (id, (a, b)) in _bonds.indexed)
           id: Bond(a, b, order: BondOrder.values[_orders[id] - 1]),
       },
     );
-    return _Fragment(molecule, _parents, _closures, out: out, whole: whole);
+    return _Fragment.laidOut(
+      molecule,
+      _parents,
+      _closures,
+      _ionsApart(_layOut(bonded, _parents, _closures, out)),
+      whole: whole,
+    );
+  }
+
+  /// [layout] with each ion half a bond length further from the one it was
+  /// bonded to, so their labels and charges keep clear of each other.
+  Map<int, Point2> _ionsApart(Map<int, Point2> layout) {
+    final positions = {...layout};
+    bool below(int atom, int top) {
+      for (int? at = atom; at != null; at = _parents[at]) {
+        if (at == top) return true;
+      }
+      return false;
+    }
+
+    for (final id in _ionic) {
+      final (a, b) = _bonds[id];
+      final (parent, child) = _parents[b] == a ? (a, b) : (b, a);
+      final from = layout[parent]!;
+      final to = layout[child]!;
+      final dx = (to.x - from.x) / 2;
+      final dy = (to.y - from.y) / 2;
+      for (final atom in positions.keys.toList()) {
+        if (!below(atom, child)) continue;
+        final at = positions[atom]!;
+        positions[atom] = Point2(at.x + dx, at.y + dy);
+      }
+    }
+    return positions;
+  }
+
+  /// Turns a molecule of its own into ions where a metal isn't bonded to
+  /// carbon, or always for the metals of [_saltMetals], as PubChem and
+  /// RDKit write salts: NaCl as [Na+].[Cl-], NaOMe as [Na+].[O-]C, MgBr₂
+  /// as [Mg+2].[Br-].[Br-] and NaH as [Na+].[H-]. A group can't hold ions,
+  /// so it's refused, as is a placeholder that would take a charge.
+  void _ionize() {
+    for (var atom = 0; atom < _elements.length; atom++) {
+      if (!_isMetal(atom)) continue;
+      List<(int, int)> neighbours() => [
+        for (final (i, (a, b)) in _bonds.indexed)
+          if (a == atom || b == atom) (i, a == atom ? b : a),
+      ];
+      final organic =
+          (atom == 0 && !whole) ||
+          neighbours().any((n) => _elements[n.$2] == _carbon);
+      if (organic && !_saltMetals.contains(_elements[atom].symbol)) continue;
+      if (!whole || neighbours().any((n) => _placeholders.contains(n.$2))) {
+        throw const _NotAGroup();
+      }
+      for (var k = 0; k < _hydrogens[atom]; k++) {
+        final hydride = _elements.length;
+        _elements.add(_hydrogen);
+        _isotopes.add(null);
+        _hydrogens.add(0);
+        _bonds.add((atom, hydride));
+        _orders.add(1);
+        _parents[hydride] = atom;
+      }
+      _hydrogens[atom] = 0;
+      for (final (bond, other) in neighbours()) {
+        _ionic.add(bond);
+        _ions[atom] = (_ions[atom] ?? 0) + 1;
+        _ions[other] = (_ions[other] ?? 0) - 1;
+      }
+    }
   }
 
   /// The atoms of known groups as the table has them, with their charges.
   final _groupAtoms = <int, Atom>{};
+
+  /// A known group's atom as the table has it, with an ion's charge, as
+  /// the O of OMe in NaOMe.
+  Atom? _groupAtomWithIon(int id) {
+    final atom = _groupAtoms[id];
+    final ion = _ions[id];
+    if (atom == null || ion == null) return atom;
+    return Atom(
+      atom.element,
+      isotope: atom.isotope,
+      charge: atom.charge + ion,
+      explicitHydrogens: atom.explicitHydrogens,
+      alias: atom.alias,
+    );
+  }
 
   void _placePendingHydrogens() {
     final atoms = _elements.length;
@@ -1860,20 +1978,31 @@ final class _Composer {
   int _used(int atom) {
     var used = _hydrogens[atom] + (atom == 0 && !whole ? 1 : 0);
     for (final (i, (a, b)) in _bonds.indexed) {
-      if (a == atom || b == atom) used += _orders[i];
+      if ((a == atom || b == atom) && !_ionic.contains(i)) used += _orders[i];
     }
     return used;
   }
 
+  bool _isMetal(int atom) =>
+      _typedChargeOf(atom) == 0 &&
+      _formulaMetalBonds.containsKey(_elements[atom].symbol);
+
+  int? _maximum(int atom) => _isMetal(atom)
+      ? _formulaMetalBonds[_elements[atom].symbol]
+      : maximumValence(_elements[atom], _chargeOf(atom));
+
   int _room(int atom) {
-    final maximum = maximumValence(_elements[atom], _chargeOf(atom));
+    final maximum = _maximum(atom);
     if (maximum == null) throw const _NotAGroup();
     return maximum - _used(atom);
   }
 
-  /// Room left at the usual valence, as hydrogens would fill it.
+  /// Room left at the usual valence, as hydrogens would fill it, or a
+  /// metal's bonds still to come.
   int _open(int atom) => _closed.contains(atom)
       ? 0
+      : _isMetal(atom)
+      ? _room(atom)
       : implicitHydrogenCount(
           _elements[atom],
           bondOrderSum: _used(atom),
@@ -1953,6 +2082,7 @@ final class _Composer {
                 current != null &&
                 hydrogens == null &&
                 (element.symbol == 'O' || element.symbol == 'S') &&
+                !_isMetal(current) &&
                 _room(current) >= 1 &&
                 _room(last) >= 1) {
               _orders[_orders.length - 1] = 2;
@@ -2056,6 +2186,7 @@ final class _Composer {
   }
 
   int _shared(int a, int b) {
+    if (_isMetal(a) || _isMetal(b)) return 0;
     final openA = _open(a);
     final openB = _open(b);
     if (openA > 0 && openB > 0) return math.min(openA, openB);
@@ -2073,6 +2204,19 @@ final class _Composer {
     return 0;
   }
 }
+
+/// Bonds that formulas give metals, which have no valence model, so a drawn
+/// Mg never gains hydrogens. Li, Mg and Zn keep them where they're bonded
+/// to carbon, as in RMgX, MeMgBr, MeLi or Et₂Zn, as PubChem and RDKit write
+/// organometallic reagents; otherwise, and always for the metals of
+/// [_saltMetals], a molecule of its own is read as ions, as NaCl is
+/// [Na+].[Cl-] (see [_Composer._ionize]). Metals never share their bonds
+/// as double bonds.
+const _formulaMetalBonds = {
+  'Li': 1, 'Na': 1, 'K': 1, 'Cs': 1, //
+  'Mg': 2, 'Ca': 2, 'Zn': 2,
+};
+const _saltMetals = {'Na', 'K', 'Cs', 'Ca'};
 
 final class _NotAGroup implements Exception {
   const _NotAGroup();

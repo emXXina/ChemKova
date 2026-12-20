@@ -1480,6 +1480,7 @@ void main() {
       final editor = chainEnd()..setAtomLabel(1, 'ome');
       expect(editor.molecule.atoms[1]!.alias, 'OMe');
       expect(editor.isGroupLabel('co2me'), isTrue);
+      expect(editor.isGroupLabel('rmgx'), isTrue);
 
       editor.setAtomLabel(1, 'nh2');
       final atom = editor.molecule.atoms[1]!;

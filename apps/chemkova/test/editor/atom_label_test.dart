@@ -153,6 +153,9 @@ void main() {
       ('sime3', 'SiMe3', 0),
       ('ccl3', 'CCl3', 0),
       ('c(o)me', 'C(O)Me', 0),
+      ('rmgx', 'RMgX', 0),
+      ('memgbr', 'MeMgBr', 0),
+      ('meli', 'MeLi', 0),
     ]) {
       final label = readLabel(typed);
       expect(label.rest, rest, reason: typed);

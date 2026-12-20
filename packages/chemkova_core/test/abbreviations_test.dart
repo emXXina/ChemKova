@@ -413,6 +413,37 @@ void main() {
       expect(wholeSmiles('ArB(OH)2'), '*B(O)O');
     });
 
+    test('read organometallic reagents with their metals', () {
+      String wholeSmiles(String label) => writeSmiles(
+        expandAbbreviations(Molecule(atoms: {0: Atom(carbon, alias: label)})),
+      );
+
+      for (final (label, smiles) in [
+        ('RMgX', '[*:1][Mg]*'),
+        ('RMgBr', '[*:1][Mg]Br'),
+        ('MeMgBr', 'C[Mg]Br'),
+        ('PhMgCl', 'C1(=CC=CC=C1)[Mg]Cl'),
+        ('MeLi', 'C[Li]'),
+        ('Et2Zn', 'C(C)[Zn]CC'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(wholeSmiles(label), smiles, reason: label);
+      }
+      expect(findAbbreviation('MgBr')!.bonds, 1);
+      expect(
+        writeSmiles(expandAbbreviations(methylWith('CH2MgBr'))),
+        'CC[Mg]Br',
+      );
+      // A metal with room left over is no molecule but a group, as RMg is
+      // MgR written for a bond from the right, and it shares no double
+      // bonds, so MgO is a link of single bonds.
+      expect(findAbbreviation('RMg', bonds: 0)!.bonds, 1);
+      expect(
+        writeSmiles(expandAbbreviations(between('MgO'))),
+        'C[Mg]OC',
+      );
+    });
+
     test('are no group of placeholders alone, nor of one with two bonds', () {
       for (final label in ['R', 'R2', "RR'", 'X', 'Ar', '(R)2', 'RH']) {
         expect(findAbbreviation(label, bonds: 1), isNull, reason: label);
@@ -667,9 +698,40 @@ void main() {
         );
       }
       for (final label in [
-        'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'NaCl', 'NaOH', 'C2H6', //
+        'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'Na2CO3', 'C2H6', //
       ]) {
         expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
+      }
+    });
+
+    test('read salts as ions', () {
+      for (final (label, smiles) in [
+        ('NaCl', '[Na+].[Cl-]'),
+        ('LiCl', '[Li+].[Cl-]'),
+        ('NaOH', '[Na+].[OH-]'),
+        ('NaOMe', '[Na+].[O-]C'),
+        ('KOtBu', '[K+].[O-]C(C)(C)C'),
+        ('NaCN', '[Na+].[C-]#N'),
+        ('NaH', '[Na+].[H-]'),
+        ('MgBr2', '[Mg+2].[Br-].[Br-]'),
+        ('CaCl2', '[Ca+2].[Cl-].[Cl-]'),
+      ]) {
+        expect(findAbbreviation(label)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('keep ions apart and out of groups', () {
+      final ions = expandAbbreviations(lone('NaCl'));
+      final [na, cl] = [for (final atom in ions.atoms.values) atom.position];
+      expect(ions.bonds, isEmpty);
+      expect(
+        math.sqrt(math.pow(na.x - cl.x, 2) + math.pow(na.y - cl.y, 2)),
+        closeTo(1.5 * 1.5, 1e-9),
+      );
+      for (final label in ['CO2Na', 'ONa', 'OLi', 'NaX']) {
+        final group = findAbbreviation(label, bonds: 1);
+        expect(group?.bonds, isNot(1), reason: label);
       }
     });
 
