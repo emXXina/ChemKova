@@ -2705,8 +2705,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Widget _selectionActions(({Point2 topLeft, Point2 bottomRight}) bounds) {
     // Clear of the rotation handle too, which sits above the selection, or
     // below it when there's no room above.
-    var top = bounds.topLeft.y;
-    var bottom = bounds.bottomRight.y;
+    // Clear of its captions too, such as a number just added from it.
+    final clear = _editor.selectionPopupBounds ?? bounds;
+    var top = clear.topLeft.y;
+    var bottom = clear.bottomRight.y;
     if (_editor.restingRotationHandle case final handle?) {
       final reach = _editor.rotationHandleGrabRadius;
       top = math.min(top, handle.y - reach);

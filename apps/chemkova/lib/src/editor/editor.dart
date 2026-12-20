@@ -7232,6 +7232,36 @@ final class Editor {
   ({Point2 topLeft, Point2 bottomRight})? get selectionBounds =>
       _boundsWithFrames(_document, _selectedParts, selectedFrameIds);
 
+  /// [selectionBounds] with the captions of the structures the selection
+  /// has a share in and the numbers of its texts, which the selection's
+  /// popup keeps clear of, so a number or formula added from it shows.
+  ({Point2 topLeft, Point2 bottomRight})? get selectionPopupBounds {
+    final bounds = selectionBounds;
+    if (bounds == null) return null;
+    final parts = _selectedParts;
+    final document = _pendingDocument();
+    final molecule = document.molecule;
+    final structures = <int>{};
+    for (final id in parts.atoms) {
+      if (molecule.atoms.containsKey(id) && !structures.contains(id)) {
+        structures.addAll(structureOf(molecule, id));
+      }
+    }
+    final captions = {
+      for (final MapEntry(key: id, value: text) in document.texts.entries)
+        if (!parts.texts.contains(id) &&
+            (structures.contains(text.captionOf) ||
+                parts.texts.contains(text.numberOf)))
+          id,
+    };
+    if (captions.isEmpty) return bounds;
+    final around = _boundsOf(
+      document,
+      (atoms: const {}, texts: captions, arrows: const {}),
+    )!;
+    return boxAround(bounds, around);
+  }
+
   /// [parts]' box on the page with the pages of [frameIds], or null when
   /// there's nothing.
   PageBox? _boundsWithFrames(

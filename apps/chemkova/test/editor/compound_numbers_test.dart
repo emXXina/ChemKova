@@ -141,6 +141,50 @@ void main() {
     });
   });
 
+  group('The selection\'s popup', () {
+    test('keeps clear of a number and formula added from it', () {
+      final editor = editorWith(ethaneAt(0, 0))..selectAll();
+      final before = editor.selectionPopupBounds!;
+      editor.addNumber();
+      editor.addFormula();
+
+      final bounds = editor.selectionBounds!;
+      final clear = editor.selectionPopupBounds!;
+      expect(bounds.bottomRight.y, closeTo(before.bottomRight.y, 1e-9));
+      for (final id in editor.document.texts.keys) {
+        expect(clear.bottomRight.y, greaterThan(editor.pageAnchorOf(id).y));
+      }
+      expect(clear.bottomRight.y, greaterThan(bounds.bottomRight.y));
+    });
+
+    test('keeps clear of the number of a selected text', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            arrows: {
+              0: Arrow(
+                pageToModel(const Point2(0, 0)),
+                pageToModel(const Point2(3 * AcsStyle.bondLength, 0)),
+              ),
+            },
+          ),
+        );
+      final text = editor.setText(null, const Point2(21.6, 9), const [
+        TextRun('NADH'),
+      ])!;
+      editor.select(texts: {text});
+      expect(editor.addNumber(), isTrue);
+      final number = editor.document.texts.entries.singleWhere(
+        (entry) => entry.value.numberOf == text,
+      );
+
+      expect(
+        editor.selectionPopupBounds!.bottomRight.y,
+        greaterThan(editor.pageAnchorOf(number.key).y),
+      );
+    });
+  });
+
   group('Typing over a number', () {
     test('retypes it with up to three digits in one undo step', () {
       final editor = editorWith(ethaneAt(0, 0));
