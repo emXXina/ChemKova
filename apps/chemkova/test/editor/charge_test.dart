@@ -291,6 +291,31 @@ void main() {
       expect(editor.isOverMovable, isTrue);
     });
 
+    test('a charge after a narrow label is found where it is drawn', () {
+      // Much narrower than the estimate, as Arial's i is.
+      double narrow(LabelSpan span) => estimateSpanWidth(span) / 3;
+      final silicon = ChemicalElement.parse('Si');
+      editor
+        ..spanWidth = narrow
+        ..load(
+          Document(
+            molecule: propaneWith(Atom(silicon, position: origin, charge: 1)),
+          ),
+        )
+        ..hover(null);
+      final drawn = chargeShape(
+        editor.drawing.whereType<ChargeOp>().single,
+        narrow,
+      );
+
+      for (final x in [drawn.topLeft.x + 0.5, drawn.bottomRight.x - 0.5]) {
+        for (final y in [drawn.topLeft.y + 0.5, drawn.bottomRight.y - 0.5]) {
+          final mark = editor.markAt(Point2(x, y));
+          expect(mark.chargeAtomId, 1, reason: '$x, $y');
+        }
+      }
+    });
+
     test('dragging a charge turns it around its atom in one step', () {
       editor.setCharge(1, 1);
       final from = chargeCentre();

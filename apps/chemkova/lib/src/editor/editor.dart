@@ -10368,8 +10368,8 @@ final class Editor {
   }
 
   /// The charge, electron pair or radical electron nearest [pagePosition]
-  /// within [margin] of it, as an item. Positions are estimated, like those
-  /// of labels. The nearest wins, measured to its box and then to its
+  /// within [margin] of it, as an item, measured with [spanWidth] as it's
+  /// drawn, since the charge follows its label's width. The nearest wins, measured to its box and then to its
   /// middle, so the margins of marks crowded round a bare atom, which
   /// overlap, don't hide the mark right under the pointer.
   _Item? _markAt(Point2 pagePosition, double margin) {
@@ -10389,12 +10389,12 @@ final class Editor {
     for (final id in _molecule.atoms.keys) {
       final (:charge, :marks) = _marksOf(_molecule, id);
       if (charge != null) {
-        final shape = chargeShape(charge, estimateSpanWidth);
+        final shape = chargeShape(charge, spanWidth);
         consider(_Item(chargeAtomId: id), shape.topLeft, shape.bottomRight);
       }
       if (marks == null) continue;
       for (final (index, shape)
-          in electronMarkShapes(marks, estimateSpanWidth).indexed) {
+          in electronMarkShapes(marks, spanWidth).indexed) {
         consider(
           _Item(electronMark: (atomId: id, index: index)),
           shape.topLeft,
