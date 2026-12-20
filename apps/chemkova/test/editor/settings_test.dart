@@ -40,6 +40,8 @@ void main() {
       Settings(atomKeys: {}),
       Settings(checkForNewVersions: false),
       Settings(readNotices: {'0.2.0', 'survey-2027'}),
+      Settings(freePlacementsWithShift: 3),
+      Settings(freePlacementsWithTouch: 5),
     ]) {
       expect(Settings.decode(settings.encode()), settings);
     }

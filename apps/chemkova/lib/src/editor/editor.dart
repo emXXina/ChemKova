@@ -3409,6 +3409,10 @@ final class Editor {
 
   bool get isDragging => _gesture?.isDragging ?? false;
 
+  /// Whether a drag from empty space is selecting what's inside its
+  /// rectangle, which snaps nothing.
+  bool get isSelectingByRectangle => _selectionBox != null;
+
   /// The atom under the current press, until the press turns into a drag.
   int? get pressedAtomId {
     final gesture = _gesture;

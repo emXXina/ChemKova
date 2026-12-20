@@ -87,6 +87,8 @@ final class Settings {
     this.atomKeys = defaultAtomKeys,
     this.checkForNewVersions = true,
     this.readNotices = const {},
+    this.freePlacementsWithShift = 0,
+    this.freePlacementsWithTouch = 0,
   });
 
   /// Whether the canvas shows drawing warnings, about likely mistakes, such
@@ -204,6 +206,13 @@ final class Settings {
   /// card, so every window shows them as read.
   final Set<String> readNotices;
 
+  /// How many drags Shift, or a second finger or the hint strip on a touch
+  /// screen, placed freely, up to a few: the hint during drags shows until
+  /// it has been used that often, each way learned apart, as a laptop with
+  /// a touch screen is dragged on with both.
+  final int freePlacementsWithShift;
+  final int freePlacementsWithTouch;
+
   Settings copyWith({
     bool? showWarnings,
     bool? exportWarningsOnCanvas,
@@ -228,6 +237,8 @@ final class Settings {
     Map<int, String>? atomKeys,
     bool? checkForNewVersions,
     Set<String>? readNotices,
+    int? freePlacementsWithShift,
+    int? freePlacementsWithTouch,
   }) => Settings(
     showWarnings: showWarnings ?? this.showWarnings,
     exportWarningsOnCanvas:
@@ -259,6 +270,10 @@ final class Settings {
     atomKeys: atomKeys ?? this.atomKeys,
     checkForNewVersions: checkForNewVersions ?? this.checkForNewVersions,
     readNotices: readNotices ?? this.readNotices,
+    freePlacementsWithShift:
+        freePlacementsWithShift ?? this.freePlacementsWithShift,
+    freePlacementsWithTouch:
+        freePlacementsWithTouch ?? this.freePlacementsWithTouch,
   );
 
   /// With the Templates panel sized [width] and [height], null fitting what
@@ -310,6 +325,8 @@ final class Settings {
     atomKeys: atomKeys,
     checkForNewVersions: checkForNewVersions,
     readNotices: readNotices,
+    freePlacementsWithShift: freePlacementsWithShift,
+    freePlacementsWithTouch: freePlacementsWithTouch,
   );
 
   @override
@@ -341,7 +358,9 @@ final class Settings {
       _sameKeys(other.canvasKeys, canvasKeys) &&
       _sameKeys(other.atomKeys, atomKeys) &&
       other.checkForNewVersions == checkForNewVersions &&
-      _sameIds(other.readNotices, readNotices);
+      _sameIds(other.readNotices, readNotices) &&
+      other.freePlacementsWithShift == freePlacementsWithShift &&
+      other.freePlacementsWithTouch == freePlacementsWithTouch;
 
   static bool _sameIds(Set<String> a, Set<String> b) =>
       a.length == b.length && a.containsAll(b);
@@ -382,6 +401,8 @@ final class Settings {
     ]),
     checkForNewVersions,
     Object.hashAllUnordered(readNotices),
+    freePlacementsWithShift,
+    freePlacementsWithTouch,
   ]);
 
   String encode() => jsonEncode({
@@ -417,6 +438,8 @@ final class Settings {
     },
     'checkForNewVersions': checkForNewVersions,
     'readNotices': readNotices.toList(),
+    'freePlacementsWithShift': freePlacementsWithShift,
+    'freePlacementsWithTouch': freePlacementsWithTouch,
   });
 
   /// Throws a [FormatException] if [text] isn't ChemKova settings or was
@@ -533,6 +556,8 @@ final class Settings {
       // Files written before 11 December 2026 also hold announcedNotices,
       // for the card that showed a new notice once, which is left out.
       readNotices: _ids(document['readNotices']),
+      freePlacementsWithShift: _count(document['freePlacementsWithShift']),
+      freePlacementsWithTouch: _count(document['freePlacementsWithTouch']),
     );
   }
 
@@ -554,6 +579,11 @@ final class Settings {
   static Set<String> _ids(Object? value) => switch (value) {
     final List<Object?> ids => ids.whereType<String>().toSet(),
     _ => const {},
+  };
+
+  static int _count(Object? value) => switch (value) {
+    final int count when count >= 0 => count,
+    _ => 0,
   };
 
   /// A panel size, or null for one that's missing or makes no sense.

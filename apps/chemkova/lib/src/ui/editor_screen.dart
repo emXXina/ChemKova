@@ -1679,6 +1679,25 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  /// Counts drags placed freely until the hint naming that way is learned,
+  /// saving nothing after that.
+  void _placedFreely(FreePlacement way) {
+    final settings = switch (way) {
+      FreePlacement.shift
+          when _settings.freePlacementsWithShift < freeHintUses =>
+        _settings.copyWith(
+          freePlacementsWithShift: _settings.freePlacementsWithShift + 1,
+        ),
+      FreePlacement.touch
+          when _settings.freePlacementsWithTouch < freeHintUses =>
+        _settings.copyWith(
+          freePlacementsWithTouch: _settings.freePlacementsWithTouch + 1,
+        ),
+      _ => null,
+    };
+    if (settings != null) _changeSettings(settings);
+  }
+
   Future<void> _changeSettings(Settings settings) async {
     _useSettings(settings);
     try {
@@ -1719,10 +1738,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (event.logicalKey == LogicalKeyboardKey.shiftLeft ||
         event.logicalKey == LogicalKeyboardKey.shiftRight) {
-      // Shows a dragged selection with or without snapping at once, without
-      // waiting for the pointer to move.
-      final snaps = !HardwareKeyboard.instance.isShiftPressed;
-      if (_editor.snaps != snaps) setState(() => _editor.snaps = snaps);
+      _canvasKey.currentState?.updateSnapping();
       return false;
     }
     if (_nudges[event.logicalKey] case final offset?
@@ -3066,6 +3082,9 @@ class _EditorScreenState extends State<EditorScreen> {
     onSaveAsGroup: _saveAsGroup,
     onFrameSize: _editFrameSize,
     onTemplateDropped: _takeInGroupsOf,
+    showsShiftHint: _settings.freePlacementsWithShift < freeHintUses,
+    showsTouchHint: _settings.freePlacementsWithTouch < freeHintUses,
+    onPlacedFreely: _placedFreely,
     // A drawing that can't be read still offers Paste, which says why.
     canPaste: () async {
       try {

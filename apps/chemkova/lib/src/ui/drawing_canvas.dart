@@ -65,6 +65,20 @@ import 'template_panel.dart';
 import 'text_editing.dart';
 import 'theme.dart';
 
+/// The ways of placing freely, with snapping off, that the hint during
+/// drags names.
+enum FreePlacement {
+  /// Shift held.
+  shift,
+
+  /// A second finger resting on the canvas, or one holding the hint, on a
+  /// touch screen.
+  touch,
+}
+
+/// How many drags placed freely one way hide the hint naming that way.
+const freeHintUses = 5;
+
 /// Stays white in dark mode too, because structures are drawn for print.
 class DrawingCanvas extends StatefulWidget {
   const DrawingCanvas({
@@ -88,7 +102,20 @@ class DrawingCanvas extends StatefulWidget {
     this.recordedFrame,
     this.onLongPressMoves,
     this.onWindowResizedByHand,
+    this.showsShiftHint = true,
+    this.showsTouchHint = true,
+    this.onPlacedFreely,
   });
+
+  /// Whether a drag with the mouse, or one by touch or pen, shows the hint
+  /// at the canvas's edge naming how to place freely: Shift, or holding the
+  /// hint or a second finger. Either still shows while a drag seems to
+  /// fight the snapping.
+  final bool showsShiftHint;
+  final bool showsTouchHint;
+
+  /// Called once a drag that was placed freely ends, for each way it was.
+  final ValueChanged<FreePlacement>? onPlacedFreely;
 
   /// Called after a layout where the window changed size by the user's
   /// hand, as told apart from a size [DrawingCanvasState.expectWindowSize]
@@ -197,6 +224,70 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _activePointer;
   int? _activeDevice;
 
+  /// Fingers that touched the canvas while another pointer pressed or
+  /// dragged, and fingers holding the hint, which turn snapping off as
+  /// Shift does until they're lifted.
+  final _freeingFingers = <int>{};
+  final _hintFingers = <int>{};
+
+  /// Freeing fingers still down after their drag ended, whose release is
+  /// left alone.
+  final _spentFingers = <int>{};
+
+  /// The kind of pointer that pressed last, which the hint's wording and
+  /// whether it can be held depend on.
+  PointerDeviceKind? _pressKind;
+  Duration _pressTime = Duration.zero;
+  Offset _pressedWhere = Offset.zero;
+  Offset _dragAt = Offset.zero;
+  Document? _documentAtPress;
+
+  /// Whether a handle being dragged has moved past the slop.
+  var _handleMoved = false;
+
+  /// The ways the drag under way has been placed freely.
+  final _placedFreely = <FreePlacement>{};
+
+  /// Whether the drag under way seems to fight the snapping, which shows
+  /// the hint even once it's learned.
+  var _fightsSnapping = false;
+
+  /// The drag's pointer positions over the last [_fightWindow].
+  final _recentMoves = <(Duration, Offset)>[];
+
+  /// The last drag that changed the drawing, by what it was before and
+  /// where and when the drag started.
+  ({Document before, Offset at, Duration time})? _lastDrop;
+
+  /// A pointer staying within [_fightArea] for [_fightWindow] while moving
+  /// back and forth over [_fightPath], turning back [_fightTurns] times, is
+  /// taken to be fighting the snapping. The area is wide, as an arrow's
+  /// snaps jump farther than an atom's, and the turns tell wobbling from a
+  /// slow drag on.
+  static const _fightWindow = Duration(milliseconds: 1500);
+  static const _fightArea = 64.0;
+  static const _fightPath = 60.0;
+  static const _fightTurns = 3;
+  static const _fightStep = 2.0;
+
+  /// The pointer dragging a ring or template in from the Templates panel,
+  /// while it's over the canvas, which a second finger turns snapping off
+  /// for too, and the last pointer pressed anywhere in the window, which
+  /// such a drag starts with.
+  int? _panelPointer;
+  var _panelDragOver = false;
+  ({int pointer, PointerDeviceKind kind, Duration time})? _lastDown;
+
+  /// A drag starting within [_redragSlop] of where one that was undone
+  /// started, within [_redragTime], is taken to try it again freely.
+  static const _redragSlop = 24.0;
+  static const _redragTime = Duration(minutes: 1);
+
+  /// How far above the canvas's bottom the drag must be for the hint to
+  /// stay there rather than move to the top.
+  static const _hintClearance = 120.0;
+  var _hintAtTop = false;
+
   /// Opens a popup when a press is held, or picks up a held atom, bond or
   /// ring.
   Timer? _longPress;
@@ -291,6 +382,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   @override
   void initState() {
     super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_watchAnyPointer);
     _editor.spanWidth = DrawingPainter.spanWidth;
     // The popup's buttons show the style of what's selected.
     _textController.addListener(() {
@@ -789,6 +881,13 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onDown(PointerDownEvent event) {
     _trackPointer(event);
+    if (event.kind == PointerDeviceKind.touch &&
+        _pressPointer != null &&
+        _pressPointer != event.pointer) {
+      _freeingFingers.add(event.pointer);
+      updateSnapping();
+      return;
+    }
     // The middle button moves the view, as in most drawing programs.
     if (event.kind == PointerDeviceKind.mouse &&
         event.buttons == kMiddleMouseButton &&
@@ -810,6 +909,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     }
     if (_isActivationClick || widget.isInputBlocked()) return;
     if (event.pointer == _clickedAwayPointer) return;
+    _watchPress(event);
     if (_editedAtomId != null) {
       _applyLabel();
       return;
@@ -1114,18 +1214,221 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   /// Shift adds to the selection and turns snapping off, for bonds,
-  /// templates and selections. It's read with each pointer event, and
-  /// `EditorScreen` updates it when Shift alone is pressed or let go.
+  /// templates and selections, as a second finger or one on the hint does
+  /// on a touch screen. It's read with each pointer event, and
+  /// [updateSnapping] when Shift alone or a finger is pressed or let go.
   void _readModifiers() {
-    final shift = HardwareKeyboard.instance.isShiftPressed;
     _editor
-      ..extendsSelection = shift
-      ..snaps = !shift;
+      ..extendsSelection = HardwareKeyboard.instance.isShiftPressed
+      ..snaps = !_placesFreely;
+    _notePlacedFreely();
+  }
+
+  bool get _placesFreely =>
+      HardwareKeyboard.instance.isShiftPressed ||
+      _freeingFingers.isNotEmpty ||
+      _hintFingers.isNotEmpty;
+
+  /// Shows what's dragged with or without snapping at once, without
+  /// waiting for the pointer to move.
+  void updateSnapping() {
+    final snaps = !_placesFreely;
+    _notePlacedFreely();
+    if (_editor.snaps != snaps) _editor.snaps = snaps;
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _notePlacedFreely() {
+    if (!_dragsWithSnapping) return;
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      _placedFreely.add(FreePlacement.shift);
+    }
+    if (_freeingFingers.isNotEmpty || _hintFingers.isNotEmpty) {
+      _placedFreely.add(FreePlacement.touch);
+    }
+  }
+
+  /// The pointer pressing or dragging, which other fingers turn snapping
+  /// off for.
+  int? get _pressPointer =>
+      _handleDrag?.pointer ??
+      (_editor.hasPress ? _activePointer : null) ??
+      (_panelDragOver ? _panelPointer : null);
+
+  /// Whether something is being dragged that snaps, which a rectangle
+  /// selecting doesn't.
+  bool get _dragsWithSnapping =>
+      _panelDragOver ||
+      (_handleDrag != null && _handleMoved) ||
+      (_activePointer != null &&
+          _editor.isDragging &&
+          !_editor.isSelectingByRectangle);
+
+  /// Whether the drag is by touch or pen, whose hint can be held, rather
+  /// than by mouse or trackpad, whose hint names Shift.
+  bool get _dragsByTouch => switch (_pressKind) {
+    PointerDeviceKind.mouse || PointerDeviceKind.trackpad || null => false,
+    _ => true,
+  };
+
+  bool get _showsFreeHint =>
+      _dragsWithSnapping &&
+      (_fightsSnapping ||
+          _hintFingers.isNotEmpty ||
+          (_dragsByTouch ? widget.showsTouchHint : widget.showsShiftHint));
+
+  void _watchPress(PointerDownEvent event) {
+    _pressKind = event.kind;
+    _pressTime = event.timeStamp;
+    _pressedWhere = event.localPosition;
+    _dragAt = event.localPosition;
+    _handleMoved = false;
+    _placedFreely.clear();
+    _recentMoves.clear();
+    // After an undo, the drawing is the one before the drag that was undone.
+    _fightsSnapping = switch (_lastDrop) {
+      (:final before, :final at, :final time)? =>
+        identical(_editor.document, before) &&
+            _editor.canRedo &&
+            (event.localPosition - at).distance <= _redragSlop &&
+            event.timeStamp - time <= _redragTime,
+      null => false,
+    };
+    _documentAtPress = _editor.document;
+  }
+
+  /// Notes the pointer wobbling back and forth in one spot, as when what's
+  /// dragged keeps jumping into a snap that isn't wanted.
+  void _watchMove(PointerMoveEvent event) =>
+      _watchPosition(event.timeStamp, event.localPosition, event.kind);
+
+  void _watchPosition(Duration now, Offset at, PointerDeviceKind kind) {
+    _dragAt = at;
+    if (_handleDrag != null &&
+        (at - _pressedWhere).distance > computePanSlop(kind, null)) {
+      _handleMoved = true;
+    }
+    if (_fightsSnapping) return;
+    _recentMoves.add((now, at));
+    while (now - _recentMoves.first.$1 > _fightWindow) {
+      _recentMoves.removeAt(0);
+    }
+    if (now - _pressTime < _fightWindow || !_dragsWithSnapping) return;
+    var bounds = Rect.fromPoints(_recentMoves.first.$2, _recentMoves.first.$2);
+    var path = 0.0;
+    var turns = 0;
+    Offset? heading;
+    for (var i = 1; i < _recentMoves.length; i++) {
+      final at = _recentMoves[i].$2;
+      final step = at - _recentMoves[i - 1].$2;
+      bounds = bounds.expandToInclude(Rect.fromPoints(at, at));
+      path += step.distance;
+      // Steps too short to have a direction are left out, as a hand held
+      // still trembles.
+      if (step.distance < _fightStep) continue;
+      if (heading != null &&
+          heading.dx * step.dx + heading.dy * step.dy < 0) {
+        turns++;
+      }
+      heading = step;
+    }
+    if (bounds.longestSide <= _fightArea &&
+        path >= _fightPath &&
+        turns >= _fightTurns) {
+      _fightsSnapping = true;
+    }
+  }
+
+  /// Called before a press or a handle drag ends, while it still shows what
+  /// it dragged.
+  void _endDrag(Duration time, {required bool dropped}) {
+    if (_dragsWithSnapping) {
+      for (final way in _placedFreely) {
+        widget.onPlacedFreely?.call(way);
+      }
+      if (dropped && _documentAtPress != null) {
+        _lastDrop = (before: _documentAtPress!, at: _pressedWhere, time: time);
+      }
+    }
+    _placedFreely.clear();
+    _recentMoves.clear();
+    _fightsSnapping = false;
+    _handleMoved = false;
+    _hintFingers.clear();
+    _spentFingers.addAll(_freeingFingers);
+    _freeingFingers.clear();
+    // Once the drop has been made as shown, templates dragged in and the
+    // next press snap again.
+    scheduleMicrotask(() {
+      if (mounted && _pressPointer == null) _editor.snaps = !_placesFreely;
+    });
+  }
+
+  /// Notes every press in the window, as a drag from the Templates panel
+  /// starts outside the canvas, and follows such a drag's pointer while
+  /// it's over the canvas, which the drag targets only give the position
+  /// of the picture dragged.
+  void _watchAnyPointer(PointerEvent event) {
+    if (event is PointerDownEvent) {
+      _lastDown = (
+        pointer: event.pointer,
+        kind: event.kind,
+        time: event.timeStamp,
+      );
+    } else if (event is PointerMoveEvent &&
+        _panelDragOver &&
+        event.pointer == _panelPointer &&
+        mounted) {
+      final box = context.findRenderObject();
+      if (box is RenderBox && box.attached) {
+        _watchPosition(
+          event.timeStamp,
+          box.globalToLocal(event.position),
+          event.kind,
+        );
+      }
+    }
+  }
+
+  /// Called with each move of a ring or template dragged in from the
+  /// panel, which starts watching it as a press does once it's over the
+  /// canvas.
+  void _watchPanelDrag() {
+    if (_panelDragOver) return;
+    _panelDragOver = true;
+    _panelPointer = _lastDown?.pointer;
+    _pressKind = _lastDown?.kind;
+    _pressTime = _lastDown?.time ?? Duration.zero;
+    _placedFreely.clear();
+    _recentMoves.clear();
+    _fightsSnapping = false;
+  }
+
+  /// Counts the ways a ring or template dropped from the panel was placed
+  /// freely; one dragged off the canvas again counts nothing.
+  void _endPanelDrag({required bool dropped}) {
+    if (!_panelDragOver) return;
+    if (!dropped) _placedFreely.clear();
+    _endDrag(Duration.zero, dropped: false);
+    _panelDragOver = false;
+    _panelPointer = null;
+  }
+
+  /// A finger lifted from the canvas or the hint, after it turned snapping
+  /// off. Returns whether [pointer] was one.
+  bool _liftFinger(int pointer) {
+    if (_freeingFingers.remove(pointer) || _hintFingers.remove(pointer)) {
+      updateSnapping();
+      return true;
+    }
+    return _spentFingers.remove(pointer);
   }
 
   void _onMove(PointerMoveEvent event) {
     _trackPointer(event);
     if (_handleDrag case final drag? when event.pointer == drag.pointer) {
+      _watchMove(event);
       _readModifiers();
       drag.onMove(_toPage(event.localPosition));
       widget.onChanged();
@@ -1138,6 +1441,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       return;
     }
     if (event.pointer != _activePointer) return;
+    _watchMove(event);
     _readModifiers();
     if (_held case (:final from, :final kind, document: _, onLetGo: _)?) {
       // What's held stays put until the pointer clearly moves on.
@@ -1152,7 +1456,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _onUp(PointerUpEvent event) {
     _trackPointer(event);
+    if (_liftFinger(event.pointer)) return;
     if (_handleDrag case final drag? when event.pointer == drag.pointer) {
+      _endDrag(event.timeStamp, dropped: true);
       setState(() {
         drag.onUp(event);
         _handleDrag = null;
@@ -1166,6 +1472,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       return;
     }
     if (event.pointer != _activePointer) return;
+    _endDrag(event.timeStamp, dropped: true);
     _activePointer = null;
     _longPress?.cancel();
     if (_held case (from: _, kind: _, :final document, :final onLetGo)?) {
@@ -1315,7 +1622,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
 
   void _onCancel(PointerCancelEvent event) {
+    if (_liftFinger(event.pointer)) return;
     if (_handleDrag case final drag? when event.pointer == drag.pointer) {
+      _endDrag(event.timeStamp, dropped: false);
       setState(() {
         drag.onCancel();
         _handleDrag = null;
@@ -1329,6 +1638,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       return;
     }
     if (event.pointer != _activePointer) return;
+    _endDrag(event.timeStamp, dropped: false);
     _activePointer = null;
     _held = null;
     _longPress?.cancel();
@@ -1357,6 +1667,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onRingDragMove(DragTargetDetails<RingTemplate> details) {
+    _watchPanelDrag();
     final position = _pageUnderDrag(details.offset);
     widget.ringDragOverCanvas.value = true;
     _readModifiers();
@@ -1365,6 +1676,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onRingDragLeave(RingTemplate? template) {
+    _endPanelDrag(dropped: false);
     widget.ringDragOverCanvas.value = false;
     if (template != null) _editor.dragRing(template, null);
     widget.onChanged();
@@ -1374,10 +1686,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _onRingDragMove(details);
     widget.ringDragOverCanvas.value = false;
     _editor.dropRing();
+    _endPanelDrag(dropped: true);
     widget.onChanged();
   }
 
   void _onTemplateDragMove(DragTargetDetails<Document> details) {
+    _watchPanelDrag();
     final position = _pageUnderDrag(details.offset);
     widget.ringDragOverCanvas.value = true;
     _readModifiers();
@@ -1386,6 +1700,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   }
 
   void _onTemplateDragLeave(Document? template) {
+    _endPanelDrag(dropped: false);
     widget.ringDragOverCanvas.value = false;
     if (template != null) _editor.dragTemplate(template, null);
     widget.onChanged();
@@ -1395,6 +1710,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     _onTemplateDragMove(details);
     widget.ringDragOverCanvas.value = false;
     _editor.dropTemplate();
+    _endPanelDrag(dropped: true);
     widget.onChanged();
     widget.onTemplateDropped(details.data);
   }
@@ -1945,6 +2261,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_watchAnyPointer);
     _lifecycle.dispose();
     _longPress?.cancel();
     _doubleClickWindow?.cancel();
@@ -2166,6 +2483,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         if (selectionBounds != null) ?_rotationHandleTooltip(),
         if (_pastePoint case final position?) _pasteActions(position),
         if (!_isEditing) ?_hoveredWarnings(),
+        if (_showsFreeHint) _freePlacementHint(),
         if (widget.showsViewControls)
           Positioned(
             top: viewControlsInset,
@@ -2223,6 +2541,56 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           ),
         ),
       ],
+    );
+  }
+
+  /// During a drag that snaps, centred at the canvas's bottom, or its top
+  /// while the drag is near the bottom: how to place freely. With a mouse
+  /// it names Shift; by touch or pen it's held, by the other hand, as a
+  /// second finger anywhere on the canvas can be, and shows that snapping
+  /// is off while it is.
+  Widget _freePlacementHint() {
+    final touch = _dragsByTouch;
+    // Held, it stays where the finger is.
+    if (_hintFingers.isEmpty) {
+      _hintAtTop = _dragAt.dy > _canvasSize.y - _hintClearance;
+    }
+    final low = _hintAtTop;
+    final colors = Theme.of(context).colorScheme;
+    final free = !_editor.snaps;
+    return Positioned(
+      left: widget.sideMargins.left + viewControlsInset,
+      right: widget.sideMargins.right + viewControlsInset,
+      top: low ? viewControlsInset : null,
+      bottom: low ? null : viewControlsInset,
+      child: Center(
+        child: IgnorePointer(
+          ignoring: !touch,
+          child: Listener(
+            onPointerDown: (event) {
+              _hintFingers.add(event.pointer);
+              updateSnapping();
+            },
+            onPointerUp: (event) => _liftFinger(event.pointer),
+            onPointerCancel: (event) => _liftFinger(event.pointer),
+            child: _floating(
+              free ? colors.secondaryContainer : Colors.white,
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Text(
+                  touch
+                      ? 'Hold here to place freely'
+                      : 'Hold Shift to place freely',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 

@@ -62,6 +62,7 @@ Things in ChemKova that work differently from what you might expect, or not at a
 - Dragging a bond, selection or template to the edge of the canvas stops there instead of scrolling the view along.
 - The Templates panel scrolls when the window is too small for it, and on touch screens a swipe there may scroll instead of dragging a ring.
 - On touch screens, the view moves and zooms only with the − and + buttons, the arrows below them and Fit so far.
+- On touch screens, a second finger on the canvas while another drags turns snapping off, so a pinch to zoom can't start while something is being dragged.
 
 ## Platforms
 

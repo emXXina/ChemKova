@@ -99,6 +99,27 @@ const List<HelpSection> helpSections = [
     ],
   ),
   (
+    title: 'Placing freely',
+    entries: [
+      (
+        'Shift while dragging',
+        'Turns snapping off for whatever is drawn, moved, turned or '
+            'stretched, so it lands just where it\'s let go. A hint at the '
+            'bottom of the canvas says so during drags until Shift has been '
+            'used a few times, and again when a drag seems to fight the '
+            'snapping: wobbling in one spot, or dragged again after an undo.',
+      ),
+      (
+        'Hold the hint, or touch the canvas with a second finger, while '
+            'dragging on a touch screen',
+        'Turns snapping off as Shift does, while the finger stays down. '
+            'Dragged by touch or pen, the hint offers to be held, until this '
+            'has been used a few times; on a laptop with a touch screen, the '
+            'mouse\'s hint and the finger\'s are learned apart.',
+      ),
+    ],
+  ),
+  (
     title: 'Atom labels',
     entries: [
       (
