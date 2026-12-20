@@ -18,7 +18,7 @@ Things in ChemKova that work differently from what you might expect, or not at a
 ## Labels and groups
 
 - Groups with fused rings, such as Fmoc or adamantyl, aren't built in yet, because the group layout draws only separate rings. Custom groups can hold them.
-- A lone label reads as a molecule of its own only where its atoms fill each other's valences without charges, or as a salt of Li, Na, K, Cs, Mg, Ca or Zn read as ions, so CO stays a link with a warning, and NO₂, NaBH₄, Na₂CO₃ or C₂H₆, a Hill formula, stay free text with the warning that ChemKova doesn't know them. Groups don't hold ions, so CO₂Na or ONa stay free text too.
+- A lone label reads as a molecule of its own only where its atoms fill each other's valences without charges, or as a salt of Li, Na, K, Cs, Mg, Ca, Zn or NH₄ read as ions, so CO stays a link with a warning, and NO₂, NaNO₃, KMnO₄ or C₂H₆, a Hill formula, stay free text with the warning that ChemKova doesn't know them. Anions that need a positive charge too, as nitrate's N⁺, aren't read, nor salts of two metals.
 - Free text that isn't a known group or formula isn't written the other way round when its bonds go to the right, since ChemKova can't tell how it reads backwards; it only ends at its atom.
 - Formulas with brackets are written the other way round bracket by bracket, as in Me(HO)HC for CH(OH)Me, which chemists would rather write as MeCH(OH).
 - Expanding a link in a chain that's part of a ring, by Expand or in molfile exports, stretches its onward bond, as the ring can't move apart.

@@ -698,7 +698,7 @@ void main() {
         );
       }
       for (final label in [
-        'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'Na2CO3', 'C2H6', //
+        'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'NaNO3', 'C2H6', //
       ]) {
         expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
       }
@@ -721,7 +721,7 @@ void main() {
       }
     });
 
-    test('keep ions apart and out of groups', () {
+    test('keep ions apart', () {
       final ions = expandAbbreviations(lone('NaCl'));
       final [na, cl] = [for (final atom in ions.atoms.values) atom.position];
       expect(ions.bonds, isEmpty);
@@ -729,10 +729,60 @@ void main() {
         math.sqrt(math.pow(na.x - cl.x, 2) + math.pow(na.y - cl.y, 2)),
         closeTo(1.5 * 1.5, 1e-9),
       );
-      for (final label in ['CO2Na', 'ONa', 'OLi', 'NaX']) {
-        final group = findAbbreviation(label, bonds: 1);
-        expect(group?.bonds, isNot(1), reason: label);
+    });
+
+    test('read salts with counts as cations and an anion to balance', () {
+      for (final (label, smiles) in [
+        ('Na2CO3', '[Na+].[Na+].C([O-])([O-])=O'),
+        ('Cs2CO3', '[Cs+].[Cs+].C([O-])([O-])=O'),
+        ('CaCO3', '[Ca+2].C([O-])([O-])=O'),
+        ('Na2SO4', '[Na+].[Na+].S([O-])([O-])(=O)=O'),
+        ('MgSO4', '[Mg+2].S([O-])([O-])(=O)=O'),
+        ('K3PO4', '[K+].[K+].[K+].P([O-])([O-])([O-])=O'),
+        (
+          'Ca3(PO4)2',
+          '[Ca+2].[Ca+2].[Ca+2].P([O-])([O-])([O-])=O.P([O-])([O-])([O-])=O',
+        ),
+        ('NaHCO3', '[Na+].C([O-])(=O)O'),
+        ('KHSO4', '[K+].S([O-])(=O)(=O)O'),
+        ('Na2S', '[Na+].[Na+].[S-2]'),
+        ('MgO', '[Mg+2].[O-2]'),
+        ('NH4Cl', '[NH4+].[Cl-]'),
+        ('(NH4)2SO4', '[NH4+].[NH4+].S([O-])([O-])(=O)=O'),
+        ('NH4OAc', '[NH4+].[O-]C(=O)C'),
+        ('NaBH4', '[Na+].[BH4-]'),
+        ('NaBH3CN', '[Na+].[BH3-]C#N'),
+        ('NaBH(OAc)3', '[Na+].[BH-](OC(=O)C)(OC(=O)C)OC(=O)C'),
+        ('LiAlH4', '[Li+].[AlH4-]'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
       }
+      // Nitrate needs an N⁺, which the anion's charges don't make.
+      expect(findAbbreviation('NaNO3'), isNull);
+    });
+
+    test('read ions in end groups, but not in links or on placeholders', () {
+      for (final (label, smiles) in [
+        ('CO2Na', 'CC(=O)[O-].[Na+]'),
+        ('SO3Na', 'CS(=O)(=O)[O-].[Na+]'),
+        ('ONa', 'C[O-].[Na+]'),
+        ('OLi', 'C[O-].[Li+]'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 1)!.bonds, 1, reason: label);
+        expect(
+          writeSmiles(expandAbbreviations(methylWith(label))),
+          smiles,
+          reason: label,
+        );
+      }
+      expect(findAbbreviation('NaX', bonds: 1), isNull);
+      expect(findAbbreviation('KCN', bonds: 1)!.bonds, 0);
+      // A superatom can't hold atoms that fall apart.
+      final (_, superatoms) = expandAbbreviationsToSuperatoms(
+        methylWith('CO2Na'),
+      );
+      expect(superatoms, isEmpty);
     });
 
     test('read deuterium and tritium, and mass numbers, as isotopes', () {

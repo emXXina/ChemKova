@@ -495,14 +495,27 @@ final class Superatom {
       id,
       onwardOffset: onwardOffset?.call(id) ?? 0,
     )!;
-    superatoms.add(
-      Superatom(_withCharge(label, group.charge), {
-        id,
-        ...result.atoms.keys.where((atomId) => !before.contains(atomId)),
-      }),
-    );
+    final atomIds = {
+      id,
+      ...result.atoms.keys.where((atomId) => !before.contains(atomId)),
+    };
+    // A group of ions, as CO₂Na, falls apart, which a superatom can't.
+    if (!_joined(result, atomIds)) continue;
+    superatoms.add(Superatom(_withCharge(label, group.charge), atomIds));
   }
   return (result, superatoms);
+}
+
+bool _joined(Molecule molecule, Set<int> atomIds) {
+  final seen = {atomIds.first};
+  final queue = [atomIds.first];
+  for (var i = 0; i < queue.length; i++) {
+    for (final bondId in molecule.bondIdsOf(queue[i])) {
+      final other = molecule.bonds[bondId]!.otherAtom(queue[i]);
+      if (atomIds.contains(other) && seen.add(other)) queue.add(other);
+    }
+  }
+  return seen.length == atomIds.length;
 }
 
 String _withCharge(String label, int charge) => switch (charge) {
@@ -1071,9 +1084,9 @@ final class _Fragment {
     this.parents,
     this.closures,
     this.layout, {
+    this.out,
     this.whole = false,
-  }) : out = null,
-       drawn = false;
+  }) : drawn = false;
 
   /// A group laid out as the user drew it.
   _Fragment.drawn(this.molecule, this.layout)
@@ -1256,6 +1269,7 @@ final class _PlaceholderToken extends _Token {
 }
 
 final _carbon = ChemicalElement.parse('C');
+final _nitrogen = ChemicalElement.parse('N');
 
 /// Readings tried per formula, so long text can't take long.
 const _maxReadings = 200;
@@ -1273,9 +1287,188 @@ Abbreviation? _compose(
   int charge = 0,
 }) {
   if (text.isEmpty || text.length > 40) return null;
+  Abbreviation? salt() => charge == 0 ? _composeSalt(text) : null;
   return wholeFirst
-      ? _composeWhole(text, charge) ?? _composeGroup(text, charge)
-      : _composeGroup(text, charge) ?? _composeWhole(text, charge);
+      ? _composeWhole(text, charge) ?? salt() ?? _composeGroup(text, charge)
+      : _composeGroup(text, charge) ?? _composeWhole(text, charge) ?? salt();
+}
+
+final _saltCations = RegExp(
+  r'^(?:\(NH4\)(\d+)|(NH4)|(Li|Na|K|Cs|Mg|Ca|Zn)(\d*))(?:\((.+)\)(\d+)|(.+))$',
+);
+
+/// A salt written as its cations and then its anion, as Na₂CO₃, K₃PO₄,
+/// NaHCO₃, NaBH₄, LiAlH₄, (NH₄)₂SO₄ or Ca₃(PO₄)₂: one metal, or NH₄, with
+/// its count, and the rest read as an anion whose charge balances theirs,
+/// as SMILES and PubChem write salts. Salts the formula reader reads as
+/// they're written, as NaCl or NaOMe (see [_Composer._ionize]), never get
+/// here. Each cation is laid out beside one of the anion's charged atoms,
+/// half a bond length further than a bond.
+Abbreviation? _composeSalt(String text) {
+  final match = _saltCations.firstMatch(text);
+  if (match == null) return null;
+  final ammonium = match[3] == null;
+  final cations = writtenNumber(match[1] ?? match[4] ?? '') ?? 1;
+  final anions = match[6] == null ? 1 : writtenNumber(match[6]!) ?? 0;
+  if (cations < 1 || cations > 6 || anions < 1 || anions > 6) return null;
+  final cationCharge = ammonium ? 1 : _formulaMetalBonds[match[3]]!;
+  final total = cations * cationCharge;
+  if (total % anions != 0) return null;
+  final anion = _composeAnion(match[5] ?? match[7]!, total ~/ anions);
+  if (anion == null) return null;
+
+  final atoms = <int, Atom>{
+    for (var i = 0; i < cations; i++)
+      i: ammonium
+          ? Atom(_nitrogen, charge: 1)
+          : Atom(ChemicalElement.parse(match[3]!), charge: cationCharge),
+  };
+  final bonds = <Bond>[];
+  final parents = <int, int>{};
+  final closures = <(int, int)>[];
+  final targets = <int>[];
+  for (var copy = 0; copy < anions; copy++) {
+    final offset = atoms.length;
+    for (final MapEntry(key: id, value: atom) in anion.molecule.atoms.entries) {
+      atoms[offset + id] = atom;
+      for (var k = 0; k < -atom.charge; k++) {
+        targets.add(offset + id);
+      }
+    }
+    for (final bond in anion.molecule.bonds.values) {
+      bonds.add(
+        Bond(offset + bond.begin, offset + bond.end, order: bond.order),
+      );
+    }
+    for (final MapEntry(key: child, value: parent) in anion.parents.entries) {
+      parents[offset + child] = offset + parent;
+    }
+    for (final (a, b) in anion.closures) {
+      closures.add((offset + a, offset + b));
+    }
+  }
+  if (targets.length != total) return null;
+  final ionic = <(int, int)>{
+    for (var i = 0; i < cations; i++)
+      for (final target in targets.sublist(
+        i * cationCharge,
+        (i + 1) * cationCharge,
+      ))
+        (i, target),
+  };
+  final bonded = Molecule(
+    atoms: atoms,
+    bonds: {
+      for (final (id, bond) in [
+        ...bonds,
+        for (final (a, b) in ionic) Bond(a, b),
+      ].indexed)
+        id: bond,
+    },
+  );
+  final layout = _layOut(bonded, parents, closures, null);
+  if (layout.length != atoms.length) return null;
+  final fragment = _Fragment.laidOut(
+    Molecule(
+      atoms: atoms,
+      bonds: {for (final (id, bond) in bonds.indexed) id: bond},
+    ),
+    parents,
+    closures,
+    _apart(bonded, layout, ionic),
+    whole: true,
+  );
+  return Abbreviation._(text, text, fragment, 0);
+}
+
+/// [layout] with what lies beyond each of the [ionic] pairs, seen from the
+/// first atom, half a bond length further from it, so the ions' labels and
+/// charges keep clear of each other.
+Map<int, Point2> _apart(
+  Molecule bonded,
+  Map<int, Point2> layout,
+  Set<(int, int)> ionic,
+) {
+  final parent = <int, int?>{0: null};
+  final queue = [0];
+  for (var i = 0; i < queue.length; i++) {
+    for (final bondId in bonded.bondIdsOf(queue[i])) {
+      final other = bonded.bonds[bondId]!.otherAtom(queue[i]);
+      if (parent.containsKey(other)) continue;
+      parent[other] = queue[i];
+      queue.add(other);
+    }
+  }
+  final positions = {...layout};
+  for (final (a, b) in ionic) {
+    final (from, child) = parent[b] == a
+        ? (a, b)
+        : parent[a] == b
+        ? (b, a)
+        : (null, null);
+    if (from == null || child == null) continue;
+    final dx = (layout[child]!.x - layout[from]!.x) / 2;
+    final dy = (layout[child]!.y - layout[from]!.y) / 2;
+    for (final atom in queue) {
+      var beyond = false;
+      for (int? at = atom; at != null; at = parent[at]) {
+        if (at == child) beyond = true;
+      }
+      if (!beyond) continue;
+      final at = positions[atom]!;
+      positions[atom] = Point2(at.x + dx, at.y + dy);
+    }
+  }
+  return positions;
+}
+
+/// Atoms that carry an anion's charges where it has several, as the
+/// oxygens of CO₃²⁻, or the sulfur of S₂O₃²⁻ beside one.
+const _anionAtoms = {'O', 'S', 'N'};
+
+/// [text] as a molecule of its own with the charge −[charge]: spread over
+/// that many oxygens, sulfurs or nitrogens, as in HCO₃⁻, CO₃²⁻ or PO₄³⁻,
+/// or else on the first atom it fits, as the B of BH₄⁻ or the S of S²⁻.
+_Fragment? _composeAnion(String text, int charge) {
+  var tried = 0;
+  for (final tokens in _tokenize(text, 0, text.length, _Reading.forward)) {
+    if (++tried > _maxReadings) break;
+    final atoms = _atomsIn(tokens);
+    if (atoms > 12) continue;
+    // Oxygens first, so sulfate is S(=O)(=O)([O-])[O-] rather than [S-].
+    for (final takers in const [{'O'}, _anionAtoms]) {
+      for (final carbonyls in const [true, false]) {
+        for (final charged in _combinations(atoms, charge)) {
+          final fragment = _Composer(
+            whole: true,
+            carbonyls: carbonyls,
+            charges: {for (final atom in charged) atom: -1},
+          ).compose(tokens);
+          if (fragment == null) continue;
+          final elements = fragment.molecule.atoms;
+          if (charged.every(
+            (atom) => takers.contains(elements[atom]!.element.symbol),
+          )) {
+            return fragment;
+          }
+        }
+      }
+    }
+  }
+  return _composeWhole(text, -charge)?._fragment;
+}
+
+/// The sets of [k] of the numbers below [n], in order.
+Iterable<List<int>> _combinations(int n, int k) sync* {
+  if (k == 0) {
+    yield const [];
+    return;
+  }
+  for (var first = 0; first <= n - k; first++) {
+    for (final rest in _combinations(n - first - 1, k - 1)) {
+      yield [first, for (final r in rest) first + 1 + r];
+    }
+  }
 }
 
 /// [tokens] composed with [charge] on the first atom it fits, in the order
@@ -1736,6 +1929,7 @@ final class _Composer {
     this.hydrogensFromEnd = false,
     this.charge = 0,
     this.chargedAtom = 0,
+    this.charges,
   });
 
   /// The charge typed with the formula, as the − of B(R)₂⁻, which the atom
@@ -1743,7 +1937,12 @@ final class _Composer {
   final int charge;
   final int chargedAtom;
 
-  int _typedChargeOf(int atom) => atom == chargedAtom ? charge : 0;
+  /// Charges on several atoms, each read as the [charges]' key, as the two
+  /// oxygens of CO₃²⁻, in place of [charge] on [chargedAtom].
+  final Map<int, int>? charges;
+
+  int _typedChargeOf(int atom) =>
+      charges?[atom] ?? (atom == chargedAtom ? charge : 0);
 
   int _chargeOf(int atom) => _typedChargeOf(atom) + (_ions[atom] ?? 0);
 
@@ -1798,6 +1997,9 @@ final class _Composer {
           (chargedAtom >= _elements.length || _closed.contains(chargedAtom))) {
         return null;
       }
+      for (final atom in charges?.keys ?? const <int>[]) {
+        if (atom >= _elements.length || _closed.contains(atom)) return null;
+      }
       if (whole) _placePendingHydrogens();
       _raiseBondOrders();
       _ionize();
@@ -1821,6 +2023,8 @@ final class _Composer {
             );
       if (left > (whole ? 0 : 1) || (left == 1 && out != null)) return null;
       if (left == 1) out = atom;
+      // Ions hang off an end group, as the Na⁺ of CO₂Na, never a link.
+      if (out != null && _ionic.isNotEmpty) return null;
       // Written hydrogens the element wouldn't get by itself stay fixed.
       final attached = used - _hydrogens[atom] + left;
       final implied = implicitHydrogenCount(
@@ -1863,6 +2067,7 @@ final class _Composer {
       _parents,
       _closures,
       _ionsApart(_layOut(bonded, _parents, _closures, out)),
+      out: out,
       whole: whole,
     );
   }
@@ -1897,8 +2102,9 @@ final class _Composer {
   /// Turns a molecule of its own into ions where a metal isn't bonded to
   /// carbon, or always for the metals of [_saltMetals], as PubChem and
   /// RDKit write salts: NaCl as [Na+].[Cl-], NaOMe as [Na+].[O-]C, MgBr₂
-  /// as [Mg+2].[Br-].[Br-] and NaH as [Na+].[H-]. A group can't hold ions,
-  /// so it's refused, as is a placeholder that would take a charge.
+  /// as [Mg+2].[Br-].[Br-] and NaH as [Na+].[H-]. A group holds them too,
+  /// as CO₂Na is C(=O)[O-].[Na+], unless it's bonded through the metal;
+  /// a placeholder that would take a charge is refused.
   void _ionize() {
     for (var atom = 0; atom < _elements.length; atom++) {
       if (!_isMetal(atom)) continue;
@@ -1910,7 +2116,8 @@ final class _Composer {
           (atom == 0 && !whole) ||
           neighbours().any((n) => _elements[n.$2] == _carbon);
       if (organic && !_saltMetals.contains(_elements[atom].symbol)) continue;
-      if (!whole || neighbours().any((n) => _placeholders.contains(n.$2))) {
+      if ((!whole && atom == 0) ||
+          neighbours().any((n) => _placeholders.contains(n.$2))) {
         throw const _NotAGroup();
       }
       for (var k = 0; k < _hydrogens[atom]; k++) {
@@ -1935,15 +2142,17 @@ final class _Composer {
   final _groupAtoms = <int, Atom>{};
 
   /// A known group's atom as the table has it, with an ion's charge, as
-  /// the O of OMe in NaOMe.
+  /// the O of OMe in NaOMe, or one typed on the atom that leads a molecule
+  /// of its own, as the O of OAc⁻ in NH₄OAc.
   Atom? _groupAtomWithIon(int id) {
     final atom = _groupAtoms[id];
-    final ion = _ions[id];
-    if (atom == null || ion == null) return atom;
+    final added = (_ions[id] ?? 0) +
+        (_closed.contains(id) ? 0 : _typedChargeOf(id));
+    if (atom == null || added == 0) return atom;
     return Atom(
       atom.element,
       isotope: atom.isotope,
-      charge: atom.charge + ion,
+      charge: atom.charge + added,
       explicitHydrogens: atom.explicitHydrogens,
       alias: atom.alias,
     );
@@ -1989,6 +2198,9 @@ final class _Composer {
 
   int? _maximum(int atom) => _isMetal(atom)
       ? _formulaMetalBonds[_elements[atom].symbol]
+      : _typedChargeOf(atom) == -1 &&
+            _formulaMetalAnionBonds.containsKey(_elements[atom].symbol)
+      ? _formulaMetalAnionBonds[_elements[atom].symbol]
       : maximumValence(_elements[atom], _chargeOf(atom));
 
   int _room(int atom) {
@@ -2159,7 +2371,7 @@ final class _Composer {
       _hydrogens[offset] = implicitHydrogenCount(
         first.element,
         bondOrderSum: fragment.molecule.bondOrderSum(0) + 1,
-        charge: first.charge,
+        charge: first.charge + _typedChargeOf(offset),
       );
     }
     for (final bond in fragment.molecule.bonds.values) {
@@ -2217,6 +2429,10 @@ const _formulaMetalBonds = {
   'Mg': 2, 'Ca': 2, 'Zn': 2,
 };
 const _saltMetals = {'Na', 'K', 'Cs', 'Ca'};
+
+/// Bonds of metals that formulas read only in anions with one charge, as
+/// the Al of AlH₄⁻ in LiAlH₄.
+const _formulaMetalAnionBonds = {'Al': 4};
 
 final class _NotAGroup implements Exception {
   const _NotAGroup();
