@@ -561,13 +561,14 @@ void main() {
     expect(read.texts[0]!.captioning(3).showsFormula, isTrue);
   });
 
-  test('round-trips texts with auto-formatting off, and only writes off', () {
+  test('round-trips what a text was typed as, and writes it only for '
+      'texts that were typed', () {
     final document = Document(
       texts: {
         0: TextItem(
-          const [TextRun('ch2')],
+          const [TextRun('CH'), TextRun('2', script: TextScript.subscript)],
           position: const Point2(0, 0),
-          autoFormat: false,
+          typed: const [TextRun('c', bold: true), TextRun('h2')],
         ),
         1: TextItem(const [TextRun('CH2')], position: const Point2(0, -2)),
       },
@@ -576,12 +577,33 @@ void main() {
     final written = writeChemKovaFile(document);
     final read = readChemKovaFile(written);
 
-    expect(read.texts[0]!.autoFormat, isFalse);
-    expect(read.texts[1]!.autoFormat, isTrue);
-    expect(written.split('autoFormat'), hasLength(2));
-    expect(read.texts[0]!.movedTo(const Point2(1, 1)).autoFormat, isFalse);
-    expect(read.texts[0]!.writtenOn(3).autoFormat, isFalse);
-    expect(read.texts[0]!.captioning(3).autoFormat, isFalse);
+    final typed = read.texts[0]!.typed!;
+    expect([for (final run in typed) run.text], ['c', 'h2']);
+    expect(typed[0].bold, isTrue);
+    expect(read.texts[1]!.typed, isNull);
+    expect(written.split('"typed"'), hasLength(2));
+    expect(read.texts[0]!.movedTo(const Point2(1, 1)).typed, hasLength(2));
+    expect(read.texts[0]!.writtenOn(3).typed, hasLength(2));
+    expect(read.texts[0]!.captioning(3).typed, hasLength(2));
+    expect(read.texts[0]!.withRuns(const [TextRun('x')]).typed, isNull);
+  });
+
+  test('reads a text saved with auto-formatting off as typed in braces', () {
+    final written = writeChemKovaFile(
+      Document(
+        texts: {
+          0: TextItem(
+            const [TextRun('sn'), TextRun('2', script: TextScript.superscript)],
+            position: const Point2(0, 0),
+          ),
+        },
+      ),
+    ).replaceFirst('"runs"', '"autoFormat":false,"runs"');
+    expect(written, contains('autoFormat'));
+
+    final typed = readChemKovaFile(written).texts[0]!.typed!;
+
+    expect([for (final run in typed) run.text].join(), '{sn}^{{2}}');
   });
 
   test('round-trips arrows with their kinds and ids', () {

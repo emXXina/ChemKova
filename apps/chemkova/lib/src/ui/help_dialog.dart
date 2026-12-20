@@ -36,9 +36,9 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Right-click, or hold and let go',
-        'On an atom, opens its label for typing, with charges, an electron '
-            'pair, a radical and the trash can below. On a bond, opens its '
-            'popup with every kind of bond.',
+        'On an atom, opens its popup with a field for typing its label, and '
+            'charges, an electron pair, a radical and the trash can below '
+            'it. On a bond, opens its popup with every kind of bond.',
       ),
       (
         'C, H, N, O, S, P, F, I, B or K',
@@ -129,7 +129,8 @@ const List<HelpSection> helpSections = [
       (
         'Type a label',
         'Reads it as chemists write it, also in lower case: co2me becomes '
-            'CO₂Me and nh4+ NH₄⁺. Known groups such as OMe or Boc can be '
+            'CO₂Me and nh4+ NH₄⁺. The field keeps what you typed, and the '
+            'atom shows how it reads. Known groups such as OMe or Boc can be '
             'expanded into their atoms. On an atom without bonds, a whole '
             'molecule such as H₂, O₂, CO₂, H₂SO₄ or Et₂O is read as one, '
             'for reaction equations, and can be expanded too.',
@@ -163,14 +164,12 @@ const List<HelpSection> helpSections = [
             'Pd(0) and Pd^0 work too, and L alone is a ligand.',
       ),
       (
-        'Left and Right arrow keys in a label',
-        'Move the caret, which is small and raised or lowered with what it '
-            'stands in. A stacked pair, as in R^2_2, is walked as in a text: '
-            'along the superscript, then the subscript, then on. A click on '
-            'the pair puts the caret in the row clicked.',
+        'Braces in a label, such as {co}',
+        'Keep what\'s in them as typed, drawn without the braces, where it '
+            'would otherwise be read as a formula or get subscripts.',
       ),
       ('Enter, or click elsewhere', 'Applies the label.'),
-      ('Esc', 'Leaves the atom as it was.'),
+      ('Esc', 'Applies the label too, as Enter does. Undo takes it back.'),
       (
         'Expand in the atom\'s popup',
         'Draws a group, such as CO₂Me, as its atoms.',
@@ -490,19 +489,32 @@ const List<HelpSection> helpSections = [
         'Moves only the text, such as a coefficient away from its '
             'structure or a definition\'s text away from its fragments.',
       ),
+      (
+        'Type in the field of a text\'s popup',
+        'The field keeps what you typed, and the text above it shows how it '
+            'reads. Editing the text again shows what was typed.',
+      ),
       ('Shift+Enter', 'Starts a new line.'),
-      ('Enter, or click elsewhere', 'Applies the text.'),
-      ('Esc', 'Leaves the text as it was.'),
+      ('Enter, Esc, or click elsewhere', 'Applies the text.'),
       ('Ctrl+B', 'Bold.'),
       ('Ctrl+I', 'Italic, as in in vivo.'),
       ('Ctrl+Shift+Q', 'Small capitals, as in ᴅ-glucose.'),
-      ('Ctrl+#', 'Subscript.'),
-      ('Ctrl++', 'Superscript.'),
+      (
+        'Ctrl+#',
+        'Subscript: writes _{ } around the selection, or at the caret to '
+            'type in. Pressed again there, takes them away.',
+      ),
+      ('Ctrl++', 'Superscript, with ^{ }, in the same way.'),
       (
         'Type a formula in lower case, such as ch2oh',
         'Shows it in capitals with its counts lowered, as CH₂OH, as soon as '
-            'it has a count. Reagents such as thf get theirs once the word '
-            'ends.',
+            'it has a count, and reagents such as thf in theirs.',
+      ),
+      (
+        'R2, R^1, 13C, NH4+ or Cu2+ in a text',
+        'Read as on an atom: R₂ with a count and R¹ with ^, the mass '
+            'number of ¹³C raised, and a count before a plus as part of the '
+            'formula, NH₄⁺, or of the charge after a lone element, Cu²⁺.',
       ),
       (
         '- in a text',
@@ -512,50 +524,46 @@ const List<HelpSection> helpSections = [
             'as the whole text, '
             'an en dash between numbers or '
             'spaces (0–5 °C) or names (Diels–Alder), and an em dash between '
-            'formulas, for a bond (C—H, CH₃—OH), or for two hyphens, once '
-            'the word ends.',
+            'formulas, for a bond (C—H, CH₃—OH), or for two hyphens.',
       ),
       (
         '1/2 at the start of a line in a text',
-        'Becomes a fraction, ¹⁄₂, once the word ends, as a coefficient '
+        'Is drawn as a fraction, ¹⁄₂, as a coefficient '
             'such as the 1/2 of 1/2 O₂. Further into a line, as in '
             'hexane/EtOAc 10/1, it stays as typed.',
       ),
       (
         '^ or _ in a text, such as c^2 or H_2O',
-        'Raises or lowers what comes after it once the word ends, as LaTeX '
-            'writes them, as c² or H₂O, and the ^ or _ goes. Braces take '
-            'more, punctuation included, as in e^-_{solv.}',
+        'Raises or lowers what comes after it, as LaTeX writes them, as c² '
+            'or H₂O. Braces take more, spaces and punctuation included, as '
+            'in e^-_{solv.}, and run to the end of the line until they\'re '
+            'closed.',
       ),
       (
         'A subscript right after a superscript',
         'Goes under it, as the solv. of e⁻ in e^-_{solv.}',
       ),
       (
-        'Left and Right arrow keys in a text',
-        'Move the caret, which is small and raised or lowered in '
-            'superscripts and subscripts. A stacked pair is walked as it\'s '
-            'seen: along the superscript, then the subscript, then on.',
-      ),
-      (
         '\\alpha, \\beta, \\Delta, … in a text or label',
-        'Types the Greek letter, such as α, β or Δ, as LaTeX writes them.',
+        'Is drawn as the Greek letter, such as α, β or Δ, as LaTeX writes '
+            'them. The field keeps the command.',
       ),
       (
         '\\ddagger or \\dagger in a text or label',
-        'Types ‡ or †, as LaTeX writes them, such as ‡ for a transition '
+        'Is drawn as ‡ or †, as LaTeX writes them, such as ‡ for a transition '
             'state or ΔG‡.',
       ),
       (
-        'Backspace right after a word was formatted',
-        'Puts it back as typed, such as thf instead of THF, or C-H '
-            'instead of C—H.',
+        'Braces in a text, such as {SN2} or {thf}',
+        'Turn auto-formatting off for what\'s in them, which is drawn as '
+            'typed, without the braces. Right after ^ or _ they say what\'s '
+            'raised or lowered instead, so x^{{ab}} raises ab as typed.',
       ),
       (
         'co2 in a text\'s popup',
-        'Turns auto-formatting off: types this text as it is, without '
-            'formatting formulas. It stays marked while off, and turns it '
-            'back on.',
+        'Writes those braces around the selection, or around the whole '
+            'text when nothing is selected. It\'s marked where they are, and '
+            'takes them away again.',
       ),
       (
         'Drop a text under a structure',

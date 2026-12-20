@@ -58,9 +58,9 @@ void main() {
     expect(marked(typed('CH2Cl2, 12 h')), 'CH_2Cl_2, 12 h');
   });
 
-  test('raises the numbers of R groups', () {
-    expect(marked(typed('R1 = Me')), 'R^1 = Me');
-    expect(marked(typed('R12, R2 = H')), 'R^1^2, R^2 = H');
+  test('lowers the digits after an R, as counts, as on an atom', () {
+    expect(marked(typed('R1 = Me')), 'R_1 = Me');
+    expect(marked(typed('R2NH, R2 = H')), 'R_2NH, R_2 = H');
     expect(marked(typed('CR3')), 'CR_3');
     expect(marked(typed('PhR2')), 'PhR_2');
   });
@@ -206,10 +206,6 @@ void main() {
       expect(styled.withFormulaCaseBefore(6)!.text, 'in THF,');
     });
 
-    test('leave words put back as typed', () {
-      expect(typed('ch3 ').withFormulaCaseBefore(3, kept: {'ch3'}), isNull);
-    });
-
     test('leave words with scripts set by hand', () {
       final styled = typed('ch3 ').withStyle(2, 3, script: TextScript.normal);
       expect(styled.withFormulaCaseBefore(3), isNull);
@@ -296,9 +292,6 @@ void main() {
       expect(marked(typed('Cl^- ').withWordFinishedBefore(4)!), 'Cl^− ');
     });
 
-    test('stay in words put back as typed', () {
-      expect(typed('C-H ').withWordFinishedBefore(3, kept: {'C-H'}), isNull);
-    });
   });
 
   group('^ and _ once their word ends', () {
@@ -325,40 +318,22 @@ void main() {
     });
 
     test('stay with nothing to raise or lower after them', () {
-      for (final text in ['c^', 'a_ ', 'x^{}', 'x^{a', 'a^(b)']) {
+      for (final text in ['c^', 'a_ ', 'x^{}', 'x^{', 'a^(b)']) {
         final styled = typed(text);
         expect(styled.withScriptMarkersBefore(styled.text.length), isNull);
       }
     });
 
-    test('stay in words put back as typed', () {
-      expect(typed('c^2').withWordFinishedBefore(3, kept: {'c^2'}), isNull);
+    test('braces not closed yet run to the end of the line', () {
+      expect(finished('x^{a'), 'x^a');
+      expect(finished('x^{a b'), 'x^a^ ^b');
+      expect(finished('e_{solv.}'), 'e_s_o_l_v_.');
     });
 
     test('stack where a subscript and a superscript meet', () {
       final styled = typed('SO4^{2-}_x');
       final finished = styled.withWordFinishedBefore(styled.text.length)!;
       expect(marked(finished), 'SO_4^2^−_x');
-      expect(finished.stacksAt(3), isTrue);
-      expect(finished.stacksAt(5), isFalse);
-      expect(finished.stacksAt(2), isFalse);
-    });
-
-    test('are walked as they\'re seen, the superscript first', () {
-      final styled = StyledText.fromRuns(const [
-        TextRun('S'),
-        TextRun('4', script: TextScript.subscript),
-        TextRun('2', script: TextScript.superscript),
-      ]);
-      expect(styled.caretStops(), [
-        (0, null),
-        (1, null),
-        (2, TextScript.superscript),
-        (3, TextScript.superscript),
-        (1, TextScript.subscript),
-        (2, TextScript.subscript),
-        (3, TextScript.normal),
-      ]);
     });
 
     test('keep punctuation in open braces in the word', () {
@@ -372,24 +347,6 @@ void main() {
       }
       expect(marked(styled), 'e^−_s_o_l_v_. + Na^+, x');
       expect(styled.wordAround(0), (0, 7));
-    });
-  });
-
-  group('Symbols from LaTeX commands', () {
-    test('write the letter in place of the command', () {
-      final styled = StyledText.plain(r'5 \mu').withStyle(2, 5, bold: true);
-      final greek = styled.withSymbolBefore(5)!;
-      expect(greek.text, '5 μ');
-      expect(greek.styles.last.bold, isTrue);
-      expect(StyledText.plain(r'\Delta').withSymbolBefore(6)!.text, 'Δ');
-      expect(StyledText.plain(r'\ddagger').withSymbolBefore(8)!.text, '‡');
-    });
-
-    test('need a complete command', () {
-      expect(StyledText.plain(r'\alph').withSymbolBefore(5), isNull);
-      expect(StyledText.plain('alpha').withSymbolBefore(5), isNull);
-      expect(StyledText.plain(r'\Alpha').withSymbolBefore(6), isNull);
-      expect(StyledText.plain(r'\').withSymbolBefore(1), isNull);
     });
   });
 

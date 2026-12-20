@@ -11,7 +11,6 @@ import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/frames.dart';
 import 'package:chemkova/src/editor/geometry.dart';
-import 'package:chemkova/src/editor/renderer.dart' show renderText;
 import 'package:chemkova/src/editor/session.dart';
 import 'package:chemkova/src/editor/view.dart';
 import 'package:chemkova/src/editor/settings.dart';
@@ -748,7 +747,7 @@ void main() {
       await holdOn(tester, atom);
 
       final value = fieldController(tester).value;
-      expect(value.text, 'CH4');
+      expect(value.text, 'C');
       expect(value.selection.start, 0);
       expect(value.selection.end, value.text.length);
     });
@@ -765,10 +764,36 @@ void main() {
 
       expect(find.byType(TextField), findsNothing);
       await holdOn(tester, atom);
-      expect(fieldController(tester).text, 'OH2');
+      expect(fieldController(tester).text, 'O');
     });
 
-    testWidgets('Esc closes the label without changes', (tester) async {
+    testWidgets('its field is in the popup below it and keeps the text as '
+        'typed, while the atom shows what applying it gives', (tester) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+
+      await tester.enterText(find.byType(TextField), r'ch2oh');
+      await tester.pump();
+
+      expect(fieldController(tester).text, 'ch2oh');
+      final field = tester.getRect(find.byType(TextField));
+      expect(field.top, greaterThan(atom.dy));
+      final trash = tester.getRect(find.byTooltip(PopupButtons.deleteTooltip));
+      expect(field.bottom, lessThanOrEqualTo(trash.top));
+      final painter = tester
+          .widgetList<CustomPaint>(find.byType(CustomPaint))
+          .map((paint) => paint.painter)
+          .whereType<DrawingPainter>()
+          .single;
+      final label = painter.ops.whereType<LabelOp>().last;
+      expect(label.spans.map((span) => span.text).join(), 'CH2OH');
+
+      await tester.enterText(find.byType(TextField), r'\mu-Cl');
+      await tester.pump();
+      expect(fieldController(tester).text, r'\mu-Cl');
+    });
+
+    testWidgets('Esc applies the label, as Enter does', (tester) async {
       final atom = await placeAtom(tester);
       await holdOn(tester, atom);
 
@@ -778,7 +803,7 @@ void main() {
 
       expect(find.byType(TextField), findsNothing);
       await holdOn(tester, atom);
-      expect(fieldController(tester).text, 'CH4');
+      expect(fieldController(tester).text, 'O');
     });
 
     testWidgets('free text is kept and explained below the canvas', (
@@ -1604,7 +1629,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(charge(), 1);
       // The label stays open with the new charge, ready for another step.
-      expect(fieldController(tester).text, 'CH3+');
+      expect(fieldController(tester).text, 'C+');
       await tester.tap(find.byTooltip('Charge + (key +)'));
       await tester.pumpAndSettle();
       expect(charge(), 2);
@@ -3429,54 +3454,6 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('a press on a stacked superscript puts the caret in it '
-        'at once', (tester) async {
-      await tester.pumpWidget(const ChemKovaApp());
-      final centre = tester.getCenter(find.byType(DrawingCanvas));
-      final editor = editorOf(tester);
-      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
-      final page = editor.view.toPage(
-        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
-      );
-      editor.setText(null, page, const [
-        TextRun('t'),
-        TextRun('111', script: TextScript.subscript),
-        TextRun('111', script: TextScript.superscript),
-      ]);
-      await tester.pump();
-      await click(tester, centre);
-      await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 1));
-
-      final (top, bottom) = textCaret(
-        renderText(null, editor.document.texts.values.single),
-        DrawingPainter.spanWidth,
-        0,
-        5,
-        script: TextScript.superscript,
-      );
-      final screen = editor.view.toScreen(
-        Point2(top.x, (top.y + bottom.y) / 2),
-      );
-      final press = await tester.startGesture(
-        origin + Offset(screen.x, screen.y),
-        kind: PointerDeviceKind.mouse,
-      );
-      final controller = fieldController(tester);
-      for (final wait in [Duration.zero, const Duration(milliseconds: 300)]) {
-        await tester.pump(wait);
-        expect(
-          controller.selection,
-          const TextSelection.collapsed(offset: 5),
-        );
-        expect(controller.caretScript, TextScript.superscript);
-      }
-      await press.up();
-      await tester.pump();
-      expect(controller.selection, const TextSelection.collapsed(offset: 5));
-      expect(controller.caretScript, TextScript.superscript);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
-
     testWidgets('T starts a text at the pointer, and a click away keeps it', (
       tester,
     ) async {
@@ -3563,20 +3540,24 @@ void main() {
         expect(find.byTooltip(tooltip), findsOneWidget);
       }
       expect(find.byType(TextStylePicture), findsNWidgets(6));
+      // The field of the popup shows what was typed, the drawing how it
+      // reads.
+      expect(fieldController(tester).text, 'co2');
+      expect(fieldController(tester).formatted.text, 'CO2');
       await tester.tap(
-        find.byTooltip('Turn off auto-formatting: co2 stays co2'),
+        find.byTooltip('Turn off auto-formatting: {co2} stays co2'),
       );
       await tester.pump();
 
-      expect(fieldController(tester).autoFormat, isFalse);
-      expect(
-        find.byTooltip('Turn on auto-formatting: co2 → CO₂'),
-        findsOneWidget,
-      );
+      expect(fieldController(tester).text, '{co2}');
+      expect(fieldController(tester).formatted.text, 'co2');
+      await tester.tap(find.byTooltip('Turn on auto-formatting: co2 → CO₂'));
+      await tester.pump();
+      expect(fieldController(tester).text, 'co2');
       expect(find.byType(TextField), findsOneWidget);
     });
 
-    testWidgets('Shift+Enter starts a new line, and Esc undoes the typing', (
+    testWidgets('Shift+Enter starts a new line, and Esc applies the text', (
       tester,
     ) async {
       await tester.pumpWidget(const ChemKovaApp());
@@ -3610,10 +3591,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNothing);
-      expect(editor.document.texts.values.single.text, 'DMF\n');
+      expect(editor.document.texts.values.single.text, 'THF');
     });
 
-    test('a style chosen for what\'s typed next lasts until the word ends', () {
+    test('a style chosen for what\'s typed next carries on, as in a word '
+        'processor', () {
       final controller = StyledTextController();
       addTearDown(controller.dispose);
       void type(String text) => controller.value = TextEditingValue(
@@ -3621,14 +3603,15 @@ void main() {
         selection: TextSelection.collapsed(offset: text.length),
       );
 
-      type('Na+');
-      controller.toggleScript(TextScript.superscript);
-      type('Na+-');
-      expect(controller.styled.styles.last.script, TextScript.normal);
-      type('Na+- ');
-      type('Na+- CH2');
+      type('Na');
+      controller.toggleBold();
+      type('NaH');
+      expect(controller.typed.styles.last.bold, isTrue);
+      type('NaH ');
+      type('NaH CH2');
 
-      expect(controller.styled.styles.last.script, TextScript.subscript);
+      expect(controller.typed.styles.last.bold, isTrue);
+      expect(controller.typed.styles[1].bold, isFalse);
     });
 
     testWidgets('Ctrl+# and Ctrl++ make the selection a subscript and a '
@@ -3652,10 +3635,11 @@ void main() {
       );
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(controller.hasScript(TextScript.subscript), isTrue);
+      expect(controller.text, '_{a}b');
 
       controller.selection = const TextSelection(
-        baseOffset: 1,
-        extentOffset: 2,
+        baseOffset: 4,
+        extentOffset: 5,
       );
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(
@@ -3665,7 +3649,79 @@ void main() {
       );
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       expect(controller.hasScript(TextScript.superscript), isTrue);
-      expect(controller.text, 'ab');
+      expect(controller.text, '_{a}^{b}');
+    });
+
+    testWidgets('its field is in the popup below it and keeps the text as '
+        'typed, while the drawing shows how it reads', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      await hoverOver(tester, centre);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyT);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'k2co3 {sn2}');
+      await tester.pump();
+
+      expect(fieldController(tester).text, 'k2co3 {sn2}');
+      expect(fieldController(tester).formatted.text, 'K2CO3 sn2');
+      final field = tester.getRect(find.byType(TextField));
+      expect(field.top, greaterThan(centre.dy));
+      expect(
+        field.bottom,
+        lessThan(tester.getRect(find.byTooltip('Bold (Ctrl+B)')).top),
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final editor = editorOf(tester);
+      final text = editor.document.texts.values.single;
+      expect(text.text, 'K2CO3 sn2');
+      expect(text.typed!.single.text, 'k2co3 {sn2}');
+
+      // Editing it again shows what was typed.
+      final at = editor.view.toScreen(editor.pageAnchorOf(
+        editor.document.texts.keys.single,
+      ));
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      await click(tester, origin + Offset(at.x, at.y));
+      await tester.pumpAndSettle();
+      expect(fieldController(tester).text, 'k2co3 {sn2}');
+    });
+
+    testWidgets('a text that kept nothing typed opens as what would be '
+        'typed for it, and stays as drawn when left so', (tester) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      final page = editor.view.toPage(
+        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
+      );
+      editor.setText(null, page, const [
+        TextRun('R'),
+        TextRun('1', script: TextScript.superscript),
+        TextRun(' = SN2'),
+      ]);
+      await tester.pump();
+      final before = editor.document;
+
+      await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
+      await tester.pumpAndSettle();
+      expect(fieldController(tester).text, 'R^1 = {SN2}');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(editor.document, same(before));
+
+      await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'R^1 = {SN2}!');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final text = editor.document.texts.values.single;
+      expect(text.text, 'R1 = SN2!');
+      expect(text.runs[1].script, TextScript.superscript);
+      expect(text.typed!.single.text, 'R^1 = {SN2}!');
     });
 
     testWidgets('a click on a text edits it, and its trash can deletes it', (

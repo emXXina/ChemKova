@@ -131,9 +131,6 @@ void main() {
       );
       expect(spanFontSize(spans[0]), 8);
       expect(spanFontSize(spans[1]), 10);
-      final (top, bottom) = textCaret(op, widthOf, 0, 1);
-      final (fullTop, fullBottom) = textCaret(op, widthOf, 0, 2);
-      expect(bottom.y - top.y, closeTo(fullBottom.y - fullTop.y, 1e-9));
     });
 
     test('exports draw italic texts in italic', () {
@@ -325,134 +322,6 @@ void main() {
       expect(textLineLayout(spans, widthOf).lefts, [0, 0, 4.2, 4.2]);
     });
 
-    test('take a click above or below by which is nearer', () {
-      final op = renderText(0, solvated);
-      final width =
-          widthOf(e) +
-          math.max(ChargeLayout.textSignWidth, widthOf(solv)) +
-          widthOf(plus);
-      final stackLeft = 100 - width / 2 + widthOf(e);
-      const above = 100 - AcsStyle.fontSize * 0.4;
-      const below = 100 + AcsStyle.fontSize * 0.3;
-      final perLetter = widthOf(const LabelSpan('s', subscript: true));
-
-      expect(
-        textCaretAt(op, widthOf, Point2(stackLeft + 0.4, below)),
-        (line: 0, column: 2, script: TextScript.subscript),
-      );
-      expect(
-        textCaretAt(op, widthOf, Point2(stackLeft + 2.1 * perLetter, below)),
-        (line: 0, column: 4, script: TextScript.subscript),
-      );
-      expect(
-        textCaretAt(op, widthOf, Point2(stackLeft + 0.4, above)),
-        (line: 0, column: 1, script: TextScript.superscript),
-      );
-      expect(
-        textCaretAt(op, widthOf, Point2(stackLeft + 4.5 * perLetter, above)),
-        (line: 0, column: 2, script: TextScript.superscript),
-      );
-      expect(textCaretAt(op, widthOf, Point2(stackLeft - 3, below)), isNull);
-    });
-
-    test('put the caret in the row asked for, either order', () {
-      final op = renderText(
-        0,
-        TextItem(const [
-          TextRun('t'),
-          TextRun('11', script: TextScript.subscript),
-          TextRun('1', script: TextScript.superscript),
-          TextRun('x'),
-        ], position: pageToModel(page)),
-      );
-      const t = LabelSpan('t');
-      const sub = LabelSpan('11', subscript: true);
-      final width = widthOf(t) + widthOf(sub) + 6;
-      final left = 100 - width / 2;
-      final (upTop, _) = textCaret(
-        op,
-        widthOf,
-        0,
-        3,
-        script: TextScript.superscript,
-      );
-      expect(upTop.x, closeTo(left + widthOf(t), 1e-9));
-      final (lowTop, _) = textCaret(
-        op,
-        widthOf,
-        0,
-        3,
-        script: TextScript.subscript,
-      );
-      expect(lowTop.x, closeTo(left + widthOf(t) + widthOf(sub), 1e-9));
-      expect(lowTop.y, greaterThan(upTop.y));
-      final (afterTop, afterBottom) = textCaret(
-        op,
-        widthOf,
-        0,
-        4,
-        script: TextScript.normal,
-      );
-      expect(afterTop.x, closeTo(left + widthOf(t) + widthOf(sub), 1e-9));
-      expect(
-        afterBottom.y - afterTop.y,
-        closeTo(
-          AcsStyle.fontSize * (LabelLayout.ascent + LabelLayout.descent),
-          1e-9,
-        ),
-      );
-    });
-
-    test('put the caret on the superscript, then under it', () {
-      final op = renderText(0, solvated);
-      final signWidth = withSignRoom(widthOf);
-      final width =
-          widthOf(e) +
-          math.max(ChargeLayout.textSignWidth, widthOf(solv)) +
-          widthOf(plus);
-      final left = 100 - width / 2;
-      final (raisedTop, raisedBottom) = textCaret(op, widthOf, 0, 2);
-      expect(
-        raisedTop.x,
-        closeTo(
-          left + widthOf(e) + signWidth(const LabelSpan('−', raised: true)),
-          1e-9,
-        ),
-      );
-      final (lowTop, lowBottom) = textCaret(
-        op,
-        widthOf,
-        0,
-        2,
-        script: TextScript.subscript,
-      );
-      expect(lowTop.x, closeTo(left + widthOf(e), 1e-9));
-      expect(lowTop.y, greaterThan(raisedTop.y));
-      expect(
-        lowBottom.y - lowTop.y,
-        closeTo(raisedBottom.y - raisedTop.y, 1e-9),
-      );
-      final (lineTop, lineBottom) = textCaret(op, widthOf, 0, 1);
-      expect(lineTop.x, closeTo(left + widthOf(e), 1e-9));
-      expect(lineBottom.y - lineTop.y, greaterThan(lowBottom.y - lowTop.y));
-      final signs = textOps(op, widthOf).whereType<LineOp>().toList();
-      final signMiddle =
-          signs.map((line) => line.from.y).reduce(math.min) / 2 +
-          signs.map((line) => line.from.y).reduce(math.max) / 2;
-      expect(
-        (raisedTop.y + raisedBottom.y) / 2,
-        closeTo(signMiddle, 1e-9),
-        reason: 'centred on the charge',
-      );
-      final (afterTop, _) = textCaret(op, widthOf, 0, 4);
-      expect(
-        afterTop.x,
-        closeTo(
-          left + widthOf(e) + widthOf(const LabelSpan('so', subscript: true)),
-          1e-9,
-        ),
-      );
-    });
   });
 
   group('editing', () {
@@ -495,16 +364,21 @@ void main() {
       },
     );
 
-    test('keeps auto-formatting off, and turning it off alone is a step', () {
+    test('keeps what was typed, and typing it otherwise alone is a step', () {
       final editor = Editor();
-      final id = editor.setText(null, page, k2co3, autoFormat: false);
-      expect(editor.document.texts[id]!.autoFormat, isFalse);
+      const typed = [TextRun('k2co3')];
+      final id = editor.setText(null, page, k2co3, typed: typed);
+      expect(editor.document.texts[id]!.typed!.single.text, 'k2co3');
+      final before = editor.document;
 
-      editor.setText(id, page, k2co3);
-      expect(editor.document.texts[id]!.autoFormat, isTrue);
+      editor.setText(id, page, k2co3, typed: typed);
+      expect(editor.document, same(before));
+
+      editor.setText(id, page, k2co3, typed: const [TextRun('K2CO3')]);
+      expect(editor.document.texts[id]!.typed!.single.text, 'K2CO3');
       expect(editor.document.texts[id]!.text, 'K2CO3');
       editor.undo();
-      expect(editor.document.texts[id]!.autoFormat, isFalse);
+      expect(editor.document.texts[id]!.typed!.single.text, 'k2co3');
     });
 
     test('the text being typed replaces the drawn one, on a highlight', () {

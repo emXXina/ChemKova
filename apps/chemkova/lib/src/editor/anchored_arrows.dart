@@ -1699,8 +1699,13 @@ _End _beyondAtom(
     return (at: centre + out * AnchoredArrowLayout.bareAtomGap, way: null);
   }
   final widths = [for (final span in label.spans) metrics.widthOf(span)];
-  final left = spanLefts(label, widths)[label.leadIndex];
-  final right = left + widths[label.leadIndex];
+  final lefts = spanLefts(label, widths);
+  // A label centred as a whole has no symbol on the atom, so the arrow
+  // ends at the label's box.
+  final left = label.centred ? lefts.first : lefts[label.leadIndex];
+  final right = label.centred
+      ? 2 * label.anchor.x - left
+      : left + widths[label.leadIndex];
   const halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
   final top = label.anchor.y - halfCap;
   final bottom = label.anchor.y + halfCap;
@@ -1708,8 +1713,8 @@ _End _beyondAtom(
   // hydrogens and their count beside it, or stacked above or below it.
   final stacked = stackedHydrogens(molecule, atomId);
   final covered = (
-    left: label.leadIndex > 0,
-    right: label.leadIndex < label.spans.length - 1,
+    left: !label.centred && label.leadIndex > 0,
+    right: !label.centred && label.leadIndex < label.spans.length - 1,
     top: stacked != null && stacked.anchor.y < label.anchor.y,
     bottom: stacked != null && stacked.anchor.y > label.anchor.y,
   );

@@ -33,6 +33,25 @@ final class TextRun {
       script == other.script;
 }
 
+/// [runs] as they'd be typed to be drawn just as they are, with nothing
+/// formatted: in braces, which turn formatting off, as {SN2}, and for
+/// raised or lowered runs in two pairs after a ^ or _, as ^{{2}}. For texts
+/// saved with auto-formatting off, before braces did that.
+List<TextRun> typedAsDrawn(List<TextRun> runs) => [
+  for (final run in runs)
+    if (run.text.isNotEmpty)
+      TextRun(
+        switch (run.script) {
+          TextScript.normal => '{${run.text}}',
+          TextScript.superscript => '^{{${run.text}}}',
+          TextScript.subscript => '_{{${run.text}}}',
+        },
+        bold: run.bold,
+        italic: run.italic,
+        smallCaps: run.smallCaps,
+      ),
+];
+
 /// An item a reaction plus stands between or an arrow joins: a structure,
 /// by any of its atoms, as for captions, or a text.
 final class ItemRef {
@@ -67,8 +86,9 @@ final class TextItem {
     this.plusAfter,
     this.plusBefore,
     bool showsFormula = false,
-    this.autoFormat = true,
+    List<TextRun>? typed,
   }) : runs = List.unmodifiable(runs),
+       typed = typed == null ? null : List.unmodifiable(typed),
        showsFormula = showsFormula && captionOf != null;
 
   final List<TextRun> runs;
@@ -117,10 +137,12 @@ final class TextItem {
   /// Only captions can.
   final bool showsFormula;
 
-  /// Whether typing in this text formats formulas as chemists write them,
-  /// with counts lowered and words such as ch3 in capitals. Each text can
-  /// turn it off, for text that isn't chemistry.
-  final bool autoFormat;
+  /// The text as it was typed, which [runs] are the formatted reading of,
+  /// such as k2co3 for K₂CO₃ or x^{ab} for a raised ab, so it can be
+  /// typed on; its runs are bold, italic or in small capitals, and all on
+  /// the line. Null for a text that wasn't typed, or was before texts kept
+  /// this, which an editor then works out from [runs].
+  final List<TextRun>? typed;
 
   String get text => runs.map((run) => run.text).join();
 
@@ -136,15 +158,16 @@ final class TextItem {
     plusAfter: plusAfter,
     plusBefore: plusBefore,
     showsFormula: showsFormula,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// With [runs], showing the formula still unless [showsFormula] is
-  /// false, as for runs typed in its place, and with [autoFormat] if given.
+  /// false, as for runs typed in its place, which were typed as [typed],
+  /// or weren't typed for null.
   TextItem withRuns(
     List<TextRun> runs, {
     bool? showsFormula,
-    bool? autoFormat,
+    List<TextRun>? typed,
   }) => TextItem(
     runs,
     position: position,
@@ -157,7 +180,7 @@ final class TextItem {
     plusAfter: plusAfter,
     plusBefore: plusBefore,
     showsFormula: showsFormula ?? this.showsFormula,
-    autoFormat: autoFormat ?? this.autoFormat,
+    typed: typed,
   );
 
   /// Level with caption [textId], or with no caption in particular for
@@ -168,7 +191,7 @@ final class TextItem {
     captionOf: captionOf,
     levelWith: textId,
     showsFormula: showsFormula,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// A caption of the structure of [atomId], off any arrow or bracket, or
@@ -179,7 +202,7 @@ final class TextItem {
     position: position,
     captionOf: atomId,
     showsFormula: showsFormula,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// The coefficient of [item], or free for null.
@@ -187,7 +210,7 @@ final class TextItem {
     runs,
     position: position,
     coefficientOf: item,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// Written on arrow [arrowId], no caption, or free for null.
@@ -195,7 +218,7 @@ final class TextItem {
     runs,
     position: position,
     onArrow: arrowId,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// At a corner of bracket [bracketId], no caption, or free for null.
@@ -203,7 +226,7 @@ final class TextItem {
     runs,
     position: position,
     onBracket: bracketId,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// The compound number of text [textId], or free for null.
@@ -211,7 +234,7 @@ final class TextItem {
     runs,
     position: position,
     numberOf: textId,
-    autoFormat: autoFormat,
+    typed: typed,
   );
 
   /// A reaction plus between [after] and [before], or beside one of them,
@@ -222,7 +245,7 @@ final class TextItem {
         position: position,
         plusAfter: after,
         plusBefore: before,
-        autoFormat: autoFormat,
+        typed: typed,
       );
 }
 

@@ -3,6 +3,7 @@
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'atom_label.dart';
 import 'latex_symbols.dart';
 import 'text_formula.dart';
 
@@ -171,32 +172,52 @@ final class StyledText {
   ]);
 
   /// [char] inserted at [at], formatted as chemists write formulas: digits
-  /// after a letter or bracket are subscripts, as in K₂CO₃ or Pd(PPh₃)₄,
-  /// and a plus after one is a superscript, which takes the digits before
-  /// it along, as in Cu²⁺. A minus is never raised, as it's a hyphen as
+  /// after a letter or bracket are subscripts, as in K₂CO₃, Pd(PPh₃)₄ or
+  /// R₂NH, and a plus after one is a superscript. It takes the digits
+  /// before it along where an atom's label would read them as the charge's
+  /// ([readLabel]), after a lone element symbol or a bracket, as in Cu²⁺
+  /// or [Fe(CN)₆]⁴⁻, while a formula keeps its count, as in NH₄⁺. A minus
+  /// is never raised, as it's a hyphen as
   /// often as a charge, as in Ein- und Ausgang, Right-click or n-BuLi, and
   /// a hyphen raised by mistake disrupts more than ^- costs, which raises a
   /// charge on purpose, as in Cl^- or SO4^{2-} ([withScriptMarkersBefore]).
   /// Bold, italic and small capitals carry on from the character before,
   /// as in word processors, and so do subscripts and superscripts set by
-  /// hand on letters, as in S_N. Digits after an R on its own are
-  /// superscripts, as in R¹ = Me, since R groups come up far more often in
-  /// texts than formulas such as R₂NH.
+  /// hand on letters, as in S_N.
   StyledText autoStyled(int at, String char) {
     final previous = at > 0 ? text[at - 1] : null;
     final before = at > 0 ? styles[at - 1] : null;
     final face =
         before?.face ??
         (at < text.length ? styles[at].face : CharStyle.plain);
-    final script = _isDigit(char) && _afterLoneR(at)
-        ? TextScript.superscript
-        : _scriptAfter(previous, before, char);
+    final script = _scriptAfter(previous, before, char);
     final result = _inserted(at, char, face.copyWith(script: script));
     if (script != TextScript.superscript || char != '+') return result;
+    final digits = result._digitsBefore(at, TextScript.subscript).toList();
+    if (digits.isEmpty || !result._isChargeCount(digits.first, at)) {
+      return result;
+    }
     return result._restyled({
-      for (final i in result._digitsBefore(at, TextScript.subscript))
+      for (final i in digits)
         i: result.styles[i].copyWith(script: TextScript.superscript),
     });
+  }
+
+  /// Whether the digits from [from] to the sign at [sign] say how many
+  /// charges there are, as in Cu2+, rather than how many of what's before
+  /// them, as in NH4+.
+  bool _isChargeCount(int from, int sign) {
+    if (_closingBrackets.contains(text[from - 1])) return true;
+    var start = from;
+    while (start > 0 && _isLetter(text[start - 1])) {
+      start--;
+    }
+    if (start > 0 &&
+        (_isDigit(text[start - 1]) ||
+            _closingBrackets.contains(text[start - 1]))) {
+      return false;
+    }
+    return readLabel(text.substring(start, sign + 1)).charge.abs() > 1;
   }
 
   static TextScript _scriptAfter(
@@ -224,20 +245,6 @@ final class StyledText {
         : before.script;
   }
 
-  /// Whether [at] comes right after an R on its own, perhaps with raised
-  /// digits after it, as in R¹ or R¹², rather than after an R in a word.
-  bool _afterLoneR(int at) {
-    var start = at;
-    while (start > 0 &&
-        _isDigit(text[start - 1]) &&
-        styles[start - 1].script == TextScript.superscript) {
-      start--;
-    }
-    if (start == 0 || text[start - 1] != 'R') return false;
-    return start == 1 ||
-        !(_isLetter(text[start - 2]) || _isDigit(text[start - 2]));
-  }
-
   /// The digits in [script] right before [end], if a letter or bracket
   /// comes before them, so they belong to a formula.
   Iterable<int> _digitsBefore(int end, TextScript script) {
@@ -252,6 +259,230 @@ final class StyledText {
     if (!_isLetter(lead) && !_closingBrackets.contains(lead)) return const [];
     return [for (var i = start; i < end; i++) i];
   }
+
+  /// What this text, as it was typed, is drawn as: every word written as
+  /// [withWordFinishedBefore] and [autoStyled] say, and LaTeX's commands
+  /// for symbols as their symbols, so K₂CO₃ for k2co3 and x with a raised
+  /// ab for x^{ab}. It's what an atom's label makes of the same text
+  /// wherever the two can agree (`test/editor/typed_text_test.dart`).
+  ///
+  /// Braces turn this off for what's in them, which is drawn as typed, on
+  /// the line, without the braces, as {SN2}, unless they come right after a
+  /// ^ or _, where they say what's raised or lowered. Raised or lowered
+  /// text that stays as typed takes two pairs, as in x^{{ab}}. Braces that
+  /// aren't closed yet run to the end. What's either side of such a part is
+  /// formatted on its own.
+  StyledText get formatted {
+    if (text.isEmpty) return this;
+    final parts = <StyledText>[];
+    for (final (:from, :until, :asTyped) in _typedParts()) {
+      final part = StyledText(
+        text.substring(from, until),
+        styles.sublist(from, until),
+      );
+      parts.add(
+        asTyped == null
+            ? part._formattedAlone()
+            : StyledText(part.text, [
+                for (final (i, style) in part.styles.indexed)
+                  style.face.copyWith(
+                    script: _isLineBreak(part.text[i])
+                        ? TextScript.normal
+                        : asTyped,
+                  ),
+              ]),
+      );
+    }
+    return StyledText(parts.map((part) => part.text).join(), [
+      for (final part in parts) ...part.styles,
+    ]);
+  }
+
+  /// This text in the parts [formatted] reads it in: those to format, with
+  /// a null script, and those in braces that turn formatting off, without
+  /// the braces and any ^ or _ before them, with the script they're drawn
+  /// in.
+  List<({int from, int until, TextScript? asTyped})> _typedParts() {
+    final parts = <({int from, int until, TextScript? asTyped})>[];
+    var start = 0;
+    var i = 0;
+    void asTyped(int mark, int from, int until, int next, TextScript script) {
+      if (mark > start) parts.add((from: start, until: mark, asTyped: null));
+      if (until > from) parts.add((from: from, until: until, asTyped: script));
+      start = i = next;
+    }
+
+    while (i < text.length) {
+      final script = switch (text[i]) {
+        '^' => TextScript.superscript,
+        '_' => TextScript.subscript,
+        _ => null,
+      };
+      if (script != null) {
+        if (text.startsWith('{{', i + 1)) {
+          final close = text.indexOf('}}', i + 3);
+          // Not closed yet, they run to the end, or to one brace there.
+          final until = close >= 0
+              ? close
+              : text.endsWith('}')
+              ? text.length - 1
+              : text.length;
+          if (until >= i + 3) {
+            asTyped(i, i + 3, until, close >= 0 ? close + 2 : text.length, script);
+            continue;
+          }
+        }
+        if (i + 1 < text.length && text[i + 1] == '{') {
+          // What these braces raise or lower ends with its line.
+          var close = i + 2;
+          while (close < text.length &&
+              text[close] != '}' &&
+              !_isLineBreak(text[close])) {
+            close++;
+          }
+          i = close < text.length && text[close] == '}' ? close + 1 : close;
+          continue;
+        }
+      } else if (text[i] == '{') {
+        final close = text.indexOf('}', i + 1);
+        final until = close < 0 ? text.length : close;
+        asTyped(i, i + 1, until, close < 0 ? until : until + 1, TextScript.normal);
+        continue;
+      }
+      i++;
+    }
+    if (start < text.length) {
+      parts.add((from: start, until: text.length, asTyped: null));
+    }
+    return parts;
+  }
+
+  /// This text, typed with nothing in braces that turn formatting off, as
+  /// it's drawn: typed again from its start, each character styled as
+  /// [autoStyled] says, in its own bold, italic or small capitals, and each
+  /// word finished where it ends.
+  StyledText _formattedAlone() {
+    final typed = _withSymbols();
+    var result = StyledText.empty;
+    for (var i = 0; i < typed.text.length; i++) {
+      final at = result.text.length;
+      final styled = result.autoStyled(at, typed.text[i]);
+      result = styled._restyled({
+        at: typed.styles[i].face.copyWith(script: styled.styles[at].script),
+      });
+      if (result.endsWordAt(at)) {
+        result = result.withWordFinishedBefore(at) ?? result;
+      }
+    }
+    return result.withWordFinishedBefore(result.text.length) ?? result;
+  }
+
+  /// This text with every LaTeX command for a symbol written as that
+  /// symbol, in its backslash's style, as [withSymbolCommands] does.
+  StyledText _withSymbols() {
+    if (!text.contains(r'\')) return this;
+    final written = StringBuffer();
+    final kept = <CharStyle>[];
+    var i = 0;
+    while (i < text.length) {
+      final name = text[i] == r'\'
+          ? latexSymbols.keys
+                .where((name) => text.startsWith(name, i + 1))
+                .firstOrNull
+          : null;
+      final symbol = name == null ? text[i] : latexSymbols[name]!;
+      written.write(symbol);
+      kept.addAll(List.filled(symbol.length, styles[i]));
+      i += name == null ? 1 : 1 + name.length;
+    }
+    return StyledText(written.toString(), kept);
+  }
+
+  /// A text that [formatted] draws as [runs], for one that didn't keep how
+  /// it was typed. Going through it from its start, each part in one
+  /// script, a word or part of one, is taken as it is where that's drawn
+  /// the same, as K2CO3; or else with a ^ or _ before what's raised or
+  /// lowered, as R^1 or Cu^{2+}; or else in braces, which turn formatting
+  /// off, as the 2 of S_N{2}. Where the parts together still aren't drawn
+  /// as [runs], all of it is in braces, as [typedAsDrawn] writes it.
+  static StyledText typedFor(List<TextRun> runs) {
+    final drawn = StyledText.fromRuns(runs);
+    var typed = StyledText.empty;
+    var from = 0;
+    while (from < drawn.text.length) {
+      final script = drawn.styles[from].script;
+      var until = from + 1;
+      if (!_isGap(drawn.text[from])) {
+        while (until < drawn.text.length &&
+            drawn.styles[until].script == script &&
+            !_isGap(drawn.text[until])) {
+          until++;
+        }
+      }
+      final part = drawn._part(from, until);
+      final soFar = drawn._part(0, until);
+      typed = part
+          ._waysToType()
+          .map(typed._followedBy)
+          .firstWhere(
+            (way) => way.formatted.sameAs(soFar),
+            orElse: () => typed._followedBy(part._onTheLine()),
+          );
+      from = until;
+    }
+    return typed.formatted.sameAs(drawn)
+        ? typed
+        : StyledText.fromRuns(typedAsDrawn(runs));
+  }
+
+  static bool _isGap(String char) => char == ' ' || _isLineBreak(char);
+
+  /// This part of a text, all in one script, in the ways it could be typed
+  /// to be drawn so, the plainest first.
+  Iterable<StyledText> _waysToType() sync* {
+    final plain = _onTheLine();
+    yield plain;
+    final face = styles.first.face;
+    StyledText around(String open, String close) => StyledText(
+      open + text + close,
+      [
+        ...List.filled(open.length, face),
+        ...plain.styles,
+        ...List.filled(close.length, styles.last.face),
+      ],
+    );
+    final mark = switch (styles.first.script) {
+      TextScript.normal => null,
+      TextScript.superscript => '^',
+      TextScript.subscript => '_',
+    };
+    if (mark == null) {
+      yield around('{', '}');
+      return;
+    }
+    if (text.length == 1 || _digitsOnly.hasMatch(text)) yield around(mark, '');
+    yield around('$mark{', '}');
+    yield around('$mark{{', '}}');
+  }
+
+  StyledText _followedBy(StyledText other) =>
+      StyledText(text + other.text, [...styles, ...other.styles]);
+
+  bool sameAs(StyledText other) {
+    if (other.text != text) return false;
+    for (var i = 0; i < styles.length; i++) {
+      if (styles[i] != other.styles[i]) return false;
+    }
+    return true;
+  }
+
+  StyledText _part(int from, int until) =>
+      StyledText(text.substring(from, until), styles.sublist(from, until));
+
+  StyledText _onTheLine() =>
+      StyledText(text, [for (final style in styles) style.face]);
+
+  static final _digitsOnly = RegExp(r'^\d+$');
 
   /// [start] to [end] with [bold], [italic], [smallCaps] or [script] set,
   /// such as from the buttons while that part is selected. Line breaks stay
@@ -298,89 +529,16 @@ final class StyledText {
 
   static const _wordEnds = {'\n', '\r', '\t', ',', ';', ':', '.', '!', '?'};
 
-  /// Whether a subscript and a superscript meet at [at], so the drawing
-  /// stacks the one after it on the one before (`textLineLayout`): of more
-  /// scripts in a row, the second of each pair from the left.
-  bool stacksAt(int at) {
-    if (at <= 0 || at >= text.length) return false;
-    final before = styles[at - 1].script;
-    final after = styles[at].script;
-    if (before == TextScript.normal ||
-        after == TextScript.normal ||
-        before == after) {
-      return false;
-    }
-    var groups = 1;
-    for (var i = at - 1; i > 0; i--) {
-      final script = styles[i - 1].script;
-      if (script == TextScript.normal) break;
-      if (script != styles[i].script) groups++;
-    }
-    return groups.isOdd;
-  }
-
-  /// The places the caret stops at, as the arrow keys walk it from the
-  /// start to the end, each an offset with the row it stands in where a
-  /// subscript and a superscript are stacked ([stacksAt]), or null where
-  /// the character before it decides. Such a pair is walked as it's seen,
-  /// whichever was typed first: from before it into the superscript, along
-  /// it, down to the subscript's start, along it, and on to the line after
-  /// the pair ([TextScript.normal]), so the same offset can come up in
-  /// more than one row.
-  List<(int, TextScript?)> caretStops() {
-    final stops = <(int, TextScript?)>[];
-    void add(int offset, TextScript? script) {
-      if (stops.isNotEmpty && stops.last.$1 == offset && script == null) {
-        return;
-      }
-      stops.add((offset, script));
-    }
-
-    var at = 0;
-    while (at <= text.length) {
-      final script = at < text.length ? styles[at].script : TextScript.normal;
-      final startsGroup =
-          script != TextScript.normal &&
-          (at == 0 || styles[at - 1].script != script);
-      var second = at;
-      while (second < text.length && styles[second].script == script) {
-        second++;
-      }
-      if (!startsGroup || !stacksAt(second)) {
-        add(at, null);
-        at++;
-        continue;
-      }
-      final secondScript = styles[second].script;
-      var end = second;
-      while (end < text.length && styles[end].script == secondScript) {
-        end++;
-      }
-      final (upper, lower) = script == TextScript.superscript
-          ? ((at, second), (second, end))
-          : ((second, end), (at, second));
-      add(at, null);
-      for (var i = upper.$1; i <= upper.$2; i++) {
-        stops.add((i, TextScript.superscript));
-      }
-      for (var i = lower.$1; i <= lower.$2; i++) {
-        stops.add((i, TextScript.subscript));
-      }
-      stops.add((end, TextScript.normal));
-      at = end;
-    }
-    return stops;
-  }
-
   /// Whether the character at [at] ends a word, as [endsWord] says, unless
-  /// it's in braces after a ^ or _ that aren't closed yet, as the period of
-  /// e_{solv.}, or punctuation in a subscript or superscript, which the
-  /// braces leave once their word has ended.
+  /// it's in braces after a ^ or _, as the period of e_{solv.} or the
+  /// space of x^{a b}, or punctuation in a subscript or superscript, which
+  /// the braces leave once their word has ended. A line break always does.
   bool endsWordAt(int at) {
     final char = text[at];
     if (!endsWord(char)) return false;
-    if (_isLineBreak(char) || char == ' ' || char == '\t') return true;
-    return styles[at].script == TextScript.normal && !_inOpenBraces(at);
+    if (_isLineBreak(char)) return true;
+    if (_inOpenBraces(at)) return false;
+    return char == ' ' || char == '\t' || styles[at].script == TextScript.normal;
   }
 
   /// Whether [at] comes after a { right after a ^ or _ on its line, with no
@@ -409,28 +567,13 @@ final class StyledText {
     return (start, end);
   }
 
-  /// This text with the LaTeX command for a symbol that ends at [end], such
-  /// as \alpha, written as that symbol, α, in the backslash's style, as
-  /// [symbolCommandBefore] reads it; or null when none ends there.
-  StyledText? withSymbolBefore(int end) {
-    final command = symbolCommandBefore(text, end);
-    if (command == null) return null;
-    final (:start, :symbol) = command;
-    return StyledText(
-      text.substring(0, start) + symbol + text.substring(end),
-      [...styles.take(start + 1), ...styles.skip(end)],
-    );
-  }
-
   /// This text with the word that ends at [end] written as the formula it
   /// was typed in lower case for, as [autoFormulaCase] reads it, such as
-  /// CH3 for ch3; or null to leave it. A word in [kept], which the user
-  /// put back as typed, stays, and so does one whose subscripts or
-  /// superscripts were set by hand.
-  StyledText? withFormulaCaseBefore(int end, {Set<String> kept = const {}}) {
+  /// CH3 for ch3; or null to leave it. A word whose subscripts or
+  /// superscripts aren't those typing it gives stays too.
+  StyledText? withFormulaCaseBefore(int end) {
     final (start, _) = wordAround(end);
     final word = text.substring(start, end);
-    if (kept.contains(word)) return null;
     final cased = autoFormulaCase(word);
     if (cased == null || cased.length != word.length) return null;
     final asTyped = _typedAlone(word);
@@ -443,21 +586,62 @@ final class StyledText {
     );
   }
 
-  /// This text with the word that ends at [end] written as it's meant,
-  /// once it ends: as a formula, as [withFormulaCaseBefore] says, with its
-  /// hyphens as the dashes [withDashesBefore] makes of them, or as a
-  /// fraction, as [withFractionBefore] makes 3/2 into ³⁄₂; or null to
-  /// leave it. A word in [kept], which the user put back as typed, stays.
+  /// This text with the word that ends at [end] written as it's meant:
+  /// with what its ^ and _ raise and lower ([withScriptMarkersBefore]),
+  /// a mass number raised ([withMassNumberBefore]), as a fraction, as
+  /// [withFractionBefore] makes 3/2 into ³⁄₂, as a formula, as
+  /// [withFormulaCaseBefore] says, and with its hyphens as the dashes
+  /// [withDashesBefore] makes of them; or null to leave it.
   /// Two hyphens become one em dash, so the text may get shorter.
-  StyledText? withWordFinishedBefore(int end, {Set<String> kept = const {}}) {
-    final (start, _) = wordAround(end);
-    if (kept.contains(text.substring(start, end))) return null;
-    final raised = withScriptMarkersBefore(end) ?? this;
-    final raisedEnd = end - text.length + raised.text.length;
+  StyledText? withWordFinishedBefore(int end) {
+    final marked = withScriptMarkersBefore(end) ?? this;
+    final raisedEnd = end - text.length + marked.text.length;
+    final raised = marked.withMassNumberBefore(raisedEnd) ?? marked;
     final fraction = raised.withFractionBefore(raisedEnd) ?? raised;
     final cased = fraction.withFormulaCaseBefore(raisedEnd) ?? fraction;
     final dashed = cased.withDashesBefore(raisedEnd) ?? cased;
     return identical(dashed, this) ? null : dashed;
+  }
+
+  /// This text with the mass number the word that ends at [end] starts
+  /// with raised, as 13C is ¹³C, as on an atom: digits before an element
+  /// that could have that mass, written with its capital, so 2h stays two
+  /// hours. Hydrogen's count only where the word is the atom alone, as in
+  /// 2H or 3H, as the 2 of 2H2O is how many waters far more often than
+  /// deuterium; or null.
+  StyledText? withMassNumberBefore(int end) {
+    final (start, _) = wordAround(end);
+    var from = start;
+    while (from < end && _openingBrackets.contains(text[from])) {
+      from++;
+    }
+    var symbol = from;
+    while (symbol < end && _isPlainDigit(symbol)) {
+      symbol++;
+    }
+    if (symbol == from || symbol == end || !_isUpper(text[symbol])) return null;
+    var until = symbol;
+    while (until < end && (_isLetter(text[until]) || _isDigit(text[until]))) {
+      until++;
+    }
+    final massNumber = writtenNumber(text.substring(from, symbol));
+    final two =
+        symbol + 1 < end &&
+        _isLetter(text[symbol + 1]) &&
+        !_isUpper(text[symbol + 1]) &&
+        ChemicalElement.tryParse(text.substring(symbol, symbol + 2)) != null;
+    final element = ChemicalElement.tryParse(
+      text.substring(symbol, two ? symbol + 2 : symbol + 1),
+    );
+    if (massNumber == null || element == null) return null;
+    final isIsotope = element.symbol == 'H'
+        ? parseAtomLabel(text.substring(from, until))?.isotope != null
+        : element.hasPlausibleMassNumber(massNumber);
+    if (!isIsotope) return null;
+    return _restyled({
+      for (var i = from; i < symbol; i++)
+        i: styles[i].copyWith(script: TextScript.superscript),
+    });
   }
 
   /// This text with the word that ends at [end] written as a fraction, its
@@ -495,9 +679,12 @@ final class StyledText {
   /// lowering what comes after it, as LaTeX writes superscripts and
   /// subscripts: one letter, as in x_i, digits and signs, as in Cu^2+ or
   /// 10^-3, without signs that a letter follows, as in R^1-R^2, which are
-  /// hyphens, or what's in braces, as in x^{ab}. The markers and braces go,
-  /// so the text gets shorter; or null when there are none. A marker with
-  /// nothing of these after it stays.
+  /// hyphens, or what's in braces, as in x^{ab}. A brace that isn't closed
+  /// yet runs to the end of the word, which is the end of its line
+  /// ([endsWordAt]), as it runs to the end of an atom's label, so what's
+  /// typed in it reads the same before the closing brace as after it. The
+  /// markers and braces go, so the text gets shorter; or null when there
+  /// are none. A marker with nothing of these after it stays.
   StyledText? withScriptMarkersBefore(int end) {
     final (start, _) = wordAround(end);
     var result = this;
@@ -537,7 +724,10 @@ final class StyledText {
     final first = text[at];
     if (first == '{') {
       final close = text.indexOf('}', at);
-      if (close < 0 || close >= end || close == at + 1) return null;
+      if (close == at + 1) return null;
+      if (close < 0 || close >= end) {
+        return at + 1 < end ? (at + 1, end, end) : null;
+      }
       return (at + 1, close, close + 1);
     }
     if (_isLetter(first)) return (at, at + 1, at + 1);

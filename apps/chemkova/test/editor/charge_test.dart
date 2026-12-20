@@ -225,7 +225,7 @@ void main() {
 
       expect(middle().charge, 1);
       expect(editor.molecule.hydrogenCount(1), 1);
-      expect(editor.labelText(1), 'CH+');
+      expect(editor.labelText(1), 'C+');
       expect(editor.warnings, isEmpty);
     });
 

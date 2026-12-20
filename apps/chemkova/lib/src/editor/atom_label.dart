@@ -3,6 +3,7 @@
 
 import 'package:chemkova_core/chemkova_core.dart';
 
+import 'latex_symbols.dart';
 import 'text_formula.dart';
 
 /// A mass number, the symbol and its hydrogens, as in 13CH3.
@@ -53,13 +54,6 @@ parseAtomLabel(String text) {
     hydrogensFirst: parts.hydrogensFirst,
     isotope: parts.isotope,
   );
-}
-
-/// The hydrogen count written in a typed label, such as 1 in "BH1", 0 in
-/// "NH0" or 2 in "H2N", or null when it writes none, as in "NH" or "COOH".
-int? writtenHydrogenCount(String text) {
-  final digits = _labelParts(text)?.hydrogens;
-  return digits == null || digits.isEmpty ? null : writtenNumber(digits);
 }
 
 /// [text] as [parseAtomLabel] takes it apart, with the hydrogens' count as
@@ -261,9 +255,57 @@ final _symbolPattern = RegExp(r'^\d*([A-Za-z][a-z]?)$');
 /// placeholders are spelled as [typedPlaceholderLabel] keeps them, so R2,
 /// two R groups as CH3 is three hydrogens, is R_2, and R^2, the placeholder
 /// R², keeps its ^ (see [labelScripts]).
+///
+/// LaTeX's commands for symbols are read as their symbols, so \mu-Cl is
+/// μ-Cl. A label with a part in braces that turn formatting off (see
+/// [labelCharScripts]) is free text, kept with its braces, and its charge
+/// split off: what's in them stays as typed, and each part outside them is
+/// read on its own, as a text reads the words beside such braces, so
+/// k2 {co} is K2 {co}.
 ({String rest, int charge}) readLabel(String text) {
-  final read = _readTyped(text);
+  if (hasAsTypedParts(text)) return splitCharge(_readOutsideBraces(text));
+  final read = _readTyped(withSymbolCommands(text));
   return (rest: _withoutNeedlessScripts(read.rest), charge: read.charge);
+}
+
+/// [text] with LaTeX's commands as their symbols and in the case it's
+/// meant in ([labelCase]), except in braces that turn formatting off.
+String _readOutsideBraces(String text) {
+  final asTyped = _scan(text).asTyped;
+  final read = StringBuffer();
+  var from = 0;
+  while (from < text.length) {
+    var until = from + 1;
+    while (until < text.length && asTyped[until] == asTyped[from]) {
+      until++;
+    }
+    final part = text.substring(from, until);
+    read.write(asTyped[from] ? part : _casedBetweenSpaces(part));
+    from = until;
+  }
+  return read.toString();
+}
+
+/// [part] of a label, with LaTeX's commands as their symbols, in the case
+/// [labelCase] reads it in, keeping the spaces around it.
+String _casedBetweenSpaces(String part) {
+  final symbols = withSymbolCommands(part);
+  final trimmed = symbols.trim();
+  if (trimmed.isEmpty) return symbols;
+  final start = symbols.indexOf(trimmed);
+  // A ^ or _ at its end raises or lowers the braces after it, so the part
+  // is read with something raised, as x^{ab} is, which keeps its small x.
+  const raised = '{0}';
+  final marked = trimmed.endsWith('^') || trimmed.endsWith('_');
+  final cased = labelCase(marked ? '$trimmed$raised' : trimmed, 0);
+  final read = !marked
+      ? cased
+      : cased.endsWith(raised)
+      ? cased.substring(0, cased.length - raised.length)
+      : trimmed;
+  return symbols.substring(0, start) +
+      read +
+      symbols.substring(start + trimmed.length);
 }
 
 /// [readLabel] with the label's ^ and _ as typed, so it lines up with
@@ -284,32 +326,6 @@ final _symbolPattern = RegExp(r'^\d*([A-Za-z][a-z]?)$');
 }
 
 final _countBeforeSign = RegExp(r'\d+([+\-−])$');
-
-/// Where the charge at the end of [text] starts, as [readLabel] reads it,
-/// with any spaces before it, or null for text without a charge. The label
-/// field hides it, as the charge is drawn apart from the label.
-int? chargeStart(String text) {
-  final read = _readTyped(text);
-  if (read.charge == 0) return null;
-  final start = text.length - text.trimLeft().length + read.rest.length;
-  return start < text.length ? start : null;
-}
-
-/// [text] with its label in the case it's drawn in, as [readLabel] reads it,
-/// such as "CH2O" for "ch2o" or "Cl" for "cl". It's as long as [text], so
-/// the label field can lay out the drawn letters' widths around its caret.
-String typedInDrawnCase(String text) {
-  var rest = _readTyped(text).rest;
-  final start = text.length - text.trimLeft().length;
-  final end = start + rest.length;
-  if (rest.isEmpty ||
-      end > text.length ||
-      text.substring(start, end).toLowerCase() != rest.toLowerCase()) {
-    return text;
-  }
-  if (parseAtomLabel(rest) != null) rest = capitaliseFirstLetter(rest);
-  return text.replaceRange(start, end, rest);
-}
 
 /// [rest] in the case it's meant in, if it has no capitals after its first
 /// letter. Element symbols win, so "cl" stays chlorine and "co" cobalt, as
@@ -339,8 +355,8 @@ String typedInDrawnCase(String text) {
 ///
 /// Capitals after the first letter are kept, and a label that has a reading
 /// with them stays as typed, so "CH2Ph" keeps its Ph. Otherwise its small
-/// letters are read as above, so "CH2oh", typed after the CH of the CH4 a
-/// label field opened with, is CH2OH, except those that make an element
+/// letters are read as above, so "CH2oh", typed on in lower case after
+/// capitals, is CH2OH, except those that make an element
 /// symbol with the capital before them, so "CoCl" keeps its cobalt, unless
 /// only raising them names a group in ChemKova's table, so "OTbs" is OTBS
 /// while "CoCl" doesn't become the formula COCl. Such labels skip the
@@ -637,10 +653,6 @@ String _withoutNeedlessScripts(String label) {
 final _raisedMassNumber = RegExp(r'^\^(?:(\d+)|\{(\d+)\})(?=[A-Za-z])');
 final _loweredDigits = RegExp(r'_(?:(\d+)|\{(\d+)\})');
 
-/// Whether free text on an atom has ^ or _ that raise or lower part of it,
-/// as [labelCharScripts] reads them, which its drawing doesn't show.
-bool hasScriptMarks(String label) => labelCharScripts(label).contains(null);
-
 /// Free text on an atom in pieces, each with how it's drawn, as
 /// [labelCharScripts] reads it.
 List<(String, TextScript)> labelScripts(String label) {
@@ -662,8 +674,33 @@ List<(String, TextScript)> labelScripts(String label) {
 /// what's in braces, as in R^{12}. A mark with none of these after it
 /// stays. Other digits are subscripts, as they're almost always counts, as
 /// in CF3.
-List<TextScript?> labelCharScripts(String label) {
+///
+/// Braces anywhere else turn formatting off for what's in them, which is
+/// drawn as typed, on the line, without the braces: the 2 of {SN2} is no
+/// subscript, and its ^ and _ are drawn. Only their place tells the two
+/// kinds apart, so raised text that's as typed takes two pairs, as in
+/// x^{{ab}}. Braces of either kind that aren't closed yet run to the end
+/// of the label, so what's typed in them reads the same before the closing
+/// brace as after it.
+List<TextScript?> labelCharScripts(String label) => _scan(label).scripts;
+
+/// Whether [label] has a part in braces that turn formatting off, as
+/// [labelCharScripts] reads them.
+bool hasAsTypedParts(String label) =>
+    label.contains('{') && _scan(label).asTyped.contains(true);
+
+/// [labelCharScripts], and which characters are in braces that turn
+/// formatting off, the braces themselves included.
+({List<TextScript?> scripts, List<bool> asTyped}) _scan(String label) {
   final scripts = <TextScript?>[];
+  final asTyped = <bool>[];
+  void add(int count, TextScript? script, {bool typed = false}) {
+    for (var j = 0; j < count; j++) {
+      scripts.add(script);
+      asTyped.add(typed);
+    }
+  }
+
   var i = 0;
   while (i < label.length) {
     final script = switch (label[i]) {
@@ -672,32 +709,62 @@ List<TextScript?> labelCharScripts(String label) {
       _ => null,
     };
     if (script != null) {
+      if (label.startsWith('{{', i + 1)) {
+        final close = label.indexOf('}}', i + 3);
+        // Not closed yet, they run to the end, or to one brace there.
+        final until = close >= 0
+            ? close
+            : label.endsWith('}')
+            ? label.length - 1
+            : label.length;
+        if (until >= i + 3) {
+          add(1, null);
+          add(2, null, typed: true);
+          add(until - i - 3, script, typed: true);
+          final closing = close >= 0 ? 2 : label.length - until;
+          add(closing, null, typed: true);
+          i = until + closing;
+          continue;
+        }
+      }
       if (_scriptedAfter(label, i + 1) case (final from, final until)) {
         final braced = label[from - 1] == '{';
-        scripts.addAll([
-          null,
-          if (braced) null,
-          for (var j = from; j < until; j++) script,
-          if (braced) null,
-        ]);
-        i = braced ? until + 1 : until;
+        final closed = braced && until < label.length;
+        add(braced ? 2 : 1, null);
+        add(until - from, script);
+        if (closed) add(1, null);
+        i = closed ? until + 1 : until;
         continue;
       }
     }
-    scripts.add(
-      _isDigit(label[i]) ? TextScript.subscript : TextScript.normal,
-    );
+    // A brace after a ^ or _ that raised or lowered nothing, as in a_{},
+    // is drawn with it.
+    final afterMark = i > 0 && (label[i - 1] == '^' || label[i - 1] == '_');
+    if (label[i] == '{' && !afterMark) {
+      // Not closed yet, it runs to the end, as after a ^ or _.
+      final close = label.indexOf('}', i + 1);
+      final until = close < 0 ? label.length : close;
+      add(1, null, typed: true);
+      add(until - i - 1, TextScript.normal, typed: true);
+      if (close >= 0) add(1, null, typed: true);
+      i = close < 0 ? until : until + 1;
+      continue;
+    }
+    add(1, _isDigit(label[i]) ? TextScript.subscript : TextScript.normal);
     i++;
   }
-  return scripts;
+  return (scripts: scripts, asTyped: asTyped);
 }
 
 /// Where what a ^ or _ right before [at] raises or lowers starts and ends,
-/// or null when nothing is.
+/// or null when nothing is. A brace that isn't closed yet runs to the end,
+/// so the 0 of L_nPd^{(0 is raised as soon as it's typed, rather than
+/// lowered as a count until the brace closes.
 (int, int)? _scriptedAfter(String label, int at) {
   if (at >= label.length) return null;
   if (label[at] == '{') {
     final close = label.indexOf('}', at);
+    if (close < 0) return at + 1 < label.length ? (at + 1, label.length) : null;
     return close > at + 1 ? (at + 1, close) : null;
   }
   if (_isLetter(label[at])) return (at, at + 1);

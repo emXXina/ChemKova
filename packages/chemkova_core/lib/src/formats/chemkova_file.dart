@@ -121,17 +121,9 @@ Map<String, Object?> chemKovaDocumentToJson(Document document) => {
           if (text.plusBefore case final before?)
             'plusBefore': _itemRefToJson(before),
           if (text.showsFormula) 'formula': true,
-          if (!text.autoFormat) 'autoFormat': false,
-          'runs': [
-            for (final run in text.runs)
-              {
-                'text': run.text,
-                if (run.bold) 'bold': true,
-                if (run.italic) 'italic': true,
-                if (run.smallCaps) 'smallCaps': true,
-                if (run.script != TextScript.normal) 'script': run.script.name,
-              },
-          ],
+          if (text.typed case final typed?)
+            'typed': [for (final run in typed) _runToJson(run)],
+          'runs': [for (final run in text.runs) _runToJson(run)],
         },
     ],
   if (document.arrows.isNotEmpty)
@@ -742,11 +734,13 @@ TextItem _readText(Map<String, Object?> text, int id, _Known known) {
   final where = 'text $id';
   ItemRef? item(String key) =>
       known.item(_readItemRef(text, key, where), exceptText: id);
+  final runs = [
+    for (final run in _field<List<Object?>>(text, 'runs', where))
+      _readRun(_object(run, 'run'), where),
+  ];
+  final typed = _field<List<Object?>?>(text, 'typed', where);
   return TextItem(
-    [
-      for (final run in _field<List<Object?>>(text, 'runs', where))
-        _readRun(_object(run, 'run'), where),
-    ],
+    runs,
     position: _position(text, where),
     captionOf: known.atom(_field<int?>(text, 'captionOf', where)),
     levelWith: known.text(_field<int?>(text, 'levelWith', where), except: id),
@@ -757,9 +751,21 @@ TextItem _readText(Map<String, Object?> text, int id, _Known known) {
     plusAfter: item('plusAfter'),
     plusBefore: item('plusBefore'),
     showsFormula: _field<bool?>(text, 'formula', where) ?? false,
-    autoFormat: _field<bool?>(text, 'autoFormat', where) ?? true,
+    typed: typed != null
+        ? [for (final run in typed) _readRun(_object(run, 'run'), where)]
+        : _field<bool?>(text, 'autoFormat', where) == false
+        ? typedAsDrawn(runs)
+        : null,
   );
 }
+
+Map<String, Object?> _runToJson(TextRun run) => {
+  'text': run.text,
+  if (run.bold) 'bold': true,
+  if (run.italic) 'italic': true,
+  if (run.smallCaps) 'smallCaps': true,
+  if (run.script != TextScript.normal) 'script': run.script.name,
+};
 
 Map<String, Object?> _itemRefToJson(ItemRef neighbour) => {
   'atom': ?neighbour.atomId,

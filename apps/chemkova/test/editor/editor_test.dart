@@ -524,10 +524,14 @@ void main() {
       return editor;
     }
 
-    test('gives the label as text, even for unlabelled carbons', () {
+    test('gives the label as text, even for unlabelled carbons, without '
+        'the hydrogens their bonds imply', () {
       final editor = chainEnd();
 
-      expect(editor.labelText(1), 'CH3');
+      expect(editor.labelText(1), 'C');
+      final before = editor.molecule;
+      editor.setAtomLabel(1, editor.labelText(1));
+      expect(editor.molecule, same(before));
     });
 
     test('reads and writes isotopes, which a label without one takes away', () {
@@ -535,9 +539,9 @@ void main() {
 
       expect(editor.molecule.atoms[1]!.isotope, 13);
       expect(editor.molecule.atoms[1]!.alias, isNull);
-      expect(editor.labelText(1), '13CH3');
+      expect(editor.labelText(1), '13C');
       editor.setAtomLabel(0, '13ch3');
-      expect(editor.labelText(0), 'H313C');
+      expect(editor.labelText(0), '13C');
       editor.setAtomLabel(0, editor.labelText(0));
       expect(editor.molecule.atoms[0]!.isotope, 13);
       expect(editor.molecule.atoms[0]!.explicitHydrogens, isNull);
@@ -554,16 +558,17 @@ void main() {
       expect(editor.molecule.atoms[1]!.isotope, isNull);
     });
 
-    test('shows a typed count of 1 or 0 while typing, as typed', () {
+    test('shows what applying would give while typing, whatever count is '
+        'typed', () {
       final editor = chainEnd();
       List<(String, bool)> typing(String text) => [
         for (final span in editor.labelWhileTyping(1, text).spans)
           (span.text, span.subscript),
       ];
 
-      expect(typing('BH1'), [('B', false), ('H', false), ('1', true)]);
-      expect(typing('NH0'), [('N', false), ('H', false), ('0', true)]);
-      expect(typing('NH0+'), [('N', false), ('H', false), ('0', true)]);
+      expect(typing('BH1'), [('B', false), ('H', false)]);
+      expect(typing('NH0'), [('N', false)]);
+      expect(typing('NH0+'), [('N', false)]);
       expect(typing('NH'), [('N', false), ('H', false)]);
       expect(typing('N'), [('N', false), ('H', false), ('2', true)]);
     });
@@ -575,8 +580,8 @@ void main() {
       final editor = chainEnd();
       final before = editor.molecule;
 
-      expect(editor.labelText(1), 'Me');
-      editor.setAtomLabel(1, editor.labelText(1));
+      expect(editor.labelText(1), 'C');
+      editor.setAtomLabel(1, 'Me');
 
       expect(editor.molecule, same(before));
       expect(editor.molecule.atoms[1]!.alias, isNull);
@@ -636,6 +641,99 @@ void main() {
       expect(writeSmiles(editor.expandedMolecule), 'C[BH-]([*:1])[*:1]');
     });
 
+    test('centres free text without bonds as a whole, whatever is lowered '
+        'in it', () {
+      final editor = Editor();
+      click(editor, origin);
+      editor.setAtomLabel(0, 'Pol_2x');
+
+      final label = editor.drawing.whereType<LabelOp>().single;
+      expect(label.spans, hasLength(3));
+      expect(label.centred, isTrue);
+      final lefts = spanLefts(label, const [10, 4, 6]);
+      expect(lefts.first, closeTo(label.anchor.x - 10, 1e-9));
+      expect(lefts.last + 6, closeTo(label.anchor.x + 10, 1e-9));
+
+      // With a bond its first letter is on the atom, where the bond meets
+      // it.
+      final bonded = chainEnd()..setAtomLabel(1, 'Pol_2x');
+      expect(bonded.drawing.whereType<LabelOp>().single.centred, isFalse);
+      // A group ChemKova knows keeps the atom it's bonded through there.
+      editor.setAtomLabel(0, 'OMe');
+      expect(editor.drawing.whereType<LabelOp>().single.centred, isFalse);
+    });
+
+    test('free text carries on from the label typed before it, which moves '
+        'only once it reads as something', () {
+      final editor = chainEnd();
+      double leftOf(LabelOp label, String letter) {
+        final lefts = spanLefts(label, [
+          for (final span in label.spans) editor.spanWidth(span),
+        ]);
+        final at = label.spans.indexWhere((span) => span.text.contains(letter));
+        final span = label.spans[at];
+        return lefts[at] +
+            editor.spanWidth(
+              span.withText(span.text.substring(0, span.text.indexOf(letter))),
+            );
+      }
+
+      TypedLabel? shown;
+      final palladium = <String, double>{};
+      for (final text in [
+        'L',
+        'L_n',
+        'L_nP',
+        'L_nPd',
+        'L_nPd^',
+        'L_nPd^{(',
+        'L_nPd^{(0',
+        'L_nPd^{(0)',
+        'L_nPd^{(0)}',
+      ]) {
+        final label = editor.labelWhileTyping(1, text, after: shown);
+        shown = (text: text, label: label);
+        if (text.contains('P')) palladium[text] = leftOf(label, 'P');
+      }
+      // The P stays where L_n left room for it, moves onto the atom with
+      // Pd, and stays there while its state is typed.
+      expect(palladium['L_nPd'], isNot(closeTo(palladium['L_nP']!, 1e-6)));
+      for (final text in ['L_nPd^', 'L_nPd^{(', 'L_nPd^{(0', 'L_nPd^{(0)']) {
+        expect(palladium[text], closeTo(palladium['L_nPd']!, 1e-6));
+      }
+      expect(palladium['L_nPd^{(0)}'], closeTo(palladium['L_nPd']!, 1e-6));
+      // Without the label before it, free text goes by its own rules, as
+      // it does once it's applied.
+      expect(
+        leftOf(editor.labelWhileTyping(1, 'L_nPd^{(0'), 'P'),
+        isNot(closeTo(palladium['L_nPd']!, 1e-6)),
+      );
+      // Text that starts otherwise has nothing to carry on from.
+      final other = editor.labelWhileTyping(1, 'Qx', after: shown);
+      expect(
+        leftOf(other, 'Q'),
+        closeTo(leftOf(editor.labelWhileTyping(1, 'Qx'), 'Q'), 1e-6),
+      );
+    });
+
+    test('keeps free text in braces as typed, drawn without them', () {
+      final editor = chainEnd()..setAtomLabel(1, '{co2}');
+
+      expect(editor.molecule.atoms[1]!.alias, '{co2}');
+      expect(editor.labelText(1), '{co2}');
+      final label = editor.drawing.whereType<LabelOp>().single;
+      expect(label.spans.map((span) => (span.text, span.subscript)), [
+        ('c', false),
+        ('o2', false),
+      ]);
+      final before = editor.molecule;
+      editor.setAtomLabel(1, editor.labelText(1));
+      expect(editor.molecule, same(before));
+      // Braces around nothing draw nothing, so the atom stays as it was.
+      expect(editor.setAtomLabel(1, '{}'), isFalse);
+      expect(editor.molecule, same(before));
+    });
+
     test('shows hydrogens fixed at zero as H0', () {
       final editor = chainEnd()..setAtomLabel(1, 'CH0');
 
@@ -652,7 +750,7 @@ void main() {
       final atom = editor.molecule.atoms[1]!;
       expect(atom.element.symbol, 'O');
       expect(atom.explicitHydrogens, isNull);
-      expect(editor.labelText(1), 'OH');
+      expect(editor.labelText(1), 'O');
     });
 
     test('keeps typed hydrogens that match the element implicit', () {
@@ -806,11 +904,11 @@ void main() {
     test('gives hydrogens first when the label draws them first', () {
       final editor = chainEnd();
 
-      editor.setAtomLabel(0, 'O');
+      editor.setAtomLabel(0, 'CH2');
 
-      expect(editor.labelText(0), 'HO');
+      expect(editor.labelText(0), 'CH2');
       final before = editor.molecule;
-      expect(editor.setAtomLabel(0, 'HO'), isTrue);
+      expect(editor.setAtomLabel(0, 'H2C'), isTrue);
       expect(editor.molecule, same(before));
     });
 
@@ -819,9 +917,16 @@ void main() {
       click(editor, origin);
 
       editor.setAtomLabel(0, 'H2O');
-      expect(editor.labelText(0), 'H2O');
+      expect(editor.molecule.atoms[0]!.hydrogensFirst, isTrue);
+      // Its text writes no hydrogens, so it says no side for them.
+      expect(editor.labelText(0), 'O');
+      final water = editor.molecule;
+      editor.setAtomLabel(0, editor.labelText(0));
+      expect(editor.molecule, same(water));
       editor.setAtomLabel(0, 'OH2');
-      expect(editor.labelText(0), 'OH2');
+      expect(editor.molecule.atoms[0]!.hydrogensFirst, isFalse);
+      editor.setAtomLabel(0, 'H3O');
+      expect(editor.labelText(0), 'H3O');
     });
 
     test('keeps the typed side of the hydrogens where bonds decide it', () {
@@ -830,7 +935,7 @@ void main() {
 
       editor.setAtomLabel(0, 'OH');
 
-      expect(editor.labelText(0), 'HO');
+      expect(editor.labelText(0), 'O');
       expect(editor.molecule, same(before));
     });
 
@@ -1864,7 +1969,7 @@ void main() {
       editor.setAtomLabel(1, 'O');
 
       expect(editor.molecule.atoms[1]!.alias, isNull);
-      expect(editor.labelText(1), 'OH');
+      expect(editor.labelText(1), 'O');
       expect(editor.warnings, isEmpty);
     });
   });

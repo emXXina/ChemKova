@@ -203,12 +203,13 @@ abstract final class PopupButtons {
     tooltip: 'Superscript (Ctrl++)',
   );
 
-  /// co2 left as typed, marked while auto-formatting is off, as Bold is
-  /// while bold.
+  /// co2 left as typed, marked while the selection, or with none the whole
+  /// text, is in braces, which turn auto-formatting off, as Bold is while
+  /// bold.
   static PopupButton autoFormat({required bool on}) => (
     picture: const TextStylePicture('co2'),
     tooltip: on
-        ? 'Turn off auto-formatting: co2 stays co2'
+        ? 'Turn off auto-formatting: {co2} stays co2'
         : 'Turn on auto-formatting: co2 → CO₂',
   );
 

@@ -835,12 +835,13 @@ final class Editor {
   })?
   _rendered;
 
-  /// [drawing] while [atomId]'s label is typed in a field on top, with
-  /// [text] typed so far. It's drawn exactly like hovering over the atom,
-  /// with the label the text would give, so nothing changes until the text
-  /// does. The field shows only its caret and selection.
-  List<DrawOp> editingLabelOf(int atomId, String text) {
-    final (:label, :molecule) = _typedLabel(atomId, text);
+  /// [drawing] while [atomId]'s label is typed in the field of its popup,
+  /// with [text] typed so far. It's drawn exactly like hovering over the
+  /// atom, with the label applying the text would give, so the field can
+  /// show the text as typed. [after] is the label shown for what was typed
+  /// before, which free text carries on from (see [labelWhileTyping]).
+  List<DrawOp> editingLabelOf(int atomId, String text, {TypedLabel? after}) {
+    final (:label, :molecule) = _typedLabel(atomId, text, after);
     final shown = label.spans.isEmpty
         ? LabelOp(label.anchor, [LabelSpan(labelLead(atomId))])
         : label;
@@ -864,7 +865,7 @@ final class Editor {
       ...renderFrames(_document),
       ..._definitionLinks(_document, atomIds: {atomId}),
       if (drawnBefore || !typed)
-        AtomHighlightOp(AtomFrame(label.anchor, shown)),
+        AtomHighlightOp(AtomFrame(pagePositionOf(atomId), shown)),
       ..._render(_pendingDocument(), editedAtomId: atomId),
       if (typed) drawnBefore ? label : HoverLabelOp(label),
       ?charge,
@@ -875,12 +876,24 @@ final class Editor {
   /// The label [atomId] would get if [text] were applied, laid out as it
   /// would be drawn; no spans for empty text. Applies it to the current
   /// molecule and puts that back, so the preview can't differ from Enter.
-  LabelOp labelWhileTyping(int atomId, String text) =>
-      _typedLabel(atomId, text).label;
+  ///
+  /// Except for where free text stands while it's typed. Text on the way
+  /// to a label ChemKova reads is free text at most keys, as L_nPd^{(0 is
+  /// before its brace closes, and placing it by free text's rules made
+  /// the label jump away and back. So free text keeps the letter that was
+  /// on the atom in the label shown for the text before it, [after], where
+  /// it stood, and the label moves only once it reads as something.
+  /// Applying it places it by its own rules.
+  LabelOp labelWhileTyping(int atomId, String text, {TypedLabel? after}) =>
+      _typedLabel(atomId, text, after).label;
 
   /// [labelWhileTyping], with the molecule the text would give, or null for
   /// empty text.
-  ({LabelOp label, Molecule? molecule}) _typedLabel(int atomId, String text) {
+  ({LabelOp label, Molecule? molecule}) _typedLabel(
+    int atomId,
+    String text, [
+    TypedLabel? after,
+  ]) {
     final saved = _document;
     try {
       if (!_applyLabel(atomId, text)) {
@@ -889,15 +902,61 @@ final class Editor {
           molecule: null,
         );
       }
-      final label = fullLabel(
-        _molecule,
-        atomId,
-        writtenCount: writtenHydrogenCount(readLabel(text).rest),
+      final label = fullLabel(_molecule, atomId);
+      return (
+        label: after == null || !_isFreeText(_molecule, atomId)
+            ? label
+            : _carryingOn(label, text, after),
+        molecule: _molecule,
       );
-      return (label: label, molecule: _molecule);
     } finally {
       _document = saved;
     }
+  }
+
+  /// Whether [atomId]'s label is text ChemKova doesn't read: no element,
+  /// group or placeholder it knows.
+  static bool _isFreeText(Molecule molecule, int atomId) {
+    final atom = molecule.atoms[atomId]!;
+    final alias = atom.alias;
+    if (alias == null || isAttachmentPoint(atom)) return false;
+    final placeholder = findPlaceholders(alias)?.placeholder;
+    if (placeholder != null) return placeholder.kind == PlaceholderKind.unknown;
+    return findAbbreviation(
+          alias,
+          charge: atom.charge,
+          bonds: molecule.bondIdsOf(atomId).length,
+        ) ==
+        null;
+  }
+
+  /// [label], free text typed as [text], with the letter that was on the
+  /// atom in [after]'s label where it stood there, if it still has that
+  /// letter.
+  LabelOp _carryingOn(LabelOp label, String text, TypedLabel after) {
+    if (after.text == text) return after.label;
+    if (label.spans.isEmpty || after.label.spans.isEmpty) return label;
+    final onAtom = after.label.lead.text[0];
+    final at = label.spans.indexWhere((span) => span.text.contains(onAtom));
+    if (at < 0) return label;
+    double leftOf(LabelOp label, int index) {
+      final span = label.spans[index];
+      final before = span.withText(
+        span.text.substring(0, span.text.indexOf(onAtom)),
+      );
+      final lefts = spanLefts(label, [
+        for (final span in label.spans) spanWidth(span),
+      ]);
+      return lefts[index] + (before.text.isEmpty ? 0 : spanWidth(before));
+    }
+
+    final stood = leftOf(after.label, after.label.leadIndex);
+    return LabelOp(
+      Point2(label.anchor.x + stood - leftOf(label, at), label.anchor.y),
+      label.spans,
+      leadIndex: label.leadIndex,
+      centred: label.centred,
+    );
   }
 
   /// [drawing] while a text is typed in a field on top, with [runs] typed so
@@ -1213,13 +1272,13 @@ final class Editor {
   /// there would be nothing to see or click. A free text typed as nothing
   /// but an arrow, such as -> or <=>, becomes that arrow ([typedArrow]),
   /// placed as from the popup of empty canvas, as a lone + is a reaction
-  /// plus. [autoFormat] is whether typing in it formats formulas, as its
-  /// popup sets. Returns the text's id, or null when there's none.
+  /// plus. [typed] is what was typed for [runs], kept with the text to
+  /// type on from. Returns the text's id, or null when there's none.
   int? setText(
     int? textId,
     Point2 anchor,
     List<TextRun> runs, {
-    bool autoFormat = true,
+    List<TextRun>? typed,
   }) {
     final before = _document;
     final existing = _document.texts[textId];
@@ -1243,7 +1302,7 @@ final class Editor {
     }
     if (existing == null) {
       final (added, id) = _document.addText(
-        TextItem(runs, position: pageToModel(anchor), autoFormat: autoFormat),
+        TextItem(runs, position: pageToModel(anchor), typed: typed),
       );
       final document = snaps ? _withTypedTextSnapped(added, id) : added;
       _document = _withJoiningMoved(
@@ -1260,7 +1319,11 @@ final class Editor {
       return id;
     }
     final retyped = !sameRuns(existing.runs, runs);
-    if (retyped || existing.autoFormat != autoFormat) {
+    final typedBefore = existing.typed;
+    final sameTyped = typed == null || typedBefore == null
+        ? typed == typedBefore
+        : sameRuns(typedBefore, typed);
+    if (retyped || !sameTyped) {
       // A formula retyped is the user's text from then on, so it isn't
       // worked out again over it.
       _document = _document.replaceText(
@@ -1268,7 +1331,7 @@ final class Editor {
         existing.withRuns(
           runs,
           showsFormula: retyped ? false : null,
-          autoFormat: autoFormat,
+          typed: typed,
         ),
       );
       _recordChangeFrom(before);
@@ -4650,25 +4713,35 @@ final class Editor {
   /// bond on the left.
   String labelLead(int atomId) => fullLabel(_molecule, atomId).lead.text;
 
-  /// The label as typed text, such as "CH2" or "NH4+", even for atoms drawn
-  /// without one. Hydrogens fixed at zero read "H0", although the drawing
-  /// leaves them out, so editing shows that they're fixed.
+  /// The label as text that typing it would give the atom again, such as
+  /// "C", "OMe" or "NH4+", even for atoms drawn without one: free text as
+  /// it's kept, and an element's symbol with its mass number, and with its
+  /// hydrogens only where they're fixed, as in "CH3" on a carbon with two
+  /// bonds or "NH0", so editing shows that they are. Hydrogens the bonds
+  /// imply are left out, as they change with the bonds, so a carbon in a
+  /// chain reads "C" while it's drawn CH₂.
   String labelText(int atomId) => withCharge(
     _labelTextWithoutCharge(atomId),
     _molecule.atoms[atomId]!.charge,
   );
 
   String _labelTextWithoutCharge(int atomId) {
-    final alias = _molecule.atoms[atomId]!.alias;
-    if (alias != null && hasScriptMarks(alias)) return alias;
-    final text = fullLabel(
-      _molecule,
-      atomId,
-    ).spans.map((span) => span.text).join();
     final atom = _molecule.atoms[atomId]!;
-    return atom.explicitHydrogens == 0 && atom.alias == null
-        ? '${text}H0'
-        : text;
+    if (atom.alias case final alias?) return alias;
+    final symbol = switch ((atom.element.symbol, atom.isotope)) {
+      (final symbol, null) => symbol,
+      ('H', 2) => 'D',
+      ('H', 3) => 'T',
+      (final symbol, final isotope) => '$isotope$symbol',
+    };
+    final hydrogens = switch (atom.explicitHydrogens) {
+      null => '',
+      1 => 'H',
+      final count => 'H$count',
+    };
+    return atom.hydrogensFirst && hydrogens.isNotEmpty
+        ? '$hydrogens$symbol'
+        : '$symbol$hydrogens';
   }
 
   /// Changes an atom to match a typed label. An element, optionally with
@@ -5350,6 +5423,8 @@ final class Editor {
       _molecule = _withCharge(_molecule, atomId, charge);
       return true;
     }
+    // Only marks that aren't drawn, as in {}.
+    if (labelScripts(typed.rest).isEmpty) return false;
     // The field shows a methyl's Me while Bond Ends writes it so, and
     // confirming it unchanged keeps it a carbon rather than free text.
     final rest =
@@ -5388,7 +5463,14 @@ final class Editor {
     } else {
       // Where the bonds decide the side, the typed order only says what's
       // drawn, so confirming HO unchanged keeps the atom as it was.
-      final hydrogensFirst = bondsPutHydrogensFirst(_molecule, atomId) == null
+      // Neither does a label that writes no hydrogens say a side, so O
+      // typed over water written H₂O keeps them first.
+      final saysSide =
+          bondsPutHydrogensFirst(_molecule, atomId) == null &&
+          (label.hydrogens != null ||
+              atom.alias != null ||
+              label.element != atom.element);
+      final hydrogensFirst = saysSide
           ? label.hydrogensFirst
           : atom.hydrogensFirst;
       final implicitAtom = Atom(

@@ -308,8 +308,12 @@ ElectronMarksOp? electronMarksOf(
     ],
     bonds: _bondObstacles(molecule, atomId, anchor),
     blocked: [
-      if (label != null && label.spans.length > label.leadIndex + 1) 0,
-      if (label != null && label.leadIndex > 0) math.pi,
+      if (label != null &&
+          label.spans.length > (label.centred ? 1 : label.leadIndex + 1))
+        0,
+      if (label != null &&
+          (label.centred ? label.spans.length > 1 : label.leadIndex > 0))
+        math.pi,
       if (stacked != null)
         stacked.anchor.y > anchor.y ? math.pi / 2 : -math.pi / 2,
     ],
@@ -1060,23 +1064,21 @@ bool? _hydrogensBelow(Molecule molecule, int atomId) {
 }
 
 /// The label of any atom, including carbons that are normally drawn without
-/// one, with the hydrogens it implies. [writtenCount] is a hydrogen count
-/// typed into the label, shown even where labels leave it out, as the 1 of
-/// BH1 or the 0 of NH0, so a label being typed looks as it's typed.
-LabelOp fullLabel(Molecule molecule, int atomId, {int? writtenCount}) {
+/// one, with the hydrogens it implies.
+LabelOp fullLabel(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
   final anchor = modelToPage(atom.position);
   if (atom.alias case final alias?) {
     return _aliasLabel(molecule, atomId, anchor, alias);
   }
-  if (writtenCount == null && shownAsMe(molecule, atomId)) {
+  if (shownAsMe(molecule, atomId)) {
     return _aliasLabel(molecule, atomId, anchor, 'Me');
   }
-  final count = writtenCount ?? molecule.hydrogenCount(atomId);
+  final count = molecule.hydrogenCount(atomId);
   final symbol = _symbolSpans(atom);
   final hydrogens = [
-    if (count > 0 || writtenCount != null) const LabelSpan('H'),
-    if (count > 1 || writtenCount != null) LabelSpan('$count', subscript: true),
+    if (count > 0) const LabelSpan('H'),
+    if (count > 1) LabelSpan('$count', subscript: true),
   ];
   return _hydrogensOnLeft(molecule, atomId)
       ? LabelOp(
@@ -1218,8 +1220,12 @@ LabelOp _aliasLabel(
     written,
     massNumbers: group?.massNumbersIn(written) ?? const [],
   );
-  if (molecule.bondIdsOf(atomId).isEmpty ||
-      group == null && _noEndFacesBonds(molecule, atomId)) {
+  // Without bonds no letter is the one a bond meets, so text without a
+  // reading is centred as a whole, whatever is raised or lowered in it.
+  if (molecule.bondIdsOf(atomId).isEmpty) {
+    return LabelOp(anchor, spans, centred: group == null);
+  }
+  if (group == null && _noEndFacesBonds(molecule, atomId)) {
     return LabelOp(anchor, spans);
   }
   final characters = [

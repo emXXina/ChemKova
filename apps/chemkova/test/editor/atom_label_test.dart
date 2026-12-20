@@ -12,16 +12,22 @@ void main() {
     expect(label?.hydrogens, hydrogens, reason: text);
   }
 
-  test('reads the hydrogen count written in a label', () {
-    expect(writtenHydrogenCount('BH1'), 1);
-    expect(writtenHydrogenCount('NH0'), 0);
-    expect(writtenHydrogenCount('oH2'), 2);
-    expect(writtenHydrogenCount('H2N'), 2);
-    expect(writtenHydrogenCount('NH'), isNull);
-    expect(writtenHydrogenCount('N'), isNull);
-    expect(writtenHydrogenCount('COOH'), isNull);
-    expect(writtenHydrogenCount(''), isNull);
-  });
+  /// Free text as it's drawn, with what's lowered and raised marked.
+  String marked(String label) => [
+    for (final (text, script) in labelScripts(label))
+      switch (script) {
+        TextScript.subscript => '_($text)',
+        TextScript.superscript => '^($text)',
+        TextScript.normal => text,
+      },
+  ].join();
+
+  /// The label as [readLabel] reads it, with an element's first letter as
+  /// it's drawn.
+  String readCase(String text) {
+    final rest = readLabel(text).rest;
+    return parseAtomLabel(rest) == null ? rest : capitaliseFirstLetter(rest);
+  }
 
   test('reads element symbols', () {
     expectLabel('O', 'O', null);
@@ -81,8 +87,6 @@ void main() {
     expectLabel('H218O', 'O', 2);
     expectLabel('HD', 'H', 1);
     expect(parseAtomLabel('H218O')!.hydrogensFirst, isTrue);
-    expect(writtenHydrogenCount('H218O'), 2);
-    expect(writtenHydrogenCount('13CH3'), 3);
     // No mass number carbon could have, nor a mass number for D or T.
     for (final text in ['2C', '13D', 'D2', 'T2', '13']) {
       expect(parseAtomLabel(text), isNull, reason: text);
@@ -90,18 +94,18 @@ void main() {
   });
 
   test('reads isotopes typed in lower case and with charges', () {
-    expect(typedInDrawnCase('13c'), '13C');
-    expect(typedInDrawnCase('13ch3'), '13CH3');
-    expect(typedInDrawnCase('cd3'), 'CD3');
-    expect(typedInDrawnCase('od'), 'OD');
-    expect(typedInDrawnCase('d2o'), 'D2O');
-    expect(typedInDrawnCase('cdcl3'), 'CDCl3');
-    expect(typedInDrawnCase('cd3od'), 'CD3OD');
-    expect(typedInDrawnCase('13co2me'), '13CO2Me');
-    expect(typedInDrawnCase('cd'), 'Cd');
+    expect(readCase('13c'), '13C');
+    expect(readCase('13ch3'), '13CH3');
+    expect(readCase('cd3'), 'CD3');
+    expect(readCase('od'), 'OD');
+    expect(readCase('d2o'), 'D2O');
+    expect(readCase('cdcl3'), 'CDCl3');
+    expect(readCase('cd3od'), 'CD3OD');
+    expect(readCase('13co2me'), '13CO2Me');
+    expect(readCase('cd'), 'Cd');
     // Cl is a common element and Cd isn't, as for cdcl3; the capital keeps it.
-    expect(typedInDrawnCase('cdcl2'), 'CDCl2');
-    expect(typedInDrawnCase('CdCl2'), 'CdCl2');
+    expect(readCase('cdcl2'), 'CDCl2');
+    expect(readCase('CdCl2'), 'CdCl2');
     expect(readLabel('13C2+'), (rest: '13C', charge: 2));
     expect(readLabel('D+'), (rest: 'D', charge: 1));
     expect(withCharge('13C', 2), '13C2+');
@@ -197,19 +201,11 @@ void main() {
       expect(readLabel(typed).rest, rest, reason: typed);
     }
     expect(readLabel('NR_2+'), (rest: 'NR2', charge: 1));
-    expect(chargeStart('R^2+'), 3);
-    expect(typedInDrawnCase('r_2^2'), 'R_2^2');
+    expect(readLabel('R^2+'), (rest: 'R^2', charge: 1));
+    expect(readLabel('r_2^2').rest, 'R^2_2');
   });
 
   test('raises and lowers what ^ and _ come before in labels', () {
-    String marked(String label) => [
-      for (final (text, script) in labelScripts(label))
-        switch (script) {
-          TextScript.subscript => '_($text)',
-          TextScript.superscript => '^($text)',
-          TextScript.normal => text,
-        },
-    ].join();
     expect(marked('R_2'), 'R_(2)');
     expect(marked('R_2^2'), 'R_(2)^(2)');
     expect(marked('NR^1R^2'), 'NR^(1)R^(2)');
@@ -218,19 +214,46 @@ void main() {
     expect(marked('CF3'), 'CF_(3)');
     expect(marked('R^'), 'R^');
     expect(marked('a_{}'), 'a_{}');
-    expect(hasScriptMarks('R_2'), isTrue);
-    expect(hasScriptMarks('CF3'), isFalse);
-    expect(hasScriptMarks('R^'), isFalse);
   });
 
-  test('finds where the charge at the end of a label starts', () {
-    expect(chargeStart('C2+'), 1);
-    expect(chargeStart('Fe+2'), 2);
-    expect(chargeStart('O--'), 1);
-    expect(chargeStart('NH4+'), 3);
-    expect(chargeStart('nh4+'), 3);
-    expect(chargeStart(' Fe 2+'), 3);
-    expect(chargeStart('CH3'), isNull);
+  test('braces after ^ or _ that are not closed yet run to the end', () {
+    expect(marked('L_nPd^{(0'), 'L_(n)Pd^((0)');
+    expect(marked('L_nPd^{(0)'), 'L_(n)Pd^((0))');
+    expect(marked('L_nPd^{(0)}'), 'L_(n)Pd^((0))');
+    expect(marked('R_{12'), 'R_(12)');
+    expect(marked('x^{{a2'), 'x^(a2)');
+    expect(marked('x^{{a2}'), 'x^(a2)');
+    expect(marked('x^{{'), 'x');
+    expect(marked('a^{'), 'a^{');
+  });
+
+  test('braces turn formatting off for what is in them', () {
+    expect(marked('{SN2}'), 'SN2');
+    expect(marked('{co}'), 'co');
+    expect(marked('CF3{x2}'), 'CF_(3)x2');
+    expect(marked('{a^2_b}'), 'a^2_b');
+    expect(marked('x^{{a2}}'), 'x^(a2)');
+    expect(marked('{co'), 'co');
+    expect(marked('{'), '');
+    expect(marked('CF3{x2'), 'CF_(3)x2');
+    expect(marked('co}'), 'co}');
+    expect(hasAsTypedParts('{co}'), isTrue);
+    expect(hasAsTypedParts('x^{{a2}}'), isTrue);
+    expect(hasAsTypedParts('R^{12}'), isFalse);
+    expect(hasAsTypedParts('{co'), isTrue);
+    expect(readLabel('{co'), (rest: '{co', charge: 0));
+    expect(readLabel('{co}'), (rest: '{co}', charge: 0));
+    expect(readLabel('{ome}'), (rest: '{ome}', charge: 0));
+    expect(readLabel('{co}-'), (rest: '{co}', charge: -1));
+    expect(readLabel('{co-}'), (rest: '{co-}', charge: 0));
+    expect(readLabel(r'\mu{\mu}'), (rest: r'μ{\mu}', charge: 0));
+  });
+
+  test("reads LaTeX's commands for symbols", () {
+    expect(readLabel(r'\mu-Cl').rest, 'μ-Cl');
+    expect(readLabel(r'\DeltaG').rest, 'ΔG');
+    expect(readLabel(r'\delta+'), (rest: 'δ', charge: 1));
+    expect(readLabel(r'\m').rest, r'\m');
   });
 
   test('reads two letter keys as the label field reads them', () {
@@ -256,56 +279,56 @@ void main() {
     expect(keyedLabel('c', '3'), isNull);
   });
 
-  test('gives typed text in the case its label is drawn in', () {
-    expect(typedInDrawnCase('ch2o'), 'CH2O');
-    expect(typedInDrawnCase('cl'), 'Cl');
-    expect(typedInDrawnCase('ome'), 'OMe');
-    expect(typedInDrawnCase('nh4+'), 'NH4+');
-    expect(typedInDrawnCase(' fe 2+'), ' Fe 2+');
-    expect(typedInDrawnCase('rt'), 'rt');
-    expect(typedInDrawnCase(''), '');
+  test('reads typed text in the case its label is drawn in', () {
+    expect(readCase('ch2o'), 'CH2O');
+    expect(readCase('cl'), 'Cl');
+    expect(readCase('ome'), 'OMe');
+    expect(readLabel('nh4+'), (rest: 'NH4', charge: 1));
+    expect(readLabel(' fe 2+'), (rest: 'fe', charge: 2));
+    expect(readCase('rt'), 'rt');
+    expect(readCase(''), '');
   });
 
   test('reads free text as a formula in a text would be', () {
-    expect(typedInDrawnCase('na2co3'), 'Na2CO3');
-    expect(typedInDrawnCase('thf'), 'THF');
-    expect(typedInDrawnCase('fe(co)5'), 'Fe(CO)5');
+    expect(readCase('na2co3'), 'Na2CO3');
+    expect(readCase('thf'), 'THF');
+    expect(readCase('fe(co)5'), 'Fe(CO)5');
   });
 
   test('reads groups whose capitals would be elements', () {
-    expect(typedInDrawnCase('phco'), 'PhCO');
-    expect(typedInDrawnCase('ph3p'), 'Ph3P');
-    expect(typedInDrawnCase('ph3'), 'PH3');
-    expect(typedInDrawnCase('tscl'), 'TsCl');
-    expect(typedInDrawnCase('tsnh'), 'TsNH');
-    expect(typedInDrawnCase('bnbr'), 'BnBr');
-    expect(typedInDrawnCase('cootbu'), 'COOtBu');
-    expect(typedInDrawnCase('tbuoco'), 'tBuOCO');
-    expect(typedInDrawnCase('nbuli'), 'nBuLi');
-    expect(typedInDrawnCase('ch3co'), 'CH3CO');
-    expect(typedInDrawnCase('snbu3'), 'SnBu3');
+    expect(readCase('phco'), 'PhCO');
+    expect(readCase('ph3p'), 'Ph3P');
+    expect(readCase('ph3'), 'PH3');
+    expect(readCase('tscl'), 'TsCl');
+    expect(readCase('tsnh'), 'TsNH');
+    expect(readCase('bnbr'), 'BnBr');
+    expect(readCase('cootbu'), 'COOtBu');
+    expect(readCase('tbuoco'), 'tBuOCO');
+    expect(readCase('nbuli'), 'nBuLi');
+    expect(readCase('ch3co'), 'CH3CO');
+    expect(readCase('snbu3'), 'SnBu3');
   });
 
   test('reads a label that starts with a bracket', () {
-    expect(typedInDrawnCase('(ch3)2co'), '(CH3)2CO');
-    expect(typedInDrawnCase('(nh4)2so4'), '(NH4)2SO4');
-    expect(typedInDrawnCase('(ch3co)2o'), '(CH3CO)2O');
-    expect(typedInDrawnCase('('), '(');
+    expect(readCase('(ch3)2co'), '(CH3)2CO');
+    expect(readCase('(nh4)2so4'), '(NH4)2SO4');
+    expect(readCase('(ch3co)2o'), '(CH3CO)2O');
+    expect(readCase('('), '(');
   });
 
   test('reads molecules of their own', () {
-    expect(typedInDrawnCase('h2'), 'H2');
-    expect(typedInDrawnCase('o2'), 'O2');
-    expect(typedInDrawnCase('cl2'), 'Cl2');
-    expect(typedInDrawnCase('h2so4'), 'H2SO4');
-    expect(typedInDrawnCase('et3n'), 'Et3N');
+    expect(readCase('h2'), 'H2');
+    expect(readCase('o2'), 'O2');
+    expect(readCase('cl2'), 'Cl2');
+    expect(readCase('h2so4'), 'H2SO4');
+    expect(readCase('et3n'), 'Et3N');
   });
 
   test('keeps the case of the longest start with a reading', () {
-    expect(typedInDrawnCase('co2m'), 'CO2m');
-    expect(typedInDrawnCase('sim'), 'Sim');
-    expect(typedInDrawnCase('om'), 'om');
-    expect(typedInDrawnCase('rt'), 'rt');
+    expect(readCase('co2m'), 'CO2m');
+    expect(readCase('sim'), 'Sim');
+    expect(readCase('om'), 'om');
+    expect(readCase('rt'), 'rt');
     expect(readLabel('co2m').rest, 'CO2m');
   });
 
@@ -324,7 +347,7 @@ void main() {
       expect(readLabel(typed).rest, rest, reason: typed);
     }
     expect(readLabel('CH3o-'), (rest: 'CH3O', charge: -1));
-    expect(typedInDrawnCase('CH2oh'), 'CH2OH');
+    expect(readCase('CH2oh'), 'CH2OH');
   });
 
   test('keeps labels typed with capitals that read as typed', () {

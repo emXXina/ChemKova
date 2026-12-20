@@ -41,7 +41,6 @@ void main() {
       expect(() => editor.warnings, returnsNormally);
       expect(editor.molecule.atoms, hasLength(1));
       expect(() => typedPlaceholderLabel(label), returnsNormally);
-      expect(() => writtenHydrogenCount(label), returnsNormally);
       expect(() => findPlaceholders(label), returnsNormally);
     }, timeout: const Timeout(Duration(seconds: 30)));
   }

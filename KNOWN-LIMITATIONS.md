@@ -26,7 +26,7 @@ Things in ChemKova that work differently from what you might expect, or not at a
 - Bonds between two labels in drawings saved before 1.0.3, or read from molfiles, such as Os=O drawn sideways in OsO₄, keep showing next to nothing until a label at either end is typed again.
 - Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.
-- While a label is typed, the selection comes from a text field with transparent text over the drawn preview. Where the drawing differs from what was typed, as for a lower-case "o" or "H0", the field's own caret shows too, which doesn't lower subscripts, so it sits slightly off.
+- A label's field opens with the label as it was read, not as it was typed: ome opens as OMe, and \mu as μ.
 
 ## Bonds, rings and templates
 
@@ -38,7 +38,8 @@ Things in ChemKova that work differently from what you might expect, or not at a
 
 ## Texts, arrows and layout
 
-- Texts are formatted as typed from the characters before each one, which guesses wrong now and then: SO42- becomes SO₄₂ and a hyphen rather than SO₄²⁻, SO42+ becomes SO⁴²⁺, and E2 or SN2 get subscripts. Bold, Subscript and Superscript in the text's popup fix them.
+- Texts are read from the characters before each one, which guesses wrong now and then: SO42- becomes SO₄₂ and a hyphen rather than SO₄²⁻, SO42+ becomes SO₄₂⁺, and E2 or SN2 get subscripts. They need typing as SO4^2- or in braces, as {SN2}.
+- A text typed before texts kept what was typed opens with a typed version worked out from how it's drawn, which can be more marked up than what was typed: SN2 kept without subscripts opens as {SN2}.
 - Texts stay upright and unmirrored when a selection turns or is reflected, so only their places move, and a selection of texts alone has no rotation or reflect handle.
 - Texts beside an upright arrow keep their lines centred rather than lined up against the arrow.
 - A reaction plus joins one item on each side, so a plus beside an ion pair drawn apart stands beside one of its members, while an arrow's end can join them all.
