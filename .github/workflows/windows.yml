@@ -12,8 +12,8 @@
 # is none yet (docs/releasing.md).
 #
 # The Visual C++ runtime DLLs come from the runner's Visual Studio Enterprise
-# 2026, which GitHub licenses for use on its runners; CLAUDE.md, under
-# Approved dependencies, says why that's fine to ship. The image is pinned,
+# 2026, which GitHub licenses for use on its runners; docs/dependencies.md
+# says why that's fine to ship. The image is pinned,
 # so the Visual Studio, and with it the runtime, changes only when raised here.
 
 name: Windows build
