@@ -11,7 +11,7 @@ It's read with every request, so it keeps to rules and pointers. Details live in
 - `docs/file-format.md`: `Document`, the `.chemkova` format's versions and fields.
 - `docs/website.md`: the landing page, stats and Roadmap & Ideas server.
 
-Keep this file and those docs up to date as decisions are made, and put new detail in `docs/` rather than here. Planned features live on Roadmap & Ideas (<https://chemkova.com/roadmap>, see `website/roadmap/`), which only the owner can change, signed in on the site. When work finishes an item, Claude says so at the end and suggests a done comment naming the commits; when a new feature or task comes up, it suggests adding an item. Known limitations are in `KNOWN-LIMITATIONS.md`; add them there as they come up.
+Keep this file and those docs up to date as decisions are made, and put new detail in `docs/` rather than here. Planned features live on Roadmap & Ideas (<https://chemkova.com/roadmap>, see `website/roadmap/`), which only the owner can change, signed in on the site. When work finishes an item, Claude says so at the end and suggests a done comment naming the commits; when a new feature or task comes up, it suggests adding an item. Known limitations are in `KNOWN-LIMITATIONS.md`; add them there as they come up. It says only what goes wrong, never what's planned, and its entries are open problems to solve, not decisions to build on.
 
 ## What ChemKova is
 

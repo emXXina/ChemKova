@@ -831,6 +831,26 @@ void main() {
       expect(label.lead.text, 'O');
     });
 
+    test('a group written towards its atom turns with its bond', () {
+      // Its bond from the left: written from the carbonyl carbon.
+      final right = labelWithBondTo(-modelBondLength, 'CH3CO');
+      expect(right.spans.map((span) => span.text).join(), 'COCH3');
+      expect(right.lead.text, 'C');
+      // From the right, as typed, with the bond at the second C.
+      final left = labelWithBondTo(modelBondLength, 'CH3CO');
+      expect(left.spans.map((span) => span.text).join(), 'CH3CO');
+      expect(left.lead.text, 'C');
+      final turned = labelWithBondTo(modelBondLength, 'COCH3');
+      expect(turned.spans.map((span) => span.text).join(), 'H3COC');
+    });
+
+    test('a molecule of its own is written as typed', () {
+      // With bonds it's the link, written from its bond as OC(CH₃)₂.
+      final lone = Molecule(atoms: {0: Atom(carbon, alias: '(CH3)2CO')});
+      final label = renderMolecule(lone).whereType<LabelOp>().single;
+      expect(label.spans.map((span) => span.text).join(), '(CH3)2CO');
+    });
+
     test('a link in a chain passes its bond on from its far letter', () {
       // Ethyl–CO2–methyl, zigzagging as drawn.
       final molecule = Molecule(

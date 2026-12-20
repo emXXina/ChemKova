@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('a label ChemKova reads already is refused', () {
-    for (final label in ['Fmoc', 'Dde', 'CO2Bn2', 'Zzz']) {
+    for (final label in ['Fmoc', 'Dde', 'CO2Bn3', 'Zzz']) {
       expect(groupLabelProblem(label), isNull, reason: label);
     }
     for (final label in [

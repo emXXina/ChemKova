@@ -321,12 +321,17 @@ String typedInDrawnCase(String text) {
 /// letters, counting none for those of common elements such as Si or Cl,
 /// then with the fewest capitals, and then with its small letters as late
 /// as can be. So "co2me" is CO2Me rather than Co2Me, "sime3" SiMe3 rather
-/// than SIMe3, and "cl2" Cl2. Placeholders come
+/// than SIMe3, and "cl2" Cl2. The small letters of Ph, Ts, Bn, tBu and
+/// iPr count as none too, so "phco" is PhCO and "ph3p" Ph3P, while "ph3"
+/// stays PH3, and a label that starts with tBu, iPr or another branched
+/// alkyl keeps its small first letter, as "tbuoco" is tBuOCO. Placeholders
+/// come
 /// first, so "r^1" is R^1, "r2" R2 and "ar" Ar, read as aryl as "ac" is
 /// acetyl.
 ///
 /// Text with no such reading is read as a formula in a text would be, so
-/// "na2co3" is Na2CO3 and "thf" THF, though they stay free text. Otherwise its
+/// "b2h6" is B2H6 and "fe(co)5" Fe(CO)5, though they stay free text. A label
+/// may start with a bracket, so "(ch3)2co" is (CH3)2CO. Otherwise its
 /// longest start of two letters or more that has a reading keeps that
 /// reading's case, with the rest as typed, so a label doesn't fall back to
 /// lower case while it's typed, as "co2m" on the way to "co2me" shows
@@ -358,7 +363,8 @@ String labelCase(String rest, int charge) {
     return rest.substring(0, letterAt) +
         labelCase(rest.substring(letterAt), charge);
   }
-  if (rest.isEmpty || !_isLetter(rest[0])) return rest;
+  // A leading bracket is read as well, as in (ch3)2co.
+  if (rest.isEmpty || !(_isLetter(rest[0]) || rest[0] == '(')) return rest;
   final mixed = !_smallAfterFirst(rest);
   if (mixed && _hasReading(rest, charge)) return rest;
   String? keeping(String? reading) =>
@@ -389,8 +395,21 @@ String labelCase(String rest, int charge) {
 }
 
 /// [rest] in the case [labelCase] reads it in as a label, or null when it
-/// reads as none. An element symbol stays as typed.
+/// reads as none. An element symbol stays as typed. Kept while the groups
+/// stay the same, as each key of a label with no reading asks again for
+/// every start typed before it.
 String? _labelReading(String rest, int charge) {
+  if (_readingsVersion != groupsVersion || _readings.length > 500) {
+    _readings.clear();
+    _readingsVersion = groupsVersion;
+  }
+  return _readings.putIfAbsent((rest, charge), () => _readLabel(rest, charge));
+}
+
+final _readings = <(String, int), String?>{};
+var _readingsVersion = -1;
+
+String? _readLabel(String rest, int charge) {
   if (_placeholderCase(rest) case final placeholder?) return placeholder;
   final capitalised = rest[0].toUpperCase() + rest.substring(1);
   if (ambiguousLabels.containsKey(capitalised)) return capitalised;
@@ -411,26 +430,56 @@ String? _labelReading(String rest, int charge) {
         i,
   ];
   if (choices.length > _maxSmallLetterChoices) return null;
-  String? best;
-  (int, int, List<int>)? bestRank;
-  for (var mask = 0; mask < 1 << choices.length; mask++) {
-    final small = {
-      for (var bit = 0; bit < choices.length; bit++)
-        if (mask & (1 << bit) != 0) choices[bit],
-    };
-    final candidate = String.fromCharCodes([
-      for (var i = 0; i < rest.length; i++)
-        (small.contains(i) ? rest[i] : rest[i].toUpperCase()).codeUnitAt(0),
-    ]);
-    final rank = _rank(candidate, small);
-    if (bestRank != null && !_ranksBefore(rank, bestRank)) continue;
-    if (parseAtomLabel(candidate) != null ||
-        findAbbreviation(candidate, charge: charge) != null) {
-      (best, bestRank) = (candidate, rank);
+  // With [lead] as the label's first letters, spelled as it is.
+  String? reading(String lead) {
+    final free = [
+      for (final i in choices)
+        if (i >= lead.length) i,
+    ];
+    String? best;
+    (int, int, int, List<int>)? bestRank;
+    for (var mask = 0; mask < 1 << free.length; mask++) {
+      final small = {
+        for (var bit = 0; bit < free.length; bit++)
+          if (mask & (1 << bit) != 0) free[bit],
+      };
+      final candidate =
+          lead +
+          String.fromCharCodes([
+            for (var i = lead.length; i < rest.length; i++)
+              (small.contains(i) ? rest[i] : rest[i].toUpperCase()).codeUnitAt(
+                0,
+              ),
+          ]);
+      final rank = _rank(candidate, small);
+      if (bestRank != null && !_ranksBefore(rank, bestRank)) continue;
+      if (parseAtomLabel(candidate) != null ||
+          findAbbreviation(candidate, charge: charge) != null) {
+        (best, bestRank) = (candidate, rank);
+      }
     }
+    return best;
   }
-  return best;
+
+  // A branched alkyl typed first keeps its small letter, so "tbuoco" is
+  // tBuOCO rather than a tritium's TBuOCO.
+  if (_smallFirstGroups[rest.length > 3 ? rest.substring(0, 3) : '']
+      case final lead?) {
+    if (reading(lead) case final found?) return found;
+  }
+  return reading(rest[0].toUpperCase());
 }
+
+/// Groups whose names start with a small letter, by how they're typed in
+/// lower case.
+const _smallFirstGroups = {
+  'tbu': 'tBu',
+  'ibu': 'iBu',
+  'sbu': 'sBu',
+  'nbu': 'nBu',
+  'ipr': 'iPr',
+  'npr': 'nPr',
+};
 
 /// Elements whose symbols typed in lower case more likely mean letters of a
 /// formula: nihonium for NH, copernicium for CN, nobelium for NO and
@@ -494,22 +543,37 @@ Set<int> _typedOnPurpose(String typed, {bool symbols = true}) {
 
 /// The small letters outside common elements, the capitals, and the small
 /// letters' places from last to first.
-(int, int, List<int>) _rank(String candidate, Set<int> small) {
-  final costly = small
-      .where((i) => !commonElements.contains(candidate.substring(i - 1, i + 1)))
-      .length;
+(int, int, int, List<int>) _rank(String candidate, Set<int> small) {
+  // The small letters of groups that chemists mean cost nothing either,
+  // so "phco" is PhCO rather than a carbonyl on a PH, "tscl" TsCl,
+  // "bnbr" BnBr and "cootbu" COOtBu.
+  final costly = small.where((i) {
+    final pair = candidate.substring(i - 1, i + 1);
+    return !_groupPairs.contains(pair) &&
+        !commonElements.contains(pair) &&
+        !candidate.startsWith('tBu', i) &&
+        !candidate.startsWith('iPr', i);
+  }).length;
   final capitals = [
     for (var i = 0; i < candidate.length; i++)
       if (_isLetter(candidate[i]) && !small.contains(i)) i,
   ].length;
-  return (costly, capitals, small.toList()..sort((a, b) => b - a));
+  // Among equals, a group's letters win, so "tsnh" is TsNH, not TSnH.
+  final ungrouped = small
+      .where((i) => !_groupPairs.contains(candidate.substring(i - 1, i + 1)))
+      .length;
+  return (costly, capitals, ungrouped, small.toList()..sort((a, b) => b - a));
 }
 
-bool _ranksBefore((int, int, List<int>) a, (int, int, List<int>) b) {
+/// Groups whose two letters would each be an element's symbol as capitals.
+const _groupPairs = {'Ph', 'Ts', 'Bn'};
+
+bool _ranksBefore((int, int, int, List<int>) a, (int, int, int, List<int>) b) {
   if (a.$1 != b.$1) return a.$1 < b.$1;
   if (a.$2 != b.$2) return a.$2 < b.$2;
-  for (var i = 0; i < a.$3.length && i < b.$3.length; i++) {
-    if (a.$3[i] != b.$3[i]) return a.$3[i] > b.$3[i];
+  if (a.$3 != b.$3) return a.$3 < b.$3;
+  for (var i = 0; i < a.$4.length && i < b.$4.length; i++) {
+    if (a.$4[i] != b.$4[i]) return a.$4[i] > b.$4[i];
   }
   return false;
 }

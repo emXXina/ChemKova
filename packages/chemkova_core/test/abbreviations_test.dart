@@ -425,6 +425,12 @@ void main() {
         ('PhMgCl', 'C1(=CC=CC=C1)[Mg]Cl'),
         ('MeLi', 'C[Li]'),
         ('Et2Zn', 'C(C)[Zn]CC'),
+        // Halides and hydrides too, as PubChem writes them.
+        ('MgBr2', '[Mg](Br)Br'),
+        ('ZnCl2', '[Zn](Cl)Cl'),
+        ('LiCl', '[Li]Cl'),
+        ('LiH', '[LiH]'),
+        ('ClMgOtBu', 'Cl[Mg+].[O-]C(C)(C)C'),
       ]) {
         expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
         expect(wholeSmiles(label), smiles, reason: label);
@@ -435,12 +441,15 @@ void main() {
         'CC[Mg]Br',
       );
       // A metal with room left over is no molecule but a group, as RMg is
-      // MgR written for a bond from the right, and it shares no double
-      // bonds, so MgO is a link of single bonds.
+      // MgR written for a bond from the right.
       expect(findAbbreviation('RMg', bonds: 0)!.bonds, 1);
+      // A lone MgBr is the end group, not Mg²⁺ with a bromide of charge −2.
+      expect(findAbbreviation('MgBr', bonds: 0)!.bonds, 1);
+      // Mg–O is ionic and never Mg=O, so MgO is the salt even in a chain.
+      expect(findAbbreviation('MgO', bonds: 2)!.bonds, 0);
       expect(
         writeSmiles(expandAbbreviations(between('MgO'))),
-        'C[Mg]OC',
+        contains('[O-2]'),
       );
     });
 
@@ -453,7 +462,7 @@ void main() {
       expect(findAbbreviation('RF', bonds: 0)!.bonds, 0);
       // An element that starts like a placeholder isn't one with a letter
       // left over.
-      expect(findAbbreviation('ORb'), isNull);
+      expect(findAbbreviation('ORn'), isNull);
     });
 
     test('links in a chain form two bonds', () {
@@ -690,16 +699,14 @@ void main() {
     });
 
     test('leave groups, and text with atoms still open, as they are', () {
-      for (final label in ['OMe', 'CH2OH', 'Me', 'Ph', 'CO', 'CS']) {
+      for (final label in ['OMe', 'CH2OH', 'Me', 'Ph', 'CS']) {
         expect(
           findAbbreviation(label, bonds: 0)!.bonds,
           isNot(0),
           reason: label,
         );
       }
-      for (final label in [
-        'HH', 'O3', 'S8', 'N2O', 'HNO3', 'MeCl2', 'NaNO3', 'C2H6', //
-      ]) {
+      for (final label in ['HH', 'MeCl2', 'Pd(PPh3)4', 'C4H10']) {
         expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
       }
     });
@@ -707,13 +714,13 @@ void main() {
     test('read salts as ions', () {
       for (final (label, smiles) in [
         ('NaCl', '[Na+].[Cl-]'),
-        ('LiCl', '[Li+].[Cl-]'),
+        ('LiOtBu', '[Li+].[O-]C(C)(C)C'),
+        ('Zn(OTf)2', '[Zn+2].[O-]S(=O)(=O)C(F)(F)F.[O-]S(=O)(=O)C(F)(F)F'),
         ('NaOH', '[Na+].[OH-]'),
         ('NaOMe', '[Na+].[O-]C'),
         ('KOtBu', '[K+].[O-]C(C)(C)C'),
         ('NaCN', '[Na+].[C-]#N'),
         ('NaH', '[Na+].[H-]'),
-        ('MgBr2', '[Mg+2].[Br-].[Br-]'),
         ('CaCl2', '[Ca+2].[Cl-].[Cl-]'),
       ]) {
         expect(findAbbreviation(label)!.bonds, 0, reason: label);
@@ -758,8 +765,690 @@ void main() {
         expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
         expect(smilesOf(label), smiles, reason: label);
       }
-      // Nitrate needs an N⁺, which the anion's charges don't make.
-      expect(findAbbreviation('NaNO3'), isNull);
+    });
+
+    test('read bridged anions from their table', () {
+      for (final (label, smiles) in [
+        ('K2Cr2O7', '[K+].[K+].[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]'),
+        ('Na2S2O8', '[Na+].[Na+].[O-]S(=O)(=O)OOS(=O)(=O)[O-]'),
+        ('Na2S2O5', '[Na+].[Na+].[O-]S(=O)S(=O)(=O)[O-]'),
+        (
+          'Na4P2O7',
+          '[Na+].[Na+].[Na+].[Na+].[O-]P(=O)([O-])OP(=O)([O-])[O-]',
+        ),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read transition metals, halides covalent and the rest as ions', () {
+      for (final (label, smiles) in [
+        ('AgCl', '[Ag]Cl'),
+        ('CuI', '[Cu]I'),
+        ('CuCN', '[Cu]C#N'),
+        ('FeCl2', '[Fe](Cl)Cl'),
+        ('FeCl3', '[Fe](Cl)(Cl)Cl'),
+        ('PdCl2', '[Pd](Cl)Cl'),
+        ('TiCl4', '[Ti](Cl)(Cl)(Cl)Cl'),
+        ('MeHgCl', 'C[Hg]Cl'),
+        ('Bu3SnH', 'C(CCC)[SnH](CCCC)CCCC'),
+        ('AgNO3', '[Ag+].[N+]([O-])([O-])=O'),
+        ('AgOTf', '[Ag+].[O-]S(=O)(=O)C(F)(F)F'),
+        ('Ag2O', '[Ag+].[Ag+].[O-2]'),
+        ('Cu2O', '[Cu+].[Cu+].[O-2]'),
+        ('CuSO4', '[Cu+2].S([O-])([O-])(=O)=O'),
+        (
+          'Fe2(SO4)3',
+          '[Fe+3].[Fe+3].S([O-])([O-])(=O)=O.S([O-])([O-])(=O)=O'
+              '.S([O-])([O-])(=O)=O',
+        ),
+        ('Pd(OAc)2', '[Pd+2].[O-]C(=O)C.[O-]C(=O)C'),
+        ('Ti(OiPr)4', '[Ti+4].[O-]C(C)C.[O-]C(C)C.[O-]C(C)C.[O-]C(C)C'),
+        ('BaSO4', '[Ba+2].S([O-])([O-])(=O)=O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // A phosphine needs a dative bond, and no anion's carbon takes four
+      // charges.
+      expect(findAbbreviation('Pd(PPh3)4', bonds: 0), isNull);
+      expect(findAbbreviation('Pd(PPh3)2Cl2', bonds: 0), isNull);
+      expect(findAbbreviation('Co2Me', bonds: 0), isNull);
+    });
+
+    test('read metals in all their usual oxidation states', () {
+      for (final (label, smiles) in [
+        ('RhCl3', '[Rh](Cl)(Cl)Cl'),
+        ('IrCl3', '[Ir](Cl)(Cl)Cl'),
+        ('RuCl3', '[Ru](Cl)(Cl)Cl'),
+        ('MoCl5', '[Mo](Cl)(Cl)(Cl)(Cl)Cl'),
+        ('WCl6', '[W](Cl)(Cl)(Cl)(Cl)(Cl)Cl'),
+        ('MnCl2', '[Mn](Cl)Cl'),
+        ('CrCl3', '[Cr](Cl)(Cl)Cl'),
+        ('CrCl2', '[Cr](Cl)Cl'),
+        ('VCl3', '[V](Cl)(Cl)Cl'),
+        ('ZrCl4', '[Zr](Cl)(Cl)(Cl)Cl'),
+        ('InCl3', '[In](Cl)(Cl)Cl'),
+        ('GaCl3', '[Ga](Cl)(Cl)Cl'),
+        ('CdCl2', '[Cd](Cl)Cl'),
+        ('LaCl3', '[La](Cl)(Cl)Cl'),
+        ('TiCl3', '[Ti](Cl)(Cl)Cl'),
+        ('Mn(OAc)3', '[Mn+3].[O-]C(=O)C.[O-]C(=O)C.[O-]C(=O)C'),
+        ('Mn(OAc)2', '[Mn+2].[O-]C(=O)C.[O-]C(=O)C'),
+        (
+          'Eu(OTf)3',
+          '[Eu+3].[O-]S(=O)(=O)C(F)(F)F.[O-]S(=O)(=O)C(F)(F)F'
+              '.[O-]S(=O)(=O)C(F)(F)F',
+        ),
+        ('Tl(OAc)3', '[Tl+3].[O-]C(=O)C.[O-]C(=O)C.[O-]C(=O)C'),
+        ('SrCO3', '[Sr+2].C([O-])([O-])=O'),
+        ('RbOH', '[Rb+].[OH-]'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read double bonds from Mn, Cr and their like to oxygens', () {
+      for (final (label, smiles) in [
+        ('CrO3', '[Cr](=O)(=O)=O'),
+        ('MnO2', '[Mn](=O)=O'),
+        ('WO3', '[W](=O)(=O)=O'),
+        ('MoO3', '[Mo](=O)(=O)=O'),
+        ('CrO2Cl2', '[Cr](=O)(=O)(Cl)Cl'),
+        ('VOCl3', '[V](=O)(Cl)(Cl)Cl'),
+        ('VO(OiPr)3', '[V](=O)(OC(C)C)(OC(C)C)OC(C)C'),
+        ('MeReO3', 'C[Re](=O)(=O)=O'),
+        ('Na2MoO4', '[Na+].[Na+].[Mo]([O-])([O-])(=O)=O'),
+        ('Na2WO4', '[Na+].[Na+].[W]([O-])([O-])(=O)=O'),
+        ('K2OsO4', '[K+].[K+].[Os]([O-])([O-])(=O)=O'),
+        ('KReO4', '[K+].[Re]([O-])(=O)(=O)=O'),
+        ('NaVO3', '[Na+].[V]([O-])(=O)=O'),
+        ('K2FeO4', '[K+].[K+].[Fe]([O-])([O-])(=O)=O'),
+        ('K2MnO4', '[K+].[K+].[Mn]([O-])([O-])(=O)=O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read metals bonded to their own kind, and tin with a carbon', () {
+      for (final (label, smiles) in [
+        ('Bu3SnSnBu3', 'C(CCC)[Sn](CCCC)(CCCC)[Sn](CCCC)(CCCC)CCCC'),
+        ('Me3SnSnMe3', 'C[Sn](C)(C)[Sn](C)(C)C'),
+        ('Bu3SnOMe', 'C(CCC)[Sn](CCCC)(CCCC)OC'),
+        ('PhHgOAc', 'C1(=CC=CC=C1)[Hg]OC(=O)C'),
+        ('Al(OiPr)3', '[Al](OC(C)C)(OC(C)C)OC(C)C'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // Sn read as S with an n-butyl would leave a sulfur with three bonds
+      // and a charge.
+      expect(smilesOf('Bu3SnSnBu3'), isNot(contains('S-')));
+    });
+
+    test('read oxides atom by atom, in two oxidation states where needed', () {
+      for (final (label, smiles) in [
+        ('Fe2O3', '[Fe+3].[Fe+3].[O-2].[O-2].[O-2]'),
+        ('Fe3O4', '[Fe+3].[Fe+3].[Fe+2].[O-2].[O-2].[O-2].[O-2]'),
+        ('Pb3O4', '[Pb+4].[Pb+2].[Pb+2].[O-2].[O-2].[O-2].[O-2]'),
+        ('FeO', '[Fe+2].[O-2]'),
+        ('Al2O3', '[Al+3].[Al+3].[O-2].[O-2].[O-2]'),
+        ('Cr2O3', '[Cr+3].[Cr+3].[O-2].[O-2].[O-2]'),
+        ('TiO2', '[Ti+4].[O-2].[O-2]'),
+        ('PbO2', '[Pb+4].[O-2].[O-2]'),
+        ('PtO2', '[Pt+4].[O-2].[O-2]'),
+        ('MnO', '[Mn+2].[O-2]'),
+        ('CuO', '[Cu+2].[O-2]'),
+        ('Li3N', '[Li+].[Li+].[Li+].[N-3]'),
+        ('Mg3N2', '[Mg+2].[Mg+2].[Mg+2].[N-3].[N-3]'),
+        ('FeS', '[Fe+2].[S-2]'),
+        ('BaO2', '[Ba+2].[O-][O-]'),
+        ('Na2O2', '[Na+].[Na+].[O-][O-]'),
+        ('KO2', '[K+].[O-][O]'),
+        ('CaC2', '[Ca+2].[C-]#[C-]'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read anions around a metal, and their acids', () {
+      for (final (label, smiles) in [
+        ('K2PtCl4', '[K+].[K+].[Pt-2](Cl)(Cl)(Cl)Cl'),
+        ('K2PdCl4', '[K+].[K+].[Pd-2](Cl)(Cl)(Cl)Cl'),
+        ('NaAuCl4', '[Na+].[Au-](Cl)(Cl)(Cl)Cl'),
+        ('K3Fe(CN)6', '[K+].[K+].[K+].[Fe-3](C#N)(C#N)(C#N)(C#N)(C#N)C#N'),
+        ('K4Fe(CN)6', '[K+].[K+].[K+].[K+].[Fe-4](C#N)(C#N)(C#N)(C#N)(C#N)C#N'),
+        ('LiAlH(OtBu)3', '[Li+].[AlH-](OC(C)(C)C)(OC(C)(C)C)OC(C)(C)C'),
+        ('HAuCl4', '[H+].[Au-](Cl)(Cl)(Cl)Cl'),
+        ('H2PtCl6', '[H+].[H+].[Pt-2](Cl)(Cl)(Cl)(Cl)(Cl)Cl'),
+        ('HBF4', '[H+].[B-](F)(F)(F)F'),
+        ('HPF6', '[H+].[P-](F)(F)(F)(F)(F)F'),
+        ('Me2CuLi', '[Li+].C[Cu-]C'),
+        ('Bu2CuLi', '[Li+].C(CCC)[Cu-]CCCC'),
+        ('Ph2CuLi', '[Li+].C1(=CC=CC=C1)[Cu-]C1=CC=CC=C1'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('lay out ions that no anion joins', () {
+      for (final (label, smiles) in [
+        ('Hg2(NO3)2', '[Hg+].[Hg+].[N+]([O-])([O-])=O.[N+]([O-])([O-])=O'),
+        (
+          'Rh2(OAc)4',
+          '[Rh+2].[Rh+2].[O-]C(=O)C.[O-]C(=O)C.[O-]C(=O)C.[O-]C(=O)C',
+        ),
+        ('Na2(NO3)2', '[Na+].[Na+].[N+]([O-])([O-])=O.[N+]([O-])([O-])=O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read onium salts', () {
+      for (final (label, smiles) in [
+        ('Bu4NF', 'C(CCC)[N+](CCCC)(CCCC)CCCC.[F-]'),
+        ('Bu4NBr', 'C(CCC)[N+](CCCC)(CCCC)CCCC.[Br-]'),
+        ('Bu4NHSO4', 'C(CCC)[N+](CCCC)(CCCC)CCCC.S([O-])(=O)(=O)O'),
+        ('Bu4NOH', 'C(CCC)[N+](CCCC)(CCCC)CCCC.[OH-]'),
+        ('Me4NOH', 'C[N+](C)(C)C.[OH-]'),
+        ('Et3NHCl', 'C(C)[NH+](CC)CC.[Cl-]'),
+        (
+          'Ph4PBr',
+          'C1(=CC=CC=C1)[P+](C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1.[Br-]',
+        ),
+        ('Ph3PMeBr', 'C1(=CC=CC=C1)[P+](C1=CC=CC=C1)(C1=CC=CC=C1)C.[Br-]'),
+        ('Me3SI', 'C[S+](C)C.[I-]'),
+        ('Me3SOI', 'C[S+](C)(C)=O.[I-]'),
+        ('Me3OBF4', 'C[O+](C)C.[B-](F)(F)(F)F'),
+        ('Ph2IOTf', 'C1(=CC=CC=C1)[I+]C1=CC=CC=C1.[O-]S(=O)(=O)C(F)(F)F'),
+        ('HCO2NH4', '[NH4+].C([O-])=O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // A P with halogens around it keeps them.
+      expect(smilesOf('PCl5'), 'P(Cl)(Cl)(Cl)(Cl)Cl');
+      expect(
+        smilesOf('Ph3PCl2'),
+        'C1(=CC=CC=C1)P(C1=CC=CC=C1)(C1=CC=CC=C1)(Cl)Cl',
+      );
+      expect(findAbbreviation('Et3NCl', bonds: 0), isNull);
+    });
+
+    test('read more anions from their table', () {
+      for (final (label, smiles) in [
+        ('Na2S2O4', '[Na+].[Na+].[O-]S(=O)S(=O)[O-]'),
+        ('KHSO5', '[K+].[O-]S(=O)(=O)OO'),
+        ('Na2C2O4', '[Na+].[Na+].[O-]C(=O)C(=O)[O-]'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read molecules a formula read along can\'t give, and names', () {
+      for (final (label, smiles) in [
+        ('CO', '[C-]#[O+]'),
+        ('N2O', '[N-]=[N+]=O'),
+        ('O3', '[O-][O+]=O'),
+        ('HNO3', 'O[N+]([O-])=O'),
+        ('C2H6', 'CC'),
+        ('C2H4', 'C=C'),
+        ('C2H2', 'C#C'),
+        ('C6H6', 'C1=CC=CC=C1'),
+        ('C3H8', 'CCC'),
+        ('S8', 'S1SSSSSSS1'),
+        ('V2O5', 'O=[V](=O)O[V](=O)=O'),
+        ('Mn2O7', 'O=[Mn](=O)(=O)O[Mn](=O)(=O)=O'),
+        ('P2O5', 'O=P(=O)OP(=O)=O'),
+        ('THF', 'C1CCOC1'),
+        ('DMF', 'CN(C)C=O'),
+        ('DMSO', 'CS(C)=O'),
+        ('DCM', 'ClCCl'),
+        ('TFA', 'OC(=O)C(F)(F)F'),
+        ('DIPEA', 'CCN(C(C)C)C(C)C'),
+        ('DMAP', 'CN(C)C1=CC=NC=C1'),
+        ('NBS', 'BrN1C(=O)CCC1=O'),
+        ('mCPBA', 'OOC(=O)C1=CC(Cl)=CC=C1'),
+        ('DDQ', 'N#CC1=C(C#N)C(=O)C(Cl)=C(Cl)C1=O'),
+        ('DCC', 'C1CCCCC1N=C=NC1CCCCC1'),
+        ('TEMPO', 'CC1(C)CCCC(C)(C)N1[O]'),
+        ('NMO', 'C[N+]1([O-])CCOCC1'),
+        ('LAH', '[Li+].[AlH4-]'),
+        ('TBAF', 'C(CCC)[N+](CCCC)(CCCC)CCCC.[F-]'),
+        ('TPAP', 'C(CC)[N+](CCC)(CCC)CCC.[Ru]([O-])(=O)(=O)=O'),
+        ('NO', '[N]=O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // Beside a bond, CO is a carbonyl and NO a nitroso group.
+      expect(findAbbreviation('CO', bonds: 2)!.bonds, 2);
+      expect(findAbbreviation('NO', bonds: 1)!.bonds, 1);
+      expect(tableSpellingIgnoringCase('thf'), 'THF');
+      expect(tableSpellingIgnoringCase('mcpba'), 'mCPBA');
+    });
+
+    test('refuse links through a metal, and ligands for a dative bond', () {
+      for (final label in ['Fe(CO)5', 'Ni(CO)4', 'Co2(CO)8', 'Pd(PPh3)4']) {
+        expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
+      }
+    });
+
+    test('read groups and pairs of atoms written with counts', () {
+      for (final (label, smiles) in [
+        ('C2H5OH', 'C(C)O'),
+        ('C6H5OH', 'C1(=CC=CC=C1)O'),
+        ('C6H5CH3', 'C1(=CC=CC=C1)C'),
+        ('C6H5NH2', 'C1(=CC=CC=C1)N'),
+        ('C2H5Br', 'C(C)Br'),
+        ('C4H9Li', 'C(CCC)[Li]'),
+        ('C6H5MgBr', 'C1(=CC=CC=C1)[Mg]Br'),
+        ('C6H5C6H5', 'C1(=CC=CC=C1)C1=CC=CC=C1'),
+        ('C2H5OC2H5', 'C(C)OCC'),
+        ('N(C2H5)3', 'N(CC)(CC)CC'),
+        ('P(C6H5)3', 'P(C1=CC=CC=C1)(C1=CC=CC=C1)C1=CC=CC=C1'),
+        ('CH3COOC2H5', 'CC(=O)OCC'),
+        ('C6H11OH', 'C1(CCCCC1)O'),
+        ('C2H3Cl', 'C(=C)Cl'),
+        ('C6H5NO2', 'C1(=CC=CC=C1)[N+](=O)[O-]'),
+        ('N2H4', 'NN'),
+        ('N2H2', 'N=N'),
+        ('Si2H6', '[SiH3][SiH3]'),
+        ('C2H6', 'CC'),
+        ('C2H4', 'C=C'),
+        ('C2H2', 'C#C'),
+        ('C2D6', 'C([2H])([2H])([2H])C([2H])([2H])[2H]'),
+        ('C2Cl6', 'C(Cl)(Cl)(Cl)C(Cl)(Cl)Cl'),
+        ('C2F4', 'C(F)(F)=C(F)F'),
+        ('B2Cl4', 'B(Cl)(Cl)B(Cl)Cl'),
+        ('P2Cl4', 'P(Cl)(Cl)P(Cl)Cl'),
+        ('S2Cl2', 'S(Cl)SCl'),
+        ('O2F2', 'O(F)OF'),
+        ('Hg2Cl2', '[Hg](Cl)[Hg]Cl'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read halogens written before their atom', () {
+      for (final (label, smiles) in [
+        ('Cl2O', 'O(Cl)Cl'),
+        ('F2O', 'O(F)F'),
+        ('Cl2CO', 'C(Cl)(Cl)=O'),
+        ('Cl3CCOOH', 'C(Cl)(Cl)(Cl)C(=O)O'),
+        ('F3CSO3H', 'C(F)(F)(F)S(=O)(=O)O'),
+        ('Cl2CHCOOH', 'C(Cl)(Cl)C(=O)O'),
+        ('F3B', 'B(F)(F)F'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read a counted group in brackets that leads a molecule', () {
+      for (final (label, smiles) in [
+        ('(CH3)2CO', 'CC(C)=O'),
+        ('(CH3)3N', 'CN(C)C'),
+        ('(C2H5)2O', 'C(C)OCC'),
+        ('(CH3)3COH', 'CC(C)(C)O'),
+        ('(CH3)2CHOH', 'CC(C)O'),
+        ('(CH3)3SiCl', 'C[Si](C)(C)Cl'),
+        ('(MeO)2SO2', 'O(C)S(OC)(=O)=O'),
+        ('(EtO)3P', 'O(CC)P(OCC)OCC'),
+        ('(Me3Si)2NH', '[Si](C)(C)(C)N[Si](C)(C)C'),
+        ('(Boc)2O', 'C(=O)(OC(C)(C)C)OC(=O)OC(C)(C)C'),
+        ('(NH2)2CO', 'NC(N)=O'),
+        ('(C6H5)3P', 'C1(=CC=CC=C1)P(C1=CC=CC=C1)C1=CC=CC=C1'),
+        ('(CH3)4Si', 'C[Si](C)(C)C'),
+        ('(CH3)2Zn', 'C[Zn]C'),
+        ('(CH3)2CuLi', '[Li+].C[Cu-]C'),
+        ('(iPr)2NEt', 'C(C)(C)N(C(C)C)CC'),
+        ('(EtO)3CH', 'O(CC)C(OCC)OCC'),
+        ('(AcO)2Pd', '[O-]C(=O)C.[Pd+2].[O-]C(=O)C'),
+        ('(iPrO)4Ti', '[O-]C(C)C.[Ti+4].[O-]C(C)C.[O-]C(C)C.[O-]C(C)C'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('bond two of a group with nothing after them to each other', () {
+      for (final (label, smiles) in [
+        ('(COCl)2', 'C(=O)(Cl)C(=O)Cl'),
+        ('(CH2OH)2', 'C(O)CO'),
+        ('(CN)2', 'C(#N)C#N'),
+        ('(SCN)2', 'S(C#N)SC#N'),
+        ('(tBuO)2', 'O(C(C)(C)C)OC(C)(C)C'),
+        ('(COOH)2', 'C(=O)(O)C(=O)O'),
+        ('(PhS)2', 'S(C1=CC=CC=C1)SC1=CC=CC=C1'),
+        ('(Me3Sn)2', '[Sn](C)(C)(C)[Sn](C)(C)C'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read the acids of anions in the table', () {
+      for (final (label, smiles) in [
+        ('H2C2O4', 'OC(=O)C(=O)O'),
+        ('H2S2O7', 'OS(=O)(=O)OS(=O)(=O)O'),
+        ('H4P2O7', 'OP(=O)(O)OP(=O)(O)O'),
+        ('H2Cr2O7', 'O[Cr](=O)(=O)O[Cr](=O)(=O)O'),
+        ('H2S2O8', 'OS(=O)(=O)OOS(=O)(=O)O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('give a second group to the next oxygen with room', () {
+      for (final (label, smiles) in [
+        ('PO4Et3', 'P(=O)(OCC)(OCC)OCC'),
+        ('CO3Et2', 'C(=O)(OCC)OCC'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('read groups with counts, and oxygens that share groups', () {
+      Molecule on(String label) => Molecule(
+        atoms: {0: Atom(carbon), 1: Atom(carbon, alias: label)},
+        bonds: {0: const Bond(0, 1)},
+      );
+      for (final (label, smiles) in [
+        ('PO3Et2', 'CP(=O)(OCC)OCC'),
+        ('OPO3Et2', 'COP(=O)(OCC)OCC'),
+        ('AsO3H2', 'C[As](=O)(O)O'),
+        ('C2H5', 'CCC'),
+        ('H5C2', 'CCC'),
+        ('OC2H5', 'COCC'),
+        ('C6H5', 'CC1=CC=CC=C1'),
+        ('COOC2H5', 'CC(=O)OCC'),
+        ('CH2C6H5', 'CCC1=CC=CC=C1'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 1)!.bonds, 1, reason: label);
+        expect(writeSmiles(expandAbbreviations(on(label))), smiles);
+      }
+      // Lone, (CH₃)₂CO is acetone; between two bonds it's still a link.
+      expect(findAbbreviation('(CH3)2CO', bonds: 2)!.bonds, 2);
+    });
+
+    test('read a group in brackets written towards its atom', () {
+      for (final (label, smiles) in [
+        ('(CH3CO)2O', 'C(C)(=O)OC(C)=O'),
+        ('(CF3CO)2O', 'C(C(F)(F)F)(=O)OC(C(F)(F)F)=O'),
+        ('(tBuOCO)2O', 'C(OC(C)(C)C)(=O)OC(OC(C)(C)C)=O'),
+        ('(CH3SO2)2O', 'S(C)(=O)(=O)OS(C)(=O)=O'),
+        ('(HOCH2CH2)3N', 'C(CO)N(CCO)CCO'),
+        ('(CH3COO)2Ca', '[O-]C(C)=O.[Ca+2].[O-]C(C)=O'),
+        ('(HCOO)2Mg', '[O-]C=O.[Mg+2].[O-]C=O'),
+        ('(PhCOO)2', 'O(C(C1=CC=CC=C1)=O)OC(C1=CC=CC=C1)=O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // Without brackets, two of a group are no molecule.
+      for (final label in ['Me2', 'Ph2']) {
+        expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
+      }
+    });
+
+    test('read radicals, carboxylates from their oxygens and formates', () {
+      for (final (label, smiles) in [
+        ('NO2', 'O=N[O]'),
+        ('ClO2', 'O=Cl[O]'),
+        ('I2O5', 'O=I(=O)OI(=O)=O'),
+        ('NaO2CCH3', '[Na+].C([O-])(=O)C'),
+        ('NaOOCCH3', '[Na+].C([O-])(=O)C'),
+        ('KO2CCF3', '[K+].C([O-])(=O)C(F)(F)F'),
+        ('Ca(O2CCH3)2', '[Ca+2].C([O-])(=O)C.C([O-])(=O)C'),
+        ('HCOONa', 'C(=O)[O-].[Na+]'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // Bonded, NO₂ stays the nitro group.
+      expect(findAbbreviation('NO2', bonds: 1)!.bonds, 1);
+    });
+
+    test('read anions by their atoms, cages, tin on lithium, long chains', () {
+      for (final (label, smiles) in [
+        ('KNaC4H4O6', '[K+].[Na+].[O-]C(=O)C(O)C(O)C(=O)[O-]'),
+        ('Na3C6H5O7', '[Na+].[Na+].[Na+].[O-]C(=O)CC(O)(C(=O)[O-])CC(=O)[O-]'),
+        ('NaC2H3O2', '[Na+].[O-]C(=O)C'),
+        ('H2C4H4O6', 'OC(=O)C(O)C(O)C(=O)O'),
+        ('KHF2', '[K+].F[H-]F'),
+        ('XeF2', 'F[Xe]F'),
+        ('XeF4', 'F[Xe](F)(F)F'),
+        ('P4', 'P12P3P1P23'),
+        ('B2H6', 'B1([H])([H])[H]B([H])([H])[H]1'),
+        ('Bu2SnO', 'C(CCC)[Sn](CCCC)=O'),
+        ('SnO2', '[Sn](=O)=O'),
+        ('Bu3SnLi', 'C(CCC)[Sn](CCCC)(CCCC)[Li]'),
+        ('Bu3SnMgCl', 'C(CCC)[Sn](CCCC)(CCCC)[Mg]Cl'),
+        ('C17H35COOH', 'C(CCCCCCCCCCCCCCCC)C(=O)O'),
+        (
+          '(C17H35COO)2Ca',
+          '[O-]C(CCCCCCCCCCCCCCCCC)=O.[Ca+2].[O-]C(CCCCCCCCCCCCCCCCC)=O',
+        ),
+        ('C8H17OH', 'C(CCCCCCC)O'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      // Other pairs of metals, as in alloys, are no molecules.
+      for (final label in ['NaHg', 'ZnCu']) {
+        expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
+      }
+    });
+
+    test('read sulfate esters, sulfurous acid and sulfonyl chlorides', () {
+      for (final (label, smiles) in [
+        ('Me2SO4', 'COS(OC)(=O)=O'),
+        ('(CH3)2SO4', 'COS(OC)(=O)=O'),
+        ('MeSO4Na', 'COS(=O)(=O)[O-].[Na+]'),
+        ('C12H25SO4Na', 'C(CCCCCCCCCCC)OS(=O)(=O)[O-].[Na+]'),
+        ('NaC12H25SO4', '[Na+].C(CCCCCCCCCCC)OS([O-])(=O)=O'),
+        ('Me3PO4', 'COP(OC)(OC)=O'),
+        ('H2SO3', 'S(O)(O)=O'),
+        ('NaHSO3', '[Na+].S([O-])(O)=O'),
+        ('MeSO2Cl', 'CS(=O)(=O)Cl'),
+        ('Me3SOI', 'C[S+](C)(C)=O.[I-]'),
+        ('XeF6', 'F[Xe](F)(F)(F)(F)F'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+    });
+
+    test('keep a nitrile and carbon dioxide straight', () {
+      for (final label in ['CO2', 'MeCN', 'HNCO']) {
+        final at = [
+          for (final atom in expandAbbreviations(lone(label)).atoms.values)
+            atom.position,
+        ];
+        expect(at, hasLength(3), reason: label);
+        final cross =
+            (at[1].x - at[0].x) * (at[2].y - at[0].y) -
+            (at[1].y - at[0].y) * (at[2].x - at[0].x);
+        expect(cross, closeTo(0, 1e-9), reason: label);
+      }
+    });
+
+    test('spread five bonds or more round an atom evenly', () {
+      for (final label in [
+        'SF6', 'PCl5', 'IF7', 'XeF6', 'K3Fe(CN)6', 'NaPF6', 'K2PtCl6', //
+      ]) {
+        final atoms = expandAbbreviations(lone(label)).atoms.values.toList();
+        for (final (i, a) in atoms.indexed) {
+          for (final b in atoms.skip(i + 1)) {
+            final dx = a.position.x - b.position.x;
+            final dy = a.position.y - b.position.y;
+            expect(dx * dx + dy * dy, greaterThan(1), reason: label);
+          }
+        }
+      }
+    });
+
+    test('read groups written towards their atom', () {
+      for (final (label, name, smiles) in [
+        ('CH3CO', 'COCH3', 'CC(=O)C'),
+        ('PhCO', 'COPh', 'CC(=O)C1=CC=CC=C1'),
+        ('CH3COO', 'OCOCH3', 'COC(=O)C'),
+        ('tBuOCO', 'COOtBu', 'CC(=O)OC(C)(C)C'),
+        ('CH3SO2', 'SO2CH3', 'CS(=O)(=O)C'),
+        ('(CH3)2CHCO', 'COCH(CH3)2', 'CC(=O)C(C)C'),
+        ('Cl3CCO', 'COCCl3', 'CC(=O)C(Cl)(Cl)Cl'),
+        ('H2NCO', 'CONH2', 'CC(=O)N'),
+        ('CH3CONH', 'NHCOCH3', 'CNC(=O)C'),
+        ('CH3CH(OH)', 'CH(OH)CH3', 'CC(O)C'),
+        ('HOCH2CH2', 'CH2CH2OH', 'CCCO'),
+        ('NCCH2', 'CH2CN', 'CCC#N'),
+        ('(NC)2CH', 'CH(CN)2', 'CC(C#N)C#N'),
+        ('(HO)2B', 'B(OH)2', 'CB(O)O'),
+        ('Ph2PO', 'P(O)Ph2', 'CP(=O)(C1=CC=CC=C1)C1=CC=CC=C1'),
+        ('(EtO)2P(O)CH2', 'CH2PO(OEt)2', 'CCP(=O)(OCC)OCC'),
+      ]) {
+        final group = findAbbreviation(label, bonds: 1)!;
+        expect(group.bonds, 1, reason: label);
+        expect(group.name, name, reason: label);
+        expect(group.reversed, label, reason: label);
+        expect(writeSmiles(expandAbbreviations(methylWith(label))), smiles,
+            reason: label);
+        // The name it's written with from the left reads as the same group.
+        expect(writeSmiles(expandAbbreviations(methylWith(name))), smiles,
+            reason: name);
+      }
+      // Isotopes keep their places, either way round.
+      final labelled = findAbbreviation('13CH3CO', bonds: 1)!;
+      expect(labelled.name, 'CO13CH3');
+      expect(labelled.massNumbersIn('CO13CH3'), [(2, 4)]);
+      expect(labelled.massNumbersIn('13CH3CO'), [(0, 2)]);
+      expect(findAbbreviation('CH313CO', bonds: 1)!.reversedLead, 5);
+      expect(findAbbreviation('CD3CO', bonds: 1)!.name, 'COCD3');
+      // The letter on the atom, as the second C of CH3CO.
+      expect(findAbbreviation('CH3CO', bonds: 1)!.reversedLead, 3);
+      expect(findAbbreviation('PhCO', bonds: 1)!.reversedLead, 2);
+      // Spellings read before stay as they were.
+      for (final (label, name) in [
+        ('MeO2C', 'CO2Me'),
+        ('HOOC', 'COOH'),
+        ('H3COC', 'COCH3'),
+        ('HOH2C', 'CH2OH'),
+        ('NCO', 'NCO'),
+        ('OCN', 'OCN'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 1)!.name, name, reason: label);
+      }
+    });
+
+    test('read phosphorous acid, halosulfonic acids, iodanes and '
+        'diazonium salts', () {
+      for (final (text, smiles) in [
+        ('H3PO3', 'P(=O)(O)O'),
+        ('H3PO2', '[PH2](=O)O'),
+        ('H3PO4', 'P(=O)(O)(O)O'),
+        ('HSO3Cl', 'S(O)(=O)(=O)Cl'),
+        ('ClSO3H', 'ClS(=O)(=O)O'),
+        ('HSO3F', 'S(O)(=O)(=O)F'),
+        ('MeSO3F', 'COS(=O)(=O)F'),
+        ('MeSO3H', 'CS(=O)(=O)O'),
+        ('MeSO2Cl', 'CS(=O)(=O)Cl'),
+        ('PhICl2', 'C1(=CC=CC=C1)I(Cl)Cl'),
+        ('PhI(OAc)2', 'C1(=CC=CC=C1)I(OC(=O)C)OC(=O)C'),
+        ('PhIO', 'C1(=CC=CC=C1)I=O'),
+        ('PhI', 'C1(=CC=CC=C1)I'),
+        ('CH2I2', 'C(I)I'),
+        ('PhN2Cl', 'C1(=CC=CC=C1)[N+]#N.[Cl-]'),
+        ('PhN2BF4', 'C1(=CC=CC=C1)[N+]#N.[B-](F)(F)(F)F'),
+        ('ArN2Cl', '*[N+]#N.[Cl-]'),
+        ('PhN2Ph', 'C1(=CC=CC=C1)N=NC1=CC=CC=C1'),
+        ('CH2N2', 'C=[N+]=[N-]'),
+        ('AgNO3', '[Ag+].[N+]([O-])([O-])=O'),
+      ]) {
+        final molecule = findAbbreviation(text, bonds: 0)!;
+        expect(molecule.bonds, 0, reason: text);
+        expect(writeSmiles(molecule.atoms), smiles, reason: text);
+      }
+      expect(findAbbreviation('MeCl2'), isNull);
+    });
+
+    test('read esters and acids written from their far end, and diazo '
+        'compounds', () {
+      for (final (text, smiles) in [
+        ('EtO2CCH3', 'C(=O)(OCC)C'),
+        ('EtO2CCH2CO2Et', 'C(=O)(OCC)CC(=O)OCC'),
+        ('HOOCCH2COOH', 'C(=O)(O)CC(=O)O'),
+        ('HOOCCOOH', 'C(=O)(O)C(=O)O'),
+        ('MeO2CCCCO2Me', 'C(=O)(OC)C#CC(=O)OC'),
+        ('C2H5OOCCH3', 'C(=O)(OCC)C'),
+        ('PhO2CCH3', 'C(=O)(OC1=CC=CC=C1)C'),
+        ('NaOOCCH3', '[Na+].C([O-])(=O)C'),
+        ('HCOOCH3', 'C(=O)OC'),
+        ('CH3COOCH3', 'CC(=O)OC'),
+        ('N2CHCO2Et', 'C(=[N+]=[N-])C(=O)OCC'),
+        ('EtO2CCHN2', 'C(=O)(OCC)C=[N+]=[N-]'),
+        ('TMSCHN2', '[Si](C)(C)(C)C=[N+]=[N-]'),
+        ('Ph2CN2', 'C1(=CC=CC=C1)C(C1=CC=CC=C1)=[N+]=[N-]'),
+        ('CH3COC(N2)CO2Et', 'CC(=O)C(=[N+]=[N-])C(=O)OCC'),
+        ('MeN2Me', 'CN=NC'),
+      ]) {
+        final molecule = findAbbreviation(text, bonds: 0)!;
+        expect(molecule.bonds, 0, reason: text);
+        expect(writeSmiles(molecule.atoms), smiles, reason: text);
+      }
+      for (final (label, name, smiles) in [
+        ('PhO2C', 'CO2Ph', 'CC(=O)OC1=CC=CC=C1'),
+        ('iPrO2C', 'CO2iPr', 'CC(=O)OC(C)C'),
+        ('C2H5OOC', 'COOC2H5', 'CC(=O)OCC'),
+        ('N2CHCO', 'COCHN2', 'CC(=O)C=[N+]=[N-]'),
+        ('CHN2', 'CHN2', 'CC=[N+]=[N-]'),
+      ]) {
+        final group = findAbbreviation(label, bonds: 1)!;
+        expect(group.bonds, 1, reason: label);
+        expect(group.name, name, reason: label);
+        expect(writeSmiles(expandAbbreviations(methylWith(label))), smiles,
+            reason: label);
+      }
+      // Two phenoxy groups on a carbon need their brackets.
+      expect(findAbbreviation('(PhO)2C', bonds: 2)!.bonds, 2);
+    });
+
+    test('read nitrates, oxo metals, aluminium, two metals and names', () {
+      for (final (label, smiles) in [
+        ('NaNO3', '[Na+].[N+]([O-])([O-])=O'),
+        ('Ca(NO3)2', '[Ca+2].[N+]([O-])([O-])=O.[N+]([O-])([O-])=O'),
+        ('NaNO2', '[Na+].N(=O)[O-]'),
+        ('KMnO4', '[K+].[Mn]([O-])(=O)(=O)=O'),
+        ('MnO2', '[Mn](=O)=O'),
+        ('OsO4', '[Os](=O)(=O)(=O)=O'),
+        ('CrO3', '[Cr](=O)(=O)=O'),
+        ('K2CrO4', '[K+].[K+].[Cr]([O-])([O-])(=O)=O'),
+        ('AlCl3', '[Al](Cl)(Cl)Cl'),
+        ('AlMe3', '[Al](C)(C)C'),
+        ('iBu2AlH', 'C(C(C)C)[AlH]CC(C)C'),
+        ('KAl(SO4)2', '[K+].[Al+3].S([O-])([O-])(=O)=O.S([O-])([O-])(=O)=O'),
+        ('NaKCO3', '[Na+].[K+].C([O-])([O-])=O'),
+        ('NaX', '[Na+].[*-]'),
+        ('LDA', '[Li+].[N-](C(C)C)C(C)C'),
+        ('KHMDS', '[K+].[N-]([Si](C)(C)C)[Si](C)(C)C'),
+        ('DIBAL-H', 'C(C(C)C)[AlH]CC(C)C'),
+      ]) {
+        expect(findAbbreviation(label, bonds: 0)!.bonds, 0, reason: label);
+        expect(smilesOf(label), smiles, reason: label);
+      }
+      expect(tableSpellingIgnoringCase('lihmds'), 'LiHMDS');
+      // Read from the right, Et₂AlCl would be bonded through its Cl.
+      expect(findAbbreviation('Et2AlCl', bonds: 1)!.bonds, 0);
     });
 
     test('read ions in end groups, but not in links or on placeholders', () {
@@ -776,8 +1465,12 @@ void main() {
           reason: label,
         );
       }
-      expect(findAbbreviation('NaX', bonds: 1), isNull);
+      expect(findAbbreviation('NaX', bonds: 1)!.bonds, 0);
       expect(findAbbreviation('KCN', bonds: 1)!.bonds, 0);
+      expect(
+        writeSmiles(expandAbbreviations(between('CH(CO2Na)'))),
+        'CC(C)C(=O)[O-].[Na+]',
+      );
       // A superatom can't hold atoms that fall apart.
       final (_, superatoms) = expandAbbreviationsToSuperatoms(
         methylWith('CO2Na'),
@@ -803,7 +1496,7 @@ void main() {
         expect(findAbbreviation(label, bonds: 0)?.bonds, 0, reason: label);
         expect(smilesOf(label), smiles, reason: label);
       }
-      for (final label in ['HH', 'DD', 'D', 'T', 'C2D6']) {
+      for (final label in ['HH', 'DD', 'D', 'T']) {
         expect(findAbbreviation(label, bonds: 0), isNull, reason: label);
       }
     });

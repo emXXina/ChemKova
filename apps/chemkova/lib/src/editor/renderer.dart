@@ -1161,7 +1161,13 @@ LabelOp _aliasLabel(
     );
   }
   final atEnd = labelWrittenBackwards(molecule, atomId);
-  final group = findAbbreviation(alias, charge: molecule.atoms[atomId]!.charge);
+  // With its bonds, as without any (CH₃)₂CO is acetone, written as typed,
+  // rather than the link, written OC(CH₃)₂.
+  final group = findAbbreviation(
+    alias,
+    charge: molecule.atoms[atomId]!.charge,
+    bonds: molecule.bondIdsOf(atomId).length,
+  );
   final written = switch (group) {
     null => alias,
     _ when atEnd => group.reversed,

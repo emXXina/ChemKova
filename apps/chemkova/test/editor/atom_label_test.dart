@@ -269,6 +269,28 @@ void main() {
   test('reads free text as a formula in a text would be', () {
     expect(typedInDrawnCase('na2co3'), 'Na2CO3');
     expect(typedInDrawnCase('thf'), 'THF');
+    expect(typedInDrawnCase('fe(co)5'), 'Fe(CO)5');
+  });
+
+  test('reads groups whose capitals would be elements', () {
+    expect(typedInDrawnCase('phco'), 'PhCO');
+    expect(typedInDrawnCase('ph3p'), 'Ph3P');
+    expect(typedInDrawnCase('ph3'), 'PH3');
+    expect(typedInDrawnCase('tscl'), 'TsCl');
+    expect(typedInDrawnCase('tsnh'), 'TsNH');
+    expect(typedInDrawnCase('bnbr'), 'BnBr');
+    expect(typedInDrawnCase('cootbu'), 'COOtBu');
+    expect(typedInDrawnCase('tbuoco'), 'tBuOCO');
+    expect(typedInDrawnCase('nbuli'), 'nBuLi');
+    expect(typedInDrawnCase('ch3co'), 'CH3CO');
+    expect(typedInDrawnCase('snbu3'), 'SnBu3');
+  });
+
+  test('reads a label that starts with a bracket', () {
+    expect(typedInDrawnCase('(ch3)2co'), '(CH3)2CO');
+    expect(typedInDrawnCase('(nh4)2so4'), '(NH4)2SO4');
+    expect(typedInDrawnCase('(ch3co)2o'), '(CH3CO)2O');
+    expect(typedInDrawnCase('('), '(');
   });
 
   test('reads molecules of their own', () {
