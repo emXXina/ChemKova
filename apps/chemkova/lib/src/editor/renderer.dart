@@ -663,7 +663,10 @@ const minShownBond = AcsStyle.bondLength - 2 * _labelClearance;
 /// [bondId] must be, leaving [atomId] in [direction] on the page, for
 /// [minShownBond] of it to show between its labels. None where either end
 /// is bare, which leaves plenty, and none for a label's [farBond], which
-/// starts at its far letter.
+/// starts at its far letter. Measured along the bond and along its mirror
+/// image top to bottom, whichever hides more, as [labelRoom] is, so two
+/// bonds that mirror each other end at mirrored atoms, though only the lower
+/// one passes a descender, as the g of Hg.
 double crowdedRoom(
   Molecule molecule,
   int bondId,
@@ -685,12 +688,19 @@ double crowdedRoom(
   // than what its labels hide is cut off at its length.
   const length = 100 * AcsStyle.bondLength;
   final at = modelToPage(molecule.atoms[atomId]!.position);
-  final apart = molecule.replaceAtom(
-    other,
-    molecule.atoms[other]!.movedTo(pageToModel(at + direction.unit * length)),
+  double hiddenAlong(Point2 way) {
+    final apart = molecule.replaceAtom(
+      other,
+      molecule.atoms[other]!.movedTo(pageToModel(at + way.unit * length)),
+    );
+    final (from, to) = _bandOf(apart, bondId, widthOf, _labelClearance);
+    return length - from.distanceTo(to);
+  }
+
+  final hidden = math.max(
+    hiddenAlong(direction),
+    hiddenAlong(Point2(direction.x, -direction.y)),
   );
-  final (from, to) = _bandOf(apart, bondId, widthOf, _labelClearance);
-  final hidden = length - from.distanceTo(to);
   final usual =
       AcsStyle.bondLength +
       labelRoom(molecule, atomId, direction, widthOf, bondId: bondId) +

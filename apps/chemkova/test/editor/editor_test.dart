@@ -1573,6 +1573,26 @@ void main() {
       expect(shown(snapped, 0), closeTo(minShownBond, 1e-6));
     });
 
+    test('mirrored bonds between labels get the same room, though one passes '
+        'a descender, as the g of Hg', () {
+      final editor = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(atoms: {0: Atom(ChemicalElement.parse('Hg'))}),
+          ),
+        );
+      drag(editor, origin, const Point2(1.299038105676658, 0.75));
+      drag(editor, origin, const Point2(1.299038105676658, -0.75));
+      editor
+        ..setAtomLabel(1, 'OAc')
+        ..setAtomLabel(2, 'OAc');
+
+      final upper = positionOf(editor, 1);
+      final lower = positionOf(editor, 2);
+      expect(lower.x, closeTo(upper.x, 1e-9));
+      expect(lower.y, closeTo(-upper.y, 1e-9));
+    });
+
     test('a bond past the raised number of R¹ gets the room the number '
         'takes, drawn or snapped, and one off to the left none', () {
       final carbon = ChemicalElement.parse('C');
