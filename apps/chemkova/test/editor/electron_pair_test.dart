@@ -391,6 +391,14 @@ void main() {
         ..release(above);
       expect(middle().electronPairs.single.angle, 90);
 
+      final right = modelToPage(const Point2(1.2, 0.15));
+      editor
+        ..press(pairCentre())
+        ..move(right)
+        ..release(right);
+      expect(middle().electronPairs.single.angle, 0);
+      expect(middle().electronPairs.single.angle!.isNegative, isFalse);
+
       final nearSuggested = modelToPage(
         Point2(1.2 * math.cos(-suggested), 1.2 * math.sin(-suggested)),
       );

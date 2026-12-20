@@ -66,7 +66,8 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Drag a charge, electron pair or radical',
-        'Moves it around its atom, snapping level or upright beside it.',
+        'Moves it around its atom, snapping straight beside, above or '
+            'below it.',
       ),
       (
         'Click, double-click or right-click a charge, electron pair or '

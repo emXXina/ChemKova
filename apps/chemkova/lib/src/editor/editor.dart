@@ -9988,7 +9988,8 @@ final class Editor {
     if (offset.length > 0) {
       // Whole degrees keep files tidy, and finer steps can't be seen.
       final degrees = ((axis ?? offset.angle) * 180 / math.pi).roundToDouble();
-      gesture.markAngle = degrees == -180 ? 180 : degrees;
+      // + 0.0 turns -0 into 0, so a mark snapped to the right saves as 0.
+      gesture.markAngle = degrees == -180 ? 180 : degrees + 0.0;
     }
   }
 
@@ -10049,9 +10050,10 @@ final class Editor {
   /// there, when the pointer is further out than the mark.
   static const _markSnapTurn = 20 * math.pi / 180;
 
-  /// How near level or upright from its atom the pointer brings a dragged
-  /// charge or electron mark for it to snap there.
-  static const _markAxisTurn = 5 * math.pi / 180;
+  /// How near straight beside, above or below its atom the pointer brings a
+  /// dragged charge or electron mark for it to snap there: wide enough that
+  /// the jump can be seen.
+  static const _markAxisTurn = 10 * math.pi / 180;
 
   /// The page centre of [atomId]'s charge where ChemKova places it by
   /// itself: at the upper right clear of the bonds, or inside the curve or
