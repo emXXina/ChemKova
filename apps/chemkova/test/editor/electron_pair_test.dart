@@ -365,6 +365,42 @@ void main() {
       expect(pairCentre().distanceTo(suggested), closeTo(0, 1e-9));
     });
 
+    test('a dragged pair snaps upright over a place a little off it', () {
+      editor
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(carbon, position: const Point2(-1.3, -0.75)),
+                1: Atom(carbon, position: origin),
+                2: Atom(carbon, position: const Point2(1.3, -0.4)),
+              },
+              bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+            ),
+          ),
+        )
+        ..hover(modelToPage(origin))
+        ..addElectronPair(1);
+      final suggested = shapesOf(editor.drawing).single.direction;
+      expect(suggested, isNot(closeTo(-math.pi / 2, 0.05)));
+
+      final above = modelToPage(const Point2(0, 1.2));
+      editor
+        ..press(pairCentre())
+        ..move(above)
+        ..release(above);
+      expect(middle().electronPairs.single.angle, 90);
+
+      final nearSuggested = modelToPage(
+        Point2(1.2 * math.cos(-suggested), 1.2 * math.sin(-suggested)),
+      );
+      editor
+        ..press(pairCentre())
+        ..move(nearSuggested)
+        ..release(nearSuggested);
+      expect(middle().electronPairs.single.angle, isNull);
+    });
+
     test('Shift keeps a dragged pair from snapping back', () {
       editor.addElectronPair(1);
       final suggested = pairCentre();

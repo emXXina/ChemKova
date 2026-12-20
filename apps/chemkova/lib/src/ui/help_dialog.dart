@@ -64,7 +64,10 @@ const List<HelpSection> helpSections = [
         'Adds a radical electron as a single dot, placed like an electron '
             'pair; a second makes a triplet.',
       ),
-      ('Drag a charge, electron pair or radical', 'Moves it around its atom.'),
+      (
+        'Drag a charge, electron pair or radical',
+        'Moves it around its atom, snapping level or upright beside it.',
+      ),
       (
         'Click, double-click or right-click a charge, electron pair or '
             'radical, or hold and let go',

@@ -9965,14 +9965,30 @@ final class Editor {
     final turn =
         (offset.angle - (suggested - atomPosition).angle).abs() %
         (2 * math.pi);
-    gesture.markAutomatic =
+    final fromSuggested = math.min(turn, 2 * math.pi - turn);
+    final toSuggested =
         snaps &&
         (suggested.distanceTo(position) <= _markSnapDistance ||
             (offset.length > _markSnapDistance &&
-                math.min(turn, 2 * math.pi - turn) <= _markSnapTurn));
+                fromSuggested <= _markSnapTurn));
+    // Level or upright wins over the suggested place when the pointer is
+    // nearer to it, as that place is often a few degrees off, as between
+    // the uneven bonds of Hg(OAc)2, and its wider pull would swallow it.
+    double? axis;
+    if (snaps && offset.length > 0) {
+      const quarter = math.pi / 2;
+      final nearest = (offset.angle / quarter).roundToDouble() * quarter;
+      final fromAxis = (offset.angle - nearest).abs();
+      if (fromAxis <= _markAxisTurn &&
+          (!toSuggested || fromAxis < fromSuggested - 1e-9)) {
+        axis = nearest;
+      }
+    }
+    gesture.markAutomatic = toSuggested && axis == null;
     if (offset.length > 0) {
       // Whole degrees keep files tidy, and finer steps can't be seen.
-      gesture.markAngle = (offset.angle * 180 / math.pi).roundToDouble();
+      final degrees = ((axis ?? offset.angle) * 180 / math.pi).roundToDouble();
+      gesture.markAngle = degrees == -180 ? 180 : degrees;
     }
   }
 
@@ -10032,6 +10048,10 @@ final class Editor {
   /// or electron mark to where it's placed automatically for it to snap
   /// there, when the pointer is further out than the mark.
   static const _markSnapTurn = 20 * math.pi / 180;
+
+  /// How near level or upright from its atom the pointer brings a dragged
+  /// charge or electron mark for it to snap there.
+  static const _markAxisTurn = 5 * math.pi / 180;
 
   /// The page centre of [atomId]'s charge where ChemKova places it by
   /// itself: at the upper right clear of the bonds, or inside the curve or
