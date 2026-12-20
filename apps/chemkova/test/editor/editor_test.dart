@@ -15,6 +15,7 @@ import 'package:chemkova/src/editor/renderer.dart'
         drawnDoubleBondSide,
         fullLabel,
         labelRoom,
+        minShownBond,
         placeholderSpans,
         visibleBondEnds;
 import 'package:chemkova/src/editor/warnings.dart' show placeholderName;
@@ -1245,6 +1246,109 @@ void main() {
 
       expect(positionOf(editor, 2).x, closeTo(upper.x, 1e-9));
       expect(positionOf(editor, 2).y, closeTo(-upper.y, 1e-9));
+    });
+
+    test('a bond between labels shows at least as much as one straight up '
+        'between two single letters, typed or snapped, and a bare end '
+        'keeps the ACS length', () {
+      double shown(Editor editor, int bondId) {
+        final (from, to) = visibleBondEnds(
+          editor.molecule,
+          bondId,
+          editor.spanWidth,
+        );
+        final bond = editor.molecule.bonds[bondId]!;
+        final along =
+            modelToPage(positionOf(editor, bond.end)) -
+            modelToPage(positionOf(editor, bond.begin));
+        return (to - from).dot(along.unit);
+      }
+
+      const ends = [
+        Point2(1.5, 0),
+        Point2(-1.5, 0),
+        Point2(0, 1.5),
+        Point2(0, -1.5),
+        Point2(1.299038105676658, 0.75),
+      ];
+      for (final (centre, outer) in [('Os', 'O'), ('Mn', 'O'), ('Rh', 'Cl')]) {
+        final editor = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {0: Atom(ChemicalElement.parse(centre))},
+              ),
+            ),
+          );
+        for (final end in ends) {
+          drag(editor, origin, end);
+        }
+        // Bare carbons at first, which leave plenty of each bond.
+        for (final (i, end) in ends.indexed) {
+          expectPoint(positionOf(editor, i + 1), end);
+        }
+        for (var i = 1; i <= ends.length; i++) {
+          editor.setAtomLabel(i, outer);
+        }
+        for (final (i, end) in ends.indexed) {
+          final reason = '$centre-$outer $end';
+          expect(
+            shown(editor, i),
+            greaterThanOrEqualTo(minShownBond - 1e-6),
+            reason: reason,
+          );
+          final at = positionOf(editor, i + 1);
+          expect(at.cross(end), closeTo(0, 1e-9), reason: reason);
+        }
+        // Up and down already show that much, sideways not.
+        expectPoint(positionOf(editor, 3), const Point2(0, 1.5));
+        expectPoint(positionOf(editor, 4), const Point2(0, -1.5));
+        expect(shown(editor, 0), closeTo(minShownBond, 1e-6));
+        expect(positionOf(editor, 1).x, greaterThan(1.5 + 0.2));
+        expect(
+          positionOf(editor, 2).x,
+          closeTo(-positionOf(editor, 1).x, 1e-9),
+        );
+
+        // Back to a bare carbon, the bond is as long as before.
+        editor.setAtomLabel(1, 'C');
+        expectPoint(positionOf(editor, 1), const Point2(1.5, 0));
+      }
+
+      for (final (centre, outer) in [('C', 'Cl'), ('O', 'O'), ('S', 'O')]) {
+        final editor = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {0: Atom(ChemicalElement.parse(centre))},
+              ),
+            ),
+          );
+        drag(editor, origin, const Point2(1.5, 0));
+        editor.setAtomLabel(1, outer);
+        expectPoint(positionOf(editor, 1), const Point2(1.5, 0));
+      }
+
+      // Cl moved beside Rh snaps as far out as a typed one goes.
+      final snapped = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {
+                0: Atom(ChemicalElement.parse('Rh')),
+                1: Atom(
+                  ChemicalElement.parse('Cl'),
+                  position: const Point2(4, 1),
+                ),
+              },
+              bonds: {0: const Bond(0, 1)},
+            ),
+          ),
+        )
+        ..select(atoms: {1});
+      drag(snapped, const Point2(4, 1), const Point2(1.9, 0.1));
+      expect(positionOf(snapped, 1).y, closeTo(0, 1e-9));
+      expect(shown(snapped, 0), closeTo(minShownBond, 1e-6));
     });
 
     test('a bond past the raised number of R¹ gets the room the number '

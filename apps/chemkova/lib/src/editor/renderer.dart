@@ -635,6 +635,51 @@ double labelRoom(
   );
 }
 
+/// What a bond straight up or down between two single letters shows, such
+/// as between the O atoms of O=O, and so the least a bond between labels
+/// shows: sideways, the second letter of Os, Mn or Rh hid all of a bond of
+/// the ACS length to an O or Cl.
+const minShownBond = AcsStyle.bondLength - 2 * _labelClearance;
+
+/// How much longer than the ACS length and both ends' [labelRoom] bond
+/// [bondId] must be, leaving [atomId] in [direction] on the page, for
+/// [minShownBond] of it to show between its labels. None where either end
+/// is bare, which leaves plenty, and none for a label's [farBond], which
+/// starts at its far letter.
+double crowdedRoom(
+  Molecule molecule,
+  int bondId,
+  int atomId,
+  Point2 direction,
+  SpanWidth widthOf,
+) {
+  final bond = molecule.bonds[bondId];
+  if (bond == null || direction.length == 0) return 0;
+  final other = bond.otherAtom(atomId);
+  if (!_needsLabel(molecule, atomId) || !_needsLabel(molecule, other)) {
+    return 0;
+  }
+  if (farBond(molecule, atomId) == bondId ||
+      farBond(molecule, other) == bondId) {
+    return 0;
+  }
+  // Measured with the other end far out along the bond, as a bond shorter
+  // than what its labels hide is cut off at its length.
+  const length = 100 * AcsStyle.bondLength;
+  final at = modelToPage(molecule.atoms[atomId]!.position);
+  final apart = molecule.replaceAtom(
+    other,
+    molecule.atoms[other]!.movedTo(pageToModel(at + direction.unit * length)),
+  );
+  final (from, to) = _bandOf(apart, bondId, widthOf, _labelClearance);
+  final hidden = length - from.distanceTo(to);
+  final usual =
+      AcsStyle.bondLength +
+      labelRoom(molecule, atomId, direction, widthOf, bondId: bondId) +
+      labelRoom(molecule, other, direction * -1, widthOf, bondId: bondId);
+  return math.max(0, hidden + minShownBond - usual);
+}
+
 const _brackets = '()[]{}';
 
 /// Where a bond leaving a bracket centred on [start], [width] wide, such as

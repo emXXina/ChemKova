@@ -4790,7 +4790,7 @@ final class Editor {
       );
     }
     final at = modelToPage(after.atoms[atomId]!.position);
-    final moves = <(int, Point2)>[];
+    final moves = <(Set<int>, Point2)>[];
     for (final bondId in after.bondIdsOf(atomId)) {
       final other = after.bonds[bondId]!.otherAtom(atomId);
       final towards = modelToPage(after.atoms[other]!.position) - at;
@@ -4798,10 +4798,25 @@ final class Editor {
       final room =
           labelRoom(after, atomId, towards, spanWidth, bondId: bondId) -
           labelRoom(before, atomId, towards, spanWidth, bondId: bondId);
-      if (room.abs() >= 1e-6) moves.add((other, towards.unit * room));
+      if (room.abs() >= 1e-6) {
+        moves.add((_beyond(after, atomId, other), towards.unit * room));
+      }
+      final crowded =
+          crowdedRoom(after, bondId, atomId, towards, spanWidth) -
+          crowdedRoom(before, bondId, atomId, towards, spanWidth);
+      if (crowded.abs() < 1e-6) continue;
+      // The smaller side moves, so an O typed at the end of Os=O moves
+      // rather than the rest of OsO₄.
+      final far = _beyond(after, atomId, other);
+      final near = _beyond(after, other, atomId);
+      if (near.isNotEmpty && (far.isEmpty || near.length < far.length)) {
+        moves.add((near, towards.unit * -crowded));
+      } else {
+        moves.add((far, towards.unit * crowded));
+      }
     }
-    for (final (other, move) in moves) {
-      result = _movedBy(result, _beyond(result, atomId, other), move);
+    for (final (side, move) in moves) {
+      result = _movedBy(result, side, move);
     }
     return result;
   }
@@ -4841,17 +4856,32 @@ final class Editor {
             _beyond(result, atomId, other),
             towards.unit * room,
           );
-          continue;
+        } else {
+          final shift = farBond(result, atomId) == bondId
+              ? farLabelOffset(result, atomId, spanWidth)
+              : 0.0;
+          if (shift != 0) {
+            result = _movedBy(
+              result,
+              _beyond(result, atomId, other),
+              Point2(shift, 0),
+            );
+          }
         }
-        final shift = farBond(result, atomId) == bondId
-            ? farLabelOffset(result, atomId, spanWidth)
-            : 0.0;
-        if (shift == 0) continue;
-        result = _movedBy(
+        final crowded = crowdedRoom(
           result,
-          _beyond(result, atomId, other),
-          Point2(shift, 0),
+          bondId,
+          atomId,
+          towards,
+          spanWidth,
         );
+        if (crowded > 0) {
+          result = _movedBy(
+            result,
+            _beyond(result, atomId, other),
+            towards.unit * crowded,
+          );
+        }
       }
     }
     return result;
@@ -8558,7 +8588,8 @@ final class Editor {
       final room = pageToModel(
         Point2(
           labelRoom(here(), outside, along, spanWidth, bondId: bondId) +
-              labelRoom(here(), inside, along * -1, spanWidth, bondId: bondId),
+              labelRoom(here(), inside, along * -1, spanWidth, bondId: bondId) +
+              crowdedRoom(here(), bondId, outside, along, spanWidth),
           0,
         ),
       ).x;

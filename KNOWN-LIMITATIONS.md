@@ -23,6 +23,7 @@ Things in ChemKova that work differently from what you might expect, or not at a
 - Expanding a link in a chain that's part of a ring, by Expand or in molfile exports, stretches its onward bond, as the ring can't move apart.
 - A link's onward bond starts at its label's far letter as measured letter by letter, without kerning, so it can sit a little off that letter's middle.
 - Drawings saved before links made room for their labels keep their short onward bonds until the label is typed again.
+- Bonds between two labels in drawings saved before 1.0.3, or read from molfiles, such as Os=O drawn sideways in OsO₄, keep showing next to nothing until a label at either end is typed again.
 - Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.
 - While a label is typed, the selection comes from a text field with transparent text over the drawn preview. Where the drawing differs from what was typed, as for a lower-case "o" or "H0", the field's own caret shows too, which doesn't lower subscripts, so it sits slightly off.
