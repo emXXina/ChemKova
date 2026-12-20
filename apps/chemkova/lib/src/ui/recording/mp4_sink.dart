@@ -4,6 +4,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 
 import 'recorder.dart';
@@ -11,7 +12,14 @@ import 'recorder.dart';
 const videoChannel = MethodChannel('chemkova/video');
 
 /// Whether this system's runner writes MP4 itself (`chemkova/video`).
-bool get canWriteMp4 => Platform.isWindows || Platform.isMacOS;
+bool get canWriteMp4 =>
+    debugCanWriteMp4 ?? (Platform.isWindows || Platform.isMacOS);
+
+/// Set by the tests, so a take is saved on Linux as on Windows, through
+/// the mocked channel, rather than by an installed ffmpeg, whose process
+/// never ends under the tests' fake clock.
+@visibleForTesting
+bool? debugCanWriteMp4;
 
 /// Writes H.264 in an MP4 through the runner: Media Foundation on Windows,
 /// AVFoundation on macOS (`macos/Runner/VideoChannel.swift`).
