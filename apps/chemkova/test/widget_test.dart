@@ -3110,6 +3110,32 @@ void main() {
       expect(editor.selectedAtomIds, isEmpty);
     });
 
+    testWidgets('Ctrl+G groups the selection, and Ctrl+Shift+G ungroups it', (
+      tester,
+    ) async {
+      final centre = await drawEthane(tester);
+      await click(tester, centre + const Offset(0, 150));
+      await tester.pumpAndSettle();
+      final editor = editorOf(tester);
+      expect(editor.molecule.atoms, hasLength(3));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+      await tester.pump();
+      expect(editor.document.groups, isEmpty, reason: 'nothing selected');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+      await tester.pump();
+      expect(editor.document.groups, hasLength(1));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(editor.document.groups, isEmpty);
+    });
+
     /// What the stand-in for the Windows runner's clipboard holds.
     Map<Object?, Object?>? clipboard;
 

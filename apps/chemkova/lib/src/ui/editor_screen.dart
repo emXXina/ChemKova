@@ -273,6 +273,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _copyShortcut: _copy,
     _cutShortcut: _cut,
     _pasteShortcut: _paste,
+    _groupShortcut: _group,
+    _ungroupShortcut: _ungroup,
     _deleteShortcut: _deleteHovered,
     _backspaceShortcut: _deleteHovered,
   };
@@ -287,6 +289,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _copyShortcut,
     _cutShortcut,
     _pasteShortcut,
+    _groupShortcut,
+    _ungroupShortcut,
     _deleteShortcut,
     _backspaceShortcut,
   };
@@ -2167,6 +2171,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _selectAll() => setState(_editor.selectAll);
 
+  void _group() {
+    if (_editor.groupSelection()) setState(() {});
+  }
+
+  void _ungroup() {
+    if (_editor.ungroupSelection()) setState(() {});
+  }
+
   /// Returns whether the selection is on the clipboard.
   Future<bool> _copy() async {
     setState(_editor.settleWarnings);
@@ -3527,6 +3539,8 @@ final _selectAllShortcut = primaryShortcut(LogicalKeyboardKey.keyA);
 final _copyShortcut = primaryShortcut(LogicalKeyboardKey.keyC);
 final _cutShortcut = primaryShortcut(LogicalKeyboardKey.keyX);
 final _pasteShortcut = primaryShortcut(LogicalKeyboardKey.keyV);
+final _groupShortcut = primaryShortcut(LogicalKeyboardKey.keyG);
+final _ungroupShortcut = primaryShortcut(LogicalKeyboardKey.keyG, shift: true);
 final _recordShortcut = primaryShortcut(LogicalKeyboardKey.keyR, shift: true);
 const _deleteShortcut = SingleActivator(LogicalKeyboardKey.delete);
 

@@ -107,7 +107,7 @@ abstract final class PopupButtons {
       size: Size.square(20),
       painter: GroupIconPainter(grouped: true),
     ),
-    tooltip: 'Group: moves as one',
+    tooltip: 'Group: moves as one (Ctrl+G)',
   );
 
   static const ungroup = (
@@ -115,7 +115,7 @@ abstract final class PopupButtons {
       size: Size.square(20),
       painter: GroupIconPainter(grouped: false),
     ),
-    tooltip: 'Ungroup',
+    tooltip: 'Ungroup (Ctrl+Shift+G)',
   );
 
   static PopupButton arrange(ArrangePicture shown) => (

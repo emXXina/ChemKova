@@ -428,6 +428,12 @@ const List<HelpSection> helpSections = [
             'again.',
       ),
       ('Ctrl+C, Ctrl+X', 'Copy or cut it.'),
+      (
+        'Ctrl+G, or Group in its popup',
+        'Joins the structures, texts and arrows it touches into a group, '
+            'which then moves as one. Ctrl+Shift+G, or Ungroup, splits it '
+            'again.',
+      ),
       ('Delete or Backspace', 'Deletes it.'),
     ],
   ),
