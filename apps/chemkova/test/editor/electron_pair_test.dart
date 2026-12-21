@@ -3,6 +3,7 @@
 
 import 'dart:math' as math;
 
+import 'package:chemkova/src/editor/acs_style.dart';
 import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
@@ -244,6 +245,83 @@ void main() {
       // Straight down, which is +y on the page.
       expect(shape.centre.x, closeTo(0, 1e-6));
       expect(shape.centre.y, greaterThan(0));
+    });
+
+    test('a pair placed by hand beside PPh₃ lies along the label, level '
+        'above it and upright at its ends', () {
+      ElectronMarkShape pairAt(double angle) => shapesOf(
+        renderMolecule(
+          Molecule(
+            atoms: {
+              0: Atom(
+                carbon,
+                alias: 'PPh3',
+                electronPairs: [ElectronPair(angle: angle)],
+              ),
+            },
+          ),
+        ),
+      ).single;
+      final halfCap = AcsStyle.fontSize * LabelLayout.capHeight / 2;
+      final above =
+          -halfCap - ElectronLayout.labelGap - ElectronLayout.dotRadius;
+
+      // Molfile angles: 90 is up, which is -90 on the page.
+      for (final angle in [150.0, 90.0, 45.0, 30.0]) {
+        final shape = pairAt(angle);
+        expect(degreesOf(shape), closeTo(-90, 1e-6), reason: '$angle');
+        expect(shape.centre.y, closeTo(above, 1e-6), reason: '$angle');
+      }
+      expect(pairAt(30).centre.x, greaterThan(pairAt(45).centre.x));
+      expect(degreesOf(pairAt(180)).abs(), closeTo(180, 1e-6));
+      expect(degreesOf(pairAt(0)), closeTo(0, 1e-6));
+      expect(pairAt(-90).centre.y, greaterThan(halfCap));
+    });
+
+    test('a pair and a radical dot placed by themselves on a lone PPh₃ sit '
+        'level below and above its P', () {
+      final drawing = renderMolecule(
+        Molecule(
+          atoms: {
+            0: Atom(
+              carbon,
+              alias: 'PPh3',
+              radical: Radical.doublet,
+              electronPairs: const [ElectronPair()],
+            ),
+          },
+        ),
+      );
+      final label = drawing.whereType<LabelOp>().single;
+      final firstP =
+          labelBoxes(label, label.anchor, estimateSpanWidth).first.left +
+          estimateSpanWidth(const LabelSpan('P')) / 2;
+      final [pair, dot] = shapesOf(drawing);
+
+      expect(pair.centre.x, closeTo(firstP, 1e-6));
+      expect(dot.centre.x, closeTo(firstP, 1e-6));
+      expect(degreesOf(pair), closeTo(90, 1e-6));
+      expect(degreesOf(dot), closeTo(-90, 1e-6));
+    });
+
+    test('a pair placed by hand beside a single letter still turns round '
+        'it', () {
+      final shape = shapesOf(
+        renderMolecule(
+          Molecule(
+            atoms: {
+              0: Atom(carbon, position: const Point2(-1.5, 0)),
+              1: Atom(
+                ChemicalElement.parse('Cl'),
+                electronPairs: const [ElectronPair(angle: 30)],
+              ),
+            },
+            bonds: {0: const Bond(0, 1)},
+          ),
+        ),
+      ).single;
+
+      expect(degreesOf(shape), closeTo(-30, 1e-6));
     });
 
     test('pairs are lines with the setting, and exports draw them', () {
@@ -493,6 +571,74 @@ void main() {
         final (mirrored, _, right) = across();
         expect(mirrored, greaterThan(right), reason: '$angle');
       }
+    });
+
+    group('beside a lone PPh₃', () {
+      late Editor phosphine;
+      late LabelOp label;
+      late double firstP;
+
+      setUp(() {
+        phosphine = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(
+                    carbon,
+                    alias: 'PPh3',
+                    electronPairs: const [ElectronPair()],
+                  ),
+                },
+              ),
+            ),
+          );
+        label = phosphine.drawing.whereType<LabelOp>().single;
+        firstP =
+            labelBoxes(label, label.anchor, estimateSpanWidth).first.left +
+            estimateSpanWidth(const LabelSpan('P')) / 2;
+      });
+
+      ElectronMarkShape pair() => shapesOf(phosphine.drawing).single;
+
+      void drag(Point2 to) => phosphine
+        ..press(pair().centre)
+        ..move(to)
+        ..release(to);
+
+      test('a dragged pair follows the pointer along the label and snaps '
+          'above a letter', () {
+        drag(Point2(firstP + 1.5, label.anchor.y - 20));
+
+        expect(pair().centre.x, closeTo(firstP, 0.01));
+        expect(pair().centre.y, lessThan(label.anchor.y));
+        expect(degreesOf(pair()), closeTo(-90, 1e-6));
+
+        drag(Point2(firstP - 1, label.anchor.y + 20));
+
+        expect(pair().centre.x, closeTo(firstP, 0.01));
+        expect(pair().centre.y, greaterThan(label.anchor.y));
+      });
+
+      test('Shift leaves it between the letters where it is dropped', () {
+        phosphine.snaps = false;
+        drag(Point2(firstP + 1.5, label.anchor.y - 20));
+
+        expect(pair().centre.x, closeTo(firstP + 1.5, 0.01));
+      });
+
+      test('it snaps upright behind the label', () {
+        final right = labelBoxes(
+          label,
+          label.anchor,
+          estimateSpanWidth,
+        ).map((box) => box.right).reduce(math.max);
+        drag(Point2(right + 15, label.anchor.y + 1));
+
+        expect(phosphine.molecule.atoms[0]!.electronPairs.single.angle, 0);
+        expect(pair().centre.x, greaterThan(right));
+        expect(degreesOf(pair()), closeTo(0, 1e-6));
+      });
     });
 
     test('a hover preview moves the pair clear of the label', () {

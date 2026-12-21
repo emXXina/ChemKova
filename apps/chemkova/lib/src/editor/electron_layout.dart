@@ -33,6 +33,10 @@ abstract final class ElectronLayout {
   /// other marks it keeps clear of.
   static const bondGap = 1.0;
 
+  /// How near the middle of a letter, along the label, a mark dragged above
+  /// or below it snaps there.
+  static const letterSnap = 2.0;
+
   /// How far an automatically placed mark turns aside, in steps of
   /// [turnStep], to get clear of a charge placed by hand or another mark:
   /// all the way round, as a charge dragged onto its spot at a bare atom
@@ -71,7 +75,10 @@ final class ElectronMarkShape {
 /// testing.
 ///
 /// Marks placed by hand sit where their direction says, as far out as the
-/// label or the bare atom needs. The others share out the open angles
+/// label or the bare atom needs. Beside a label of several parts, such as
+/// NH₂ or PPh₃, they go round its outline instead, lying along it: level
+/// above and below, upright at its ends, turning round its corners. The
+/// others share out the open angles
 /// between the bonds and the label's hydrogens, as valence shell electron
 /// pairs do: one bond leaves one pair opposite it and two at 120° on either
 /// side, as on a carbonyl oxygen, and the two bonds of an ether's oxygen
@@ -122,14 +129,94 @@ List<ElectronMarkShape> electronMarkShapes(
         clearance,
   );
 
+  // Only marks placed by hand need it, which few atoms have.
+  late final outline = _outlineOf(op.label, boxes, widthOf);
+
+  // The letter the atom is written with, along the label, for a mark
+  // placed by itself above or below it at [x]: the lead part's first
+  // letter, or its last where the label reads towards its atom, as the P
+  // of PPh₃ and of Ph₃P, and otherwise the letter nearest.
+  double atomLetter(double x) {
+    final after = op.blocked.contains(0.0);
+    final before = op.blocked.contains(math.pi);
+    final lead = outline!.leadLetters;
+    if (lead.isNotEmpty && after != before) {
+      return after ? lead.first : lead.last;
+    }
+    var nearest = x;
+    var least = double.infinity;
+    for (final letter in outline.letters) {
+      if ((letter - x).abs() < least) {
+        least = (letter - x).abs();
+        nearest = letter;
+      }
+    }
+    return nearest;
+  }
+
+  // Where a mark in [direction] goes beside a label's outline, and which
+  // way it faces there: straight out from the outline, moved out further
+  // where a subscript hangs lower, and with [atAtom] above or below the
+  // atom's letter rather than wherever the direction meets the label's
+  // top or bottom. Null without an outline.
+  (Point2, double)? alongOutline(
+    double direction,
+    bool single, {
+    bool atAtom = false,
+  }) {
+    final box = outline?.box;
+    if (box == null) return null;
+    final reach = clearance + thickness(single);
+    var onOutline = clearCentreAt(
+      op.anchor,
+      direction,
+      (centre) => roomFromBoxes([box], [centre], 0) >= reach,
+    );
+    if (atAtom && onOutline.x >= box.left && onOutline.x <= box.right) {
+      onOutline = Point2(atomLetter(onOutline.x), onOutline.y);
+    }
+    final out = onOutline - _nearestIn(box, onOutline);
+    if (!(out.length > 1e-9)) return null;
+    final facing = out.angle;
+    return (
+      clearCentreAt(
+        onOutline,
+        facing,
+        (centre) =>
+            roomFromBoxes(
+              boxes,
+              samples(centre, facing, single),
+              thickness(single),
+            ) >=
+            clearance,
+      ),
+      facing,
+    );
+  }
+
+  // A mark placed by hand goes out along its direction, or along a label's
+  // outline.
+  (Point2, double) byHand(double direction, bool single) =>
+      alongOutline(direction, single) ??
+      (centreAt(direction, single), direction);
+
+  // A mark placed by itself goes out along its direction too. Only a label
+  // without bonds has it along its outline, at the atom's letter, as its
+  // atom may sit between two letters, as in the middle of the PPh of PPh₃,
+  // where marks across their directions stood slanted between the P's.
+  (Point2, double) byItself(double direction, bool single) =>
+      (op.bonds.isEmpty
+          ? alongOutline(direction, single, atAtom: true)
+          : null) ??
+      (centreAt(direction, single), direction);
+
   final charge = op.charge == null ? null : chargeShape(op.charge!, widthOf);
   // The charge, where it's fixed, and then each automatically placed mark.
   final placed = <LabelBox>[
     if (charge != null) boxBetween(charge.topLeft, charge.bottomRight),
   ];
 
-  ElectronMarkShape shapeAt(double direction, bool single) {
-    final centre = centreAt(direction, single);
+  ElectronMarkShape shapeAt(Point2 centre, double direction, bool single) {
     final points = samples(centre, direction, single);
     final along = unitAt(direction).perpendicular;
     final extent = thickness(single);
@@ -161,7 +248,8 @@ List<ElectronMarkShape> electronMarkShapes(
   }
 
   bool clearAt(double direction, bool single) {
-    final points = samples(centreAt(direction, single), direction, single);
+    final (centre, facing) = byItself(direction, single);
+    final points = samples(centre, facing, single);
     final extent = thickness(single);
     return roomFromBonds(op.anchor, op.bonds, points, extent) >=
             ElectronLayout.bondGap &&
@@ -194,18 +282,105 @@ List<ElectronMarkShape> electronMarkShapes(
   for (final (i, mark) in op.marks.indexed) {
     final direction = mark.direction;
     if (direction != null) {
-      shapes.add(shapeAt(direction, mark.single));
+      final (centre, facing) = byHand(direction, mark.single);
+      shapes.add(shapeAt(centre, facing, mark.single));
       continue;
     }
-    final shape = shapeAt(
+    final (centre, facing) = byItself(
       clearDirection(automatic[i], mark.single),
       mark.single,
     );
+    final shape = shapeAt(centre, facing, mark.single);
     shapes.add(shape);
     placed.add(boxBetween(shape.topLeft, shape.bottomRight));
   }
   return shapes;
 }
+
+/// Where on the page a mark of [op] dragged by hand goes for the pointer at
+/// [pointer], with label widths from [widthOf]: the place on the label's
+/// outline nearest the pointer, so the mark follows it along a long label,
+/// and with [snaps] the middle of a letter it's above or below within
+/// [ElectronLayout.letterSnap]. Null where the mark turns round its atom
+/// instead, beside a bare atom or a label of one part. A [single] dot keeps
+/// another distance than a pair.
+Point2? electronMarkAim(
+  ElectronMarksOp op,
+  SpanWidth widthOf,
+  Point2 pointer, {
+  required bool single,
+  required bool snaps,
+}) {
+  final outline = _outlineOf(
+    op.label,
+    labelBoxes(op.label, op.anchor, widthOf),
+    widthOf,
+  );
+  if (outline == null) return null;
+  final box = outline.box;
+  final reach =
+      ElectronLayout.labelGap +
+      (single || !op.lines ? ElectronLayout.dotRadius : AcsStyle.lineWidth / 2);
+  final nearest = _nearestIn(box, pointer);
+  final out = pointer - nearest;
+  final Point2 aim;
+  if (out.length > 1e-9) {
+    aim = nearest + out.unit * reach;
+  } else {
+    // Inside the label, it's out from the atom past the pointer.
+    final towards = pointer - op.anchor;
+    if (towards.length < 1e-9) return null;
+    aim = clearCentreAt(
+      op.anchor,
+      towards.angle,
+      (centre) => roomFromBoxes([box], [centre], 0) >= reach,
+    );
+  }
+  if (!snaps || aim.x < box.left || aim.x > box.right) return aim;
+  for (final letter in outline.letters) {
+    if ((aim.x - letter).abs() <= ElectronLayout.letterSnap) {
+      return Point2(letter, aim.y);
+    }
+  }
+  return aim;
+}
+
+/// What marks placed by hand go round beside [label], whose [boxes] are
+/// [labelBoxes]: its capitals' box, and the middle of each of its letters,
+/// a capital with its small letters, along it, with those of its lead part
+/// apart. Null without a label or for
+/// one of a single part, which they turn round as round a bare atom.
+({LabelBox box, List<double> letters, List<double> leadLetters})? _outlineOf(
+  LabelOp? label,
+  List<LabelBox> boxes,
+  SpanWidth widthOf,
+) {
+  if (label == null || label.spans.isEmpty) return null;
+  final lefts = spanLefts(label, [
+    for (final span in label.spans) widthOf(span),
+  ]);
+  final letters = <double>[];
+  final leadLetters = <double>[];
+  for (final (i, span) in label.spans.indexed) {
+    if (span.small) continue;
+    for (final part in RegExp('[A-Z][a-z]*').allMatches(span.text)) {
+      final before = part.start == 0
+          ? 0.0
+          : widthOf(span.withText(span.text.substring(0, part.start)));
+      final middle = lefts[i] + before + widthOf(span.withText(part[0]!)) / 2;
+      letters.add(middle);
+      if (i == label.leadIndex && !label.centred) leadLetters.add(middle);
+    }
+  }
+  if (label.spans.length < 2 && letters.length < 2) return null;
+  return (box: boxes.first, letters: letters, leadLetters: leadLetters);
+}
+
+/// The point of [box] nearest to [point], which is [point] inside it.
+Point2 _nearestIn(LabelBox box, Point2 point) => Point2(
+  point.x.clamp(box.left, box.right).toDouble(),
+  point.y.clamp(box.top, box.bottom).toDouble(),
+);
 
 /// A filled dot: a polygon, which every export draws alike.
 PolygonOp _dot(Point2 centre) => dotOp(centre, ElectronLayout.dotRadius);

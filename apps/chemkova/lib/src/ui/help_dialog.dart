@@ -67,7 +67,9 @@ const List<HelpSection> helpSections = [
       (
         'Drag a charge, electron pair or radical',
         'Moves it around its atom, snapping straight beside, above or '
-            'below it.',
+            'below it. Beside a label of several letters, such as PPh₃ or '
+            'MeOH, an electron pair or radical moves round the whole label, '
+            'lying along it, and snaps above and below each letter.',
       ),
       (
         'Click, double-click or right-click a charge, electron pair or '

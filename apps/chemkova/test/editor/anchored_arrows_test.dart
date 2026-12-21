@@ -1518,8 +1518,8 @@ void main() {
       'leaves along the pair with a short tangent and arrives straight at '
       'the atom, upright, rather than mirroring the tail', () {
     // A hemiaminal's carbon at the origin, its OH up to the right with a
-    // pair facing up and to the left, away from the carbon, an NH₂ up to
-    // the left and two methyls below.
+    // pair at the label's upper left, facing away from the carbon, an NH₂
+    // up to the left and two methyls below.
     var molecule = Molecule();
     final int c;
     final int o;
@@ -1556,7 +1556,16 @@ void main() {
     relayOut(editor);
 
     final arrow = editor.document.arrows[0]!;
-    final out = unitAt(-125 * math.pi / 180);
+    // The pair lies along the outline of OH, so it faces a little steeper
+    // than its 125° from the atom.
+    final out = unitAt(
+      electronMarkShapes(
+        editor.drawing.whereType<ElectronMarksOp>().single,
+        editor.spanWidth,
+      ).single.direction,
+    );
+    expect(out.x, lessThan(0));
+    expect(out.y, lessThan(0));
     expect(leavingOf(editor).distanceTo(out), lessThan(1e-9));
     expect(arrivingOf(editor).distanceTo(const Point2(0, 1)), lessThan(1e-9));
     expect(headOf(editor).x, closeTo(0, 1e-9));
@@ -1568,7 +1577,7 @@ void main() {
       tailHandleOf(editor).distanceTo(tail),
       lessThan(headHandleOf(editor).distanceTo(headOf(editor))),
     );
-    expect(tailHandleOf(editor).distanceTo(tail), lessThan(10));
+    expect(tailHandleOf(editor).distanceTo(tail), lessThan(11));
     // It stays between the NH₂ and the C–O bond, over neither.
     final path = ArrowPath(arrow);
     for (final point in path.points(0, path.length)) {

@@ -5882,11 +5882,20 @@ final class Editor {
       return;
     }
     if (gesture.electronMark case final mark?) {
+      final marks = _marksOf(_molecule, mark.atomId).marks!;
+      final aim = electronMarkAim(
+        marks,
+        spanWidth,
+        modelToPage(position),
+        single: marks.marks[mark.index].single,
+        snaps: snaps,
+      );
       _dragMark(
         gesture,
         mark.atomId,
         _automaticElectronMarkCentre(mark),
         position,
+        aim: aim == null ? null : pageToModel(aim),
       );
       return;
     }
@@ -10048,20 +10057,25 @@ final class Editor {
   /// Turns the charge, electron pair or radical electron of [atomId] that
   /// [gesture] drags towards the pointer at [position], in molfile
   /// coordinates, or snaps it back to [automatic], the page centre where
-  /// it's placed by itself, unless [snaps] is off.
+  /// it's placed by itself, unless [snaps] is off. An electron mark beside
+  /// a label of several parts goes to [aim] on the label's outline instead
+  /// of towards the pointer ([electronMarkAim]), which already snaps above
+  /// and below the letters.
   void _dragMark(
     _Gesture gesture,
     int atomId,
     Point2 automatic,
-    Point2 position,
-  ) {
+    Point2 position, {
+    Point2? aim,
+  }) {
     final atomPosition = _molecule.atoms[atomId]!.position;
     final suggested = pageToModel(automatic);
     final offset = position - atomPosition;
+    final towards = aim == null ? offset : aim - atomPosition;
     // The mark keeps its distance from the atom, so a pointer swung around
     // in a wider circle snaps by its direction alone.
     final turn =
-        (offset.angle - (suggested - atomPosition).angle).abs() %
+        (towards.angle - (suggested - atomPosition).angle).abs() %
         (2 * math.pi);
     final fromSuggested = math.min(turn, 2 * math.pi - turn);
     final toSuggested =
@@ -10073,19 +10087,26 @@ final class Editor {
     // nearer to it, as that place is often a few degrees off, as between
     // the uneven bonds of Hg(OAc)2, and its wider pull would swallow it.
     double? axis;
-    if (snaps && offset.length > 0) {
+    if (snaps && towards.length > 0) {
       const quarter = math.pi / 2;
-      final nearest = (offset.angle / quarter).roundToDouble() * quarter;
-      final fromAxis = (offset.angle - nearest).abs();
+      final quarters = (towards.angle / quarter).round();
+      final nearest = quarters * quarter;
+      final fromAxis = (towards.angle - nearest).abs();
+      // Along a label, above and below belong to its letters.
       if (fromAxis <= _markAxisTurn &&
+          (aim == null || quarters.isEven) &&
           (!toSuggested || fromAxis < fromSuggested - 1e-9)) {
         axis = nearest;
       }
     }
     gesture.markAutomatic = toSuggested && axis == null;
-    if (offset.length > 0) {
-      // Whole degrees keep files tidy, and finer steps can't be seen.
-      final degrees = ((axis ?? offset.angle) * 180 / math.pi).roundToDouble();
+    if (towards.length > 0) {
+      // Whole degrees keep files tidy, and finer steps can't be seen,
+      // except along a label, where a degree at its far end is a point.
+      final exact = (axis ?? towards.angle) * 180 / math.pi;
+      final degrees = aim == null || axis != null
+          ? exact.roundToDouble()
+          : (exact * 100).roundToDouble() / 100;
       // + 0.0 turns -0 into 0, so a mark snapped to the right saves as 0.
       gesture.markAngle = degrees == -180 ? 180 : degrees + 0.0;
     }
