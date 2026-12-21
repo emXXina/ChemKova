@@ -231,6 +231,63 @@ void main() {
     expect(orders, [BondOrder.double, BondOrder.triple, BondOrder.single]);
   });
 
+  group('bonds win over their atoms outside the atom core (item 351)', () {
+    test('a click a quarter of the way along a bond cycles it', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+
+      click(editor, positionOf(editor, 1) * 0.25);
+
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.molecule.bonds[0]!.order, BondOrder.double);
+    });
+
+    test('a click near the atom draws on from it', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+
+      click(editor, positionOf(editor, 1) * 0.1);
+
+      expect(editor.molecule.atoms, hasLength(3));
+      expect(editor.molecule.bonds[0]!.order, BondOrder.single);
+    });
+
+    test('a click behind the atom, away from its bond, hits the atom', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+
+      click(editor, positionOf(editor, 1) * -0.25);
+
+      expect(editor.molecule.atoms, hasLength(3));
+      expect(editor.molecule.bonds[0]!.order, BondOrder.single);
+    });
+
+    test('a click on the second line of a double bond hits it', () {
+      final editor = Editor();
+      click(editor, origin);
+      click(editor, origin);
+      click(editor, positionOf(editor, 1));
+      editor.setBondOrder(0, BondOrder.double);
+      final side = drawnDoubleBondSide(editor.molecule, 0);
+      expect(side, isNotNull);
+      final from = modelToPage(positionOf(editor, 0));
+      final to = modelToPage(positionOf(editor, 1));
+      final normal = (to - from).unit.perpendicular;
+      final sign = side == DoubleBondSide.right ? 1.0 : -1.0;
+      // Just past the second line, beyond what the line between the atoms
+      // alone used to reach.
+      final page =
+          (from + to) * 0.5 + normal * (sign * (AcsStyle.bondSpacing + 1));
+
+      click(editor, pageToModel(page));
+
+      expect(editor.molecule.bonds[0]!.order, BondOrder.triple);
+    });
+  });
+
   for (final order in [BondOrder.transitionState, BondOrder.hydrogenBond]) {
     test('clicking a ${order.name} bond changes nothing', () {
       final editor = Editor();

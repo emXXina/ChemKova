@@ -38,7 +38,14 @@ import 'warnings.dart';
 /// and touch all work the same way. Event positions are page coordinates.
 final class Editor {
   static const _atomHitRadius = 0.3 * modelBondLength;
-  static const _bondHitDistance = 0.2 * modelBondLength;
+
+  /// Around an atom's centre, where it wins over its bonds' lines, which
+  /// win in the rest of [_atomHitRadius], so most of a bond's length can be
+  /// clicked (item 351).
+  static const _atomCoreRadius = 0.2 * modelBondLength;
+
+  /// From a bond's lines as drawn, in page points.
+  static const _bondHitDistance = 0.2 * AcsStyle.bondLength;
   static const _dragThreshold = 0.25 * modelBondLength;
 
   /// Bonds being drawn, and ones joining a dragged selection to the rest,
@@ -4039,7 +4046,12 @@ final class Editor {
       return mark;
     }
     final position = pageToModel(pagePosition);
-    if (_atomAt(position) case final id?) return _Item(atomId: id);
+    if (_atomAt(position) case final id?) {
+      return switch (_bondOverAtom(id, position, pagePosition)) {
+        final bondId? => _Item(bondId: bondId),
+        null => _Item(atomId: id),
+      };
+    }
     if (textAt(pagePosition) case final id?) return _Item(textId: id);
     if (_arrowAt(pagePosition) case (:final id, :final end)?) {
       return _Item(arrowId: id, arrowEnd: end);
@@ -4050,7 +4062,7 @@ final class Editor {
     if (_markAt(pagePosition, _chargeGrabMargin) case final mark?) {
       return mark;
     }
-    if (_bondAt(position) case final id?) return _Item(bondId: id);
+    if (_bondAt(pagePosition) case final id?) return _Item(bondId: id);
     return _Item(frameId: frameUnder(_document, pagePosition));
   }
 
@@ -10364,11 +10376,15 @@ final class Editor {
     return nearest;
   }
 
-  bool _isOnLabel(int atomId, Point2 pagePosition) {
+  bool _isOnLabel(
+    int atomId,
+    Point2 pagePosition, {
+    double margin = AcsStyle.marginWidth,
+  }) {
     final label = atomLabel(_molecule, atomId);
     if (label == null) return false;
     final (topLeft, bottomRight) = estimateLabelBounds(label);
-    return _withinBox(topLeft, bottomRight, pagePosition, AcsStyle.marginWidth);
+    return _withinBox(topLeft, bottomRight, pagePosition, margin);
   }
 
   /// The charge, electron pair or radical electron nearest [pagePosition]
@@ -10440,21 +10456,51 @@ final class Editor {
       position.y >= topLeft.y - margin &&
       position.y <= bottomRight.y + margin;
 
-  int? _bondAt(Point2 position) {
+  /// The bond nearest [pagePosition] within [_bondHitDistance] of its lines
+  /// as drawn ([distanceToDrawnBond]).
+  int? _bondAt(Point2 pagePosition) {
+    // Only bonds whose box comes near need their lines worked out.
+    const reach =
+        _bondHitDistance + AcsStyle.bondSpacing + AcsStyle.bondLength;
+    final position = pageToModel(pagePosition);
+    const modelReach = reach * modelBondLength / AcsStyle.bondLength;
     int? nearest;
     var nearestDistance = _bondHitDistance;
     for (final MapEntry(key: id, value: bond) in _molecule.bonds.entries) {
-      final distance = distanceToSegment(
-        position,
-        _molecule.atoms[bond.begin]!.position,
-        _molecule.atoms[bond.end]!.position,
-      );
+      final a = _molecule.atoms[bond.begin]!.position;
+      final b = _molecule.atoms[bond.end]!.position;
+      if (position.x < math.min(a.x, b.x) - modelReach ||
+          position.x > math.max(a.x, b.x) + modelReach ||
+          position.y < math.min(a.y, b.y) - modelReach ||
+          position.y > math.max(a.y, b.y) + modelReach) {
+        continue;
+      }
+      final distance =
+          distanceToDrawnBond(_molecule, id, pagePosition, spanWidth);
       if (distance <= nearestDistance) {
         nearest = id;
         nearestDistance = distance;
       }
     }
     return nearest;
+  }
+
+  /// A bond hit near atom [atomId], outside its core and its label's
+  /// letters, that runs alongside the pointer rather than off behind the
+  /// atom, so the bond's line wins there over the atom's wider hit area.
+  int? _bondOverAtom(int atomId, Point2 position, Point2 pagePosition) {
+    final atom = _molecule.atoms[atomId]!;
+    if (atom.position.distanceTo(position) <= _atomCoreRadius ||
+        _isOnLabel(atomId, pagePosition, margin: 0)) {
+      return null;
+    }
+    final bondId = _bondAt(pagePosition);
+    if (bondId == null) return null;
+    final bond = _molecule.bonds[bondId]!;
+    final a = _molecule.atoms[bond.begin]!.position;
+    final b = _molecule.atoms[bond.end]!.position;
+    final along = (position - a).dot(b - a) / (b - a).dot(b - a);
+    return along > 0 && along < 1 ? bondId : null;
   }
 
   static Atom _newCarbon(Point2 position) => Atom(_carbon, position: position);

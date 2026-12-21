@@ -437,6 +437,62 @@ BondWarningOp _bondWarning(Molecule molecule, int bondId, SpanWidth widthOf) {
   return BondWarningOp(from, to, _bondHighlightWidth);
 }
 
+/// How far [pagePosition] lies from bond [bondId]'s lines as drawn, 0 on
+/// them: from the nearer line of a double or triple bond, as a ring's
+/// double bond has its second line a bond spacing to one side, from a
+/// stereo or bold bond's widest edge, and from either side of a delocalised
+/// bond, whose curve may run on either. Lines are measured along their whole
+/// bond, as their ends lie at atoms, which a click there finds first.
+double distanceToDrawnBond(
+  Molecule molecule,
+  int bondId,
+  Point2 pagePosition,
+  SpanWidth widthOf,
+) {
+  final bond = molecule.bonds[bondId]!;
+  final (from, to) = bondEnds(molecule, bondId, widthOf);
+  if (from.distanceTo(to) == 0) return pagePosition.distanceTo(from);
+  final normal = (to - from).unit.perpendicular;
+  const halfLine = AcsStyle.lineWidth / 2;
+  const spacing = AcsStyle.bondSpacing;
+  double off(double offset, [double halfWidth = halfLine]) => math.max(
+    0.0,
+    distanceToSegment(
+          pagePosition,
+          from + normal * offset,
+          to + normal * offset,
+        ) -
+        halfWidth,
+  );
+  double nearest(List<double> offsets) => offsets.map(off).reduce(math.min);
+
+  if (bond.delocalised && delocalisedBonds(molecule).contains(bondId)) {
+    return off(0, spacing + halfLine);
+  }
+  return switch (bond) {
+    Bond(
+      order: BondOrder.single,
+      stereo: BondStereo.wedge ||
+          BondStereo.hash ||
+          BondStereo.unwedgedHash ||
+          BondStereo.wavy ||
+          BondStereo.bold ||
+          BondStereo.perspective,
+    ) =>
+      off(0, AcsStyle.boldWidth / 2),
+    Bond(order: BondOrder.triple) => nearest([-spacing, 0, spacing]),
+    Bond(order: BondOrder.double) => switch (drawnDoubleBondSide(
+      molecule,
+      bondId,
+    )) {
+      null => nearest([-spacing / 2, spacing / 2]),
+      DoubleBondSide.left => nearest([0, -spacing]),
+      DoubleBondSide.right => nearest([0, spacing]),
+    },
+    _ => off(0),
+  };
+}
+
 /// Where bond [bondId]'s line is drawn from and to, stopping short of
 /// labels as it does, so its middle is the middle of what's seen.
 (Point2, Point2) visibleBondEnds(
