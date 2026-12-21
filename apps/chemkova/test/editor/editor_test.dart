@@ -4,9 +4,11 @@
 import 'dart:math' as math;
 
 import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
+import 'package:chemkova/src/editor/electron_layout.dart';
 import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/renderer.dart'
     show
@@ -4288,6 +4290,48 @@ void main() {
       click(editor, origin);
       return editor;
     }
+
+    test('stay as they are, waiting or shown, while a charge or an '
+        'electron pair is only moved round its atom', () {
+      final editor = chainEnd()
+        ..setAtomLabel(1, 'CH')
+        ..addElectronPair(0);
+      Iterable<int?> flagged() => editor.warnings.map((w) => w.atomId);
+      // To the far side of atom 0 from where the mark is.
+      void drag(Point2 from) {
+        final to = positionOf(editor, 0) * 4 - from * 3;
+        editor
+          ..press(from)
+          ..move(to)
+          ..release(to);
+      }
+
+      expect(flagged(), isNot(contains(1)));
+      editor.hover(null);
+      drag(
+        electronMarkShapes(
+          editor.drawing.whereType<ElectronMarksOp>().single,
+          editor.spanWidth,
+        ).single.centre,
+      );
+      expect(editor.molecule.atoms[0]!.electronPairs.single.angle, isNotNull);
+      expect(flagged(), isNot(contains(1)));
+
+      editor
+        ..hover(positionOf(editor, 0))
+        ..changeHoveredCharge(1)
+        ..hover(null)
+        ..settleWarnings();
+      expect(flagged(), contains(1));
+      drag(
+        chargeShape(
+          editor.drawing.whereType<ChargeOp>().single,
+          editor.spanWidth,
+        ).centre,
+      );
+      expect(editor.molecule.atoms[0]!.chargeAngle, isNotNull);
+      expect(flagged(), contains(1));
+    });
 
     test('wait while the structure is drawn on and show once another is '
         'started', () {

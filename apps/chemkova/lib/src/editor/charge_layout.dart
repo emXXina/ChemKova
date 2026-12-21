@@ -136,6 +136,33 @@ ChargeShape chargeShape(ChargeOp op, SpanWidth widthOf) {
   );
 }
 
+/// Where on the page [op]'s charge dragged by hand goes for the pointer at
+/// [pointer], with label widths from [widthOf]: along the outline of a
+/// label of several parts, as electron marks go ([labelOutlineAim]), with
+/// [snaps] above or below the middle of a letter, the sign and its count
+/// together. Null where it turns round its atom instead.
+Point2? chargeAim(
+  ChargeOp op,
+  SpanWidth widthOf,
+  Point2 pointer, {
+  required bool snaps,
+}) {
+  final count = op.charge.abs() > 1
+      ? LabelSpan('${op.charge.abs()}', superscript: true)
+      : null;
+  return labelOutlineAim(
+    op.label,
+    op.anchor,
+    widthOf,
+    pointer,
+    reach:
+        ChargeLayout.labelGap +
+        (op.circled ? ChargeLayout.circleRadius : ChargeLayout.signHalfSize),
+    snaps: snaps,
+    beside: count == null ? 0 : (ChargeLayout.countGap + widthOf(count)) / 2,
+  );
+}
+
 /// Where a mark heading in [direction] from [anchor] first sits [clear] of
 /// the label or the bare atom: the nearest distance out, found by doubling
 /// until it's clear and then halving in. Charges, electron pairs and

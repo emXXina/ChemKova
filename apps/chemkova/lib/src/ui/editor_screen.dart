@@ -667,8 +667,20 @@ class _EditorScreenState extends State<EditorScreen> {
     _settleWatched = document;
     _settleTimer?.cancel();
     if (!_editor.holdsWarnings) return;
+    _startSettleTimer();
+  }
+
+  /// A drag still going on when the pause is over isn't a pause, so the
+  /// warnings wait for another: they'd otherwise show in the middle of
+  /// turning a charge round its atom.
+  void _startSettleTimer() {
     _settleTimer = Timer(warningSettleDelay, () {
-      if (mounted) setState(_editor.settleWarnings);
+      if (!mounted) return;
+      if (_editor.hasPress) {
+        _startSettleTimer();
+      } else {
+        setState(_editor.settleWarnings);
+      }
     });
   }
 

@@ -641,6 +641,36 @@ void main() {
       });
     });
 
+    test('a charge dragged above a lone PPh₃ follows the pointer and snaps '
+        'above a letter, as a pair does', () {
+      final phosphine = Editor()
+        ..load(
+          Document(
+            molecule: Molecule(
+              atoms: {0: Atom(carbon, alias: 'PPh3', charge: 1)},
+            ),
+          ),
+        );
+      ChargeShape charge() => chargeShape(
+        phosphine.drawing.whereType<ChargeOp>().single,
+        estimateSpanWidth,
+      );
+      final label = phosphine.drawing.whereType<LabelOp>().single;
+      final firstP =
+          labelBoxes(label, label.anchor, estimateSpanWidth).first.left +
+          estimateSpanWidth(const LabelSpan('P')) / 2;
+      final above = Point2(firstP + 1.5, label.anchor.y - 20);
+
+      phosphine
+        ..press(charge().centre)
+        ..move(above)
+        ..release(above);
+
+      expect(phosphine.molecule.atoms[0]!.chargeAngle, isNotNull);
+      expect(charge().centre.x, closeTo(firstP, 0.01));
+      expect(charge().centre.y, lessThan(label.anchor.y));
+    });
+
     test('a hover preview moves the pair clear of the label', () {
       editor
         ..addElectronPair(1)

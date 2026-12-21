@@ -298,29 +298,49 @@ List<ElectronMarkShape> electronMarkShapes(
 }
 
 /// Where on the page a mark of [op] dragged by hand goes for the pointer at
-/// [pointer], with label widths from [widthOf]: the place on the label's
-/// outline nearest the pointer, so the mark follows it along a long label,
-/// and with [snaps] the middle of a letter it's above or below within
-/// [ElectronLayout.letterSnap]. Null where the mark turns round its atom
-/// instead, beside a bare atom or a label of one part. A [single] dot keeps
-/// another distance than a pair.
+/// [pointer], with label widths from [widthOf] ([labelOutlineAim]). A
+/// [single] dot keeps another distance than a pair.
 Point2? electronMarkAim(
   ElectronMarksOp op,
   SpanWidth widthOf,
   Point2 pointer, {
   required bool single,
   required bool snaps,
+}) => labelOutlineAim(
+  op.label,
+  op.anchor,
+  widthOf,
+  pointer,
+  reach:
+      ElectronLayout.labelGap +
+      (single || !op.lines ? ElectronLayout.dotRadius : AcsStyle.lineWidth / 2),
+  snaps: snaps,
+);
+
+/// Where on the page a charge, electron pair or radical dot dragged by hand
+/// beside [label], whose atom is at [anchor], goes for the pointer at
+/// [pointer], its middle [reach] from the label: the place on the label's
+/// outline nearest the pointer, so it follows the pointer along a long
+/// label, and with [snaps] the middle of a letter it's above or below
+/// within [ElectronLayout.letterSnap], [beside] to its right, as a charge
+/// with a count before its sign is. Null where it turns round its atom
+/// instead, beside a bare atom or a label of one part.
+Point2? labelOutlineAim(
+  LabelOp? label,
+  Point2 anchor,
+  SpanWidth widthOf,
+  Point2 pointer, {
+  required double reach,
+  required bool snaps,
+  double beside = 0,
 }) {
   final outline = _outlineOf(
-    op.label,
-    labelBoxes(op.label, op.anchor, widthOf),
+    label,
+    labelBoxes(label, anchor, widthOf),
     widthOf,
   );
   if (outline == null) return null;
   final box = outline.box;
-  final reach =
-      ElectronLayout.labelGap +
-      (single || !op.lines ? ElectronLayout.dotRadius : AcsStyle.lineWidth / 2);
   final nearest = _nearestIn(box, pointer);
   final out = pointer - nearest;
   final Point2 aim;
@@ -328,18 +348,18 @@ Point2? electronMarkAim(
     aim = nearest + out.unit * reach;
   } else {
     // Inside the label, it's out from the atom past the pointer.
-    final towards = pointer - op.anchor;
+    final towards = pointer - anchor;
     if (towards.length < 1e-9) return null;
     aim = clearCentreAt(
-      op.anchor,
+      anchor,
       towards.angle,
       (centre) => roomFromBoxes([box], [centre], 0) >= reach,
     );
   }
   if (!snaps || aim.x < box.left || aim.x > box.right) return aim;
   for (final letter in outline.letters) {
-    if ((aim.x - letter).abs() <= ElectronLayout.letterSnap) {
-      return Point2(letter, aim.y);
+    if ((aim.x - beside - letter).abs() <= ElectronLayout.letterSnap) {
+      return Point2(letter + beside, aim.y);
     }
   }
   return aim;

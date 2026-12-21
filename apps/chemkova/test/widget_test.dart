@@ -890,6 +890,32 @@ void main() {
       );
     });
 
+    testWidgets('a warning that waits doesn\'t show in the middle of a drag '
+        'longer than the pause', (tester) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      final end = atom + const Offset(33.26, -19.2);
+      await holdOn(tester, end);
+      await tester.enterText(find.byType(TextField), 'CH2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      final drag = await tester.startGesture(
+        atom,
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(atom + const Offset(-30, 30));
+      await tester.pump(warningSettleDelay);
+      expect(find.textContaining('normally forms'), findsNothing);
+
+      await drag.up();
+      await tester.pump();
+      expect(find.textContaining('normally forms'), findsNothing);
+      await tester.pump(warningSettleDelay);
+      expect(find.textContaining('normally forms'), findsOneWidget);
+    });
+
     /// Also pauses long enough for a warning that waits to show.
     Future<void> setLabel(WidgetTester tester, Offset atom, String text) async {
       await holdOn(tester, atom);

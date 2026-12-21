@@ -471,21 +471,49 @@ final class Editor {
             !_sameBonds(before, after, id))
           id,
     };
+    // Moving a charge, an electron pair or a radical dot round its atom
+    // settles nothing and starts nothing: it neither hides a warning that
+    // shows nor shows one that waits.
+    if (touched.isEmpty &&
+        after.atoms.entries.any(
+          (entry) => _marksMoved(before.atoms[entry.key], entry.value),
+        )) {
+      return;
+    }
     _setGrowing(
       touched.any(_heldAtoms.contains) ? {..._growing, ...touched} : touched,
       after,
     );
   }
 
-  /// Unlike [_sameAtom], this counts the position and leaves out the
-  /// angles of electron pairs and radical dots, which follow the layout.
+  /// Whether [after] has its charge, an electron pair or a radical dot
+  /// elsewhere round it than [before].
+  static bool _marksMoved(Atom? before, Atom after) {
+    if (before == null) return false;
+    if (before.chargeAngle != after.chargeAngle) return true;
+    final pairs = before.electronPairs;
+    if (pairs.length == after.electronPairs.length) {
+      for (final (i, pair) in pairs.indexed) {
+        if (pair.angle != after.electronPairs[i].angle) return true;
+      }
+    }
+    final dots = before.radicalAngles;
+    if (dots.length != after.radicalAngles.length) return true;
+    for (final (i, angle) in dots.indexed) {
+      if (angle != after.radicalAngles[i]) return true;
+    }
+    return false;
+  }
+
+  /// Unlike [_sameAtom], this counts the position and leaves out where the
+  /// charge, the electron pairs and the radical dots are round the atom
+  /// ([_marksMoved]).
   static bool _unchangedAtom(Atom? before, Atom after) =>
       before != null &&
       before.element.symbol == after.element.symbol &&
       before.position.x == after.position.x &&
       before.position.y == after.position.y &&
       before.charge == after.charge &&
-      before.chargeAngle == after.chargeAngle &&
       before.isotope == after.isotope &&
       before.radical == after.radical &&
       before.explicitHydrogens == after.explicitHydrogens &&
@@ -5878,7 +5906,19 @@ final class Editor {
       return;
     }
     if (gesture.chargeAtomId case final atomId?) {
-      _dragMark(gesture, atomId, _automaticChargeCentre(atomId), position);
+      final aim = chargeAim(
+        _marksOf(_molecule, atomId).charge!,
+        spanWidth,
+        modelToPage(position),
+        snaps: snaps,
+      );
+      _dragMark(
+        gesture,
+        atomId,
+        _automaticChargeCentre(atomId),
+        position,
+        aim: aim == null ? null : pageToModel(aim),
+      );
       return;
     }
     if (gesture.electronMark case final mark?) {
@@ -10057,10 +10097,10 @@ final class Editor {
   /// Turns the charge, electron pair or radical electron of [atomId] that
   /// [gesture] drags towards the pointer at [position], in molfile
   /// coordinates, or snaps it back to [automatic], the page centre where
-  /// it's placed by itself, unless [snaps] is off. An electron mark beside
-  /// a label of several parts goes to [aim] on the label's outline instead
-  /// of towards the pointer ([electronMarkAim]), which already snaps above
-  /// and below the letters.
+  /// it's placed by itself, unless [snaps] is off. Beside a label of
+  /// several parts it goes to [aim] on the label's outline instead of
+  /// towards the pointer ([electronMarkAim], [chargeAim]), which already
+  /// snaps above and below the letters.
   void _dragMark(
     _Gesture gesture,
     int atomId,
