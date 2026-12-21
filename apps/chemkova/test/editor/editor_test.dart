@@ -1779,6 +1779,25 @@ void main() {
         expect(written(editor, 0).join(), 'OMe');
       });
 
+      test('for a molecule of its own, as Ph₃P for PPh₃, where it reads '
+          'the same from its other end', () {
+        final editor = alone(Atom(carbon, alias: 'PPh3'));
+        expect(written(editor, 0).join(), 'PPh3');
+
+        editor.reflectSelection();
+        expect(written(editor, 0), ['Ph', '3', 'P']);
+        expect(editor.labelLead(0), 'P');
+        editor.reflectSelection();
+        expect(written(editor, 0).join(), 'PPh3');
+
+        final acid = alone(Atom(carbon, alias: 'H2SO4'));
+        final before = fullLabel(acid.molecule, 0);
+        acid.reflectSelection();
+        final after = fullLabel(acid.molecule, 0);
+        expect(written(acid, 0).join(), 'H2SO4');
+        expect(after.leadIndex, before.leadIndex);
+      });
+
       test('for a metal without bonds, as PdLₙ for LₙPd', () {
         final editor = alone(Atom(carbon, alias: 'L_nPd^{(0)}'));
         expect(written(editor, 0), ['L', 'n', 'Pd', '(0)']);

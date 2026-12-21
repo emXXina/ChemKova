@@ -1222,8 +1222,18 @@ LabelOp _aliasLabel(
   );
   // Without bonds no letter is the one a bond meets, so text without a
   // reading is centred as a whole, whatever is raised or lowered in it.
+  // Text with one has its first part on the atom, or written the other way
+  // round its last, so its electron pairs go to the end it turned to, as
+  // in Ph₃P: for :PPh₃.
   if (molecule.bondIdsOf(atomId).isEmpty) {
-    return LabelOp(anchor, spans, centred: group == null);
+    return LabelOp(
+      anchor,
+      spans,
+      leadIndex: group != null && written != group.name
+          ? math.max(0, spans.lastIndexWhere((span) => !span.small))
+          : 0,
+      centred: group == null,
+    );
   }
   if (group == null && _noEndFacesBonds(molecule, atomId)) {
     return LabelOp(anchor, spans);

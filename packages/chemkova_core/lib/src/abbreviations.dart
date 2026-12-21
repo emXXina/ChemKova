@@ -13,22 +13,34 @@ import 'valence.dart';
 final class Abbreviation {
   Abbreviation._(
     this.name,
-    this.reversed,
+    String reversed,
     this._fragment,
     this.charge, {
     this.reversedLead,
     this.drawing,
     List<(int, int)> massNumbersInName = const [],
     List<(int, int)> massNumbersInReversed = const [],
-  }) : _massNumbersInName = massNumbersInName,
+    _Written? Function()? turned,
+  }) : _reversed = reversed,
+       _turned = turned,
+       _massNumbersInName = massNumbersInName,
        _massNumbersInReversed = massNumbersInReversed;
 
   /// As written when its bond comes from the left, such as "CO2Me".
   final String name;
 
   /// As written when its bond comes from the right, such as "MeO2C", so the
-  /// atom it's bonded through still faces the bond.
-  final String reversed;
+  /// atom it's bonded through still faces the bond. A molecule of its own
+  /// has no such atom: it's the molecule written from its other end, as
+  /// "Ph3P" for "PPh3", where that reads as the same molecule, and
+  /// otherwise [name].
+  String get reversed => _turnedSpelling?.text ?? _reversed;
+
+  final String _reversed;
+
+  /// Worked out only when asked for, as few molecules are ever turned.
+  final _Written? Function()? _turned;
+  late final _Written? _turnedSpelling = _turned?.call();
 
   final List<(int, int)> _massNumbersInName;
   final List<(int, int)> _massNumbersInReversed;
@@ -40,7 +52,7 @@ final class Abbreviation {
   List<(int, int)> massNumbersIn(String written) => written == name
       ? _massNumbersInName
       : written == reversed
-      ? _massNumbersInReversed
+      ? _turnedSpelling?.massNumbers ?? _massNumbersInReversed
       : const [];
 
   /// Where in [reversed] the atom it's bonded through is written, when
@@ -2346,6 +2358,7 @@ Abbreviation? _composeWhole(String text, int charge, {Set<String>? charged}) {
             charge,
             massNumbersInName: massNumbers,
             massNumbersInReversed: massNumbers,
+            turned: () => _turnedWhole(tokens, text, fragment.molecule, charge),
           );
         }
       }
@@ -2353,6 +2366,42 @@ Abbreviation? _composeWhole(String text, int charge, {Set<String>? charged}) {
   }
   return null;
 }
+
+/// The molecule [text] read as [tokens] written from its other end, as
+/// Ph₃P for PPh₃, Et₃N for NEt₃ or HOMe for MeOH, or null where that's the
+/// same text or doesn't read as the same [molecule], as O₄SH₂ for H₂SO₄.
+_Written? _turnedWhole(
+  List<_Token> tokens,
+  String text,
+  Molecule molecule,
+  int charge,
+) {
+  final turned = _write(tokens, forward: false);
+  if (turned.text == text) return null;
+  final read = _composeWhole(turned.text, charge);
+  return read != null && _makeup(read.atoms) == _makeup(molecule)
+      ? turned
+      : null;
+}
+
+/// [molecule]'s atoms, each with the orders of its bonds, as text that's
+/// the same in whatever order they are. Short of telling isomers apart,
+/// which is enough between two readings of the same parts.
+String _makeup(Molecule molecule) => ([
+  for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+    [
+      atom.element.symbol,
+      atom.isotope,
+      atom.charge,
+      atom.radical.name,
+      atom.explicitHydrogens,
+      atom.alias,
+      ...[
+        for (final bondId in molecule.bondIdsOf(id))
+          molecule.bonds[bondId]!.order.name,
+      ]..sort(),
+    ].join('/'),
+]..sort()).join(' ');
 
 /// The ways [text] is read along as a molecule is. A counted group in
 /// brackets leads as one written without them does, so (CH₃)₂CO is read as

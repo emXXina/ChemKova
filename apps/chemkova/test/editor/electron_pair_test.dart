@@ -456,6 +456,45 @@ void main() {
       expect(editor.itemAt(pairCentre()), (atomId: 1, bondId: null));
     });
 
+    test('Mirror takes the pair of a lone :PPh₃ to the end of Ph₃P:, placed '
+        'by itself or by hand', () {
+      for (final angle in <double?>[null, 180]) {
+        final phosphine = Editor()
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(
+                    carbon,
+                    alias: 'PPh3',
+                    electronPairs: [ElectronPair(angle: angle)],
+                  ),
+                },
+              ),
+            ),
+          )
+          ..selectAll();
+        // The pair's middle and the label's two ends, from the atom.
+        (double, double, double) across() {
+          final label = phosphine.drawing.whereType<LabelOp>().single;
+          final boxes = labelBoxes(label, label.anchor, estimateSpanWidth);
+          return (
+            shapesOf(phosphine.drawing).single.centre.x - label.anchor.x,
+            boxes.map((box) => box.left).reduce(math.min) - label.anchor.x,
+            boxes.map((box) => box.right).reduce(math.max) - label.anchor.x,
+          );
+        }
+
+        final (pair, left, _) = across();
+        expect(pair, lessThan(left), reason: '$angle');
+
+        phosphine.reflectSelection();
+
+        final (mirrored, _, right) = across();
+        expect(mirrored, greaterThan(right), reason: '$angle');
+      }
+    });
+
     test('a hover preview moves the pair clear of the label', () {
       editor
         ..addElectronPair(1)

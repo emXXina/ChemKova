@@ -668,6 +668,38 @@ void main() {
     String smilesOf(String label) =>
         writeSmiles(expandAbbreviations(lone(label)));
 
+    test('are written from their other end where that reads the same', () {
+      for (final (label, turned) in [
+        ('PPh3', 'Ph3P'),
+        ('Ph3P', 'PPh3'),
+        ('NEt3', 'Et3N'),
+        ('Et2O', 'OEt2'),
+        ('P(OEt)3', '(EtO)3P'),
+        ('MeOH', 'HOMe'),
+        ('H218O', '18OH2'),
+      ]) {
+        final molecule = findAbbreviation(label, bonds: 0)!;
+        expect(molecule.name, label);
+        expect(molecule.reversed, turned, reason: label);
+        expect(
+          sameStructure(lone(turned), const [0], lone(label), const [0]),
+          isTrue,
+          reason: label,
+        );
+      }
+      expect(findAbbreviation('H218O', bonds: 0)!.massNumbersIn('18OH2'), [
+        (0, 2),
+      ]);
+      // O₄SH₂ would be a chain of oxygens, and names have no other end.
+      for (final label in ['H2SO4', 'CH3COOH', 'O2', 'THF', 'CO', 'C6H6']) {
+        expect(
+          findAbbreviation(label, bonds: 0)!.reversed,
+          label,
+          reason: label,
+        );
+      }
+    });
+
     test('form no bonds, read where no atom is left with room', () {
       for (final (label, smiles) in [
         ('H2', '[H][H]'),
