@@ -706,7 +706,8 @@ const List<HelpSection> helpSections = [
             'popup',
         'Places it there, joined to the structures or texts on either side, '
             'at any angle, so it snaps between them, or turned away from or '
-            'towards the one nearest it, as a plus would join them. Beside '
+            'towards the one nearest it, as a plus would join them: across '
+            'beside it, down above or below it. Beside '
             'a selected structure or text, it joins everything selected as '
             'one, such as an ion pair drawn apart.',
       ),

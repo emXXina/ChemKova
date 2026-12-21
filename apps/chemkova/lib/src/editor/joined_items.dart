@@ -51,6 +51,22 @@ Point2 sideDirection(Point2 v, {bool placed = false}) {
       : v.unit;
 }
 
+/// How an arrow placed at [at] beside a single item drawn in [box] lines
+/// up with it when [at] is level with the box, left or right of it, or
+/// straight above or below it: across or down whatever part of the item is
+/// nearest, as reactions are drawn in rows and columns, and the nearest
+/// part, such as a group at a corner of a structure, would slant it. With
+/// whether the item comes first. Null off its corners or inside it.
+({Point2 direction, bool before})? squareBeside(Box box, Point2 at) {
+  final (a, c) = (box.topLeft, box.bottomRight);
+  final level = at.y >= a.y && at.y <= c.y;
+  final column = at.x >= a.x && at.x <= c.x;
+  if (level == column) return null;
+  return level
+      ? (direction: const Point2(1, 0), before: at.x > c.x)
+      : (direction: const Point2(0, 1), before: at.y > c.y);
+}
+
 /// Whether text [id] can be joined by a reaction plus or an arrow: free
 /// text, not a caption, a coefficient, a text on an arrow or a number,
 /// which belong to something else, nor a plus or minus.

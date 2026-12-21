@@ -8427,8 +8427,9 @@ final class Editor {
   /// between two items ([pairAround]), from the one before to the one
   /// after, on the line between their middles; beside a single item, the
   /// nearest ([nearestAround]) within [joinReach] of its nearer end, by the
-  /// atom nearest it, pointing away from it, across, down or at 45°
-  /// ([sideDirection]), or at it when it comes after [at] in reading order.
+  /// atom nearest it, pointing away from it, or at it when it comes after
+  /// [at] in reading order: across beside its box or down above or below
+  /// it ([squareBeside]), else across, down or at 45° ([sideDirection]).
   /// Null when nothing is near. The legend's fragments join none. An end
   /// beside a selected item joins everything selected as one, such as an
   /// ion pair drawn apart, as an end dropped beside one does.
@@ -8476,11 +8477,14 @@ final class Editor {
     }
     final beside = nearestAround(near, reach: joinReach + length / 2);
     if (beside == null) return null;
-    final before = readsBefore(beside.point, at);
-    final u = sideDirection(
-      before ? at - beside.point : beside.point - at,
-      placed: true,
-    );
+    final square = squareBeside(beside.item.box, at);
+    final before = square?.before ?? readsBefore(beside.point, at);
+    final u =
+        square?.direction ??
+        sideDirection(
+          before ? at - beside.point : beside.point - at,
+          placed: true,
+        );
     final items = joined(beside.anchor, const []);
     return along(at, u).joiningItems(
       before ? items : const [],

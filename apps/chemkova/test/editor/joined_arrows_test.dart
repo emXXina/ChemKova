@@ -1753,6 +1753,45 @@ void main() {
     expect(along.x, greaterThan(0));
   });
 
+  test('an arrow placed level with a structure but below its top right '
+      'corner, the part nearest it, points across, not away from it', () {
+    final editor = editorWith(chain(const [Point2(0, 40), Point2(30, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(60, 30));
+
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    final along = headOf(editor, id) - tailOf(editor, id);
+    expect(along.y, closeTo(0, 1e-9));
+    expect(along.x, greaterThan(0));
+  });
+
+  test('an arrow placed left of a structure, level with it, points across '
+      'at it', () {
+    final editor = editorWith(chain(const [Point2(0, 40), Point2(30, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(-40, 5));
+
+    expect(editor.document.arrows[id]!.fromAtom, isNull);
+    expect(editor.document.arrows[id]!.toAtom, isNotNull);
+    final along = headOf(editor, id) - tailOf(editor, id);
+    expect(along.y, closeTo(0, 1e-9));
+    expect(along.x, greaterThan(0));
+  });
+
+  test('an arrow placed below a structure, off its lowest atom, points '
+      'straight down from it', () {
+    final editor = editorWith(chain(const [Point2(0, 40), Point2(30, 0)]));
+
+    final id = editor.addArrow(ArrowKind.reaction, at: const Point2(10, 80));
+
+    expect(editor.document.arrows[id]!.fromAtom, isNotNull);
+    expect(editor.document.arrows[id]!.toAtom, isNull);
+    final along = headOf(editor, id) - tailOf(editor, id);
+    expect(along.x, closeTo(0, 1e-9));
+    expect(along.y, greaterThan(0));
+  });
+
   test('an arrow placed above the end of a long structure rising to the '
       'right points down at it, though its middle is further left', () {
     final editor = editorWith(chain(const [Point2(0, 100), Point2(200, 0)]));
