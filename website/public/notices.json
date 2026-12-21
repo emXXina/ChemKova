@@ -1,8 +1,22 @@
 {
   "format": "chemkova-notices",
   "version": 1,
-  "latestVersion": "1.0.2",
+  "latestVersion": "1.0.3",
   "notices": [
+    {
+      "id": "1.0.3",
+      "date": "2026-12-21",
+      "before": "1.0.3",
+      "title": {
+        "en": "ChemKova 1.0.3 is out",
+        "de": "ChemKova 1.0.3 ist da"
+      },
+      "text": {
+        "en": "New: atom labels read reagents, salts and formulas such as RMgX or NaCl, and bonds between labels get more room. Labels and texts are typed in a plain field in their popup, Settings are cleaned up, Ctrl+G groups the selection, and Report a Problem and Suggest an Idea open forms on chemkova.com that need no GitHub account. Improved: large schemes stay fast, bonds are easier to select, and charges and electron pairs move round the whole label. Fixed: signs on arrows, arrows between rows of pluses, and popups that covered what they belonged to.",
+        "de": "Neu: Beschriftungen lesen Reagenzien, Salze und Formeln wie RMgX oder NaCl, und Bindungen zwischen Beschriftungen bekommen mehr Platz. Beschriftungen und Texte werden in einem einfachen Feld in ihrem Popup getippt, die Einstellungen sind aufgeräumt, Strg+G gruppiert die Auswahl, und „Report a Problem“ und „Suggest an Idea“ öffnen Formulare auf chemkova.com, die kein GitHub-Konto brauchen. Verbessert: große Schemata bleiben flüssig, Bindungen lassen sich leichter auswählen, und Ladungen und Elektronenpaare wandern um die ganze Beschriftung. Behoben: Vorzeichen an Pfeilen, Pfeile zwischen Zeilen mit Pluszeichen und Popups, die verdeckten, wozu sie gehörten."
+      },
+      "link": "https://github.com/emXXina/ChemKova/releases/tag/v1.0.3"
+    },
     {
       "id": "1.0.2",
       "date": "2026-12-14",
