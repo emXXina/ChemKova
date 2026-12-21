@@ -1721,8 +1721,7 @@ List<DrawOp> _bondLines(
       // A bond centred for want of neighbours stays centred with a dashed
       // line, whose side then only says which line it is.
       final side =
-          beginLabelled ||
-              endLabelled ||
+          _centredAtLabels(molecule, bond, beginLabelled, endLabelled) ||
               dashedLines > 0 &&
                   _doubleBondSide(molecule, bond, positions, stored: false) ==
                       0
@@ -1755,13 +1754,16 @@ List<DrawOp> _bondLines(
             ),
         ];
       }
-      double inset(int atomId) => _innerLineInset(
-        molecule,
-        bond,
-        atomId,
-        positions,
-        normal * side.toDouble(),
-      );
+      // At a label it stops short as the bond does, as in pyridine's C=N.
+      double inset(int atomId) => labelled.contains(atomId)
+          ? 0
+          : _innerLineInset(
+              molecule,
+              bond,
+              atomId,
+              positions,
+              normal * side.toDouble(),
+            );
       return [
         ...dashedIf(dashedLines == 2, LineOp(from, to)),
         ...dashedIf(
@@ -2034,12 +2036,29 @@ List<LineOp> _wave(Point2 from, Point2 to, Point2 normal) {
   return [for (var i = 0; i < count; i++) LineOp(at(i), at(i + 1))];
 }
 
+/// Whether a double bond is centred for its labels, as a carbonyl's C=O is:
+/// one with a label at either end, unless it's in a ring, whose inside its
+/// second line goes to as for any ring bond, as pyridine's C=N in ChemDraw.
+bool _centredAtLabels(
+  Molecule molecule,
+  Bond bond,
+  bool beginLabelled,
+  bool endLabelled,
+) =>
+    (beginLabelled || endLabelled) &&
+    smallestRingThrough(molecule, bond.begin, bond.end) == null;
+
 /// The side a double bond's second line is drawn on, or null where it's
-/// centred, as between labels or without neighbours.
+/// centred, as beside labels outside rings or without neighbours.
 DoubleBondSide? drawnDoubleBondSide(Molecule molecule, int bondId) {
   final bond = molecule.bonds[bondId];
   if (bond == null || bond.order != BondOrder.double) return null;
-  if (_needsLabel(molecule, bond.begin) || _needsLabel(molecule, bond.end)) {
+  if (_centredAtLabels(
+    molecule,
+    bond,
+    _needsLabel(molecule, bond.begin),
+    _needsLabel(molecule, bond.end),
+  )) {
     return null;
   }
   if (bond.delocalised && delocalisedBonds(molecule).contains(bondId)) {
@@ -2074,7 +2093,12 @@ DoubleBondSide? dashedLineSide(Molecule molecule, int bondId) {
     return null;
   }
   if (bond.order == BondOrder.double &&
-      (_needsLabel(molecule, bond.begin) || _needsLabel(molecule, bond.end))) {
+      _centredAtLabels(
+        molecule,
+        bond,
+        _needsLabel(molecule, bond.begin),
+        _needsLabel(molecule, bond.end),
+      )) {
     return bond.doubleBondSide ?? DoubleBondSide.right;
   }
   final positions = {

@@ -227,6 +227,48 @@ void main() {
     );
   });
 
+  test('puts the second line of pyridine\'s C=N inside the ring', () {
+    final nitrogen = ChemicalElement.parse('N');
+    Point2 corner(int i) => unitAt(i * math.pi / 3) * modelBondLength;
+    final drawing = renderMolecule(
+      Molecule(
+        atoms: {
+          for (var i = 0; i < 6; i++)
+            i: Atom(i == 0 ? nitrogen : carbon, position: corner(i)),
+        },
+        bonds: {
+          for (var i = 0; i < 6; i++)
+            i: Bond(
+              i,
+              (i + 1) % 6,
+              order: i.isEven ? BondOrder.double : BondOrder.single,
+            ),
+        },
+      ),
+    );
+
+    final lines = drawing.whereType<LineOp>().toList();
+    Point2 middle(LineOp line) =>
+        Point2((line.from.x + line.to.x) / 2, (line.from.y + line.to.y) / 2);
+    final centre = modelToPage(const Point2(0, 0));
+    final apothem = AcsStyle.bondLength * math.sqrt(3) / 2;
+    final inner = lines
+        .where(
+          (line) =>
+              middle(line).distanceTo(centre) <
+              apothem - AcsStyle.bondSpacing / 2,
+        )
+        .toList();
+    expect(inner, hasLength(3));
+    // The C=N's inner line stops short of the N as its outer line does.
+    final nitrogenAt = modelToPage(corner(0));
+    final nearest = inner
+        .expand((line) => [line.from, line.to])
+        .map((point) => point.distanceTo(nitrogenAt))
+        .reduce(math.min);
+    expect(nearest, greaterThan(AcsStyle.fontSize * 0.36));
+  });
+
   test('puts the second line on the side the bond keeps', () {
     const end = Point2(modelBondLength, 0);
     final above = end + unitAt(1.0472) * modelBondLength;
