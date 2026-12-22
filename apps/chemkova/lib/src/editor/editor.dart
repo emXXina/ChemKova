@@ -333,7 +333,7 @@ final class Editor {
     _hoverPosition = null;
   }
 
-  void _recordChangeFrom(Document before) {
+  void _recordChangeFrom(Document before, {bool attaches = true}) {
     if (identical(before, _document)) return;
     if (_preview case final preview?) {
       // Another change made while a handle is dragged builds on what the
@@ -342,15 +342,17 @@ final class Editor {
       _preview = null;
       if (!identical(before, preview.before)) _undoStack.add(preview.before);
     }
-    _settleChangeFrom(before);
+    _settleChangeFrom(before, attaches: attaches);
     _undoStack.add(before);
     _redoStack.clear();
     _dropOldestSteps();
   }
 
   /// Has what belongs to what was changed since [before] follow it:
-  /// captions, groups, brackets, joined arrows and the like.
-  void _settleChangeFrom(Document before) {
+  /// captions, groups, brackets, joined arrows and the like. Without
+  /// [attaches], new structures aren't written on arrows they're beside, as
+  /// where a paste has chosen the arrow already.
+  void _settleChangeFrom(Document before, {bool attaches = true}) {
     _molecule = withValidDelocalisation(
       withRingChargesPlaced(_withRoomForNewBonds(before.molecule, _molecule)),
     );
@@ -374,7 +376,9 @@ final class Editor {
     );
     _document = _withJoiningMoved(
       before,
-      _withStructuresAttached(_document, added.atoms),
+      attaches
+          ? _withStructuresAttached(_document, added.atoms)
+          : _document,
       added,
     );
     final live = withLiveArrowParts(
@@ -6361,106 +6365,437 @@ final class Editor {
   static const turnStep = math.pi / 12;
 
   /// Places [template] on its own for a ring chosen without saying where:
-  /// around [pagePosition], such as the middle of the page in view, or the
-  /// free space nearest to it, as [_freeSpot] finds it.
+  /// around [pagePosition], such as the middle of the page in view, or in the
+  /// row of an item there, as [paste] places a copy.
   void addRingAt(RingTemplate template, Point2 pagePosition) {
     final reach =
         modelToPage(Point2(template.radius, 0)).x + bareAtomHalfSize;
-    final centre = _freeSpot(pagePosition, Point2(reach, reach));
-    _placeRing(template, RingTarget.space(pageToModel(centre)));
+    final spot = _spotFor(pagePosition, Point2(reach, reach));
+    _placeRing(
+      template,
+      RingTarget.space(pageToModel(spot.middle)),
+      spot: spot,
+    );
   }
 
   /// Where the middle of something [halfSize] around it goes when it's
-  /// placed without a position: at [preferred], such as the middle of the
-  /// page in view, if that's a bond length clear of every item's box, or
-  /// else at the clear spot on the page in view nearest to it, or else to
-  /// the right of the drawing at its middle height, as a clicked arrow
-  /// goes, even out of view, which the UI then brings into view. In page
-  /// coordinates.
-  Point2 _freeSpot(Point2 preferred, Point2 halfSize) {
-    final taken = _itemBoxes(_document);
-    if (taken.isEmpty) return preferred;
-    const room = AcsStyle.bondLength;
-    bool isClear(Point2 middle) => taken.every(
-      (box) =>
-          middle.x + halfSize.x + room <= box.topLeft.x ||
-          middle.x - halfSize.x - room >= box.bottomRight.x ||
-          middle.y + halfSize.y + room <= box.topLeft.y ||
-          middle.y - halfSize.y - room >= box.bottomRight.y,
-    );
-    if (isClear(preferred)) return preferred;
-    if (visiblePage case final area?) {
-      const step = room / 2;
-      final candidates = <Point2>[];
-      final left = area.topLeft.x + halfSize.x;
-      final right = area.bottomRight.x - halfSize.x;
-      final top = area.topLeft.y + halfSize.y;
-      final bottom = area.bottomRight.y - halfSize.y;
-      // On a grid through the preferred spot, so a spot level with it is
-      // found where there's one.
-      for (var i = -((preferred.x - left) / step).floor();
-          preferred.x + i * step <= right;
-          i++) {
-        for (var j = -((preferred.y - top) / step).floor();
-            preferred.y + j * step <= bottom;
-            j++) {
-          candidates.add(Point2(preferred.x + i * step, preferred.y + j * step));
+  /// pasted at [pointer], or placed from a panel, for which that's the
+  /// middle of the page in view: there, unless it belongs in a row, as a
+  /// scheme reads on. With [pointer] over an item, to the right of one at its
+  /// height and close to it, or where it would overlap one, it goes to that
+  /// item's right instead ([_besideInRow]). A structure pasted beside an
+  /// arrow is written on it, on the side [pointer] is on ([_besideArrow]),
+  /// and so is one pasted over what's written there. Ahead of an arrow's free
+  /// end, or over the arrow itself, it goes to that end ([_atFreeEnd]), and
+  /// close below an item, it's centred under it ([_below]). [anchor] is the
+  /// point it lines up with others by, from its middle, and with
+  /// [keepInView] it's kept on the page in view, except beside or below
+  /// others, which the UI then brings into view. In page coordinates.
+  _Spot _spotFor(
+    Point2 pointer,
+    Point2 halfSize, {
+    Point2 anchor = const Point2(0, 0),
+    bool keepInView = false,
+    bool isStructure = true,
+  }) {
+    final (:items, :others) = _rowItems(_document);
+    PageBox around(Point2 middle) =>
+        (topLeft: middle - halfSize, bottomRight: middle + halfSize);
+    var spot = pointer;
+    if (visiblePage case final area? when keepInView) {
+      spot = pointer + shiftIntoView(around(pointer), area);
+    }
+    final placed = around(spot);
+    final isClear =
+        !others.any((box) => _boxesOverlap(box, placed)) &&
+        !items.any((item) => item.boxes.any((b) => _boxesOverlap(b, placed)));
+
+    _RowItem? over;
+    var overSize = double.infinity;
+    for (final item in items) {
+      for (final box in item.boxes) {
+        // The smallest wins, as a bent arrow's box can hold structures.
+        final size = box.bottomRight - box.topLeft;
+        if (_boxDistance(box, pointer) == 0 && size.x * size.y < overSize) {
+          over = item;
+          overSize = size.x * size.y;
         }
       }
-      // Of spots as near, the one to the right comes first, then the one
-      // below, as a scheme reads on.
-      int nearness(Point2 a, Point2 b) {
-        final da = (a - preferred).length;
-        final db = (b - preferred).length;
-        if ((da - db).abs() > 1e-6) return da.compareTo(db);
-        if ((a.x - b.x).abs() > 1e-6) return b.x.compareTo(a.x);
-        return b.y.compareTo(a.y);
-      }
+    }
+    if (isStructure && (over == null || over.parts.arrows.isNotEmpty)) {
+      if (_besideArrow(pointer, halfSize) case final beside?) return beside;
+    }
+    if (over == null || over.parts.arrows.isNotEmpty) {
+      final end = _atFreeEnd(
+        pointer,
+        halfSize,
+        anchor,
+        ofArrow: over?.parts.arrows.single,
+      );
+      if (end != null) return end;
+    }
+    if (over != null) return _besideInRow(over, halfSize, anchor);
 
-      candidates.sort(nearness);
-      for (final candidate in candidates) {
-        if (isClear(candidate)) return candidate;
+    // Further out than the copy is wide, it's meant to be on its own.
+    final reach = math.max(2 * halfSize.x, _rowGap);
+    _RowItem? before;
+    for (final item in items) {
+      final gap = pointer.x - halfSize.x - item.right;
+      if (pointer.x > item.right &&
+          gap < reach &&
+          inOneRow(item.body, around(pointer)) &&
+          (before == null || item.right > before.right)) {
+        before = item;
       }
     }
-    final drawing = drawingBounds!;
-    return Point2(
-      drawing.bottomRight.x + room + halfSize.x,
-      (drawing.topLeft.y + drawing.bottomRight.y) / 2,
+    if (before != null) return _besideInRow(before, halfSize, anchor);
+    if (_below(pointer, halfSize, anchor) case final below?) return below;
+    if (isClear) return (middle: spot, arrowId: null, joinsHead: null);
+
+    _RowItem? nearest;
+    var distance = double.infinity;
+    for (final item in items) {
+      for (final box in item.boxes) {
+        if (!_boxesOverlap(box, placed)) continue;
+        final away = _boxDistance(box, pointer);
+        if (away < distance) {
+          nearest = item;
+          distance = away;
+        }
+      }
+    }
+    return nearest == null
+        ? (middle: spot, arrowId: null, joinsHead: null)
+        : _besideInRow(nearest, halfSize, anchor);
+  }
+
+  /// Where something goes to be joined by the free end of an arrow nearest
+  /// to [pointer]: on the line on from that end, as far from it as a joined
+  /// arrow keeps, and further out where what's written on the arrow is in
+  /// the way. An end counts with [pointer] ahead of it, no further to the
+  /// side than the copy reaches and with less than [joinReach] between them,
+  /// or whichever it is for [ofArrow], the arrow pasted over. Null where
+  /// there's none, something else stands there, or snapping is off.
+  _Spot? _atFreeEnd(
+    Point2 pointer,
+    Point2 halfSize,
+    Point2 anchor, {
+    int? ofArrow,
+  }) {
+    if (!snaps) return null;
+    double extent(Point2 d) => d.x.abs() * halfSize.x + d.y.abs() * halfSize.y;
+    ({int arrowId, Point2 end, Point2 d, bool isHead})? nearest;
+    var distance = double.infinity;
+    for (final MapEntry(key: id, value: arrow) in _document.arrows.entries) {
+      if (ofArrow != null && id != ofArrow) continue;
+      // The head first, which wins over a tail as near.
+      for (final (:end, :d, :isHead)
+          in freeArrowEnds(_molecule, arrow).reversed) {
+        final out = pointer - end;
+        final side = d.perpendicular;
+        if (ofArrow == null &&
+            (out.dot(d) < 0 ||
+                out.dot(d) - extent(d) > joinReach ||
+                out.dot(side).abs() > math.max(extent(side), _rowGap))) {
+          continue;
+        }
+        if (out.length < distance - 1e-6) {
+          nearest = (arrowId: id, end: end, d: d, isHead: isHead);
+          distance = out.length;
+        }
+      }
+    }
+    if (nearest == null) return null;
+    final (:arrowId, :end, :d, :isHead) = nearest;
+    final (:items, :others) = _rowItems(_document);
+    bool isFree(Point2 middle, bool Function(_RowItem) counts) {
+      final box = (topLeft: middle - halfSize, bottomRight: middle + halfSize);
+      return !items
+          .where(counts)
+          .any((item) => item.boxes.any((b) => _boxesOverlap(b, box)));
+    }
+
+    bool isOwn(_RowItem item) => item.parts.arrows.contains(arrowId);
+    var middle =
+        end +
+        d * (JoinedArrowLayout.gap + extent(d) + anchor.dot(d)) -
+        anchor;
+    for (var i = 0; i < 100 && !isFree(middle, isOwn); i++) {
+      middle = middle + d * (_rowGap / 4);
+    }
+    final box = (topLeft: middle - halfSize, bottomRight: middle + halfSize);
+    if (!isFree(middle, (item) => !isOwn(item)) ||
+        others.any((other) => _boxesOverlap(other, box))) {
+      return null;
+    }
+    return (middle: middle, arrowId: arrowId, joinsHead: isHead);
+  }
+
+  /// Where something goes with [pointer] close below an item: centred under
+  /// it, as high as [pointer] but at least [_rowGap] below it and what
+  /// belongs to it. Null when there's no item above, by the test for rows
+  /// turned to columns, or something else is in the way.
+  _Spot? _below(Point2 pointer, Point2 halfSize, Point2 anchor) {
+    final (:items, :others) = _rowItems(_document);
+    final around = (
+      topLeft: pointer - halfSize,
+      bottomRight: pointer + halfSize,
+    );
+    final reach = math.max(2 * halfSize.y, 2 * _rowGap);
+    _RowItem? above;
+    var bottom = double.negativeInfinity;
+    for (final item in items) {
+      if (item.parts.arrows.isNotEmpty) continue;
+      final end = item.boxes.map((box) => box.bottomRight.y).reduce(math.max);
+      if (pointer.y > end &&
+          end > bottom &&
+          pointer.y - halfSize.y - end < reach &&
+          inOneRow(_transposed(item.body), _transposed(around))) {
+        above = item;
+        bottom = end;
+      }
+    }
+    if (above == null) return null;
+    final middle = Point2(
+      above.anchor.x - anchor.x,
+      math.max(pointer.y, bottom + _rowGap + halfSize.y),
+    );
+    final box = (topLeft: middle - halfSize, bottomRight: middle + halfSize);
+    final isClear = ![
+      ...others,
+      for (final item in items) ...item.boxes,
+    ].any((other) => _boxesOverlap(other, box));
+    return isClear ? (middle: middle, arrowId: null, joinsHead: null) : null;
+  }
+
+  /// How close a pasted structure's near side comes to an arrow, or to what's
+  /// written on it, for it to be written there with the pointer further out
+  /// than a text would be, as in the middle of a wide structure.
+  static const _pastedArrowReach = 0.5 * AcsStyle.bondLength;
+
+  /// Where a structure [halfSize] around its middle goes to be written on
+  /// the arrow [pointer] is beside, on that side of it: where a text at
+  /// [pointer] would be written on it, or where the structure's near side
+  /// comes close to it. Null on the arrow's own line, beside none, or with
+  /// snapping off. The layout then puts it in its place.
+  _Spot? _besideArrow(Point2 pointer, Point2 halfSize) {
+    if (!snaps) return null;
+    final target =
+        arrowSideTarget(_document, pointer, metrics) ??
+        arrowSideTarget(
+          _document,
+          pointer,
+          metrics,
+          half: halfSize,
+          reach: _pastedArrowReach,
+        );
+    if (target == null) return null;
+    final (arrowId, distance) = target;
+    final arrow = _document.arrows[arrowId]!;
+    final line = arrowHalfWidth(arrow.kind) + HighlightLayout.padding;
+    if (distance <= line) return null;
+    final frame = arrowFrame(arrow)!;
+    final across = (pointer - frame.middle).dot(frame.n);
+    // Clear of the line, so it doesn't join a free end there instead.
+    final clear =
+        frame.n.x.abs() * halfSize.x +
+        frame.n.y.abs() * halfSize.y +
+        line +
+        ArrowTextLayout.gap;
+    final out = math.max(0.0, clear - distance) * across.sign;
+    return (
+      middle: pointer + frame.n * out,
+      arrowId: arrowId,
+      joinsHead: null,
     );
   }
 
-  /// The box of each item on the page: each connected structure with its
-  /// labels, each text and each arrow.
-  List<PageBox> _itemBoxes(Document document) {
-    final boxes = <PageBox>[];
-    final seen = <int>{};
+  /// Records [parts] placed since [before]: written on the arrow of [spot]
+  /// or joined by its end, a single item only, or on none, or for a null
+  /// [spot] as dropped where they are.
+  void _recordPlaced(Document before, _Spot? spot, _Parts parts) {
+    if (spot case (middle: _, :final arrowId?, :final joinsHead)) {
+      final arrow = _document.arrows[arrowId]!;
+      final items = _rowItems(_document).items
+          .map((item) => item.parts)
+          .where((item) => _within(item, parts))
+          .toList();
+      if (items case [final item] when item.arrows.isEmpty) {
+        final ref = item.atoms.isEmpty
+            ? ItemRef.text(item.texts.single)
+            : ItemRef.atom(item.atoms.reduce(math.min));
+        _document = switch (joinsHead) {
+          null => withStructureWrittenOn(
+            _document,
+            item.atoms,
+            arrowId,
+            metrics,
+          ),
+          true => _document.replaceArrow(
+            arrowId,
+            arrow.joiningItems(arrow.fromItems, [ref]),
+          ),
+          false => _document.replaceArrow(
+            arrowId,
+            arrow.joiningItems([ref], arrow.toItems),
+          ),
+        };
+      }
+    }
+    _recordChangeFrom(before, attaches: spot == null);
+  }
+
+  /// Between an item and one placed to its right.
+  static const _rowGap = AcsStyle.bondLength;
+
+  /// The middle of something [halfSize] around it, lined up by [anchor] from
+  /// its middle, in the first gap to the right of [item] that's wide enough,
+  /// or else at the end of its row.
+  _Spot _besideInRow(_RowItem item, Point2 halfSize, Point2 anchor) {
+    final y = item.anchor.y - anchor.y;
+    final (:items, :others) = _rowItems(_document);
+    final inTheWay = [
+      for (final box in [
+        ...others,
+        for (final other in items) ...other.boxes,
+        for (final id in _document.brackets.keys)
+          if (bracketFrame(_document, id, metrics) case final frame?)
+            (topLeft: frame.topLeft, bottomRight: frame.bottomRight),
+      ])
+        if (box.topLeft.y < y + halfSize.y &&
+            box.bottomRight.y > y - halfSize.y)
+          box,
+    ]..sort((a, b) => a.topLeft.x.compareTo(b.topLeft.x));
+    var left = item.right + _rowGap;
+    for (final box in inTheWay) {
+      if (box.bottomRight.x + _rowGap <= left) continue;
+      if (box.topLeft.x >= left + 2 * halfSize.x + _rowGap) break;
+      left = box.bottomRight.x + _rowGap;
+    }
+    return (
+      middle: Point2(left + halfSize.x, y),
+      arrowId: null,
+      joinsHead: null,
+    );
+  }
+
+  static bool _boxesOverlap(PageBox a, PageBox b) =>
+      a.topLeft.x < b.bottomRight.x &&
+      b.topLeft.x < a.bottomRight.x &&
+      a.topLeft.y < b.bottomRight.y &&
+      b.topLeft.y < a.bottomRight.y;
+
+  /// How far [point] is from [box], 0 inside it.
+  static double _boxDistance(PageBox box, Point2 point) => Point2(
+    math.max(0, math.max(box.topLeft.x - point.x, point.x - box.bottomRight.x)),
+    math.max(0, math.max(box.topLeft.y - point.y, point.y - box.bottomRight.y)),
+  ).length;
+
+  /// What stands in [document]'s rows: structures, free texts, pluses and
+  /// arrows, each with the boxes of what belongs to it, such as captions,
+  /// coefficients and what's written on an arrow. The boxes of arrows
+  /// anchored to parts of structures and of texts at brackets are [others],
+  /// as nothing lines up with those.
+  ({List<_RowItem> items, List<PageBox> others}) _rowItems(Document document) {
+    final parts = <(String, int), _Parts>{};
+    final owners = <(String, int), (String, int)?>{};
+    final others = <PageBox>[];
+    final structures = <int, (String, int)>{};
     for (final id in document.molecule.atoms.keys) {
-      if (seen.contains(id)) continue;
-      final structure = _structureOf(document.molecule, id);
-      seen.addAll(structure);
-      boxes.add(
-        _boundsOf(document, (atoms: structure, texts: {}, arrows: {}))!,
-      );
+      if (structures.containsKey(id)) continue;
+      final atoms = _structureOf(document.molecule, id);
+      final key = ('structure', id);
+      for (final atom in atoms) {
+        structures[atom] = key;
+      }
+      parts[key] = (atoms: atoms, texts: const {}, arrows: const {});
+      if (reagentArrowOf(document, id) case final arrowId?) {
+        owners[key] = ('arrow', arrowId);
+      }
     }
-    for (final id in document.texts.keys) {
-      boxes.add(_boundsOf(document, (atoms: {}, texts: {id}, arrows: {}))!);
+    (String, int)? keyOf(ItemRef? ref) => switch (ref) {
+      ItemRef(:final atomId?) => structures[atomId],
+      ItemRef(:final textId?) => ('text', textId),
+      _ => null,
+    };
+    for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      final own = (atoms: const <int>{}, texts: {id}, arrows: const <int>{});
+      if (text.onBracket != null) {
+        others.add(_boundsOf(document, own)!);
+        continue;
+      }
+      final key = ('text', id);
+      parts[key] = own;
+      owners[key] = switch (text) {
+        TextItem(:final captionOf?) => structures[captionOf],
+        TextItem(:final onArrow?) => ('arrow', onArrow),
+        TextItem(:final numberOf?) => ('text', numberOf),
+        TextItem(:final coefficientOf?) => keyOf(coefficientOf),
+        _ when isReagentSign(document, text) => keyOf(
+          text.plusAfter ?? text.plusBefore,
+        ),
+        _ => null,
+      };
     }
-    for (final id in document.arrows.keys) {
-      boxes.add(_boundsOf(document, (atoms: {}, texts: {}, arrows: {id}))!);
+    for (final MapEntry(key: id, value: arrow) in document.arrows.entries) {
+      final own = (atoms: const <int>{}, texts: const <int>{}, arrows: {id});
+      if (arrow.isAnchored) {
+        others.add(_boundsOf(document, own)!);
+      } else {
+        parts[('arrow', id)] = own;
+      }
     }
-    return boxes;
+
+    final boxes = <(String, int), List<PageBox>>{};
+    for (final MapEntry(:key, value: own) in parts.entries) {
+      var root = key;
+      final seen = {root};
+      while (true) {
+        final owner = owners[root];
+        if (owner == null || !parts.containsKey(owner) || !seen.add(owner)) {
+          break;
+        }
+        root = owner;
+      }
+      (boxes[root] ??= []).add(_boundsOf(document, own)!);
+    }
+    return (
+      items: [
+        for (final MapEntry(:key, value: all) in boxes.entries)
+          (
+            parts: parts[key]!,
+            body: _boundsOf(document, parts[key]!)!,
+            boxes: all,
+            right: all.map((box) => box.bottomRight.x).reduce(math.max),
+            anchor: _anchorOf(document, parts[key]!),
+          ),
+      ],
+      others: others,
+    );
+  }
+
+  /// The point [parts] line up by in a row or column, as Align's Middle and
+  /// Centre take it: their middle without charges and subscripts.
+  Point2 _anchorOf(Document document, _Parts parts) {
+    final box = _boundsOf(document, parts, withCharges: false)!;
+    return (box.topLeft + box.bottomRight) * 0.5;
   }
 
   /// Adds [template] at [target] in one undo step and selects all of it,
   /// atoms it shares included, as a light selection. A regular ring
   /// becomes [_placedRing].
-  void _placeRing(RingTemplate template, RingTarget target) {
+  /// With [spot], it's written on the arrow that names, or on none.
+  void _placeRing(RingTemplate template, RingTarget target, {_Spot? spot}) {
     final previous = _document;
     final before = _molecule;
     _molecule = addRing(before, template, target, widthOf: spanWidth);
     final atoms = _placedAtoms(before, _molecule, target);
     _clearHoverIds();
-    _recordChangeFrom(previous);
+    _recordPlaced(previous, spot, (
+      atoms: atoms,
+      texts: const {},
+      arrows: const {},
+    ));
     _selectPlaced((atoms: atoms, texts: const {}, arrows: const {}));
     final ring = template.conformation != null || atoms.isEmpty
         ? null
@@ -6533,14 +6868,15 @@ final class Editor {
 
   /// Places an atom on its own labelled [label], as typing it would label
   /// it, such as a group from the panel's Groups tab: at [pagePosition], or
-  /// with [findRoom] at the free space nearest to it, as a clicked template
+  /// with [findRoom] where [paste] would place it, as a clicked template
   /// goes. It's then a light selection, added in one undo step. Returns
   /// whether the label could be applied.
   bool placeLabel(String label, Point2 pagePosition, {bool findRoom = false}) {
     if (_gesture != null) return false;
     final before = _document;
     const half = Point2(AcsStyle.bondLength, AcsStyle.bondLength / 2);
-    final at = findRoom ? _freeSpot(pagePosition, half) : pagePosition;
+    final spot = findRoom ? _spotFor(pagePosition, half) : null;
+    final at = spot?.middle ?? pagePosition;
     final (molecule, atomId) = _molecule.addAtom(
       Atom(ChemicalElement.parse('C'), position: pageToModel(at)),
     );
@@ -6553,7 +6889,11 @@ final class Editor {
     _lightSelection = true;
     _placedRing = null;
     _clearHoverIds();
-    _recordChangeFrom(before);
+    _recordPlaced(before, spot, (
+      atoms: _structureOf(_molecule, atomId),
+      texts: const {},
+      arrows: const {},
+    ));
     return true;
   }
 
@@ -7424,9 +7764,10 @@ final class Editor {
   /// selected, so it can be moved, turned or deleted at once. Its middle
   /// goes to [at], such as where a popup was opened, or else to the
   /// pointer, kept on the page in view, or else to the middle of the view.
-  /// Where that's not clear of the drawing, it goes to the free space
-  /// nearest to it, as [_freeSpot] finds it, so it merges with nothing and
-  /// covers nothing until it's dragged onto the drawing.
+  /// Over an item, close to its right or where it would overlap one, it goes
+  /// to the item's right instead, level with it, as [_spotFor] finds it, so
+  /// it merges with nothing and covers nothing until it's dragged onto the
+  /// drawing.
   /// Returns whether anything was added.
   bool paste(Document part, {Point2? at}) {
     if (part.isEmpty || _gesture != null) return false;
@@ -7435,24 +7776,38 @@ final class Editor {
     final halfSize = (bounds.bottomRight - bounds.topLeft) * 0.5;
     final placed = at ?? _hoverPosition;
     final area = visiblePage;
-    var preferred =
+    final pointer =
         placed ??
         (area == null ? middle : (area.topLeft + area.bottomRight) * 0.5);
-    if (placed != null && area != null) {
-      preferred =
-          preferred +
-          shiftIntoView((
-            topLeft: preferred - halfSize,
-            bottomRight: preferred + halfSize,
-          ), area);
-    }
-    final shift = _freeSpot(preferred, halfSize) - middle;
+    // Copied frames are placed by their pages, and else what's copied lines
+    // up by its items without their captions.
+    final items = _rowItems(part).items;
+    final bodies = [for (final item in items) item.parts];
+    final anchor = part.frames.isNotEmpty || bodies.isEmpty
+        ? const Point2(0, 0)
+        : _anchorOf(part, (
+                atoms: {for (final body in bodies) ...body.atoms},
+                texts: {for (final body in bodies) ...body.texts},
+                arrows: {for (final body in bodies) ...body.arrows},
+              )) -
+              middle;
+    final spot = _spotFor(
+      pointer,
+      halfSize,
+      anchor: anchor,
+      keepInView: placed != null,
+      isStructure:
+          part.frames.isEmpty &&
+          bodies.length == 1 &&
+          bodies.single.atoms.isNotEmpty,
+    );
+    final shift = spot.middle - middle;
     final before = _document;
     final added = _withPart(_document, part, pageShiftToModel(shift));
     _document = added.document;
     _select(added.parts, frames: added.frames);
     _clearHoverIds();
-    _recordChangeFrom(before);
+    _recordPlaced(before, spot, added.parts);
     return true;
   }
 
@@ -10928,6 +11283,22 @@ enum ArrowEnd { tail, head, branchOut, branchIn }
 /// Atoms, texts and arrows, such as what's selected. A bond counts when both
 /// its atoms do.
 typedef _Parts = ({Set<int> atoms, Set<int> texts, Set<int> arrows});
+
+/// Where something placed goes: its middle on the page, and the arrow it's
+/// written on there, or joined by at its head or tail for [joinsHead], if
+/// any.
+typedef _Spot = ({Point2 middle, int? arrowId, bool? joinsHead});
+
+/// An item as it stands in a row: what it's made of itself, the box around
+/// that, the boxes of it and all that belongs to it, how far right those
+/// reach, and the point it lines up by.
+typedef _RowItem = ({
+  _Parts parts,
+  PageBox body,
+  List<PageBox> boxes,
+  double right,
+  Point2 anchor,
+});
 
 /// A block Distribute spaces along a row: an item with its [parts], or a
 /// plus or an arrow between items, which follows them. An arrow joining

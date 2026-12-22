@@ -20,6 +20,7 @@ import 'package:chemkova/src/editor/renderer.dart'
         minShownBond,
         placeholderSpans,
         visibleBondEnds;
+import 'package:chemkova/src/editor/ring_template.dart';
 import 'package:chemkova/src/editor/warnings.dart' show placeholderName;
 import 'package:chemkova/src/editor/settings.dart';
 import 'package:chemkova_core/chemkova_core.dart';
@@ -2923,26 +2924,346 @@ void main() {
       );
     });
 
-    test('over the drawing, pastes into the nearest free space', () {
-      final editor = Editor()
-        ..visiblePage = (
-          topLeft: const Point2(0, 0),
-          bottomRight: const Point2(400, 300),
+    group('beside others', () {
+      const view = (topLeft: Point2(0, 0), bottomRight: Point2(400, 300));
+
+      /// Ethane's atoms level at [page], the left one there.
+      void ethaneAt(Editor editor, Point2 page) {
+        final from = pageToModel(page);
+        click(editor, from);
+        drag(editor, from, from + const Point2(modelBondLength, 0));
+      }
+
+      Document ethane() {
+        final editor = Editor();
+        ethaneAt(editor, const Point2(50, 50));
+        return (editor..selectAll()).selectedPart!;
+      }
+
+      ({Point2 topLeft, Point2 bottomRight}) pasteAt(
+        Editor editor,
+        Point2? pointer,
+      ) {
+        editor
+          ..clearSelection()
+          ..hover(pointer);
+        expect(editor.paste(ethane()), isTrue);
+        return editor.selectionBounds!;
+      }
+
+      ({Point2 topLeft, Point2 bottomRight}) pastePart(
+        Editor editor,
+        Document part,
+        Point2 pointer,
+      ) {
+        editor
+          ..clearSelection()
+          ..hover(pointer);
+        expect(editor.paste(part), isTrue);
+        return editor.selectionBounds!;
+      }
+
+      double middle(({Point2 topLeft, Point2 bottomRight}) box) =>
+          (box.topLeft.y + box.bottomRight.y) / 2;
+
+      test('over a structure, pastes to its right, level with it', () {
+        final editor = Editor()..visiblePage = view;
+        ethaneAt(editor, const Point2(100, 150));
+        final right = editor.drawingBounds!.bottomRight.x;
+
+        final box = pasteAt(editor, const Point2(107, 150));
+
+        expect(box.topLeft.x, closeTo(right + AcsStyle.bondLength, 1e-6));
+        expect(middle(box), closeTo(150, 1e-6));
+      });
+
+      test('pasted again and again, makes a row', () {
+        final editor = Editor()..visiblePage = view;
+        const pointer = Point2(100, 150);
+        var last = pasteAt(editor, pointer);
+        for (var i = 0; i < 3; i++) {
+          final next = pasteAt(editor, pointer);
+          expect(
+            next.topLeft.x,
+            closeTo(last.bottomRight.x + AcsStyle.bondLength, 1e-6),
+          );
+          expect(middle(next), closeTo(middle(last), 1e-6));
+          last = next;
+        }
+      });
+
+      test('close to the right of a structure, joins its row', () {
+        final editor = Editor()..visiblePage = view;
+        ethaneAt(editor, const Point2(100, 150));
+        final right = editor.drawingBounds!.bottomRight.x;
+
+        final box = pasteAt(editor, Point2(right + 20, 151));
+
+        expect(box.topLeft.x, closeTo(right + AcsStyle.bondLength, 1e-6));
+        expect(middle(box), closeTo(150, 1e-6));
+      });
+
+      test('far to the right or below, pastes at the pointer', () {
+        for (final pointer in const [Point2(250, 151), Point2(107, 200)]) {
+          final editor = Editor()..visiblePage = view;
+          ethaneAt(editor, const Point2(100, 150));
+          final box = pasteAt(editor, pointer);
+          expectPoint((box.topLeft + box.bottomRight) * 0.5, pointer);
+        }
+      });
+
+      test('takes the first gap wide enough', () {
+        final editor = Editor()..visiblePage = view;
+        ethaneAt(editor, const Point2(50, 150));
+        ethaneAt(editor, const Point2(90, 150));
+        ethaneAt(editor, const Point2(200, 150));
+
+        final box = pasteAt(editor, const Point2(57, 150));
+
+        expect(box.topLeft.x, greaterThan(105));
+        expect(box.bottomRight.x, lessThan(200));
+        expect(middle(box), closeTo(150, 1e-6));
+      });
+
+      test('over a caption, lines up with its structure', () {
+        final editor = Editor()..visiblePage = view;
+        ethaneAt(editor, const Point2(100, 150));
+        editor.setText(null, const Point2(107, 168), const [TextRun('1')]);
+        final caption = editor.document.texts.values.single;
+        expect(caption.captionOf, isNotNull);
+
+        final box = pasteAt(editor, modelToPage(caption.position));
+
+        expect(middle(box), closeTo(150, 1e-6));
+        expect(box.topLeft.x, greaterThan(115));
+      });
+
+      test('over an arrow, goes after it and is joined by its free end', () {
+        final editor = Editor()..visiblePage = view;
+        final id = editor.addArrow(
+          ArrowKind.reaction,
+          at: const Point2(150, 150),
         );
-      click(editor, pageToModel(const Point2(200, 150)));
-      editor.selectAll();
-      final part = editor.selectedPart!;
-      editor.hover(const Point2(200, 150));
 
-      editor.paste(part);
+        final box = pasteAt(editor, const Point2(150, 150));
 
-      expect(editor.molecule.atoms, hasLength(2));
-      final pasted = editor.molecule.atoms[editor.selectedAtomIds.single]!;
-      final page = modelToPage(pasted.position);
-      expect(
-        page.distanceTo(const Point2(200, 150)),
-        inInclusiveRange(AcsStyle.bondLength, 4 * AcsStyle.bondLength),
-      );
+        expect(middle(box), closeTo(150, 1e-6));
+        final arrow = editor.document.arrows[id]!;
+        expect(arrow.toItems, hasLength(1));
+        expect(box.topLeft.x, greaterThan(modelToPage(arrow.head).x));
+      });
+
+      /// A copy `bonds` bonds long, drawn level.
+      Document chain(int bonds) {
+        final editor = Editor();
+        final start = pageToModel(const Point2(50, 50));
+        click(editor, start);
+        for (var i = 0; i < bonds; i++) {
+          drag(
+            editor,
+            start + Point2(i * modelBondLength, 0),
+            start + Point2((i + 1) * modelBondLength, 0),
+          );
+        }
+        return (editor..selectAll()).selectedPart!;
+      }
+
+      const arrowMiddle = Point2(200, 150);
+
+      Editor withArrow({required bool upright}) {
+        final half = upright ? const Point2(0, 40) : const Point2(40, 0);
+        final (document, _) = Document().addArrow(
+          Arrow(
+            pageToModel(arrowMiddle - half),
+            pageToModel(arrowMiddle + half),
+          ),
+        );
+        return Editor()
+          ..visiblePage = view
+          ..load(document);
+      }
+
+      /// Where the copy pasted at [offset] from the arrow's middle ends up
+      /// from there, or null when it isn't written on the arrow.
+      Point2? writtenAt(Editor editor, Document part, Point2 offset) {
+        editor
+          ..clearSelection()
+          ..hover(arrowMiddle + offset);
+        expect(editor.paste(part), isTrue);
+        final arrow = editor.document.arrows.values.single;
+        if (!arrow.reagents.any(editor.selectedAtomIds.contains)) return null;
+        final box = editor.selectionBounds!;
+        final middle = (modelToPage(arrow.tail) + modelToPage(arrow.head)) * 0.5;
+        return (box.topLeft + box.bottomRight) * 0.5 - middle;
+      }
+
+      test('beside an arrow, is written on it on the side pointed at', () {
+        for (final upright in [false, true]) {
+          for (final bonds in [1, 5]) {
+            for (final distance in [6.0, 12.0, 20.0]) {
+              for (final side in [-1, 1]) {
+                for (final along in [-15.0, 0.0, 15.0]) {
+                  final out = side * distance;
+                  final at = writtenAt(
+                    withArrow(upright: upright),
+                    chain(bonds),
+                    upright ? Point2(out, along) : Point2(along, out),
+                  );
+                  final reason =
+                      'upright: $upright, bonds: $bonds, $out, $along';
+                  expect(at, isNotNull, reason: reason);
+                  expect(
+                    (upright ? at!.x : at!.y).sign,
+                    side,
+                    reason: reason,
+                  );
+                }
+              }
+            }
+          }
+        }
+      });
+
+      test('further from an arrow, stays free at the pointer', () {
+        for (final offset in const [Point2(0, -32), Point2(0, 32)]) {
+          final editor = withArrow(upright: false);
+          expect(writtenAt(editor, chain(1), offset), isNull);
+          final box = editor.selectionBounds!;
+          expectPoint(
+            (box.topLeft + box.bottomRight) * 0.5,
+            arrowMiddle + offset,
+          );
+        }
+        for (final offset in const [Point2(-70, 0), Point2(70, 0)]) {
+          expect(
+            writtenAt(withArrow(upright: true), chain(5), offset),
+            isNull,
+          );
+        }
+      });
+
+      test('pasted again beside an arrow, stacks on that side', () {
+        final editor = withArrow(upright: false);
+        for (var i = 0; i < 3; i++) {
+          final at = writtenAt(editor, chain(1), const Point2(0, -14));
+          expect(at, isNotNull);
+          expect(at!.y, isNegative);
+        }
+        expect(editor.document.arrows.values.single.reagents, hasLength(3));
+      });
+
+      test('in a row, isn\'t written on an arrow it lands beside', () {
+        final editor = withArrow(upright: true);
+        ethaneAt(editor, const Point2(150, 150));
+        expect(editor.document.arrows.values.single.reagents, isEmpty);
+
+        pasteAt(editor, const Point2(157, 150));
+
+        expect(editor.document.arrows.values.single.reagents, isEmpty);
+      });
+
+      test('below an upright arrow\'s free end, is joined by it, whatever '
+          'is written beside it', () {
+        for (final (bonds, reagent) in [(1, 1), (5, 1), (1, 5), (5, 5)]) {
+          for (final below in [4.0, 12.0, 30.0]) {
+            for (final aside in [-8.0, 0.0, 8.0]) {
+              final editor = Editor()..visiblePage = view;
+              ethaneAt(editor, const Point2(193, 60));
+              final top = editor.molecule.atoms.keys.first;
+              final (document, id) = editor.document.addArrow(
+                Arrow(
+                  pageToModel(const Point2(200, 70)),
+                  pageToModel(const Point2(200, 130)),
+                  fromItems: [ItemRef.atom(top)],
+                ),
+              );
+              editor
+                ..load(document)
+                ..hover(const Point2(212, 100));
+              expect(editor.paste(chain(reagent)), isTrue);
+              final before = editor.document.arrows[id]!;
+              expect(before.reagents, hasLength(1));
+              expect(before.toItems, isEmpty);
+              final end = modelToPage(before.head);
+
+              final box = pastePart(
+                editor,
+                chain(bonds),
+                end + Point2(aside, below),
+              );
+
+              final reason = '$bonds, $reagent, $below, $aside';
+              final arrow = editor.document.arrows[id]!;
+              expect(
+                editor.selectedAtomIds,
+                contains(arrow.toItems.single.atomId),
+                reason: reason,
+              );
+              expect(arrow.reagents, hasLength(1), reason: reason);
+              final head = modelToPage(arrow.head);
+              expect(head.x, closeTo(modelToPage(arrow.tail).x, 0.01));
+              expect(box.topLeft.y, greaterThan(head.y), reason: reason);
+              expect(
+                (box.topLeft.x + box.bottomRight.x) / 2,
+                closeTo(head.x, 0.01),
+                reason: reason,
+              );
+            }
+          }
+        }
+      });
+
+      test('ahead of either end of a level arrow, is joined by it', () {
+        for (final side in [-1, 1]) {
+          final editor = withArrow(upright: false);
+          final offset = Point2(side * 60, 5);
+          expect(writtenAt(editor, chain(1), offset), isNull);
+          final arrow = editor.document.arrows.values.single;
+          expect(arrow.fromItems, hasLength(side < 0 ? 1 : 0));
+          expect(arrow.toItems, hasLength(side < 0 ? 0 : 1));
+          expect(middle(editor.selectionBounds!), closeTo(150, 1e-6));
+        }
+      });
+
+      test('close below a structure, is centred under it', () {
+        for (final bonds in [1, 2, 5]) {
+          for (final (aside, below) in [(-5.0, 4.0), (0.0, 20.0), (6.0, 25.0)]) {
+            final editor = Editor()..visiblePage = view;
+            ethaneAt(editor, const Point2(193, 100));
+            final above = editor.drawingBounds!;
+            final pointer = Point2(200 + aside, above.bottomRight.y + below);
+
+            final box = pastePart(editor, chain(bonds), pointer);
+
+            expect(
+              (box.topLeft.x + box.bottomRight.x) / 2,
+              closeTo((above.topLeft.x + above.bottomRight.x) / 2, 1e-6),
+            );
+            expect(
+              box.topLeft.y,
+              greaterThan(above.bottomRight.y + AcsStyle.bondLength - 1e-6),
+            );
+          }
+        }
+      });
+
+      test('a clicked template and ring join the row in the way too', () {
+        final editor = Editor()..visiblePage = view;
+        ethaneAt(editor, const Point2(193, 150));
+        final right = editor.drawingBounds!.bottomRight.x;
+
+        editor.addTemplateAt(ethane(), const Point2(200, 150));
+
+        final box = editor.selectionBounds!;
+        expect(box.topLeft.x, closeTo(right + AcsStyle.bondLength, 1e-6));
+        expect(middle(box), closeTo(150, 1e-6));
+
+        editor.addRingAt(RingTemplate.benzene, const Point2(200, 150));
+
+        final ring = editor.selectionBounds!;
+        expect(ring.topLeft.x, greaterThan(box.bottomRight.x));
+        expect(middle(ring), closeTo(150, 1e-6));
+      });
     });
 
     test('keeps charges, labels and stereo bonds', () {

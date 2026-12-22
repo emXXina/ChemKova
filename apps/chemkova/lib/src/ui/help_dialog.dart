@@ -459,8 +459,11 @@ const List<HelpSection> helpSections = [
       ),
       (
         'Ctrl+V',
-        'Pastes at the pointer, or where there\'s room in view. The copy is '
-            'selected, to be dragged where it goes. Copied text, such as '
+        'Pastes at the pointer, or in the middle of the view. Over an item '
+            'or close to its right, the copy goes next to it in its row, and '
+            'close below it, it\'s centred under it. Beside an arrow, a '
+            'structure is written on it, and at its free end, it\'s joined. '
+            'It\'s selected, to be dragged where it goes. Copied text, such as '
             'part of a text, becomes a new text, with its popup open.',
       ),
     ],

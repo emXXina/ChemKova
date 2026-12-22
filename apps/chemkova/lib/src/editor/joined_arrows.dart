@@ -1323,6 +1323,19 @@ _freeEnds(Molecule molecule, Arrow arrow) {
   ];
 }
 
+/// The free ends of [arrow] ([_freeEnds]), for placing something there:
+/// where each is on the page, the way it points on, and whether it's the
+/// head.
+List<({Point2 end, Point2 d, bool isHead})> freeArrowEnds(
+  Molecule molecule,
+  Arrow arrow,
+) => [
+  if (!arrow.isAnchored)
+    for (final (:end, :d, middle: _, :isHead, other: _)
+        in _freeEnds(molecule, arrow))
+      (end: end, d: d, isHead: isHead),
+];
+
 /// [document] with the free ends of its arrows joining what they
 /// come up to, where [_joinedAt] finds it in [laidOut], the document laid
 /// out after the move: a structure among [movedAtoms], moved whole, or a

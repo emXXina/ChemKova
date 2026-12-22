@@ -857,7 +857,8 @@ double _extent(Point2 half, Point2 direction) =>
 /// [exceptText] and the structure of [exceptAtoms] themselves. The nearest
 /// arrow wins. With [half], a structure's half size, the reach counts from
 /// the near side of its box rather than its middle, as a wide structure's
-/// middle lies far out even where it's drawn close beside the arrow.
+/// middle lies far out even where it's drawn close beside the arrow, and
+/// [reach] replaces it.
 /// Arrows anchored to parts of structures carry none, and an
 /// arrow joining that text or structure carries neither, as a member of a
 /// reaction cycle slid along its circle comes beside its own arcs, nor
@@ -871,6 +872,7 @@ double _extent(Point2 half, Point2 direction) =>
   int? exceptText,
   Set<int> exceptAtoms = const {},
   Point2 half = const Point2(0, 0),
+  double reach = ArrowTextLayout.reach,
 }) {
   (int, double)? nearest;
   for (final MapEntry(key: arrowId, value: arrow) in document.arrows.entries) {
@@ -914,10 +916,7 @@ double _extent(Point2 half, Point2 direction) =>
       if (out < 0) continue;
       outermost = math.max(outermost, out + _extent(block.half, side));
     }
-    if (across.abs() - _extent(half, side) >
-        outermost + ArrowTextLayout.reach) {
-      continue;
-    }
+    if (across.abs() - _extent(half, side) > outermost + reach) continue;
     if (nearest == null || across.abs() < nearest.$2) {
       nearest = (arrowId, across.abs());
     }

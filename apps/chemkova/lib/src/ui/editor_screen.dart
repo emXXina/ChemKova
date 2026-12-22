@@ -1208,7 +1208,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   /// A group clicked in the panel's Groups tab labels the selected atoms,
-  /// as an element key does, or else goes on its own where there's room.
+  /// as an element key does, or else goes on its own, as a template does.
   void _addGroup(String label) {
     if (_editor.setSelectedElement(label)) {
       setState(() {});
@@ -2169,8 +2169,8 @@ class _EditorScreenState extends State<EditorScreen> {
     _showSelection();
   }
 
-  /// Brings what was just placed without a position into view, as it goes
-  /// right of the drawing when there's no room in view.
+  /// Brings what was just placed without a position into view, as it may
+  /// go to the end of a row that reaches out of view.
   void _showSelection() {
     if (_editor.selectionBounds case final box?) {
       _canvasKey.currentState?.bringIntoView(box);
