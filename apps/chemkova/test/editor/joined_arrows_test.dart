@@ -2340,4 +2340,177 @@ void main() {
       expect(editor.document.arrows[id]!.branchOut!.joins, isNull);
     });
   });
+  group('an arrow from the plus between two wide structures', () {
+    final oxygen = ChemicalElement.parse('O');
+    final nitrogen = ChemicalElement.parse('N');
+
+    /// Benzoate, the plus's left item, atoms 0 to 3, a phosphonium with
+    /// ester groups, its right item, atoms 4 to 8, and an ester far off,
+    /// atoms 9 to 14, with a plus placed between the first two.
+    (Editor, int) scheme() {
+      var molecule = Molecule();
+      final ids = <int>[];
+      void atom(ChemicalElement element, Point2 at, {String? alias}) {
+        final int id;
+        (molecule, id) = molecule.addAtom(
+          Atom(element, position: pageToModel(at), alias: alias),
+        );
+        ids.add(id);
+      }
+
+      void bond(int a, int b) =>
+          (molecule, _) = molecule.addBond(Bond(ids[a], ids[b]));
+      atom(carbon, const Point2(40, 30));
+      atom(oxygen, const Point2(40, 15.6));
+      atom(oxygen, const Point2(27.5, 37.2));
+      atom(carbon, const Point2(52.5, 37.2), alias: 'Ph');
+      bond(0, 1);
+      bond(0, 2);
+      bond(0, 3);
+      atom(carbon, const Point2(140, 20), alias: 'Ph3P');
+      atom(nitrogen, const Point2(152.5, 27.2));
+      atom(carbon, const Point2(140, 41.6), alias: 'EtO2C');
+      atom(nitrogen, const Point2(165, 27.2));
+      atom(carbon, const Point2(177.5, 20), alias: 'CO2Et');
+      bond(4, 5);
+      bond(5, 6);
+      bond(5, 7);
+      bond(7, 8);
+      atom(carbon, const Point2(250, 120), alias: 'Ph');
+      atom(carbon, const Point2(262.5, 127.2));
+      atom(carbon, const Point2(275, 120));
+      atom(oxygen, const Point2(275, 105.6));
+      atom(carbon, const Point2(287.5, 127.2), alias: 'OMe');
+      atom(oxygen, const Point2(262.5, 141.6));
+      bond(9, 10);
+      bond(10, 11);
+      bond(11, 12);
+      bond(11, 13);
+      bond(10, 14);
+      final editor = editorWith(molecule)..placePlus(const Point2(90, 32));
+      final plus = editor.document.texts.keys.single;
+      expect(editor.document.texts[plus]!.plusAfter, const ItemRef.atom(0));
+      return (editor, plus);
+    }
+
+    bool joinsEster(List<ItemRef> refs) =>
+        refs.length == 1 && (refs.single.atomId ?? 0) >= 9;
+
+    test('A pressed well below the plus, nearer the structures beside it, '
+        'adds an arrow leaving the plus, pointing down', () {
+      for (final y in [55.0, 70.0, 90.0, 120.0]) {
+        final (editor, plus) = scheme();
+        editor.hover(Point2(90, y));
+
+        expect(editor.placeArrowAtPointer(), isTrue);
+
+        final id = editor.document.arrows.keys.single;
+        final arrow = editor.document.arrows[id]!;
+        expect(arrow.fromItems, [ItemRef.text(plus)], reason: 'at y = $y');
+        expect(arrow.toItems, isEmpty);
+        final along = headOf(editor, id) - tailOf(editor, id);
+        expect(along.y, greaterThan(0));
+        expect(along.x.abs(), lessThan(along.y / 10));
+      }
+    });
+
+    test('dragging the head away from what it joins keeps the tail on the '
+        'plus', () {
+      for (final to in const [
+        Point2(60, 160),
+        Point2(20, 140),
+        Point2(150, 90),
+        Point2(0, 60),
+      ]) {
+        final (editor, plus) = scheme();
+        final id = editor.addArrowFromPlus(plus)!;
+        final head = headOf(editor, id);
+        drag(editor, const Point2(268.75, 123.6), head + const Point2(5, 30));
+        expect(joinsEster(editor.document.arrows[id]!.toItems), isTrue);
+
+        drag(editor, headOf(editor, id), to);
+
+        final arrow = editor.document.arrows[id]!;
+        expect(arrow.fromItems, [ItemRef.text(plus)], reason: 'to $to');
+      }
+    });
+
+    test('the ester dropped beside the arrow\'s free head is written on it, '
+        'even touching its line', () {
+      for (final dx in [30.0, 45.0]) {
+        final (editor, plus) = scheme();
+        final id = editor.addArrowFromPlus(plus)!;
+        final head = headOf(editor, id);
+        drag(editor, head, head + const Point2(0, 50));
+        final middle = (tailOf(editor, id) + headOf(editor, id)) * 0.5;
+
+        drag(
+          editor,
+          const Point2(268.75, 123.6),
+          middle + Point2(dx, 0),
+        );
+
+        final arrow = editor.document.arrows[id]!;
+        expect(arrow.reagents, {9}, reason: 'beside by $dx');
+        expect(arrow.toItems, isEmpty);
+        expect(arrow.fromItems, [ItemRef.text(plus)]);
+      }
+    });
+
+    test('A pressed again where it placed an arrow adds no second one '
+        'under it, and one undo takes the first away', () {
+      final (editor, plus) = scheme();
+      editor
+        ..clearSelection()
+        ..hover(const Point2(90, 70));
+      expect(editor.placeArrowAtPointer(), isTrue);
+      expect(editor.document.arrows, hasLength(1));
+
+      editor.hover(const Point2(91, 72));
+      expect(editor.placeArrowAtPointer(), isTrue);
+      final (left, right) = textBounds(
+        renderText(plus, editor.document.texts[plus]!),
+        editor.spanWidth,
+      );
+      editor.hover((left + right) * 0.5);
+      expect(editor.placeArrowAtPointer(), isTrue);
+
+      expect(editor.document.arrows, hasLength(1));
+      editor.undo();
+      expect(editor.document.arrows, isEmpty);
+    });
+  });
+
+  test('A pressed below the left item of a plus, where the right one\'s '
+      'label hangs lower and nearer, joins the left item', () {
+    final phosphorus = ChemicalElement.parse('P');
+    final nitrogen = ChemicalElement.parse('N');
+    var molecule = Molecule();
+    final ids = <int>[];
+    void atom(ChemicalElement element, Point2 at, {String? alias}) {
+      final int id;
+      (molecule, id) = molecule.addAtom(
+        Atom(element, position: pageToModel(at), alias: alias),
+      );
+      ids.add(id);
+    }
+
+    atom(phosphorus, const Point2(46, 39), alias: 'PPh3');
+    atom(nitrogen, const Point2(110, 39));
+    atom(nitrogen, const Point2(124.4, 39));
+    atom(carbon, const Point2(102.8, 51.5), alias: 'EtO2C');
+    atom(carbon, const Point2(131.6, 26.5), alias: 'CO2Et');
+    (molecule, _) = molecule.addBond(Bond(ids[1], ids[2]));
+    (molecule, _) = molecule.addBond(Bond(ids[1], ids[3]));
+    (molecule, _) = molecule.addBond(Bond(ids[2], ids[4]));
+    for (final x in [50.0, 58.0]) {
+      final editor = editorWith(molecule)..placePlus(const Point2(70, 39));
+      editor.hover(Point2(x, 90));
+
+      expect(editor.placeArrowAtPointer(), isTrue);
+
+      final arrow = editor.document.arrows.values.single;
+      expect(arrow.fromItems, [ItemRef.atom(ids[0])], reason: 'at x = $x');
+    }
+  });
 }

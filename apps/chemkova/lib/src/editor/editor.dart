@@ -1506,7 +1506,9 @@ final class Editor {
   /// down, or right when they stand above each other, and straight down
   /// from a plus beside one item or none. Its head is free to be dragged
   /// where it goes, or joins what's below. Returns its id, or null when
-  /// [plusId] isn't a reaction plus.
+  /// [plusId] isn't a reaction plus. Where it would lie on an arrow already
+  /// there, nothing is added, and that arrow's id is returned
+  /// ([_recordUnlessOnArrow]).
   int? addArrowFromPlus(int plusId) {
     final text = _document.texts[plusId];
     if (text == null ||
@@ -1538,9 +1540,44 @@ final class Editor {
     final (document, id) = _document.addArrow(arrow);
     _document = document;
     _clearHoverIds();
+    return _recordUnlessOnArrow(before, id);
+  }
+
+  /// Records arrow [id], added since [before], as [_recordChangeFrom] does,
+  /// unless once laid out it lies on an arrow already there, both ends
+  /// within [_sameArrowEnds] of that one's, either way round, as A pressed
+  /// again near where it placed one finds the same place for it: then the
+  /// drawing is [before] again, with no step to undo, as a second arrow
+  /// hidden under the first could only be found by moving one of them.
+  /// Returns [id], or the id of the arrow it would lie on.
+  int _recordUnlessOnArrow(Document before, int id) {
+    if (_preview == null) {
+      final added = _document;
+      _settleChangeFrom(before);
+      final settled = _document;
+      _document = added;
+      if (settled.arrows[id] case final arrow?) {
+        final tail = modelToPage(arrow.tail);
+        final head = modelToPage(arrow.head);
+        bool near(Point2 a, Point2 b) => a.distanceTo(b) <= _sameArrowEnds;
+        for (final MapEntry(key: other, value: there)
+            in settled.arrows.entries) {
+          if (other == id) continue;
+          final (t, h) = (modelToPage(there.tail), modelToPage(there.head));
+          if ((near(tail, t) && near(head, h)) ||
+              (near(tail, h) && near(head, t))) {
+            _document = before;
+            return other;
+          }
+        }
+      }
+    }
     _recordChangeFrom(before);
     return id;
   }
+
+  /// How near each other two arrows' ends are for one to lie on the other.
+  static const _sameArrowEnds = 0.5;
 
   /// For A over a bond, electron pair, radical electron or charge: adds a
   /// mechanism arrow anchored there ([mechanismArrowFrom]), its head free
@@ -1824,7 +1861,8 @@ final class Editor {
 
   /// Adds an arrow of [kind] centred on [at], as from the popup of empty
   /// canvas, in one undo step, left unselected as a placed plus is. Returns
-  /// its id. It joins and turns to what's around [at] as a dragged one does
+  /// its id, or where it would lie on an arrow already there, that one's,
+  /// adding nothing ([_recordUnlessOnArrow]). It joins and turns to what's around [at] as a dragged one does
   /// ([_arrowAround]), everything selected as one beside a selected item,
   /// and points right where nothing is near, or with Shift.
   int addArrow(ArrowKind kind, {required Point2 at}) {
@@ -1833,8 +1871,7 @@ final class Editor {
     final id = _placeArrow(kind, at);
     clearSelection();
     _clearHoverIds();
-    _recordChangeFrom(before);
-    return id;
+    return _recordUnlessOnArrow(before, id);
   }
 
   /// Adds an arrow of [kind] centred on [at] as [addArrow] does, without
@@ -8444,29 +8481,18 @@ final class Editor {
         ? arrow.copyWith(head: placed).anchoring(arrow.tailPart, null)
         : arrow.copyWith(tail: placed).anchoring(null, arrow.headPart);
     final parts = _selectedPartsIn(document);
-    final joined = _withArrowsJoined(
+    // Stretching one end keeps what the other joins, or that it joins
+    // nothing, as it stays, also with Shift.
+    return withArrowsJoinedWhereDropped(
       document.replaceArrow(id, changed),
       [id],
+      metrics,
+      joins: snaps,
+      excluded: readLegend(document, spanWidth).fragmentAtomIds,
       selected: (atoms: parts.atoms, texts: parts.texts),
+      keepsFrom: end == ArrowEnd.head,
+      keepsTo: end == ArrowEnd.tail,
     );
-    // Stretching one end keeps what the other joins, as it stays, also
-    // with Shift.
-    final kept = joined.arrows[id]!;
-    return switch (end) {
-      ArrowEnd.head
-          when kept.fromItems.isEmpty && arrow.fromItems.isNotEmpty =>
-        joined.replaceArrow(
-          id,
-          kept.joiningItems(arrow.fromItems, kept.toItems),
-        ),
-      ArrowEnd.tail
-          when kept.toItems.isEmpty && arrow.toItems.isNotEmpty =>
-        joined.replaceArrow(
-          id,
-          kept.joiningItems(kept.fromItems, arrow.toItems),
-        ),
-      _ => joined,
-    };
   }
 
   /// [document] with arrow [id] moved alone by [offset], as when it's held
@@ -8613,14 +8639,38 @@ final class Editor {
         ? allSelected(document, selected, not)
         : [ref];
 
-    if (pairAround(document, near, at, metrics)
-        case (final first, final second)?) {
+    final pair = pairAround(document, near, at, metrics);
+    final pluses =
+        pair != null &&
+        _isPlusRef(document, pair.$1.item.ref) &&
+        _isPlusRef(document, pair.$2.item.ref);
+    if (!pluses) {
+      if (_plusAbove(document, at, length) case (final plus, final u)?) {
+        final from = readsBefore(plus.middle, at);
+        final centre = plus.middle + u * (at - plus.middle).dot(u);
+        final items = joined(plus.ref, const []);
+        return along(centre, from ? u : u * -1).joiningItems(
+          from ? items : const [],
+          from ? const [] : items,
+        );
+      }
+    }
+    if (pair case (final first, final second)?) {
       final u = (second.item.middle - first.item.middle).unit;
       final centre = first.item.middle + u * (at - first.item.middle).dot(u);
       final from = joined(first.item.ref, const []);
       return along(centre, u).joiningItems(from, joined(second.item.ref, from));
     }
-    final beside = nearestAround(near, reach: joinReach + length / 2);
+    // Straight below, above or level with an item's box says that item,
+    // over another nearer by a corner, as under the left item of A + B
+    // where the right one's label hangs lower.
+    final reach = joinReach + length / 2;
+    final beside =
+        nearestAround([
+          for (final n in near)
+            if (squareBeside(n.item.box, at) != null) n,
+        ], reach: reach) ??
+        nearestAround(near, reach: reach);
     if (beside == null) return null;
     final square = squareBeside(beside.item.box, at);
     final before = square?.before ?? readsBefore(beside.point, at);
@@ -8635,6 +8685,61 @@ final class Editor {
       before ? items : const [],
       before ? const [] : items,
     );
+  }
+
+  bool _isPlusRef(Document document, ItemRef ref) =>
+      switch (document.texts[ref.textId]) {
+        final text? => isReactionPlus(text),
+        null => false,
+      };
+
+  /// The reaction plus joining two items that [at] stands square below or
+  /// above, between the facing edges of those items' boxes along their
+  /// row, with an arrow [length] long centred on [at] reaching no further
+  /// than [betweenReach] from the plus's box, as standing under it says
+  /// what's meant across a wider space, as between two items, so a
+  /// structure beside the plus, nearer by its corner, doesn't take the
+  /// arrow when it's placed further down. The way from the plus to
+  /// [at] square to the row. So A pressed under the + of A + B leaves the
+  /// plus even where the structures beside it are nearer, as reactions
+  /// are drawn with the arrow from the + between what reacts together.
+  (JoinedItem, Point2)? _plusAbove(
+    Document document,
+    Point2 at,
+    double length,
+  ) {
+    (JoinedItem, Point2)? found;
+    var nearest = double.infinity;
+    double extent(JoinedItem item, Point2 d) {
+      final half = (item.box.bottomRight - item.box.topLeft) * 0.5;
+      return d.x.abs() * half.x + d.y.abs() * half.y;
+    }
+
+    for (final MapEntry(key: id, value: text) in document.texts.entries) {
+      if (!isReactionPlus(text) || isReagentSign(document, text)) continue;
+      final first = joinedItem(document, text.plusAfter, metrics);
+      final second = joinedItem(document, text.plusBefore, metrics);
+      final plus = joinedItem(document, ItemRef.text(id), metrics);
+      if (first == null || second == null || plus == null) continue;
+      final row = second.middle - first.middle;
+      if (row.length < 1e-9) continue;
+      final u = row.unit;
+      final offset = at - plus.middle;
+      final across = offset.dot(u);
+      if (across < (first.middle - plus.middle).dot(u) + extent(first, u) ||
+          across > (second.middle - plus.middle).dot(u) - extent(second, u)) {
+        continue;
+      }
+      var n = u.perpendicular;
+      if (offset.dot(n) < 0) n = n * -1;
+      final away = offset.dot(n) - extent(plus, n);
+      if (away <= 0 || away - length / 2 > betweenReach || away >= nearest) {
+        continue;
+      }
+      nearest = away;
+      found = (plus, n);
+    }
+    return found;
   }
 
   /// [document] with text [_Gesture.textId] moved by the drag, lined up

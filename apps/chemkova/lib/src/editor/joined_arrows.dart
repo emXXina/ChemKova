@@ -904,7 +904,9 @@ bool _isPlus(Document document, ItemRef ref) =>
 /// items [selected], structures by any of their atoms and texts, joins
 /// them all as one, such as an ion pair drawn apart, and one dropped
 /// beside one of several items it joins as one keeps them all. [excluded]
-/// atoms, such as the legend's fragments, join none.
+/// atoms, such as the legend's fragments, join none. With [keepsFrom] or
+/// [keepsTo] the tail or head keeps what it joins, or that it joins
+/// nothing, as the end that stays while the other is stretched.
 Document withArrowsJoinedWhereDropped(
   Document document,
   Iterable<int> arrowIds,
@@ -912,6 +914,8 @@ Document withArrowsJoinedWhereDropped(
   bool joins = true,
   Set<int> excluded = const {},
   ({Set<int> atoms, Set<int> texts}) selected = const (atoms: {}, texts: {}),
+  bool keepsFrom = false,
+  bool keepsTo = false,
 }) {
   List<JoinedItem>? items;
   List<ItemRef>? selectedItems;
@@ -919,8 +923,8 @@ Document withArrowsJoinedWhereDropped(
   for (final id in arrowIds) {
     final arrow = result.arrows[id];
     if (arrow == null) continue;
-    var from = const <ItemRef>[];
-    var to = const <ItemRef>[];
+    var from = keepsFrom ? arrow.fromItems : const <ItemRef>[];
+    var to = keepsTo ? arrow.toItems : const <ItemRef>[];
     if (_endsOf(arrow) case final ends? when joins) {
       items ??= joinableItems(
         document,
@@ -942,41 +946,48 @@ Document withArrowsJoinedWhereDropped(
           : _keeping(document, before, found);
       // An end anchored to a part joins no whole item, and the other end
       // doesn't join that part's structure.
-      final notFrom = [?_structureOfPart(document.molecule, arrow.headPart)];
-      from = joined(
-        arrow.fromItems,
-        arrow.tailPart != null
-            ? null
-            : _joinedAt(
-                document,
-                items,
-                ends.tail,
-                ends.tailOut,
-                ends.middle,
-                metrics,
-                not: notFrom,
-              ),
-        notFrom,
-      );
+      final notFrom = [
+        ?_structureOfPart(document.molecule, arrow.headPart),
+        if (keepsTo) ...to,
+      ];
+      if (!keepsFrom) {
+        from = joined(
+          arrow.fromItems,
+          arrow.tailPart != null
+              ? null
+              : _joinedAt(
+                  document,
+                  items,
+                  ends.tail,
+                  ends.tailOut,
+                  ends.middle,
+                  metrics,
+                  not: notFrom,
+                ),
+          notFrom,
+        );
+      }
       final notTo = [
         ...from,
         ?_structureOfPart(document.molecule, arrow.tailPart),
       ];
-      to = joined(
-        arrow.toItems,
-        arrow.headPart != null
-            ? null
-            : _joinedAt(
-                document,
-                items,
-                ends.head,
-                ends.headOut,
-                ends.middle,
-                metrics,
-                not: notTo,
-              ),
-        notTo,
-      );
+      if (!keepsTo) {
+        to = joined(
+          arrow.toItems,
+          arrow.headPart != null
+              ? null
+              : _joinedAt(
+                  document,
+                  items,
+                  ends.head,
+                  ends.headOut,
+                  ends.middle,
+                  metrics,
+                  not: notTo,
+                ),
+          notTo,
+        );
+      }
     }
     if (sameItems(document, from, arrow.fromItems) &&
         sameItems(document, to, arrow.toItems)) {

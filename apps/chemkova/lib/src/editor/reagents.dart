@@ -249,6 +249,7 @@ Document withStructuresAttachedWhereDropped(
         result,
         (box.topLeft + box.bottomRight) * 0.5,
         metrics,
+        half: (box.bottomRight - box.topLeft) * 0.5,
         exceptAtoms: structure,
       )?.$1;
       if (result.arrows[arrowId] case final arrow?
@@ -270,7 +271,9 @@ Document withStructuresAttachedWhereDropped(
 
 /// Whether the structure of [atomId] lies across the line of [arrow],
 /// straight with a free end, so it joins an end rather than standing on
-/// it.
+/// it: the line runs through the middle half of its box, across the
+/// arrow, as one only touching the line with an edge is dropped beside
+/// the arrow to stand on it.
 bool _joinsAcross(
   Document document,
   Arrow arrow,
@@ -281,13 +284,17 @@ bool _joinsAcross(
       (arrow.fromItems.isNotEmpty && arrow.toItems.isNotEmpty)) {
     return false;
   }
-  return liesAcross(
-    document,
-    structureItem(document, atomId, metrics),
-    modelToPage(arrow.tail),
-    modelToPage(arrow.head),
-    metrics,
-  );
+  final item = structureItem(document, atomId, metrics);
+  final tail = modelToPage(arrow.tail);
+  final head = modelToPage(arrow.head);
+  final along = head - tail;
+  if (along.length < 1e-9) return false;
+  final n = along.unit.perpendicular;
+  final half = (item.box.bottomRight - item.box.topLeft) * 0.5;
+  final extent = n.x.abs() * half.x + n.y.abs() * half.y;
+  final middle = (item.box.topLeft + item.box.bottomRight) * 0.5;
+  if ((middle - tail).dot(n).abs() > extent / 2) return false;
+  return liesAcross(document, item, tail, head, metrics);
 }
 
 /// [document] with the structure of [atoms] written on arrow [arrowId]

@@ -599,8 +599,10 @@ const List<HelpSection> helpSections = [
         'Puts it on the arrow as a reagent, centred on the arrow and '
             'stacked with its texts, so H₂O can be drawn rather than '
             'written; the arrow grows to fit it, and its captions come '
-            'along. Dragged away, the structure is free again; Shift '
-            'keeps it free.',
+            'along. This works beside an arrow with a free end too; only a '
+            'structure dropped across the arrow\'s line near a free end '
+            'joins that end instead. Dragged away, the structure is free '
+            'again; Shift keeps it free.',
       ),
       (
         'Shift while dropping a text',
@@ -727,7 +729,9 @@ const List<HelpSection> helpSections = [
       ),
       (
         'A over empty canvas',
-        'Places a reaction arrow at the pointer the same way.',
+        'Places a reaction arrow at the pointer the same way. Where it '
+            'would land exactly on an arrow already there, nothing is '
+            'added.',
       ),
       (
         'A over a plus',
@@ -782,7 +786,8 @@ const List<HelpSection> helpSections = [
       (
         'Drag an arrow\'s end',
         'Stretches and turns it in 15° steps, joining what it ends up '
-            'pointing at, while the other end keeps what it joins; Shift '
+            'pointing at, while the other end keeps what it joins, or stays '
+            'free; Shift '
             'turns snapping off, so it turns freely and that end joins '
             'nothing. '
             'Dropped beside a selected structure or text, it joins '
@@ -797,7 +802,9 @@ const List<HelpSection> helpSections = [
             'materials says they react together: it stands the reaction\'s '
             'gap from the plus and follows it as they move. An arrow placed '
             'or dropped between the pluses of two rows, A + B over C + D, '
-            'joins both pluses, even where the structures are nearer.',
+            'joins both pluses, even where the structures are nearer, and '
+            'one placed below the plus between two items, with A or the '
+            'popup, leaves that plus.',
       ),
       (
         'Drag an arrow\'s end onto an atom, bond, electron pair, radical '
