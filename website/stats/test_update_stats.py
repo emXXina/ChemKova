@@ -3,6 +3,7 @@
 
 # Run with: python -m unittest discover website/stats
 
+import datetime
 import unittest
 
 import update_stats
@@ -162,13 +163,13 @@ class YouTube(unittest.TestCase):
         )
         page = update_stats.render_page(stats)
         self.assertIn(f'{update_stats._number(1700)}</b> views so far', page)
-        self.assertIn('1 video<', page)
+        self.assertIn('<b>1</b> video<', page)
         # Read just after midnight on the 15th, so they came on the 14th.
         self.assertIn('14 Dec 2026: 200', page)
         self.assertNotIn('15 Dec 2026: ', page)
         self.assertIn('Draw &lt;b&gt;', page)
         self.assertIn('watch?v=a', page)
-        self.assertIn('12 subscribers', update_stats.render_page(
+        self.assertIn('<b>12</b> subscribers', update_stats.render_page(
             update_stats.update({}, [], '2026-12-14',
                                 youtube=(_CHANNEL, []))))
 
@@ -200,6 +201,106 @@ class YouTube(unittest.TestCase):
         )
         self.assertIn('154</b> views so far',
                       update_stats.render_page(stats))
+
+
+class Charts(unittest.TestCase):
+    def _values(self, count):
+        first = datetime.date(2026, 12, 1)
+        return {
+            (first + datetime.timedelta(days=index)).isoformat(): index
+            for index in range(count)
+        }
+
+    def test_shows_four_weeks_by_day_with_the_last_seven_highlighted(self):
+        bars = update_stats._day_bars(self._values(60))
+        self.assertEqual(len(bars), 28)
+        self.assertEqual([bar.value for bar in bars if bar.strong],
+                         [53, 54, 55, 56, 57, 58, 59])
+
+    def test_weeks_run_from_monday_to_sunday(self):
+        # From Tuesday, 1 December, to Wednesday, 16 December.
+        values = self._values(16)
+        for combine, expected in (
+            ('mean', [2.5, 9, 14]), ('sum', [15, 63, 42]), ('last', [5, 12, 15]),
+        ):
+            bars = update_stats._week_bars(values, combine)
+            self.assertEqual([bar.value for bar in bars[-3:]], expected)
+            self.assertEqual([bar.strong for bar in bars[-3:]],
+                             [False, True, False])
+        self.assertEqual(bars[-1].start, datetime.date(2026, 12, 14))
+        self.assertEqual(bars[-1].tip, ('14 Dec to 16 Dec 2026, so far: 15',))
+        self.assertEqual(bars[-2].tip, ('7 Dec to 13 Dec 2026: 12',))
+
+    def test_dates_stand_under_mondays(self):
+        chart = update_stats._draw_bars(
+            update_stats._day_bars(self._values(16)), 'Days', 400, False)
+        self.assertIn('>7 Dec</text>', chart)
+        self.assertIn('>14 Dec</text>', chart)
+        self.assertNotIn('>8 Dec</text>', chart)
+
+    def test_splits_copies_by_version_and_platform(self):
+        def day(**versions):
+            named = {name[1:].replace('_', '.').replace('.dev', '-dev'): n
+                     for name, n in versions.items()}
+            return {'versions': named, 'platforms': {'Linux': 1, 'Windows': 2}}
+
+        days = {
+            '2026-12-01': day(v1_0_9=1, v1_0_10=2),
+            '2026-12-02': day(v1_0_4=1, v1_0_5=1, v1_0_6=1),
+            '2026-12-03': day(v1_0_7=1, v1_0_8=1, v1_0_8_dev=1),
+        }
+        split = update_stats._by_version(days)
+        self.assertEqual(list(split.colours), [
+            'Older', '1.0.6', '1.0.7', '1.0.8', '1.0.8-dev', '1.0.9',
+            '1.0.10'])
+        self.assertEqual(split.colours['1.0.8-dev'],
+                         split.colours['1.0.8'] + '-dev')
+        self.assertEqual(split.days['2026-12-02'], {'Older': 2, '1.0.6': 1})
+        bar = update_stats._day_bars({'2026-12-01': 3}, split)[-1]
+        self.assertEqual(bar.tip, (
+            'Tue, 1 Dec 2026: 3', '1.0.9: 1', '1.0.10: 2'))
+        self.assertEqual(sum(number for _, number in bar.parts), 3)
+        self.assertEqual(list(update_stats._by_platform(days).colours),
+                         ['Windows', 'Linux'])
+
+    def test_every_bar_says_its_number_when_clicked(self):
+        chart = update_stats._draw_bars(
+            update_stats._day_bars(self._values(28)), 'Many', 400, False)
+        self.assertEqual(chart.count('class="bar" tabindex="-1"'), 28)
+        self.assertIn('Mon, 28 Dec 2026: 27</text>', chart)
+
+    def test_draws_lines_at_round_values(self):
+        for top, lines in (
+            (0, [0, 1]), (2.3, [0, 1, 2, 3]), (7, [0, 2, 4, 6, 8]),
+            (53, [0, 20, 40, 60]), (449, [0, 100, 200, 300, 400, 500]),
+        ):
+            self.assertEqual(update_stats._scale(top), lines)
+
+    def test_shows_a_year_by_week_at_most(self):
+        self.assertEqual(
+            len(update_stats._week_bars(self._values(800), 'sum')), 52)
+
+    def test_says_how_a_total_changed_in_seven_days(self):
+        self.assertEqual(update_stats._changed(self._values(20)),
+                         '+7 in the last 7 days')
+        self.assertEqual(
+            update_stats._changed({'2026-12-01': 5, '2026-12-08': 3}),
+            '−2 in the last 7 days')
+        self.assertEqual(
+            update_stats._changed({'2026-12-01': 5, '2026-12-08': 5}),
+            'no change in the last 7 days')
+
+    def test_averages_days_of_the_last_seven_only(self):
+        self.assertEqual(
+            update_stats._recent({'2026-12-01': 9, '2026-12-08': 3}),
+            {'2026-12-08': 3})
+
+
+    def test_totals_start_with_the_second_reading_like_whats_new(self):
+        readings = {'2026-12-14': 1, '2026-12-15': 7, '2026-12-16': 12}
+        self.assertEqual(
+            update_stats._at_day_end(readings, lambda reading: reading),
+            {'2026-12-14': 7, '2026-12-15': 12})
 
 
 class Page(unittest.TestCase):

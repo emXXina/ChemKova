@@ -52,6 +52,23 @@ void main() {
     expect(fetches, 2);
   });
 
+  test('asks again the next day, even if started earlier', () async {
+    await fetchedAt(DateTime(2027, 1, 15, 9));
+    var fetches = 0;
+    final checker = NoticeChecker(
+      folder,
+      fetch: () async {
+        fetches++;
+        return _notices;
+      },
+    );
+
+    await checker.check(now: DateTime(2027, 1, 15, 23, 59));
+    expect(fetches, 0);
+    await checker.check(now: DateTime(2027, 1, 16, 8, 30));
+    expect(fetches, 1);
+  });
+
   test('every window reads what another fetched', () async {
     final morning = DateTime(2027, 1, 15, 8);
     await fetchedAt(morning);

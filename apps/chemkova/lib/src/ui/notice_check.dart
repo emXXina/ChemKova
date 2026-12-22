@@ -31,9 +31,11 @@ String noticeUserAgent({
   return 'ChemKova/$appVersion${official ? '' : '-dev'} ($platform)';
 }
 
-/// Fetches `notices.json` at most once a day, keeping what it got beside
+/// Fetches `notices.json` once a calendar day, keeping what it got beside
 /// the settings, so every window and every start that day reads that
-/// instead of asking the server again.
+/// instead of asking the server again. Waiting 24 hours instead would skip
+/// a day whenever ChemKova is started a little earlier than the day before,
+/// and the stats page counts the copies running each day by this.
 final class NoticeChecker {
   NoticeChecker(Directory appFolder, {Future<String> Function()? fetch})
     : cache = File('${appFolder.path}${Platform.pathSeparator}notices.json'),
@@ -42,16 +44,15 @@ final class NoticeChecker {
   final File cache;
   final Future<String> Function() _fetch;
 
-  static const interval = Duration(days: 1);
   static const _timeout = Duration(seconds: 20);
 
-  /// Notices from the cache while it's younger than [interval], or else
-  /// from the server. A failure isn't kept, so the next check tries again.
+  /// Notices from the cache if it was fetched today, or else from the
+  /// server. A failure isn't kept, so the next check tries again.
   Future<NoticeCheck> check({DateTime? now}) async {
     now ??= DateTime.now();
     final cached = await _readCache();
     if (cached != null &&
-        now.difference(cached.fetched) < interval &&
+        _sameDay(cached.fetched, now) &&
         !cached.fetched.isAfter(now)) {
       return (notices: cached.notices, failure: null);
     }
@@ -90,6 +91,13 @@ final class NoticeChecker {
     }
     await _writeCache(now, text);
     return (notices: notices, failure: null);
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) {
+    final (first, second) = (a.toLocal(), b.toLocal());
+    return first.year == second.year &&
+        first.month == second.month &&
+        first.day == second.day;
   }
 
   static Future<String> _fetchFromServer() async {
