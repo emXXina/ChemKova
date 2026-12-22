@@ -35,6 +35,7 @@ class CountLogs(unittest.TestCase):
             'versions': {'1.0.0/1.0.1': 1, '1.1.0': 2},
             'platforms': {'Linux': 1, 'Windows': 1, 'unknown': 1},
             'visits': 0,
+            'clicks': {},
         })
         self.assertEqual(days['2026-12-13']['platforms'], {'other': 1})
 
@@ -64,6 +65,33 @@ class CountLogs(unittest.TestCase):
                   _FIREFOX),
         ])
         self.assertEqual(days['2026-12-12']['visits'], 2)
+
+    def test_counts_clicks_on_the_download_buttons_without_crawlers(self):
+        windows = '/download/chemkova-1.0.3-windows-x64.zip'
+        linux = '/download/chemkova-1.0.3-linux-x64.tar.gz'
+        page = 'https://chemkova.com/de/index.html'
+        days = update_stats.count_logs([
+            _line('1.1.1.1', 12, windows, _FIREFOX, page, status=302),
+            # Cancelled and tried again.
+            _line('1.1.1.1', 12, windows, _FIREFOX, page, status=302),
+            _line('1.1.1.1', 12, linux, _FIREFOX, page, status=302),
+            _line('2.2.2.2', 12, windows, _FIREFOX, page, status=302),
+            # A crawler, one passing for a browser, and a missing rule.
+            _line('3.3.3.3', 12, windows, 'Googlebot/2.1', page, status=302),
+            _line('4.4.4.4', 12, windows, _FIREFOX, status=302),
+            _line('5.5.5.5', 12, windows, _FIREFOX, page, status=404),
+            _line('6.6.6.6', 12, '/style.css', _FIREFOX, status=302),
+        ])
+        self.assertEqual(days['2026-12-12']['clicks'],
+                         {'Linux': 1, 'Windows': 2})
+        self.assertEqual(days['2026-12-12']['visits'], 0)
+
+    def test_charts_clicks_from_the_first_on(self):
+        days = {'2026-12-20': {'desktop': 1}, '2026-12-21': {'clicks': {}},
+                '2026-12-22': {'clicks': {'Linux': 2}},
+                '2026-12-23': {'clicks': {}}}
+        self.assertEqual(update_stats._clicks(days),
+                         {'2026-12-22': 2, '2026-12-23': 0})
 
     def test_skips_lines_it_cannot_read(self):
         self.assertEqual(update_stats.count_logs(['\n', 'nonsense']), {})

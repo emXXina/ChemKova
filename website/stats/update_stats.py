@@ -73,6 +73,10 @@ _LINE = re.compile(
 )
 _MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
 _MONTHS = {name: number for number, name in enumerate(_MONTH_NAMES, start=1)}
+_DOWNLOAD = re.compile(
+    r'^/download/chemkova-[0-9.]{1,24}-(windows|macos|linux)-[a-z0-9.]+$'
+)
+_OWN_PAGE = re.compile(r'^https://(?:www\.)?chemkova\.com/')
 _APP = re.compile(r'^ChemKova/([0-9A-Za-z.+-]{1,24}) \(([^)]*)\)')
 # Browsers never name an address in their user agent; crawlers usually do.
 _BOT = re.compile(
@@ -109,9 +113,13 @@ def _who(address):
 
 def count_logs(lines):
     """Per day, as 'YYYY-MM-DD': who asked for notices.json from ChemKova,
-    and who loaded the pages' style sheet, which crawlers leave alone."""
+    who loaded the pages' style sheet, which crawlers leave alone, and who
+    clicked a download button, which apache-downloads.conf forwards. A
+    browser names the page a click came from, while a crawler that passes
+    for one mostly doesn't."""
     copies = {}
     visitors = {}
+    clicks = {}
     for line in lines:
         match = _LINE.match(line)
         if not match:
@@ -119,7 +127,7 @@ def count_logs(lines):
         address, day, month, year, method, target, status, referrer, agent = (
             match.groups()
         )
-        if method != 'GET' or status not in ('200', '304'):
+        if method != 'GET' or status not in ('200', '302', '304'):
             continue
         if month not in _MONTHS:
             continue
@@ -127,7 +135,18 @@ def count_logs(lines):
         date = f'{year}-{_MONTHS[month]:02d}-{day}'
         path = target.split('?', 1)[0]
         agent = agent or ''
-        if path == '/notices.json':
+        file = _DOWNLOAD.match(path)
+        if file:
+            if (
+                status == '302'
+                and not _BOT.search(agent)
+                and _OWN_PAGE.match(referrer or '')
+            ):
+                # By its address, so trying again after cancelling is one.
+                clicks.setdefault(date, set()).add((address, path, file[1]))
+        elif status == '302':
+            continue
+        elif path == '/notices.json':
             app = read_app(agent)
             if app:
                 copies.setdefault(date, set()).add((address, *app))
@@ -137,9 +156,13 @@ def count_logs(lines):
                 visitors.setdefault(date, set()).add(address)
 
     days = {}
-    for date in sorted(set(copies) | set(visitors)):
+    for date in sorted(set(copies) | set(visitors) | set(clicks)):
         versions = {}
         platforms = {}
+        clicked = {}
+        for _, _, system in clicks.get(date, ()):
+            name = next(p for p in PLATFORMS if p.lower() == system)
+            clicked[name] = clicked.get(name, 0) + 1
         for _, version, platform in copies.get(date, ()):
             versions[version] = versions.get(version, 0) + 1
             platforms[platform] = platforms.get(platform, 0) + 1
@@ -148,6 +171,7 @@ def count_logs(lines):
             'versions': dict(sorted(versions.items())),
             'platforms': dict(sorted(platforms.items())),
             'visits': len(visitors.get(date, ())),
+            'clicks': dict(sorted(clicked.items())),
         }
     return days
 
@@ -801,12 +825,43 @@ def _youtube_panel(youtube, latest=None):
     )
 
 
+def _clicks(days):
+    """Clicks on the download buttons each day, from the first there was, as
+    before that the buttons led straight to GitHub."""
+    counts = {
+        date: sum(day.get('clicks', {}).values()) for date, day in days.items()
+    }
+    first = min((date for date, count in counts.items() if count), default=None)
+    if first is None:
+        return {}
+    return {date: count for date, count in counts.items() if date >= first}
+
+
+def _clicks_section(days):
+    clicks = _clicks(days)
+    if not clicks:
+        return '<p class="none">No numbers yet.</p>'
+    recent = _recent(clicks)
+    systems = _sum_of([days[date] for date in recent], 'clicks')
+    return (
+        _headline(
+            _number(sum(recent.values())), 'in the last 7 days',
+            ', '.join(
+                f'{_number(systems[name])} {name}'
+                for name in PLATFORMS if name in systems
+            ),
+        )
+        + bar_chart(clicks, 'Downloads from the website', 'sum')
+    )
+
+
 def _every_day(days, downloads, youtube):
     """A table a month, the newest open, with what each day counted."""
     columns = (
         ('Copies running', {d: day['desktop'] for d, day in days.items()}),
         ('Website visitors', {d: day['visits'] for d, day in days.items()}),
-        ('New downloads', _new_since(
+        ('Website downloads', _clicks(days)),
+        ('GitHub downloads', _new_since(
             downloads, lambda reading: reading.get('total', 0))),
         ('New video views', _new_since(youtube, _views)),
         ('Subscribers', _at_day_end(
@@ -976,6 +1031,9 @@ def render_page(stats):
         {visitors}
         {bar_chart({date: day['visits'] for date, day in days.items()}, 'Website visitors a day', 'mean')}
         <p class="how">Browsers that loaded a page's style sheet that day, which leaves out most crawlers.</p>
+        <h2 class="second">Downloads from the website</h2>
+        {_clicks_section(days)}
+        <p class="how">Clicks on the website's download buttons without crawlers, each visitor once a day for each file. A download cancelled when choosing where to save it counts too.</p>
       </section>
 
       <section class="panel">

@@ -72,6 +72,13 @@ sudo systemctl restart "$service"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   if title=$(curl -fs http://127.0.0.1:8710/roadmap | grep -o '<title>[^<]*'); then
     echo "Running: ${title#<title>}"
+    # The download buttons need Apache to forward them.
+    file=$(grep -o 'https://chemkova.com/download/[^"]*' "$repo/website/public/index.html" | head -n 1)
+    if ! curl -s -o /dev/null -w '%{redirect_url}' "$file" | grep -q '^https://github.com/'; then
+      echo "The download buttons lead nowhere: put website/apache-downloads.conf into" >&2
+      echo "chemkova.com's <VirtualHost *:443> and run sudo systemctl reload apache2." >&2
+      exit 1
+    fi
     exit 0
   fi
   sleep 1

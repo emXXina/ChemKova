@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 M. Pauline Peters
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The downloads are for people: a crawler following them only adds to GitHub's download counts.
+User-agent: *
+Disallow: /download/

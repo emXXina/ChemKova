@@ -3,6 +3,9 @@
 
 """Points the home pages' download buttons and their version line at the latest release.
 
+The buttons lead to chemkova.com/download/, which the server forwards to the release's files on
+GitHub (apache-downloads.conf), so the stats page can count the clicks.
+
 The version comes from public/notices.json, where tool/release.dart puts it. Run this after a
 release, before the website goes to the server:
 
@@ -18,7 +21,7 @@ PUBLIC = Path(__file__).resolve().parent / 'public'
 PAGES = [PUBLIC / 'index.html', PUBLIC / 'de' / 'index.html']
 
 DOWNLOAD = re.compile(
-    r'https://github\.com/emXXina/ChemKova/releases/download/v[0-9][^/"]*/chemkova-[0-9][^"]*?-'
+    r'https://chemkova\.com/download/chemkova-[0-9][^"]*?-'
     r'(windows-x64\.zip|macos-universal\.zip|linux-x64\.tar\.gz)')
 VERSION = re.compile(r'<span class="version">[^<]*</span>')
 
@@ -26,7 +29,7 @@ VERSION = re.compile(r'<span class="version">[^<]*</span>')
 def update(html, version):
     """Gives back the page with every download link and the version line set to version."""
     html, links = DOWNLOAD.subn(
-        lambda m: f'https://github.com/emXXina/ChemKova/releases/download/v{version}/chemkova-{version}-{m[1]}',
+        lambda m: f'https://chemkova.com/download/chemkova-{version}-{m[1]}',
         html)
     html, lines = VERSION.subn(f'<span class="version">Version {version}</span>', html)
     if links != 3 or lines != 1:

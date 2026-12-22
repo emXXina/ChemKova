@@ -749,6 +749,12 @@ h2 {
   font-weight: 600;
 }
 
+.panel h2.second {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
 .panel .headline {
   margin: 0.25rem 0 0;
   font-size: 1.125rem;
