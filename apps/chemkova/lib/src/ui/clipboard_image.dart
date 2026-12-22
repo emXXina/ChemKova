@@ -107,6 +107,13 @@ Future<void> copyPart(
   }
 }
 
+/// The text on the clipboard, such as part of a text copied from its field
+/// or from another program, or null when it holds none, or only spaces.
+Future<String?> readCopiedText() async {
+  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+  return text == null || text.trim().isEmpty ? null : text;
+}
+
 /// What a ChemKova window last copied, with the definitions of custom
 /// groups it carries, or null if the clipboard holds something else.
 ///

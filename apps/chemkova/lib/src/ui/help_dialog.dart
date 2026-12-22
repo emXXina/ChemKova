@@ -41,6 +41,12 @@ const List<HelpSection> helpSections = [
             'it. On a bond, opens its popup with every kind of bond.',
       ),
       (
+        'Drag the atom while its popup is open',
+        'Moves only that atom, with what you typed so far, while the popup '
+            'stays open; it snaps into place, or onto an atom, where you let '
+            'go.',
+      ),
+      (
         'C, H, N, O, S, P, F, I, B or K',
         'Changes the atom under the pointer, or every selected atom, to that '
             'element.',
@@ -454,7 +460,8 @@ const List<HelpSection> helpSections = [
       (
         'Ctrl+V',
         'Pastes at the pointer, or where there\'s room in view. The copy is '
-            'selected, to be dragged where it goes.',
+            'selected, to be dragged where it goes. Copied text, such as '
+            'part of a text, becomes a new text, with its popup open.',
       ),
     ],
   ),
@@ -496,6 +503,11 @@ const List<HelpSection> helpSections = [
         'Type in the field of a text\'s popup',
         'The field keeps what you typed, and the text above it shows how it '
             'reads. Editing the text again shows what was typed.',
+      ),
+      (
+        'Drag the text above an open popup',
+        'Moves it while the popup stays open, so you can go on typing. It '
+            'snaps into place where you let go, as a dropped text does.',
       ),
       ('Shift+Enter', 'Starts a new line.'),
       ('Enter, Esc, or click elsewhere', 'Applies the text.'),

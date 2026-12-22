@@ -767,6 +767,42 @@ void main() {
       expect(fieldController(tester).text, 'O');
     });
 
+    testWidgets('dragging the atom moves it while its popup stays open', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await holdOn(tester, atom);
+      await tester.enterText(find.byType(TextField), 'O');
+      await tester.pump();
+      final editor = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor;
+      final atomId = editor.molecule.atoms.keys.single;
+      final before = editor.pagePositionOf(atomId);
+      const pixelsPerPoint = 2 * 96 / 72;
+
+      final drag = await tester.startGesture(
+        atom,
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var i = 0; i < 4; i++) {
+        await drag.moveBy(const Offset(20, 10) * pixelsPerPoint);
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(fieldController(tester).text, 'O');
+      final after = editor.pagePositionOf(atomId);
+      expect(after.x - before.x, closeTo(80, 3));
+      expect(after.y - before.y, closeTo(40, 3));
+      expect(editor.molecule.atoms[atomId]!.element.symbol, 'O');
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+    });
+
     testWidgets('its field is in the popup below it and keeps the text as '
         'typed, while the atom shows what applying it gives', (tester) async {
       final atom = await placeAtom(tester);
@@ -3748,6 +3784,45 @@ void main() {
       expect(text.text, 'R1 = SN2!');
       expect(text.runs[1].script, TextScript.superscript);
       expect(text.typed!.single.text, 'R^1 = {SN2}!');
+    });
+
+    testWidgets('dragging the text being typed moves it, popup and all', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const ChemKovaApp());
+      final centre = tester.getCenter(find.byType(DrawingCanvas));
+      final editor = editorOf(tester);
+      final origin = tester.getTopLeft(find.byType(DrawingCanvas));
+      const pixelsPerPoint = 2 * 96 / 72;
+      final page = editor.view.toPage(
+        Point2(centre.dx - origin.dx, centre.dy - origin.dy),
+      );
+      final id = editor.setText(null, page, const [TextRun('DMF')])!;
+      await tester.pump();
+      await click(tester, centre + const Offset(2, 0) * pixelsPerPoint);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'DMSO');
+      await tester.pump();
+
+      final drag = await tester.startGesture(
+        centre + const Offset(2, 0) * pixelsPerPoint,
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var i = 0; i < 4; i++) {
+        await drag.moveBy(const Offset(20, 10) * pixelsPerPoint);
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(fieldController(tester).text, 'DMSO');
+      expect(editor.document.texts[id]!.text, 'DMSO');
+      expect(editor.pageAnchorOf(id).x, closeTo(page.x + 80, 1e-6));
+      expect(editor.pageAnchorOf(id).y, closeTo(page.y + 40, 1e-6));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(editor.pageAnchorOf(id).x, closeTo(page.x + 80, 1e-6));
     });
 
     testWidgets('a click on a text edits it, and its trash can deletes it', (

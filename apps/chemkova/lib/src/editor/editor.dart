@@ -999,7 +999,14 @@ final class Editor {
   /// it's in the drawing already. It's drawn on the hover highlight, so it's
   /// clear where the text goes even before anything is typed; the field
   /// shows only its caret and selection.
-  List<DrawOp> editingTextOf(int? textId, Point2 anchor, List<TextRun> runs) {
+  /// With [moves], text [textId] was dragged to [anchor] while it was
+  /// typed, and shows what it would attach to there, as a new text does.
+  List<DrawOp> editingTextOf(
+    int? textId,
+    Point2 anchor,
+    List<TextRun> runs, {
+    bool moves = false,
+  }) {
     final existing = _document.texts[textId];
     final typed =
         existing?.withRuns(runs).movedTo(pageToModel(anchor)) ??
@@ -1012,7 +1019,7 @@ final class Editor {
     var (withTyped, typedId) = existing != null
         ? (_document.replaceText(textId!, typed), textId)
         : _document.addText(typed);
-    if (existing == null) {
+    if (existing == null || (moves && _isMovedFrom(existing, anchor))) {
       withTyped = _withJoiningMoved(
         _document,
         withTextsAttachedWhereDropped(
@@ -1303,25 +1310,27 @@ final class Editor {
   /// or, for a null [textId] or one that's gone, adds a text centred on
   /// [anchor] on the page, which attaches where it is and joins a free end
   /// of an arrow or free side of a plus it's beside, as a dropped text
-  /// does. Text without letters deletes the text, or adds nothing, as
-  /// there would be nothing to see or click. A free text typed as nothing
+  /// does. Text without letters leaves the text as it was, as an emptied
+  /// label leaves its atom, or adds nothing. A free text typed as nothing
   /// but an arrow, such as -> or <=>, becomes that arrow ([typedArrow]),
   /// placed as from the popup of empty canvas, as a lone + is a reaction
   /// plus. [typed] is what was typed for [runs], kept with the text to
-  /// type on from. Returns the text's id, or null when there's none.
+  /// type on from. With [moves], an existing text was dragged to [anchor]
+  /// while it was typed, and goes there as a dropped text would; otherwise
+  /// it keeps its place. Returns the text's id, or null when there's none.
   int? setText(
     int? textId,
     Point2 anchor,
     List<TextRun> runs, {
     List<TextRun>? typed,
+    bool moves = false,
   }) {
     final before = _document;
     final existing = _document.texts[textId];
     if (isBlankText(runs)) {
-      if (existing != null) _document = _document.removeText(textId!);
-      _clearHover();
-      _recordChangeFrom(before);
-      return null;
+      if (existing == null) return null;
+      runs = existing.runs;
+      typed = existing.typed;
     }
     if (typedArrow(runs) case final typed?
         when existing == null || canJoin(textId!, existing)) {
@@ -1354,6 +1363,32 @@ final class Editor {
       return id;
     }
     final retyped = !sameRuns(existing.runs, runs);
+    if (moves && _isMovedFrom(existing, anchor)) {
+      // Dragged while its popup was open, it's placed as a dropped text is.
+      final moved = _document.replaceText(
+        textId!,
+        existing
+            .withRuns(
+              runs,
+              showsFormula: retyped ? false : null,
+              typed: typed ?? existing.typed,
+            )
+            .movedTo(pageToModel(anchor)),
+      );
+      final document = snaps ? _withTypedTextSnapped(moved, textId) : moved;
+      _document = _withJoiningMoved(
+        before,
+        withTextsAttachedWhereDropped(
+          document,
+          [textId],
+          metrics,
+          attaches: snaps,
+        ),
+        (atoms: const {}, texts: {textId}, arrows: const {}),
+      );
+      _recordChangeFrom(before);
+      return textId;
+    }
     final typedBefore = existing.typed;
     final sameTyped = typed == null || typedBefore == null
         ? typed == typedBefore
@@ -1372,6 +1407,13 @@ final class Editor {
       _recordChangeFrom(before);
     }
     return textId;
+  }
+
+  /// Whether [anchor], where a text's popup has it, is away from where
+  /// [text] is, as after dragging it while the popup was open.
+  bool _isMovedFrom(TextItem text, Point2 anchor) {
+    final at = modelToPage(text.position);
+    return (at.x - anchor.x).abs() > 1e-6 || (at.y - anchor.y).abs() > 1e-6;
   }
 
   /// [document] with text [id], just typed, snapped as a text dragged
@@ -4748,6 +4790,27 @@ final class Editor {
   Point2 pagePositionOf(int atomId) =>
       modelToPage(_molecule.atoms[atomId]!.position);
 
+  /// Where atom [atomId] is drawn on the page, also while a drag moves it.
+  Point2 shownPagePositionOf(int atomId) => modelToPage(
+    (_pendingDocument().molecule.atoms[atomId] ?? _molecule.atoms[atomId]!)
+        .position,
+  );
+
+  /// Whether a press at [pagePosition] would be on atom [atomId], as while
+  /// its label's popup is open, where pressing it drags it.
+  bool isOnAtom(int atomId, Point2 pagePosition) =>
+      _itemAt(pagePosition).atomId == atomId;
+
+  /// Starts moving atom [atomId] alone from [pagePosition], as dragging a
+  /// selection of only it would, for a drag while its label's popup is
+  /// open. [move] and [release] go on with it, and the release drops it as
+  /// a dropped selection, snapping and merging; it's selected meanwhile, so
+  /// clear the selection after.
+  void startMovingAtom(int atomId, Point2 pagePosition) {
+    select(atoms: {atomId});
+    press(pagePosition);
+  }
+
   /// The part of the label centred on the atom: the element symbol, or the
   /// letter of free text that sits on it, such as the "C" of "COOH" with its
   /// bond on the left.
@@ -7232,6 +7295,27 @@ final class Editor {
     _clearHoverIds();
     _recordChangeFrom(before);
     return true;
+  }
+
+  /// Adds [text], such as part of a text copied from its field or from
+  /// another program, as a new text read as if it had been typed, and
+  /// selects it, placed as [paste] places a copied drawing. Returns its id,
+  /// or null when nothing was added, as for text without letters.
+  int? pasteText(String text, {Point2? at}) {
+    final typed = StyledText.plain(
+      text
+          .replaceAll('\r\n', '\n')
+          .replaceAll('\r', '\n')
+          .replaceAll('\t', ' ')
+          .trim(),
+    );
+    final runs = typed.formatted.toRuns();
+    if (isBlankText(runs)) return null;
+    final (part, _) = Document().addText(
+      TextItem(runs, position: const Point2(0, 0), typed: typed.toRuns()),
+    );
+    if (!paste(part, at: at)) return null;
+    return selectedTextIds.single;
   }
 
   /// [part] with its atoms and bonds given the ids [atomIds] and [bondIds]

@@ -168,7 +168,8 @@ class DrawingCanvas extends StatefulWidget {
   final VoidCallback onCut;
   final void Function(Point2 at) onPaste;
 
-  /// Whether the clipboard holds a copied drawing, so Paste can be offered.
+  /// Whether the clipboard holds a copied drawing or text, so Paste can be
+  /// offered.
   final Future<bool> Function() canPaste;
 
   /// Save as Template… in the selection's popup, which the parent asks a
@@ -333,6 +334,16 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   Point2? _textAnchor;
   final _textController = StyledTextController();
   final _textFocus = FocusNode();
+
+  /// Whether the text being typed was dragged elsewhere while its popup was
+  /// open, so applying it moves it even when nothing was typed, and whether
+  /// the pointer is over it, which shows that it can be dragged.
+  var _textMoved = false;
+  var _overTypedText = false;
+
+  /// Whether the atom whose label is typed is being dragged, with its popup
+  /// staying open.
+  var _movingAtom = false;
 
   /// Where on the page the popup of empty canvas was opened, which offers
   /// Paste, and whether there's anything to paste.
@@ -797,6 +808,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             _editor.isOnCycleRadiusHandle(cycle.cycle, cycle.at, position)) ||
         _frameHandleUnder(position) != null;
     if (over != _overShapeHandle) setState(() => _overShapeHandle = over);
+    final overTyped =
+        _isOverTypedText(position) ||
+        (_editedAtomId != null && _editor.isOnAtom(_editedAtomId!, position));
+    if (overTyped != _overTypedText) {
+      setState(() => _overTypedText = overTyped);
+    }
     final marginSide = over ? null : _editor.frameMarginUnder(position)?.side;
     if (marginSide != _hoveredMarginSide) {
       setState(() => _hoveredMarginSide = marginSide);
@@ -899,12 +916,22 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     if (_isActivationClick || widget.isInputBlocked()) return;
     if (event.pointer == _clickedAwayPointer) return;
     _watchPress(event);
-    if (_editedAtomId != null) {
-      _applyLabel();
+    if (_editedAtomId case final atomId?) {
+      final from = _toPage(event.localPosition);
+      if (_activePointer == null && _editor.isOnAtom(atomId, from)) {
+        _dragEditedAtom(event, atomId, from);
+      } else {
+        _applyLabel();
+      }
       return;
     }
-    if (_textAnchor != null) {
-      _applyText();
+    if (_textAnchor case final anchor?) {
+      final from = _toPage(event.localPosition);
+      if (_activePointer == null && _isOverTypedText(from)) {
+        _dragTypedText(event, anchor, from);
+      } else {
+        _applyText();
+      }
       return;
     }
     // The second click of a double click on what the first one opened a
@@ -1893,6 +1920,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     setState(() {
       _editedTextId = text == null ? null : textId;
       _textAnchor = text == null ? anchor : _editor.pageAnchorOf(textId!);
+      _textMoved = false;
     });
     widget.onChanged();
   }
@@ -1922,6 +1950,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   int? _setTypedText() {
     final textId = _editedTextId;
     if (textId != null &&
+        !_textMoved &&
         _textController.isUnchanged &&
         _editor.document.texts.containsKey(textId)) {
       return textId;
@@ -1931,6 +1960,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _textAnchor!,
       _textController.formattedRuns,
       typed: _textController.typed.toRuns(),
+      moves: _textMoved,
     );
   }
 
@@ -2069,6 +2099,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       _editedTextId = null;
       _fixedTextId = null;
       _textAnchor = null;
+      _textMoved = false;
+      _overTypedText = false;
+      _movingAtom = false;
       _editedArrowId = null;
       _editedBracketId = null;
       _editedFrame = null;
@@ -2356,7 +2389,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     // Made before the popups, which go below what it highlights.
     final painter = _painter = DrawingPainter(
       _withoutRecordedFrame(
-        editedAtomId != null
+        _movingAtom
+            ? _editor.drawing
+            : editedAtomId != null
             ? _editor.editingLabelOf(
                 editedAtomId,
                 _labelController.text,
@@ -2367,6 +2402,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 _editedTextId,
                 _textAnchor!,
                 _textController.formattedRuns,
+                moves: _textMoved,
               )
             : _editedArrowId != null
             ? _editor.highlighting(arrowId: _editedArrowId, shapesArrow: true)
@@ -2410,6 +2446,11 @@ class DrawingCanvasState extends State<DrawingCanvas> {
               onExit: _onExit,
               cursor: switch (_editor.hoveredSelectionPart) {
                 _ when _panPointer != null => SystemMouseCursors.move,
+                // The text being typed is moved by dragging it.
+                _ when _overTypedText && _handleDrag == null =>
+                  SystemMouseCursors.move,
+                _ when (_textMoved || _movingAtom) && _handleDrag != null =>
+                  SystemMouseCursors.move,
                 // A margin's dashed line moves across or up and down.
                 _ when (_draggedMarginSide ?? _hoveredMarginSide) != null =>
                   (_draggedMarginSide ?? _hoveredMarginSide)!.isHorizontal
@@ -2814,7 +2855,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   /// Opened by holding or right-clicking empty canvas, just below that
   /// point, where Paste puts the copy. Paste stays greyed out while the
-  /// clipboard holds no drawing, so it's clear where pasting is.
+  /// clipboard holds no drawing and no text, so it's clear where pasting is.
   /// Text starts a text there, so text can be added without a keyboard
   /// shortcut. All are pictures: Paste's and Text's the usual icons, the
   /// plus, the minus and the arrows what they place there, joined to what's
@@ -3032,6 +3073,100 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     );
   }
 
+  /// Whether [position] on the page is on the text being typed, as it's
+  /// drawn, so pressing there drags it rather than applying it.
+  bool _isOverTypedText(Point2 position) {
+    final anchor = _textAnchor;
+    if (anchor == null || _textController.text.isEmpty) return false;
+    final (topLeft, bottomRight) = textBounds(
+      _typedText(anchor),
+      DrawingPainter.spanWidth,
+    );
+    const margin = HighlightLayout.padding;
+    return position.x >= topLeft.x - margin &&
+        position.x <= bottomRight.x + margin &&
+        position.y >= topLeft.y - margin &&
+        position.y <= bottomRight.y + margin;
+  }
+
+  /// Drags the text being typed from [from] on the page, with its popup and
+  /// field staying open. Dropped, it's placed at once as a dropped text is,
+  /// snapped and attached, with what's typed so far, and typing goes on.
+  void _dragTypedText(PointerDownEvent event, Point2 anchor, Point2 from) {
+    _startHandleDrag(
+      event,
+      onMove: (at) => setState(() {
+        _textAnchor = anchor + (at - from);
+        _textMoved = _textMoved || at != from;
+      }),
+      onUp: (_) => _dropTypedText(),
+      onCancel: () {
+        _textAnchor = anchor;
+        _textMoved = false;
+      },
+    );
+  }
+
+  void _dropTypedText() {
+    if (_textMoved) {
+      final id = _setTypedText();
+      if (id == null) {
+        _stopEditing();
+        return;
+      }
+      _editedTextId = id;
+      _textAnchor = _editor.pageAnchorOf(id);
+      _textMoved = false;
+    }
+    _textFocus.requestFocus();
+  }
+
+  /// Drags atom [atomId] from [from] on the page while its label is typed,
+  /// with the popup staying open: what's typed so far goes on the atom, so
+  /// it moves as it'll be drawn, and the drop places it as a dropped
+  /// selection is, snapped and merged. Merged into another atom, it's gone,
+  /// and so is the popup.
+  void _dragEditedAtom(PointerDownEvent event, int atomId, Point2 from) {
+    _editor.setAtomLabel(atomId, _labelController.text);
+    if (!_editor.molecule.atoms.containsKey(atomId)) {
+      _stopEditing();
+      widget.onChanged();
+      return;
+    }
+    _editor.startMovingAtom(atomId, from);
+    _movingAtom = true;
+    _startHandleDrag(
+      event,
+      onMove: _editor.move,
+      onUp: (up) {
+        _editor.release(_toPage(up.localPosition));
+        _afterMovingAtom(atomId);
+      },
+      onCancel: () {
+        _editor.cancel();
+        _afterMovingAtom(atomId);
+      },
+    );
+  }
+
+  void _afterMovingAtom(int atomId) {
+    _movingAtom = false;
+    _editor.clearSelection();
+    if (!_editor.molecule.atoms.containsKey(atomId)) {
+      _stopEditing();
+      return;
+    }
+    final text = _labelController.text;
+    _typedLabelShown = (
+      text: text,
+      label: _editor.labelWhileTyping(atomId, text),
+    );
+    _labelFocus.requestFocus();
+  }
+
+  /// Opens the popup of text [textId] for typing, as clicking it does.
+  void editText(int textId) => _startEditingText(textId);
+
   /// The text being typed, laid out as the painter draws it.
   TextOp _typedText(Point2 anchor) => renderText(
     null,
@@ -3089,6 +3224,14 @@ class DrawingCanvasState extends State<DrawingCanvas> {
         cursorColor: Colors.black,
         groupId: _labelTapGroup,
         onTapOutside: (event) {
+          // Pressing the text in the drawing drags it, and keeps the field.
+          if (event.buttons == kPrimaryMouseButton ||
+              event.kind != PointerDeviceKind.mouse) {
+            final box = context.findRenderObject()! as RenderBox;
+            if (_isOverTypedText(_toPage(box.globalToLocal(event.position)))) {
+              return;
+            }
+          }
           _clickedAwayPointer = event.pointer;
           _applyText();
         },
@@ -3107,7 +3250,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// with a definition, one for each of its options when it has several,
   /// and Add Definition for any placeholder, greyed out for the element.
   Widget _atomActions(int atomId) {
-    final position = _editor.pagePositionOf(atomId);
+    final position = _editor.shownPagePositionOf(atomId);
     final typed = _typedLabel(atomId);
     final rest = readLabel(typed).rest;
     final readings = ambiguousLabels[rest];
@@ -3998,8 +4141,15 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       onSubmitted: (_) => _applyLabel(),
       cursorColor: Colors.black,
       groupId: _labelTapGroup,
-      // Anywhere else, on the canvas, a menu or a button.
+      // Anywhere else, on the canvas, a menu or a button. Pressing the atom
+      // drags it, and keeps the field.
       onTapOutside: (event) {
+        if (event.buttons == kPrimaryMouseButton ||
+            event.kind != PointerDeviceKind.mouse) {
+          final box = context.findRenderObject()! as RenderBox;
+          final at = _toPage(box.globalToLocal(event.position));
+          if (_editor.isOnAtom(atomId, at)) return;
+        }
         _clickedAwayPointer = event.pointer;
         _applyLabel();
       },

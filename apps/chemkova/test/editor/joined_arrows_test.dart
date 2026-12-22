@@ -1523,7 +1523,7 @@ void main() {
       final id = editor.addArrow(ArrowKind.reaction, at: const Point2(40, 0));
       expect(editor.document.arrows[id]!.from, ItemRef.text(na));
 
-      editor.setText(na, const Point2(0, 0), const []);
+      editor.deleteText(na);
 
       expect(editor.document.arrows[id]!.from, isNull);
     });
@@ -1666,7 +1666,7 @@ void main() {
       final (editor, _, _, plus) = aPlusB();
       final id = editor.addArrow(ArrowKind.reaction, at: const Point2(22, 40));
 
-      editor.setText(plus, const Point2(22, 0), const []);
+      editor.deleteText(plus);
 
       expect(editor.document.arrows[id]!.from, isNull);
     });

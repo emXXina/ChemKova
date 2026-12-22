@@ -2218,7 +2218,8 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   /// [at] is where the canvas's popup was opened; without it, the copy goes
-  /// to the pointer, or where a ring chosen without a place does.
+  /// to the pointer, or where a ring chosen without a place does. Text
+  /// copied elsewhere, such as from a text's field, becomes a new text.
   Future<void> _paste([Point2? at]) async {
     final ({Document part, List<GroupDefinition> definitions})? read;
     try {
@@ -2228,7 +2229,17 @@ class _EditorScreenState extends State<EditorScreen> {
       return;
     }
     final copied = read;
-    if (copied == null || !mounted) return;
+    if (!mounted) return;
+    if (copied == null) {
+      final text = await readCopiedText();
+      if (text == null || !mounted) return;
+      if (_editor.pasteText(text, at: at) case final textId?) {
+        setState(() {});
+        _showSelection();
+        _canvasKey.currentState?.editText(textId);
+      }
+      return;
+    }
     await _takeInGroups(copied.definitions, 'a pasted drawing');
     if (!mounted) return;
     setState(() => _editor.paste(copied.part, at: at));
@@ -3112,7 +3123,8 @@ class _EditorScreenState extends State<EditorScreen> {
     // A drawing that can't be read still offers Paste, which says why.
     canPaste: () async {
       try {
-        return await readCopiedPart() != null;
+        return await readCopiedPart() != null ||
+            await readCopiedText() != null;
       } on FormatException {
         return true;
       }

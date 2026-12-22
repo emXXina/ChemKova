@@ -13,6 +13,7 @@ import 'package:chemkova/src/editor/geometry.dart';
 import 'package:chemkova/src/editor/label_metrics.dart';
 import 'package:chemkova/src/editor/renderer.dart';
 import 'package:chemkova/src/editor/svg_export.dart';
+import 'package:chemkova/src/editor/text_format.dart';
 import 'package:chemkova_core/chemkova_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -338,14 +339,15 @@ void main() {
       expect(editor.canUndo, isFalse);
     });
 
-    test('blank text adds nothing, and emptying a text deletes it', () {
+    test('blank text adds nothing, and emptying a text leaves it', () {
       final editor = Editor();
       expect(editor.setText(null, page, const [TextRun(' \n')]), isNull);
       expect(editor.canUndo, isFalse);
 
       final id = editor.setText(null, page, k2co3);
-      expect(editor.setText(id, page, const []), isNull);
-      expect(editor.document.texts, isEmpty);
+      final before = editor.document;
+      expect(editor.setText(id, page, const []), id);
+      expect(editor.document, same(before));
     });
 
     test(
@@ -521,6 +523,43 @@ void main() {
       expect(editor.document.texts, hasLength(2));
       expect(editor.selectedTextIds, hasLength(1));
       expect(editor.selectedTextIds.single, isNot(part.texts.keys.single));
+    });
+
+    test('pastes copied text as a new text, read as if typed', () {
+      final editor = Editor();
+      editor.setText(null, page, k2co3);
+
+      final id = editor.pasteText(' Pd(PPh3)4\r\nTHF \n');
+
+      expect(editor.document.texts, hasLength(2));
+      final pasted = editor.document.texts[id]!;
+      expect(StyledText.fromRuns(pasted.typed!).text, 'Pd(PPh3)4\nTHF');
+      expect(pasted.runs.map((run) => run.text).join(), 'Pd(PPh3)4\nTHF');
+      expect(
+        pasted.runs.where((run) => run.script == TextScript.subscript),
+        hasLength(2),
+      );
+      editor.undo();
+      expect(editor.document.texts, hasLength(1));
+    });
+
+    test('moves a text dragged while its popup was open, in one step', () {
+      final editor = Editor();
+      final id = editor.setText(null, page, k2co3)!;
+      final moved = page + const Point2(80, 40);
+
+      expect(editor.setText(id, moved, k2co3, moves: true), id);
+
+      expect(editor.pageAnchorOf(id).x, closeTo(moved.x, 1e-6));
+      expect(editor.pageAnchorOf(id).y, closeTo(moved.y, 1e-6));
+      editor.undo();
+      expect(editor.pageAnchorOf(id).x, closeTo(page.x, 1e-6));
+    });
+
+    test('pastes nothing for text without letters', () {
+      final editor = Editor();
+      expect(editor.pasteText(' \r\n\t'), isNull);
+      expect(editor.document.texts, isEmpty);
     });
   });
 
