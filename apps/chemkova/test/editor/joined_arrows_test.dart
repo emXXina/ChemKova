@@ -2457,17 +2457,11 @@ void main() {
       }
     });
 
-    test('A pressed again where it placed an arrow adds no second one '
-        'under it, and one undo takes the first away', () {
+    test('A over a plus again adds no second arrow under the first, and one '
+        'undo takes the first away', () {
       final (editor, plus) = scheme();
-      editor
-        ..clearSelection()
-        ..hover(const Point2(90, 70));
-      expect(editor.placeArrowAtPointer(), isTrue);
+      expect(editor.addArrowFromPlus(plus), isNotNull);
       expect(editor.document.arrows, hasLength(1));
-
-      editor.hover(const Point2(91, 72));
-      expect(editor.placeArrowAtPointer(), isTrue);
       final (left, right) = textBounds(
         renderText(plus, editor.document.texts[plus]!),
         editor.spanWidth,
@@ -2478,6 +2472,107 @@ void main() {
       expect(editor.document.arrows, hasLength(1));
       editor.undo();
       expect(editor.document.arrows, isEmpty);
+    });
+  });
+
+  group('A pressed again', () {
+    // Between the ethanes the arrow joins both, on the line between them,
+    // so a pointer 12 below it is over empty canvas.
+    const below = Point2(57, 12);
+
+    Editor pressedOnce() {
+      final editor = editorWith(twoEthanes)..hover(below);
+      expect(editor.placeArrowAtPointer(), isTrue);
+      expectPage(tailOf(editor, editor.document.arrows.keys.single), joinedTail);
+      return editor;
+    }
+
+    void expectAt(Editor editor, int id, Point2 middle) {
+      final arrow = editor.document.arrows[id]!;
+      expect([...arrow.fromItems, ...arrow.toItems], isEmpty);
+      const half = Point2(ArrowLayout.defaultLength / 2, 0);
+      expectPage(tailOf(editor, id), middle - half);
+      expectPage(headOf(editor, id), middle + half);
+    }
+
+    test('in the same place moves the arrow to the pointer, in a step of '
+        'its own, and a third press does nothing', () {
+      final editor = pressedOnce();
+      final id = editor.document.arrows.keys.single;
+      final nudged = below + const Point2(1, 2);
+
+      editor.hover(nudged);
+      expect(editor.placeArrowAtPointer(), isTrue);
+      expect(editor.document.arrows.keys, [id]);
+      expectAt(editor, id, nudged);
+
+      expect(editor.placeArrowAtPointer(), isFalse);
+      expect(editor.document.arrows, hasLength(1));
+
+      editor.undo();
+      expectPage(tailOf(editor, id), joinedTail);
+      expect(editor.document.arrows[id]!.toAtom, 2);
+      editor.undo();
+      expect(editor.document.arrows, isEmpty);
+    });
+
+    test('with the pointer moved adds a second arrow there, parallel', () {
+      final editor = pressedOnce();
+      final first = editor.document.arrows.keys.single;
+      const moved = Point2(57, -12);
+
+      editor.hover(moved);
+      expect(editor.placeArrowAtPointer(), isTrue);
+
+      expect(editor.document.arrows, hasLength(2));
+      expectPage(tailOf(editor, first), joinedTail);
+      expectAt(editor, editor.document.arrows.keys.last, moved);
+      expect(editor.placeArrowAtPointer(), isFalse);
+
+      editor.undo();
+      expect(editor.document.arrows.keys, [first]);
+    });
+
+    test('after another change adds a second arrow, leaving the first', () {
+      final editor = pressedOnce();
+      final first = editor.document.arrows.keys.single;
+      editor
+        ..addArrow(ArrowKind.reaction, at: const Point2(57, 200))
+        ..hover(below);
+
+      expect(editor.placeArrowAtPointer(), isTrue);
+
+      expect(editor.document.arrows, hasLength(3));
+      expectPage(tailOf(editor, first), joinedTail);
+      expectAt(editor, editor.document.arrows.keys.last, below);
+    });
+
+    test('from the popup it always adds, never moves', () {
+      final editor = pressedOnce();
+      final first = editor.document.arrows.keys.single;
+
+      final second = editor.addArrow(ArrowKind.reaction, at: below);
+
+      expect(second, isNot(first));
+      expectPage(tailOf(editor, first), joinedTail);
+      expectAt(editor, second, below);
+    });
+
+    test('beyond the end of an arrow slides along clear of it', () {
+      final editor = editorWith(
+        chain(const [Point2(0, 0), Point2(14.4, 0)]),
+      );
+      final first = editor.addArrow(ArrowKind.reaction, at: const Point2(40, 0));
+      final head = headOf(editor, first);
+      final at = head + const Point2(8, 0);
+
+      final second = editor.addArrow(ArrowKind.reaction, at: at);
+
+      expect(second, isNot(first));
+      expectPage(
+        tailOf(editor, second),
+        head + const Point2(JoinedArrowLayout.gap, 0),
+      );
     });
   });
 

@@ -730,8 +730,14 @@ const List<HelpSection> helpSections = [
       (
         'A over empty canvas',
         'Places a reaction arrow at the pointer the same way. Where it '
-            'would land exactly on an arrow already there, nothing is '
-            'added.',
+            'would land exactly on an arrow already there, it goes right at '
+            'the pointer instead, parallel to that one and joining nothing.',
+      ),
+      (
+        'A again in the same place',
+        'Moves the arrow A just placed right to the pointer, when joining '
+            'put it somewhere else, keeping its direction and joining '
+            'nothing.',
       ),
       (
         'A over a plus',

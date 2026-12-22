@@ -1497,7 +1497,100 @@ final class Editor {
     if (_hoveredTextId case final textId? when _gesture == null) {
       return addArrowFromPlus(textId) != null;
     }
-    return _placeAtPointer((at) => addArrow(ArrowKind.reaction, at: at));
+    return _placeAtPointer((at) {
+      if (_movePlacedArrowTo(at)) return;
+      final before = _document;
+      final id = addArrow(ArrowKind.reaction, at: at);
+      final arrow = _document.arrows[id];
+      // One joining nothing is at the pointer already.
+      if (!identical(before, _document) &&
+          arrow != null &&
+          (arrow.fromItems.isNotEmpty || arrow.toItems.isNotEmpty)) {
+        _placedArrow = (arrowId: id, at: at, after: _document);
+      }
+    });
+  }
+
+  /// The reaction arrow A placed last and where the pointer was, for a
+  /// second A in the same place to move it there ([_movePlacedArrowTo])
+  /// while the drawing is still the one it was added to, [after], as for
+  /// [_openArrow].
+  ({int arrowId, Point2 at, Document after})? _placedArrow;
+
+  /// How far the pointer may have moved since A for A again to count as
+  /// pressed in the same place, so a nudge of the mouse doesn't matter.
+  static const _samePlace = 4.0;
+
+  /// Moves the arrow A just placed to [at], the pointer, when that's where
+  /// it was then: over empty canvas still, as the arrow was joined and
+  /// lined up elsewhere, so A again says it's wanted here instead. It keeps
+  /// its direction and joins nothing, in an undo step of its own. Returns
+  /// whether A was such a second press.
+  bool _movePlacedArrowTo(Point2 at) {
+    final placed = _placedArrow;
+    if (placed == null ||
+        !identical(placed.after, _document) ||
+        placed.at.distanceTo(at) > _samePlace) {
+      return false;
+    }
+    final arrow = _document.arrows[placed.arrowId];
+    if (arrow == null) return false;
+    final moved = _unjoinedArrow(
+      _document.removeArrow(placed.arrowId),
+      arrow.kind,
+      at,
+      _directionOf(arrow),
+    );
+    // Already as near as the page in view lets it be.
+    if (_liesOn(moved, arrow)) return true;
+    final before = _document;
+    _dropLightSelection();
+    clearSelection();
+    _document = _document.replaceArrow(placed.arrowId, moved);
+    _clearHoverIds();
+    _recordChangeFrom(before);
+    return true;
+  }
+
+  /// A new arrow of [kind] along [direction], centred on [at] and joining
+  /// nothing, slid along its line where it would otherwise run over the end
+  /// of an arrow in [document] that [at] lies beyond. Beside an arrow it
+  /// stays at [at], parallel to it.
+  Arrow _unjoinedArrow(
+    Document document,
+    ArrowKind kind,
+    Point2 at,
+    Point2 direction,
+  ) {
+    const half = ArrowLayout.defaultLength / 2;
+    var slid = 0.0;
+    // Sliding clear of one arrow can run over the next, so each gets a turn.
+    for (var i = 0; i < document.arrows.length; i++) {
+      final from = slid;
+      for (final other in document.arrows.values) {
+        final tail = modelToPage(other.tail) - at;
+        final head = modelToPage(other.head) - at;
+        final room = arrowHalfWidth(kind) + arrowHalfWidth(other.kind);
+        final beside = direction.perpendicular;
+        if (tail.dot(beside).abs() > room || head.dot(beside).abs() > room) {
+          continue;
+        }
+        final first = math.min(tail.dot(direction), head.dot(direction));
+        final last = math.max(tail.dot(direction), head.dot(direction));
+        const clear = half + JoinedArrowLayout.gap;
+        if (slid - clear >= last || slid + clear <= first) continue;
+        if (last < 0 && slid >= 0) slid = last + clear;
+        if (first > 0 && slid <= 0) slid = first - clear;
+      }
+      if (slid == from) break;
+    }
+    return _newArrow(kind, at + direction * slid, direction);
+  }
+
+  /// The way from [arrow]'s tail to its head on the page.
+  Point2 _directionOf(Arrow arrow) {
+    final along = modelToPage(arrow.head) - modelToPage(arrow.tail);
+    return along.length > 1e-9 ? along.unit : const Point2(1, 0);
   }
 
   /// Adds a reaction arrow leaving reaction plus [plusId], as from the +
@@ -1540,7 +1633,7 @@ final class Editor {
     final (document, id) = _document.addArrow(arrow);
     _document = document;
     _clearHoverIds();
-    return _recordUnlessOnArrow(before, id);
+    return _recordUnlessOnArrow(before, id) ?? id;
   }
 
   /// Records arrow [id], added since [before], as [_recordChangeFrom] does,
@@ -1549,23 +1642,17 @@ final class Editor {
   /// again near where it placed one finds the same place for it: then the
   /// drawing is [before] again, with no step to undo, as a second arrow
   /// hidden under the first could only be found by moving one of them.
-  /// Returns [id], or the id of the arrow it would lie on.
-  int _recordUnlessOnArrow(Document before, int id) {
+  /// Returns the id of the arrow it would lie on, or null once recorded.
+  int? _recordUnlessOnArrow(Document before, int id) {
     if (_preview == null) {
       final added = _document;
       _settleChangeFrom(before);
       final settled = _document;
       _document = added;
       if (settled.arrows[id] case final arrow?) {
-        final tail = modelToPage(arrow.tail);
-        final head = modelToPage(arrow.head);
-        bool near(Point2 a, Point2 b) => a.distanceTo(b) <= _sameArrowEnds;
         for (final MapEntry(key: other, value: there)
             in settled.arrows.entries) {
-          if (other == id) continue;
-          final (t, h) = (modelToPage(there.tail), modelToPage(there.head));
-          if ((near(tail, t) && near(head, h)) ||
-              (near(tail, h) && near(head, t))) {
+          if (other != id && _liesOn(arrow, there)) {
             _document = before;
             return other;
           }
@@ -1573,7 +1660,16 @@ final class Editor {
       }
     }
     _recordChangeFrom(before);
-    return id;
+    return null;
+  }
+
+  /// Whether [a] and [b] have their ends in the same places, either way
+  /// round.
+  bool _liesOn(Arrow a, Arrow b) {
+    final (tail, head) = (modelToPage(a.tail), modelToPage(a.head));
+    final (t, h) = (modelToPage(b.tail), modelToPage(b.head));
+    bool near(Point2 a, Point2 b) => a.distanceTo(b) <= _sameArrowEnds;
+    return (near(tail, t) && near(head, h)) || (near(tail, h) && near(head, t));
   }
 
   /// How near each other two arrows' ends are for one to lie on the other.
@@ -1860,18 +1956,44 @@ final class Editor {
   }
 
   /// Adds an arrow of [kind] centred on [at], as from the popup of empty
-  /// canvas, in one undo step, left unselected as a placed plus is. Returns
-  /// its id, or where it would lie on an arrow already there, that one's,
-  /// adding nothing ([_recordUnlessOnArrow]). It joins and turns to what's around [at] as a dragged one does
+  /// canvas, in one undo step, left unselected as a placed plus is. It joins
+  /// and turns to what's around [at] as a dragged one does
   /// ([_arrowAround]), everything selected as one beside a selected item,
-  /// and points right where nothing is near, or with Shift.
+  /// and points right where nothing is near, or with Shift. Where it would
+  /// lie on an arrow already there, it goes to [at] itself instead, pointing
+  /// as that one does and joining nothing ([_unjoinedArrow]). Returns its
+  /// id, or the id of an arrow lying there too, adding nothing
+  /// ([_recordUnlessOnArrow]).
   int addArrow(ArrowKind kind, {required Point2 at}) {
     _dropLightSelection();
     final before = _document;
     final id = _placeArrow(kind, at);
     clearSelection();
     _clearHoverIds();
-    return _recordUnlessOnArrow(before, id);
+    final taken = _recordUnlessOnArrow(before, id);
+    if (taken == null) return id;
+    final (document, second) = _document.addArrow(
+      _unjoinedArrow(
+        _document,
+        kind,
+        at,
+        _directionOf(_document.arrows[taken]!),
+      ),
+    );
+    _document = document;
+    return _unsnapped(() => _recordUnlessOnArrow(before, second)) ?? second;
+  }
+
+  /// Runs [change] with snapping off, as while Shift is held, so a new
+  /// arrow joins nothing it lies near.
+  T _unsnapped<T>(T Function() change) {
+    final snapped = _snaps;
+    _snaps = false;
+    try {
+      return change();
+    } finally {
+      _snaps = snapped;
+    }
   }
 
   /// Adds an arrow of [kind] centred on [at] as [addArrow] does, without
