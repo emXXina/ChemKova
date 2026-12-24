@@ -14,9 +14,10 @@ The benchmark (benchmark\frames.dart) times what the editor does per frame
 and fails when a frame is over its budget or much slower than in the run
 before, which benchmark\history.csv keeps.
 
-While the tests and the benchmark run, a watchdog stops any of their
-processes that takes more than 3 GB of memory, as a test caught in an
-endless loop once took all the PC had and crashed Windows.
+The tests run through capped.ps1, where no process can take more than 3 GB
+of memory, as a test caught in an endless loop took all the PC had and
+crashed Windows. A watchdog beside them and the benchmark stops any of
+their processes over 3 GB as well.
 #>
 param([switch]$NoRun, [switch]$NoBenchmark)
 
@@ -43,11 +44,16 @@ function Write-Both([string]$line) {
     $log.WriteLine($line)
 }
 
-function Invoke-Flutter([string[]]$arguments) {
+function Invoke-Flutter([string[]]$arguments, [switch]$Capped) {
     Write-Both ''
     Write-Both "=== flutter $($arguments -join ' ') ==="
     # 2>&1 puts error output into the log as well.
-    & flutter @arguments 2>&1 | ForEach-Object { Write-Both "$_" }
+    if ($Capped) {
+        & powershell -NoProfile -File (Join-Path $PSScriptRoot 'capped.ps1') flutter @arguments 2>&1 |
+            ForEach-Object { Write-Both "$_" }
+    } else {
+        & flutter @arguments 2>&1 | ForEach-Object { Write-Both "$_" }
+    }
     $code = $LASTEXITCODE
     Write-Both "=== exit code $code ==="
     return $code
@@ -121,7 +127,7 @@ try {
     $analyze = Invoke-Flutter @('analyze')
     $watchdog = Start-MemoryWatchdog
     try {
-        $test = Invoke-Flutter @('test')
+        $test = Invoke-Flutter @('test') -Capped
         $summary = "analyze $(Get-Result $analyze), test $(Get-Result $test)"
         # Only on code that works, as times of failing code say nothing.
         if (-not $NoBenchmark -and $analyze -eq 0 -and $test -eq 0) {
