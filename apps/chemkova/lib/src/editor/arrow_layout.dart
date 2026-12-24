@@ -971,3 +971,14 @@ List<(Point2, Point2)> arrowPieces(Arrow arrow) {
       '<=' => (kind: ArrowKind.retrosynthesis, back: true),
       _ => null,
     };
+
+/// An end of an arrow, whose handle stretches it, or the free end of its
+/// branch going out or coming in, whose handle moves that end.
+enum ArrowEnd {
+  tail,
+  head,
+  branchOut,
+  branchIn;
+
+  bool get isBranch => this == branchOut || this == branchIn;
+}

@@ -146,16 +146,25 @@ _End? _end(Document document, List<ItemRef> refs, LabelMetrics metrics) {
     item: item,
     atoms: atoms,
     texts: texts,
-    captions: [
-      for (final MapEntry(key: id, value: text) in document.texts.entries)
-        if (atoms.contains(text.captionOf) || texts.contains(text.numberOf))
-          _boxOf(metrics.textBox(id, text)),
-    ],
+    captions: captionBoxes(document, atoms, texts, metrics),
     around: boxesAround(document, atoms, metrics),
     apartAtoms: const {},
     apartTexts: const {},
   );
 }
+
+/// The boxes of the captions of the structures of [atoms] and of the
+/// numbers of [texts], which belong to them.
+List<Box> captionBoxes(
+  Document document,
+  Set<int> atoms,
+  Set<int> texts,
+  LabelMetrics metrics,
+) => [
+  for (final MapEntry(key: id, value: text) in document.texts.entries)
+    if (atoms.contains(text.captionOf) || texts.contains(text.numberOf))
+      _boxOf(metrics.textBox(id, text)),
+];
 
 Box _boxOf((Point2, Point2) bounds) =>
     (topLeft: bounds.$1, bottomRight: bounds.$2);
@@ -1287,54 +1296,100 @@ LineSnap? _plusFollowingShift(
   );
 }
 
-/// The free ends of [arrow], joined to nothing and anchored to nothing:
-/// where each is on the page, the way it points on, away from the arrow,
-/// the middle of its curve, whether it's the head, and the items joined at
-/// the other end, or the structure it's anchored to there, if any.
-List<
-  ({Point2 end, Point2 d, Point2 middle, bool isHead, List<ItemRef> other})
->
-_freeEnds(Molecule molecule, Arrow arrow) {
+/// A free end of an arrow or of one of its branches, joined to nothing and
+/// anchored to nothing: [which] it is, where it is on the page, the way on
+/// from it, a unit vector, how far either side of that way what it joins
+/// may be drawn, and where its line comes [from], the middle of the
+/// arrow's curve or the branch's junction. For an arrow's own end, [other]
+/// is what the arrow joins at its other end, or the structure it's
+/// anchored to there.
+typedef FreeEnd = ({
+  ArrowEnd which,
+  Point2 at,
+  Point2 d,
+  double tolerance,
+  Point2 from,
+  List<ItemRef> other,
+});
+
+/// The free ends of [arrow]: its tail, its head and its branches' ends, in
+/// that order. Whatever joins a free end, snaps to one or is placed at one
+/// asks here, so they all know the same ends.
+List<FreeEnd> freeEndsOf(Molecule molecule, Arrow arrow) {
   final ends = _endsOf(arrow);
-  if (ends == null) return const [];
   return [
-    if (arrow.fromItems.isEmpty && arrow.tailPart == null)
+    if (ends != null && arrow.fromItems.isEmpty && arrow.tailPart == null)
       (
-        end: ends.tail,
+        which: ArrowEnd.tail,
+        at: ends.tail,
         d: ends.tailOut,
-        middle: ends.middle,
-        isHead: false,
+        tolerance: betweenTolerance,
+        from: ends.middle,
         other: [
           ...arrow.toItems,
           ?_structureOfPart(molecule, arrow.headPart),
         ],
       ),
-    if (arrow.toItems.isEmpty && arrow.headPart == null)
+    if (ends != null && arrow.toItems.isEmpty && arrow.headPart == null)
       (
-        end: ends.head,
+        which: ArrowEnd.head,
+        at: ends.head,
         d: ends.headOut,
-        middle: ends.middle,
-        isHead: true,
+        tolerance: betweenTolerance,
+        from: ends.middle,
         other: [
           ...arrow.fromItems,
           ?_structureOfPart(molecule, arrow.tailPart),
         ],
       ),
+    for (final out in [true, false])
+      if (branchEnd(arrow, out: out) case final free?
+          when free.branch.joins == null)
+        (
+          which: out ? ArrowEnd.branchOut : ArrowEnd.branchIn,
+          at: free.end,
+          d: free.ahead,
+          tolerance: branchJoinTolerance,
+          from: free.junction,
+          other: const [],
+        ),
   ];
 }
 
-/// The free ends of [arrow] ([_freeEnds]), for placing something there:
-/// where each is on the page, the way it points on, and whether it's the
-/// head.
-List<({Point2 end, Point2 d, bool isHead})> freeArrowEnds(
-  Molecule molecule,
-  Arrow arrow,
-) => [
-  if (!arrow.isAnchored)
-    for (final (:end, :d, middle: _, :isHead, other: _)
-        in _freeEnds(molecule, arrow))
-      (end: end, d: d, isHead: isHead),
-];
+/// Whether [point] lies ahead of [free], where what's dropped joins it:
+/// within its tolerance of the way on from it, no further than
+/// [JoinedArrowLayout.reach].
+bool isAheadOf(FreeEnd free, Point2 point) {
+  final ahead = point - free.at;
+  return ahead.length <= JoinedArrowLayout.reach &&
+      (ahead.length == 0 ||
+          ahead.unit.dot(free.d) >= math.cos(free.tolerance));
+}
+
+/// Whether [box] reaches ahead of [free], where an item drawn in it could
+/// be joined by it once dropped there ([_joinedAt]).
+bool reachesAheadOf(FreeEnd free, Box box) => boxReachesAhead(
+  box,
+  free.at,
+  free.d,
+  reach: JoinedArrowLayout.reach,
+  tolerance: free.tolerance,
+);
+
+/// Where the middle of an item goes to stand ahead of [free], on its line:
+/// with the side facing the end, [reach] from its middle, the reaction's gap
+/// from the end ([reactionGap], as [gapOf]), so the arrow keeps its length
+/// once joined.
+Point2 aheadOfFreeEnd(
+  FreeEnd free,
+  double reach,
+  double Function(ItemRef) gapOf,
+) {
+  final gap = free.other.isEmpty
+      ? JoinedArrowLayout.gap
+      : gapOf(free.other.first);
+  return free.at + free.d * (gap + reach);
+}
 
 /// [document] with the free ends of its arrows joining what they
 /// come up to, where [_joinedAt] finds it in [laidOut], the document laid
@@ -1367,30 +1422,48 @@ Document withArrowsJoiningMoved(
     if (joined.contains(null)) continue;
     final arrowMoves = movedArrows.contains(id) || joined.contains(true);
     var (from, to) = (arrow.fromItems, arrow.toItems);
-    for (final (:end, :d, :middle, :isHead, :other)
-        in _freeEnds(molecule, arrow)) {
-      items ??= joinableItems(
-        laidOut,
-        metrics,
-        skippedAtoms: excluded,
-        withPluses: true,
-      );
-      final found = _joinedAt(
-        laidOut,
-        items,
-        end,
-        d,
-        middle,
-        metrics,
-        not: [...other, ...(isHead ? from : to)],
-      );
+    final branches = <bool, ItemRef>{};
+    for (final free in freeEndsOf(molecule, arrow)) {
+      final ItemRef? found;
+      if (free.which.isBranch) {
+        forBranches ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
+        found = _branchJoinedAt(
+          laidOut,
+          forBranches,
+          arrow,
+          metrics,
+          out: free.which == ArrowEnd.branchOut,
+        );
+      } else {
+        items ??= joinableItems(
+          laidOut,
+          metrics,
+          skippedAtoms: excluded,
+          withPluses: true,
+        );
+        found = _joinedAt(
+          laidOut,
+          items,
+          free.at,
+          free.d,
+          free.from,
+          metrics,
+          not: [...free.other, ...(free.which == ArrowEnd.head ? from : to)],
+          tolerance: free.tolerance,
+        );
+      }
       if (found == null) continue;
       final foundMoves = moves(found);
       if (foundMoves == null || foundMoves == arrowMoves) continue;
-      if (isHead) {
-        to = [found];
-      } else {
-        from = [found];
+      switch (free.which) {
+        case ArrowEnd.tail:
+          from = [found];
+        case ArrowEnd.head:
+          to = [found];
+        case ArrowEnd.branchOut:
+          branches[true] = found;
+        case ArrowEnd.branchIn:
+          branches[false] = found;
       }
     }
     if (!identical(from, arrow.fromItems) || !identical(to, arrow.toItems)) {
@@ -1398,26 +1471,9 @@ Document withArrowsJoiningMoved(
         result = result.replaceArrow(id, kept.joiningItems(from, to));
       }
     }
-    // A branch's free end joins what comes up to it the same way.
-    for (final out in [true, false]) {
-      final branch = out ? arrow.branchOut : arrow.branchIn;
-      if (branch == null || branch.joins != null) continue;
-      forBranches ??= joinableItems(laidOut, metrics, skippedAtoms: excluded);
-      final found = _branchJoinedAt(
-        laidOut,
-        forBranches,
-        arrow,
-        metrics,
-        out: out,
-      );
-      if (found == null) continue;
-      final foundMoves = moves(found);
-      if (foundMoves == null || foundMoves == arrowMoves) continue;
+    for (final MapEntry(key: out, value: found) in branches.entries) {
       if (result.arrows[id] case final kept?) {
-        result = result.replaceArrow(
-          id,
-          branchJoining(kept, found, out: out),
-        );
+        result = result.replaceArrow(id, branchJoining(kept, found, out: out));
       }
     }
   }
@@ -1443,7 +1499,10 @@ List<LineSnap> freeArrowEndShift(
 }) {
   final ends = [
     for (final MapEntry(key: id, value: arrow) in document.arrows.entries)
-      if (!movedArrows.contains(id)) ..._freeEnds(document.molecule, arrow),
+      if (!movedArrows.contains(id))
+        for (final free in freeEndsOf(document.molecule, arrow))
+          // A branch's end comes to what it joins, so nothing snaps to it.
+          if (!free.which.isBranch) free,
   ];
   if (ends.isEmpty) return const [];
   final gapOf = reactionGap(document, metrics);
@@ -1461,26 +1520,25 @@ List<LineSnap> freeArrowEndShift(
     final box = item.box;
     final half = (box.bottomRight - box.topLeft) * 0.5;
     final middle = modelToPage(placed(pageToModel(item.middle)));
-    for (final (:end, :d, middle: arrowMiddle, isHead: _, :other) in ends) {
-      if (holdsItem(document, other, item.ref)) continue;
+    for (final free in ends) {
+      if (holdsItem(document, free.other, item.ref)) continue;
+      final (end, d) = (free.at, free.d);
       final along = (middle - end).dot(d);
       // Onto the arrow near its end counts too, as it joins there, but
       // not for a plus, which joins only ahead of the end.
       final behind = _isPlus(document, item.ref)
           ? 0.0
-          : -end.distanceTo(arrowMiddle);
+          : -end.distanceTo(free.from);
       if (along <= behind) continue;
       final extent = d.x.abs() * half.x + d.y.abs() * half.y;
       final beyond = along - extent;
       if (beyond > JoinedArrowLayout.reach) continue;
       final n = Point2(d.y, -d.x);
-      final shift = toModel(n * -(middle - end).dot(n));
+      final ahead = aheadOfFreeEnd(free, extent, gapOf) - middle;
+      final shift = toModel(n * ahead.dot(n));
       if (shift.length >= distance) continue;
       snaps.add((shift: shift, along: toModel(d).unit));
-      // Its gap from the end the reaction's, so the arrow keeps its
-      // length once joined.
-      final gap = other.isEmpty ? JoinedArrowLayout.gap : gapOf(other.first);
-      final spaced = toModel(d * (gap - beyond));
+      final spaced = toModel(d * ahead.dot(d));
       if (spaced.length < distance) {
         snaps.add((shift: spaced, along: toModel(n).unit));
       }

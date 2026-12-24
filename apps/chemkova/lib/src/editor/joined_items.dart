@@ -638,6 +638,35 @@ Nearby? nearbyAhead(
   return nearest;
 }
 
+/// Whether [box] reaches within [tolerance] of direction [d] from [at], no
+/// further than [reach]: where parts of an item drawn in it could be
+/// [nearbyAhead].
+bool boxReachesAhead(
+  Box box,
+  Point2 at,
+  Point2 d, {
+  required double reach,
+  required double tolerance,
+}) {
+  final corners = [
+    box.topLeft,
+    Point2(box.bottomRight.x, box.topLeft.y),
+    box.bottomRight,
+    Point2(box.topLeft.x, box.bottomRight.y),
+  ];
+  for (var i = 0; i < 4; i++) {
+    final point = _nearestInWedge(
+      at,
+      d,
+      tolerance,
+      corners[i],
+      corners[(i + 1) % 4],
+    );
+    if (point != null && point.distanceTo(at) <= reach) return true;
+  }
+  return false;
+}
+
 /// How far beside a line something drawn may lie and still lie across
 /// it, for an arrow's line running through an item.
 const acrossWidth = AcsStyle.bondLength / 4;

@@ -4,12 +4,14 @@
 import 'dart:math' as math;
 
 import 'package:chemkova/src/editor/acs_style.dart';
+import 'package:chemkova/src/editor/arrow_layout.dart';
 import 'package:chemkova/src/editor/charge_layout.dart';
 import 'package:chemkova/src/editor/coordinates.dart';
 import 'package:chemkova/src/editor/drawing.dart';
 import 'package:chemkova/src/editor/editor.dart';
 import 'package:chemkova/src/editor/electron_layout.dart';
 import 'package:chemkova/src/editor/geometry.dart';
+import 'package:chemkova/src/editor/joined_arrows.dart' show branchEnd;
 import 'package:chemkova/src/editor/renderer.dart'
     show
         bondEndLabels,
@@ -3225,6 +3227,53 @@ void main() {
         }
       });
 
+      test('past a free end and aside, goes onto its line and is joined', () {
+        for (final upright in [false, true]) {
+          for (final (past, aside) in [
+            (5.0, 16.0),
+            (20.0, 16.0),
+            (20.0, -16.0),
+            (30.0, -16.0),
+          ]) {
+            final editor = withArrow(upright: upright);
+            final offset = upright
+                ? Point2(aside, 40 + past)
+                : Point2(40 + past, aside);
+            expect(writtenAt(editor, chain(5), offset), isNull);
+            final reason = '$upright, $past, $aside';
+            final arrow = editor.document.arrows.values.single;
+            expect(arrow.toItems, hasLength(1), reason: reason);
+            expect(
+              editor.selectedAtomIds,
+              contains(arrow.toItems.single.atomId),
+              reason: reason,
+            );
+            final box = editor.selectionBounds!;
+            final centre = (box.topLeft + box.bottomRight) * 0.5;
+            final head = modelToPage(arrow.head);
+            expect(
+              upright ? centre.x : centre.y,
+              closeTo(upright ? head.x : head.y, 1),
+              reason: reason,
+            );
+          }
+        }
+      });
+
+      test('to the right of an upright arrow, out of its reach, stays where '
+          'it is pasted', () {
+        for (final (aside, down) in [(40.0, 0.0), (40.0, -30.0), (24.0, 42.0)]) {
+          final editor = withArrow(upright: true);
+          final pointer = arrowMiddle + Point2(aside, down);
+          final box = pastePart(editor, chain(1), pointer);
+          final arrow = editor.document.arrows.values.single;
+          final reason = '$aside, $down';
+          expect(arrow.reagents, isEmpty, reason: reason);
+          expect(arrow.toItems, isEmpty, reason: reason);
+          expect(middle(box), closeTo(pointer.y, 1), reason: reason);
+        }
+      });
+
       test('close below a structure, is centred under it', () {
         for (final bonds in [1, 2, 5]) {
           for (final (aside, below) in [(-5.0, 4.0), (0.0, 20.0), (6.0, 25.0)]) {
@@ -3245,6 +3294,163 @@ void main() {
             );
           }
         }
+      });
+
+      group('with a branched arrow', () {
+        /// A → B with both ends joined or free, branched, and its free
+        /// branch ends with the way on from each.
+        Editor branched({required bool upright, required bool joined}) {
+          final editor = Editor()..visiblePage = view;
+          final half = upright ? const Point2(0, 40) : const Point2(40, 0);
+          var refs = <ItemRef>[];
+          if (joined) {
+            final off = upright ? const Point2(0, 50) : const Point2(56, 0);
+            for (final at in [arrowMiddle - off, arrowMiddle + off]) {
+              final known = editor.molecule.atoms.keys.toSet();
+              ethaneAt(editor, at - const Point2(7.2, 0));
+              final added = editor.molecule.atoms.keys.toSet().difference(
+                known,
+              );
+              refs = [...refs, ItemRef.atom(added.first)];
+            }
+          }
+          final (document, id) = editor.document.addArrow(
+            Arrow(
+              pageToModel(arrowMiddle - half),
+              pageToModel(arrowMiddle + half),
+              fromItems: [if (joined) refs.first],
+              toItems: [if (joined) refs.last],
+            ),
+          );
+          return editor
+            ..load(document)
+            ..setArrowBranches(id, out: true, into: true);
+        }
+
+        ItemRef? joinedBy(Arrow arrow, {required bool out}) =>
+            (out ? arrow.branchOut : arrow.branchIn)!.joins;
+
+        /// A zigzag of `bonds` bonds, or a benzene ring for 0.
+        Document drawnPart(int bonds) {
+          final editor = Editor();
+          if (bonds == 0) {
+            editor.addRingAt(RingTemplate.benzene, const Point2(50, 50));
+          } else {
+            var at = pageToModel(const Point2(50, 50));
+            click(editor, at);
+            for (var i = 0; i < bonds; i++) {
+              final next =
+                  at +
+                  unitAt((i.isEven ? 1 : -1) * math.pi / 6) * modelBondLength;
+              drag(editor, at, next);
+              at = next;
+            }
+          }
+          return (editor..selectAll()).selectedPart!;
+        }
+
+        test('ahead of a free branch end, is joined by it', () {
+          for (final upright in [false, true]) {
+            for (final joined in [false, true]) {
+              for (final out in [true, false]) {
+                for (final bonds in [0, 1, 2, 5]) {
+                  final part = drawnPart(bonds);
+                  for (final ahead in [3.0, 10.0, 22.0]) {
+                    for (final aside in [-5.0, 0.0, 5.0]) {
+                      final editor = branched(upright: upright, joined: joined);
+                      final arrow = editor.document.arrows.values.single;
+                      final free = branchEnd(arrow, out: out)!;
+
+                      pastePart(
+                        editor,
+                        part,
+                        free.end +
+                            free.ahead * ahead +
+                            free.ahead.perpendicular * aside,
+                      );
+
+                      final reason =
+                          'upright: $upright, joined: $joined, out: $out, '
+                          'bonds: $bonds, $ahead, $aside';
+                      final after = editor.document.arrows.values.single;
+                      expect(
+                        editor.selectedAtomIds,
+                        contains(joinedBy(after, out: out)?.atomId),
+                        reason: reason,
+                      );
+                      expect(after.reagents, isEmpty, reason: reason);
+                      expect(
+                        joinedBy(after, out: !out),
+                        isNull,
+                        reason: reason,
+                      );
+                      expect(after.fromItems, arrow.fromItems, reason: reason);
+                      expect(after.toItems, arrow.toItems, reason: reason);
+                      // Its end comes close to the structure, not into it.
+                      final end = branchEnd(after, out: out)!.end;
+                      final apart = [
+                        for (final bond in editor.molecule.bonds.values)
+                          if (editor.selectedAtomIds.contains(bond.begin))
+                            for (var i = 0; i <= 10; i++)
+                              modelToPage(
+                                positionOf(editor, bond.begin) * (1 - i / 10) +
+                                    positionOf(editor, bond.end) * (i / 10),
+                              ).distanceTo(end),
+                      ].reduce(math.min);
+                      expect(
+                        apart,
+                        inInclusiveRange(4, 1.5 * AcsStyle.bondLength),
+                        reason: reason,
+                      );
+                    }
+                  }
+                }
+              }
+            }
+          }
+        });
+
+        test('over what the arrow comes from, goes to the end of the row', () {
+          final editor = branched(upright: false, joined: true);
+          final right = editor.drawingBounds!.bottomRight.x;
+          final box = pasteAt(editor, arrowMiddle - const Point2(56, 0));
+          expect(box.topLeft.x, greaterThan(right));
+          expect(middle(box), closeTo(150, 1e-6));
+        });
+
+        test('on the arrow, goes to its own free end, level with it', () {
+          final editor = branched(upright: false, joined: false);
+          final box = pasteAt(editor, arrowMiddle + const Point2(20, 0));
+          final arrow = editor.document.arrows.values.single;
+          expect(arrow.toItems, hasLength(1));
+          expect(joinedBy(arrow, out: true), isNull);
+          expect(joinedBy(arrow, out: false), isNull);
+          expect(middle(box), closeTo(150, 1e-6));
+        });
+
+        test('on a branch, goes to its end', () {
+          final editor = branched(upright: false, joined: true);
+          final arrow = editor.document.arrows.values.single;
+          final line = arrowBranches(
+            arrow,
+            ArrowPath(arrow),
+          ).firstWhere((line) => line.out).path;
+          final points = line.points(0, line.length);
+          pasteAt(editor, points[points.length * 3 ~/ 4]);
+          final after = editor.document.arrows.values.single;
+          expect(joinedBy(after, out: true), isNotNull);
+        });
+
+        test('beside the arrow, away from its branches, is written on it', () {
+          final editor = branched(upright: false, joined: true);
+          final arrow = editor.document.arrows.values.single;
+          final end = branchEnd(arrow, out: true)!.end;
+          final side = end.y > arrowMiddle.y ? -1 : 1;
+          pasteAt(editor, arrowMiddle + Point2(0, side * 14));
+          final after = editor.document.arrows.values.single;
+          expect(after.reagents, hasLength(1));
+          expect(middle(editor.selectionBounds!).compareTo(150), side);
+        });
       });
 
       test('a clicked template and ring join the row in the way too', () {

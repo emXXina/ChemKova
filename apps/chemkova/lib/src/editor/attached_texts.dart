@@ -887,14 +887,10 @@ double _extent(Point2 half, Point2 direction) =>
       continue;
     }
     // Ahead of a free branch end, as it would join there.
-    if ([true, false].any((out) {
-      final free = branchEnd(arrow, out: out);
-      if (free == null || free.branch.joins != null) return false;
-      final ahead = centre - free.end;
-      return ahead.length <= JoinedArrowLayout.reach &&
-          (ahead.length == 0 ||
-              ahead.unit.dot(free.ahead) >= math.cos(branchJoinTolerance));
-    })) {
+    if (freeEndsOf(
+      document.molecule,
+      arrow,
+    ).any((free) => free.which.isBranch && isAheadOf(free, centre))) {
       continue;
     }
     final frame = arrowFrame(arrow);
@@ -941,6 +937,20 @@ typedef _ArrowBlock = ({
   Point2 anchor,
   Point2? signAt,
 });
+
+/// The boxes of what's written on arrow [arrowId]: each text with its
+/// number and each reagent with its captions, with the sign before it.
+List<Box> arrowBlockBoxes(
+  Document document,
+  int arrowId,
+  LabelMetrics metrics,
+) => [
+  for (final block in _arrowBlocks(document, arrowId, metrics))
+    (
+      topLeft: block.centre - block.half,
+      bottomRight: block.centre + block.half,
+    ),
+];
 
 Box _union(Box a, Box b) => (
   topLeft: Point2(

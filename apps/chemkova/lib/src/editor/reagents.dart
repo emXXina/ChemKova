@@ -269,19 +269,6 @@ Document withStructuresAttachedWhereDropped(
   return result;
 }
 
-/// [document] with the structure of [atoms] written on arrow [arrowId],
-/// taking a lone sign there as one dropped there does.
-Document withStructureWrittenOn(
-  Document document,
-  Set<int> atoms,
-  int arrowId,
-  LabelMetrics metrics,
-) => withLoneSignsClaimed(
-  _writtenOn(document, atoms, arrowId),
-  ItemRef.atom(atoms.reduce(math.min)),
-  metrics,
-);
-
 /// Whether the structure of [atomId] lies across the line of [arrow],
 /// straight with a free end, so it joins an end rather than standing on
 /// it: the line runs through the middle half of its box, across the
