@@ -4,6 +4,9 @@
 # Run with: python -m unittest discover website/stats
 
 import datetime
+import json
+import os
+import tempfile
 import unittest
 
 import update_stats
@@ -71,13 +74,14 @@ class CountLogs(unittest.TestCase):
         ])
         self.assertEqual(days['2026-12-12']['visits'], 2)
 
-    def test_counts_clicks_on_the_download_buttons_without_crawlers(self):
+    def test_counts_every_click_on_the_download_buttons_without_crawlers(self):
         windows = '/download/chemkova-1.0.3-windows-x64.zip'
         linux = '/download/chemkova-1.0.3-linux-x64.tar.gz'
         page = 'https://chemkova.com/de/index.html'
         days = update_stats.count_logs([
             _line('1.1.1.1', 12, windows, _FIREFOX, page, status=302),
-            # Cancelled and tried again.
+            # Cancelled and tried again, or the next person behind the same
+            # connection: every click counts.
             _line('1.1.1.1', 12, windows, _FIREFOX, page, status=302),
             _line('1.1.1.1', 12, linux, _FIREFOX, page, status=302),
             _line('2.2.2.2', 12, windows, _FIREFOX, page, status=302),
@@ -92,7 +96,7 @@ class CountLogs(unittest.TestCase):
                   _FIREFOX, 'https://chemkova.com/update.html', status=302),
         ])
         self.assertEqual(days['2026-12-12']['clicks'],
-                         {'Linux': 1, 'Windows': 2})
+                         {'Linux': 1, 'Windows': 3})
         self.assertEqual(days['2026-12-12']['updates'], {'Windows': 1})
         self.assertEqual(update_stats._clicks(days, 'updates'),
                          {'2026-12-12': 1})
@@ -155,7 +159,7 @@ class TimeZone(unittest.TestCase):
             '2026-12-25', zone='+0100',
         )
         self.assertNotIn('warning', right)
-        self.assertNotIn('German time', update_stats.render_page(right))
+        self.assertNotIn('on German time', update_stats.render_page(right))
 
     def test_warns_when_only_the_server_changed_its_time_zone(self):
         stats = update_stats.update({}, [], '2026-12-25', zone='+0000')
@@ -184,14 +188,6 @@ class MergeDays(unittest.TestCase):
             '2026-12-12',
         )
         self.assertEqual(merged['2026-11-28']['desktop'], 9)
-
-    def test_the_chart_by_version_is_as_tall_as_its_striped_builds(self):
-        day = {'desktop': 0, 'dev': 2, 'versions': {'1.0.4-dev': 2},
-               'platforms': {}, 'visits': 0}
-        page = update_stats._copies_charts({'2026-12-24': day})
-        versions = page.split('class="by-versions"')[1]
-        versions = versions.split('class="by-platforms"')[0]
-        self.assertIn('24 Dec 2026: 2</text>', versions)
 
     def test_takes_builds_between_releases_out_of_days_stored_before(self):
         stored = {'desktop': 5, 'versions': {'1.0.3': 3, '1.0.3-dev': 2},
@@ -244,6 +240,38 @@ def _video(id_, title, published, views, likes=None):
             'statistics': numbers}
 
 
+class GitHub(unittest.TestCase):
+    def _readings(self):
+        return {
+            '2026-12-13': {'total': 3, 'Linux': 1, 'Windows': 2,
+                           'versions': {}},
+            '2026-12-14': {'total': 7, 'Linux': 1, 'macOS': 1, 'Windows': 4,
+                           'other': 1, 'versions': {}},
+        }
+
+    def test_counts_what_came_each_day_by_platform(self):
+        self.assertEqual(update_stats._github(self._readings()), {
+            '2026-12-13': {'Linux': 0, 'macOS': 1, 'Windows': 2, 'other': 1},
+        })
+
+    def test_is_a_view_of_the_downloads(self):
+        page = update_stats.render_page({'downloads': self._readings()})
+        self.assertIn('<label for="downloads-1">GitHub</label>', page)
+        self.assertIn('aria-label="Sun, 13 Dec: Downloads 4"', page)
+        self.assertIn('<li><i class="other"></i>Other</li>', page)
+        clicked = update_stats.render_page({
+            'days': {'2026-12-13': {'desktop': 0, 'versions': {},
+                                    'platforms': {}, 'visits': 0,
+                                    'clicks': {'Linux': 1}}},
+            'downloads': self._readings(),
+        })
+        for number, name in enumerate(
+            ('Website or bell', 'Platform', 'GitHub'), start=1
+        ):
+            self.assertIn(f'<label for="downloads-{number}">{name}</label>',
+                          clicked)
+
+
 class YouTube(unittest.TestCase):
     def test_counts_the_channel_and_its_videos_newest_first(self):
         counts = update_stats.count_youtube(_CHANNEL, [
@@ -268,25 +296,37 @@ class YouTube(unittest.TestCase):
     def test_charts_new_views_from_the_second_reading(self):
         stats = update_stats.update({}, [], '2026-12-14',
                                     youtube=(_CHANNEL, []))
+        self.assertNotIn('class="chart"', update_stats.render_page(stats))
         stats = update_stats.update(
             stats, [], '2026-12-15',
             youtube=({'statistics': {'viewCount': '1700'}},
                      [_video('a', 'Draw <b>', '2026-12-13', 1700)]),
         )
         page = update_stats.render_page(stats)
-        self.assertIn(f'{update_stats._number(1700)}</b> views so far', page)
-        self.assertIn('<b>1</b> video<', page)
         # Read just after midnight on the 15th, so they came on the 14th.
-        self.assertIn('14 Dec 2026: 200', page)
-        self.assertNotIn('15 Dec 2026: ', page)
+        self.assertIn('aria-label="Mon, 14 Dec: Views 200"', page)
+        self.assertNotIn('aria-label="Tue, 15 Dec', page)
+        self.assertIn('Counted up to <b>Mon, 14 Dec 2026</b>', page)
         self.assertIn('Draw &lt;b&gt;', page)
         self.assertIn('watch?v=a', page)
-        self.assertIn('<b>12</b> subscribers', update_stats.render_page(
-            update_stats.update({}, [], '2026-12-14',
-                                youtube=(_CHANNEL, []))))
+        # The second reading hides the subscribers, so there's no chart of
+        # them to switch to.
+        self.assertNotIn('New subscribers</label>', page)
 
+    def test_charts_new_subscribers_beside_the_views(self):
+        def channel(views, subscribers):
+            return ({'statistics': {'viewCount': str(views),
+                                    'subscriberCount': str(subscribers)}}, [])
 
-    def test_a_run_during_the_day_shows_its_total_and_keeps_the_nights(self):
+        stats = update_stats.update({}, [], '2026-12-14',
+                                    youtube=channel(100, 1))
+        stats = update_stats.update(stats, [], '2026-12-15',
+                                    youtube=channel(300, 7))
+        page = update_stats.render_page(stats)
+        self.assertIn('<label for="youtube-2">New subscribers</label>', page)
+        self.assertIn('aria-label="Mon, 14 Dec: New subscribers 6"', page)
+
+    def test_a_run_during_the_day_keeps_the_nights_reading(self):
         def channel(views):
             return ({'statistics': {'viewCount': str(views)}}, [])
 
@@ -297,22 +337,75 @@ class YouTube(unittest.TestCase):
         stats = update_stats.update(stats, [], '2026-12-15',
                                     youtube=channel(350))
         self.assertEqual(stats['youtube']['2026-12-15']['views'], 300)
-        page = update_stats.render_page(stats)
-        self.assertIn('350</b> views so far', page)
-        self.assertIn('14 Dec 2026: 200', page)
+        self.assertEqual(stats['latest']['youtube']['views'], 350)
+        self.assertIn('Mon, 14 Dec: Views 200',
+                      update_stats.render_page(stats))
         stats = update_stats.update(stats, [], '2026-12-16',
                                     youtube=channel(400))
-        self.assertIn('15 Dec 2026: 100', update_stats.render_page(stats))
+        self.assertIn('Tue, 15 Dec: Views 100',
+                      update_stats.render_page(stats))
 
     def test_sums_the_videos_while_the_channels_count_lags(self):
-        stats = update_stats.update(
-            {}, [], '2026-12-15',
-            youtube=({'statistics': {'viewCount': '0'}},
-                     [_video('a', 'One', '2026-12-14', 32),
-                      _video('b', 'Two', '2026-12-14', 122)]),
-        )
-        self.assertIn('154</b> views so far',
+        def reading(one, two):
+            return ({'statistics': {'viewCount': '0'}},
+                    [_video('a', 'One', '2026-12-14', one),
+                     _video('b', 'Two', '2026-12-14', two)])
+
+        stats = update_stats.update({}, [], '2026-12-15',
+                                    youtube=reading(32, 122))
+        stats = update_stats.update(stats, [], '2026-12-16',
+                                    youtube=reading(73, 418))
+        self.assertIn('Tue, 15 Dec: Views 337',
                       update_stats.render_page(stats))
+
+
+class Shorts(unittest.TestCase):
+    def _readings(self):
+        def reading(*videos):
+            return {'videos': [
+                {'id': name, 'title': f'Short {name}', 'published': published,
+                 'views': views, 'likes': likes, 'comments': 2}
+                for name, published, views, likes in videos
+            ]}
+
+        return {
+            '2026-12-15': reading(('a', '2026-12-14', 30, 1),
+                                  ('b', '2026-12-14', 120, 1)),
+            '2026-12-17': reading(('a', '2026-12-14', 95, 3),
+                                  ('b', '2026-12-14', 437, 3)),
+            '2026-12-19': reading(('c', '2026-12-18', 83, 2),
+                                  ('a', '2026-12-14', 110, 5),
+                                  ('b', '2026-12-14', 455, 4)),
+        }
+
+    def test_compares_every_short_at_the_same_age(self):
+        readings = self._readings()
+        table = update_stats._shorts(readings, readings['2026-12-19'])
+        rows = table.split('<tbody>')[1].split('</tbody>')[0].split('</tr>')
+        # The newest went up yesterday: its third day isn't over.
+        self.assertIn('<td>Fri, 18 Dec</td><td>83</td><td>–</td>', rows[0])
+        self.assertIn('<td>Mon, 14 Dec</td><td>30</td><td>95</td>'
+                      '<td>110</td>', rows[1])
+
+    def test_highlights_the_highest_of_a_column_and_all_that_tie(self):
+        readings = self._readings()
+        table = update_stats._shorts(readings, readings['2026-12-19'])
+        self.assertIn('<span class="fill">120</span>', table)
+        self.assertIn('<span class="fill">437</span>', table)
+        self.assertIn('<span class="fill">455</span>', table)
+        self.assertIn('<span class="fill">5</span>', table)
+        self.assertEqual(table.count('<span class="fill">2</span>'), 3)
+        self.assertEqual(table.count('class="fill"'), 7)
+
+    def test_says_what_a_typical_short_gets(self):
+        readings = self._readings()
+        foot = update_stats._shorts(
+            readings, readings['2026-12-19']).split('<tfoot>')[1]
+        self.assertIn('The middle value of the 3 Shorts', foot)
+        # Upload days of 30, 83 and 120; third days of 95 and 437, between
+        # which 266 lies.
+        self.assertIn('<td>83</td><td>266</td><td>110</td><td>4</td>'
+                      '<td>2</td>', foot)
 
 
 class Charts(unittest.TestCase):
@@ -323,106 +416,210 @@ class Charts(unittest.TestCase):
             for index in range(count)
         }
 
-    def test_shows_four_weeks_by_day_with_the_last_seven_highlighted(self):
-        bars = update_stats._day_bars(self._values(60))
-        self.assertEqual(len(bars), 28)
-        self.assertEqual([bar.value for bar in bars if bar.strong],
-                         [53, 54, 55, 56, 57, 58, 59])
+    def _chart(self, values, **more):
+        dates = update_stats._chart_dates(
+            update_stats._date(max(values)), update_stats._date(min(values)))
+        return update_stats._chart(
+            values, 'Days', dates, more.pop('marks', {}),
+            update_stats._date(min(values)), **more)
 
-    def test_weeks_run_from_monday_to_sunday(self):
+    def test_shows_the_newest_day_first_and_half_a_year_at_most(self):
+        last = datetime.date(2028, 2, 8)
+        dates = update_stats._chart_dates(last, datetime.date(2026, 12, 1))
+        self.assertEqual(dates[0], last)
+        self.assertEqual(dates[-1], datetime.date(2027, 8, 16))
+        self.assertEqual(dates[-1].weekday(), 0)
+        self.assertEqual(len({date.isocalendar()[:2] for date in dates}), 26)
+        chart = self._chart(self._values(16))
+        self.assertLess(chart.index('Wed, 16 Dec'), chart.index('Tue, 1 Dec'))
+
+    def test_heads_each_week_with_its_sum_from_monday_to_sunday(self):
         # From Tuesday, 1 December, to Wednesday, 16 December.
-        values = self._values(16)
-        for combine, expected in (
-            ('mean', [2.5, 9, 14]), ('sum', [15, 63, 42]), ('last', [5, 12, 15]),
-        ):
-            bars = update_stats._week_bars(values, combine)
-            self.assertEqual([bar.value for bar in bars[-3:]], expected)
-            self.assertEqual([bar.strong for bar in bars[-3:]],
-                             [False, True, False])
-        self.assertEqual(bars[-1].start, datetime.date(2026, 12, 14))
-        self.assertEqual(bars[-1].tip, ('14 Dec to 16 Dec 2026, so far: 15',))
-        self.assertEqual(bars[-2].tip, ('7 Dec to 13 Dec 2026: 12',))
+        chart = self._chart(self._values(16))
+        self.assertIn('<small>Week 51, so far</small><b>42 ', chart)
+        self.assertIn('<small>Week 50</small><b>63</b>', chart)
+        self.assertIn('<small>Week 49</small><b>15</b>', chart)
+        # A week that's over isn't "so far".
+        whole = self._chart(self._values(13))
+        self.assertIn('<small>Week 50</small><b>63 ', whole)
 
-    def test_dates_stand_under_mondays(self):
-        chart = update_stats._draw_bars(
-            update_stats._day_bars(self._values(16)), 'Days', 400, False)
-        self.assertIn('>7 Dec</text>', chart)
-        self.assertIn('>14 Dec</text>', chart)
-        self.assertNotIn('>8 Dec</text>', chart)
+    def test_compares_the_running_week_with_the_same_days_before(self):
+        # Monday to Wednesday: 13 + 14 + 15 against 6 + 7 + 8.
+        self.assertIn('<i class="up">▲ +21</i>',
+                      self._chart(self._values(16)))
+        week = [datetime.date(2026, 12, 14), datetime.date(2026, 12, 15)]
+        since = datetime.date(2026, 12, 1)
+        self.assertEqual(
+            update_stats._change(
+                {'2026-12-07': 5, '2026-12-08': 1, '2026-12-09': 9,
+                 '2026-12-14': 2, '2026-12-15': 1}, week, since),
+            ('▼ −3', 'down'))
+        self.assertEqual(
+            update_stats._change({'2026-12-07': 2, '2026-12-14': 2},
+                                 week, since),
+            ('±0', 'same'))
+        # A day not counted then is none, as for downloads' first week.
+        self.assertEqual(
+            update_stats._change({'2026-12-15': {'Linux': 1}}, week, since),
+            ('▲ +1', 'up'))
+        # The page's first week has nothing before it.
+        self.assertIsNone(
+            update_stats._change({'2026-12-14': 2}, week,
+                                 datetime.date(2026, 12, 14)))
+
+    def test_a_week_of_few_days_is_as_wide_as_its_heading(self):
+        chart = self._chart(self._values(8))
+        monday = chart.split('aria-label="Tue, 8 Dec')[0].split('<div')[-1]
+        self.assertNotIn('style=', monday)
+        # Week 50 has two days so far, and week 49 six.
+        self.assertIn('aria-label="Mon, 7 Dec: Days 6" '
+                      'style="margin-right:4.75rem"', chart)
+        self.assertEqual(chart.count('margin-right'), 1)
 
     def test_splits_copies_by_version_and_platform(self):
         def day(**versions):
             named = {name[1:].replace('_', '.').replace('.dev', '-dev'): n
                      for name, n in versions.items()}
-            return {'versions': named, 'platforms': {'Linux': 1, 'Windows': 2}}
+            return {'versions': named, 'platforms': {'Linux': 1, 'unknown': 2}}
 
         days = {
             '2026-12-01': day(v1_0_9=1, v1_0_10=2),
             '2026-12-02': day(v1_0_4=1, v1_0_5=1, v1_0_6=1),
             '2026-12-03': day(v1_0_7=1, v1_0_8=1, v1_0_8_dev=1),
         }
-        split = update_stats._by_version(days)
-        self.assertEqual(list(split.colours), [
-            'Older', '1.0.6', '1.0.7', '1.0.8', '1.0.8-dev', '1.0.9',
-            '1.0.10'])
-        self.assertEqual(split.colours['1.0.8-dev'],
-                         split.colours['1.0.8'] + '-dev')
-        self.assertEqual(split.days['2026-12-02'], {'Older': 2, '1.0.6': 1})
-        bar = update_stats._day_bars({'2026-12-01': 3}, split)[-1]
-        self.assertEqual(bar.tip, (
-            'Tue, 1 Dec 2026: 3', '1.0.9: 1', '1.0.10: 2'))
-        self.assertEqual(sum(number for _, number in bar.parts), 3)
-        self.assertEqual(list(update_stats._by_platform(days).colours),
-                         ['Windows', 'Linux'])
+        parts, values = update_stats._by_version(days)
+        # The three newest, the newest the darkest; never the developer's.
+        self.assertEqual([(part.key, part.colour) for part in parts], [
+            ('1.0.10', 'p1'), ('1.0.9', 'p2'), ('1.0.8', 'p3'),
+            ('Older', 'rest')])
+        self.assertEqual(values['2026-12-02'], {'Older': 3})
+        self.assertEqual(values['2026-12-03'], {'Older': 1, '1.0.8': 1})
+        parts, values = update_stats._by_platform(days)
+        self.assertEqual([part.key for part in parts],
+                         ['Windows', 'macOS', 'Linux', 'unknown'])
+        self.assertEqual(update_stats._legend(parts).count('<li>'), 4)
+        self.assertIn('Not stated (1.0.1 and 1.0.0)',
+                      update_stats._legend(parts))
 
-    def test_every_bar_says_its_number_when_clicked(self):
-        chart = update_stats._draw_bars(
-            update_stats._day_bars(self._values(28)), 'Many', 400, False)
-        self.assertEqual(chart.count('class="bar" tabindex="-1"'), 28)
-        self.assertIn('Mon, 28 Dec 2026: 27</text>', chart)
+    def test_the_first_two_versions_are_one(self):
+        parts, _ = update_stats._by_version(
+            {'2026-12-14': {'versions': {'1.0.0/1.0.1': 2, '1.0.2': 1}}})
+        self.assertEqual([part.name for part in parts],
+                         ['1.0.2', '1.0.1 and 1.0.0'])
 
-    def test_draws_lines_at_round_values(self):
-        for top, lines in (
-            (0, [0, 1]), (2.3, [0, 1, 2, 3]), (7, [0, 2, 4, 6, 8]),
-            (53, [0, 20, 40, 60]), (449, [0, 100, 200, 300, 400, 500]),
-        ):
-            self.assertEqual(update_stats._scale(top), lines)
+    def test_every_bar_says_its_numbers_when_pointed_at(self):
+        parts = [update_stats._Part('new', '1.1.0', 'p1'),
+                 update_stats._Part('old', '1.0.9', 'p2')]
+        chart = self._chart(
+            {'2026-12-01': {'new': 2, 'old': 1}, '2026-12-02': {'old': 4},
+             '2026-12-03': {}},
+            parts=parts)
+        self.assertEqual(chart.count('class="day'), 3)
+        self.assertEqual(chart.count('tabindex="0"'), 3)
+        # The first part stands on the baseline, so it's drawn last.
+        self.assertIn(
+            '<span class="tip left"><b>Tue, 1 Dec</b>'
+            '<span><span><i class="p2"></i>1.0.9</span><b>1</b></span>'
+            '<span><span><i class="p1"></i>1.1.0</span><b>2</b></span>'
+            '<span><span>All</span><b>3</b></span></span>', chart)
+        # A bar shows its parts' shares and leaves their numbers to the tip,
+        # and a day of none has no bar at all.
+        self.assertIn('<b>3</b><i class="p2" style="height:24px"></i>'
+                      '<i class="p1" style="height:48px"></i></span>', chart)
+        self.assertIn('aria-label="Thu, 3 Dec: Days 0"', chart)
+        self.assertIn('<b>0</b></span>', chart)
+        whole = self._chart({'2026-12-01': 3})
+        self.assertIn('<span><span>Days</span><b>3</b></span>', whole)
 
-    def test_shows_a_year_by_week_at_most(self):
-        self.assertEqual(
-            len(update_stats._week_bars(self._values(800), 'sum')), 52)
+    def test_days_not_counted_yet_have_no_bar(self):
+        values = {'2026-12-03': 2}
+        dates = update_stats._chart_dates(
+            datetime.date(2026, 12, 3), datetime.date(2026, 12, 2))
+        chart = update_stats._chart(
+            values, 'Downloads', dates, {}, datetime.date(2026, 12, 2))
+        self.assertIn('aria-label="Wed, 2 Dec: not counted yet"', chart)
+        self.assertIn('<b>–</b></span>', chart)
+        self.assertIn('<span>Not counted yet</span>', chart)
 
-    def test_says_how_a_total_changed_in_seven_days(self):
-        self.assertEqual(update_stats._changed(self._values(20)),
-                         '+7 in the last 7 days')
-        self.assertEqual(
-            update_stats._changed({'2026-12-01': 5, '2026-12-08': 3}),
-            '−2 in the last 7 days')
-        self.assertEqual(
-            update_stats._changed({'2026-12-01': 5, '2026-12-08': 5}),
-            'no change in the last 7 days')
+    def test_marks_the_days_versions_and_shorts_came_out(self):
+        chart = self._chart(
+            self._values(2),
+            marks={'2026-12-01': (['1.1.0'], 2), '2026-12-02': ((), 5)})
+        self.assertIn('<span class="marks"><b>1.1.0</b><br><i>●●</i></span>',
+                      chart)
+        self.assertIn('<span class="marks"><br><i>● 5</i></span>', chart)
 
-    def test_averages_days_of_the_last_seven_only(self):
-        self.assertEqual(
-            update_stats._recent({'2026-12-01': 9, '2026-12-08': 3}),
-            {'2026-12-08': 3})
+    def test_switches_between_views_without_a_script(self):
+        pick = update_stats._pick('copies', 'Split by',
+                                  [('Nothing', 'A'), ('Version', 'B')])
+        self.assertIn('<input type="radio" name="copies" id="copies-1" '
+                      'checked><label for="copies-1">Nothing</label>', pick)
+        self.assertIn('<div class="views"><div>A</div><div>B</div></div>',
+                      pick)
 
 
-    def test_totals_start_with_the_second_reading_like_whats_new(self):
-        readings = {'2026-12-14': 1, '2026-12-15': 7, '2026-12-16': 12}
-        self.assertEqual(
-            update_stats._at_day_end(readings, lambda reading: reading),
-            {'2026-12-14': 7, '2026-12-15': 12})
+class EveryDay(unittest.TestCase):
+    def test_lists_the_days_under_their_weeks_sums(self):
+        table = update_stats._every_day(
+            (('Copies running', {'2026-11-30': 1, '2026-12-01': 2,
+                                 '2026-12-07': 4, '2026-12-08': 8}),
+             ('Views', {'2026-12-08': 16})),
+            datetime.date(2026, 12, 8),
+            {'2026-12-08': ['1.1.0']}, {'2026-12-08': ['Draw <b>']},
+        )
+        december, november = table.split('</details>')[:2]
+        self.assertIn('<details><summary>December 2026</summary>', december)
+        self.assertNotIn('<details open', table)
+        self.assertIn('<tr class="week now"><th scope="row">Week 50, so far'
+                      '</th><td>12</td><td>16</td><td></td></tr>', december)
+        self.assertIn('<tr><th scope="row">Tue, 8 Dec</th><td>8</td>'
+                      '<td>16</td><td><b>1.1.0</b> came out<br>'
+                      '<i>●</i> Draw &lt;b&gt;</td></tr>', december)
+        # A week across two months has its whole sum in both.
+        week = ('<tr class="week"><th scope="row">Week 49</th><td>3</td>'
+                '<td>–</td><td></td></tr>')
+        self.assertIn(week, december)
+        self.assertIn(week, november)
+        self.assertIn('<summary>November 2026</summary>', november)
+
+
+class Released(unittest.TestCase):
+    def test_reads_when_each_version_came_out_from_the_notices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'notices.json')
+            with open(path, 'w', encoding='utf-8') as file:
+                json.dump({'notices': [
+                    {'id': '1.0.3', 'date': '2026-12-21'},
+                    {'id': 'a-survey', 'date': '2026-12-22'},
+                    {'id': '1.0.4'},
+                ]}, file)
+            self.assertEqual(update_stats.read_released(path), {
+                '1.0.0': '2026-12-08', '1.0.3': '2026-12-21'})
+            self.assertIsNone(
+                update_stats.read_released(os.path.join(folder, 'none')))
+
+    def test_keeps_them_while_a_run_has_none(self):
+        stats = update_stats.update(
+            {}, [_line('1.1.1.1', 12, '/style.css', _FIREFOX)], '2026-12-13',
+            released={'1.1.0': '2026-12-12'})
+        stats = update_stats.update(stats, None, '2026-12-13')
+        self.assertEqual(stats['released'], {'1.1.0': '2026-12-12'})
+        page = update_stats.render_page(stats)
+        self.assertIn('<span class="marks"><b>1.1.0</b></span>', page)
+        self.assertIn('<b>1.1.0</b> came out', page)
 
 
 class Page(unittest.TestCase):
     def test_renders_without_any_numbers(self):
         page = update_stats.render_page(
             update_stats.update({}, [], '2026-12-13'))
-        self.assertIn('No numbers yet.', page)
+        self.assertEqual(page.count('No numbers yet.'), 5)
+        self.assertNotIn('Counted up to', page)
         self.assertNotIn('<script', page)
 
     def test_shows_the_totals_and_never_an_address(self):
+        windows = '/download/chemkova-1.1.0-windows-x64.zip'
+        home = 'https://chemkova.com/index.html'
         stats = update_stats.update(
             {},
             [
@@ -430,17 +627,34 @@ class Page(unittest.TestCase):
                       'ChemKova/1.1.0 (Windows)'),
                 _line('9.8.7.6', 12, '/notices.json',
                       'ChemKova/1.1.0 (Windows)'),
+                _line('9.8.7.6', 12, '/notices.json',
+                      'ChemKova/1.1.0-dev (Linux)'),
                 _line('9.8.7.6', 12, '/style.css', _FIREFOX),
+                _line('9.8.7.6', 12, windows, _FIREFOX, home, status=302),
+                _line('9.8.7.6', 12, windows, _FIREFOX, home, status=302),
             ],
             '2026-12-13',
             releases=[{'assets': [{'name': 'chemkova-1.1.0-linux-x64.tar.gz',
                                    'download_count': 1234}]}],
         )
         page = update_stats.render_page(stats)
-        self.assertIn('12 Dec 2026: 1', page)
-        self.assertIn('1 234', page)
-        self.assertIn('<th scope="row">1.1.0</th>', page)
-        self.assertIn('100 %', page)
+        self.assertIn('Counted up to <b>Sat, 12 Dec 2026</b>', page)
+        for label in ('Fri, 11 Dec: Copies running 1',
+                      'Sat, 12 Dec: Copies running 1',
+                      'Sat, 12 Dec: Visitors 1', 'Sat, 12 Dec: Downloads 2',
+                      'Fri, 11 Dec: not counted yet'):
+            self.assertIn(f'aria-label="{label}"', page)
+        self.assertIn('<small>Week 50, so far</small><b>2</b>', page)
+        self.assertIn('<li><i class="p1"></i>1.1.0</li>', page)
+        self.assertNotIn('1.1.0-dev', page)
+        self.assertIn('<li><i class="p1"></i>Through website</li>', page)
+        # GitHub's count has nothing to compare with after one reading.
+        self.assertEqual(stats['latest']['downloads']['total'], 1234)
+        self.assertNotIn('GitHub</label>', page)
+        # The header is the website's own.
+        self.assertIn('<a href="../index.html#start">Get started</a>', page)
+        self.assertIn('<nav class="top" aria-label="More links">', page)
+        self.assertNotIn('<script', page)
         self.assertNotIn('9.8.7.6', page)
         self.assertNotIn('9.8.7.6', str(stats))
 

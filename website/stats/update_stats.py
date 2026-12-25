@@ -8,7 +8,8 @@ how often the videos on YouTube were watched.
 It reads Apache's access logs, keeps nothing but totals per day, and writes
 them to stats.json and a page showing them, index.html, both in
 website/public/stats/, which git ignores. IP addresses are only compared in
-memory to tell one visitor from the next, and are never written anywhere.
+memory to tell one of the website's visitors from the next, and are never
+written anywhere.
 
 Run it on the server once a night, as a user who may read the logs (on
 Debian and Ubuntu, a member of the group adm) and write into the clone:
@@ -57,7 +58,6 @@ import gzip
 import html
 import ipaddress
 import json
-import math
 import os
 import re
 import sys
@@ -153,14 +153,17 @@ def time_zone_warning(other_zones):
 
 def count_logs(lines, other_zones=None):
     """Per day, as 'YYYY-MM-DD': how often ChemKova asked for notices.json,
-    who loaded the pages' style sheet, which crawlers leave alone, and who
-    clicked a download button, which apache-downloads.conf forwards. A
-    browser names the page a click came from, while a crawler that passes
-    for one mostly doesn't.
+    who loaded the pages' style sheet, which crawlers leave alone, and how
+    often a download button was clicked, which apache-downloads.conf
+    forwards. A browser names the page a click came from, while a crawler
+    that passes for one mostly doesn't.
 
-    A copy asks once a day, so every request is a copy, whatever address it
-    comes from: comparing addresses made a whole university one copy. Builds
-    between releases are the developer's own, counted apart as 'dev'.
+    Addresses are compared for the website's visitors only. A copy asks once
+    a day, so every request is a copy, whatever address it comes from:
+    comparing addresses made a whole university one copy. Every click on a
+    download button counts for the same reason, a second try after
+    cancelling too. Builds between releases are the developer's own, counted
+    apart as 'dev'.
 
     Into [other_zones], if given, goes every time zone the lines name that
     isn't German time on their day, with the first such day."""
@@ -199,8 +202,7 @@ def count_logs(lines, other_zones=None):
                 and not _BOT.search(agent)
                 and _OWN_PAGE.match(referrer or '')
             ):
-                # By its address, so trying again after cancelling is one.
-                clicks.setdefault(date, set()).add((address, path, *file.groups()))
+                clicks.setdefault(date, []).append(file.groups())
         elif status == '302':
             continue
         elif path == '/notices.json':
@@ -217,7 +219,7 @@ def count_logs(lines, other_zones=None):
         versions = {}
         platforms = {}
         clicked = {'download': {}, 'update': {}}
-        for _, _, kind, system in clicks.get(date, ()):
+        for kind, system in clicks.get(date, ()):
             name = next(p for p in PLATFORMS if p.lower() == system)
             clicked[kind][name] = clicked[kind].get(name, 0) + 1
         for version, platform in copies.get(date, ()):
@@ -405,392 +407,12 @@ def _number(value):
     return f'{value:,}'.replace(',', ' ')
 
 
-def _average(values):
-    """The mean as text, with a decimal while it's small enough to matter."""
-    mean = sum(values) / len(values)
-    if mean >= 10 or mean == int(mean):
-        return _number(round(mean))
-    return f'{mean:.1f}'
+def _day_name(date):
+    return f'{_weekday(date)}, {date.day} {_MONTH_NAMES[date.month - 1]}'
 
 
-def _short_date(date):
-    return f'{date.day} {_MONTH_NAMES[date.month - 1]}'
-
-
-def _recent(values):
-    """[values] of the last seven days up to the newest, which the page's
-    averages and shares are of and its charts highlight."""
-    if not values:
-        return {}
-    first = (_date(max(values)) - datetime.timedelta(days=6)).isoformat()
-    return {date: value for date, value in values.items() if date >= first}
-
-
-class _Bar(typing.NamedTuple):
-    """One bar of a chart: the first day it's for, its number, None for none,
-    the lines it shows when clicked, and whether it's drawn strongly. One
-    that's split has [parts], from the bottom up, each with its colour's
-    name and its number."""
-
-    start: datetime.date
-    value: typing.Optional[float]
-    tip: typing.Tuple[str, ...] = ()
-    strong: bool = True
-    parts: typing.Tuple[typing.Tuple[str, float], ...] = ()
-
-
-class _Split(typing.NamedTuple):
-    """How a chart's bars are split: each group's name and colour from the
-    bottom up, and each day's numbers by group."""
-
-    colours: typing.Dict[str, str]
-    days: typing.Dict[str, typing.Dict[str, int]]
-
-
-def _day_bars(values, split=None):
-    """A bar a day for the last four weeks, or fewer while there are fewer,
-    the last seven drawn strongly."""
-    last = _date(max(values))
-    span = (last - _date(min(values))).days + 1
-    count = max(7, min(28, span))
-    bars = []
-    for back in range(count - 1, -1, -1):
-        day = last - datetime.timedelta(days=back)
-        date = day.isoformat()
-        value = values.get(date)
-        if value is None:
-            bars.append(_Bar(day, None))
-            continue
-        parts = _parts(split, [date])
-        bars.append(_Bar(
-            day, value,
-            (f'{_weekday(day)}, {_long_date(date)}: {_number(value)}',
-             *(f'{name}: {_average([number])}' for name, number in parts)),
-            back < 7 or split is not None,
-            tuple((split.colours[name], number) for name, number in parts),
-        ))
-    return bars
-
-
-def _parts(split, dates):
-    """The mean of [dates] for each of [split]'s groups that has any."""
-    if split is None:
-        return []
-    means = (
-        (name, sum(split.days.get(d, {}).get(name, 0) for d in dates)
-         / len(dates))
-        for name in split.colours
-    )
-    return [(name, mean) for name, mean in means if mean]
-
-
-def _week_bars(values, combine, split=None):
-    """A bar a calendar week, from Monday to Sunday, for up to a year. One
-    that isn't whole, as the running week mostly is, is drawn faintly.
-    [combine] is 'mean' for numbers a day, 'sum' for what's new, 'last' for
-    totals."""
-    first, last = _date(min(values)), _date(max(values))
-    monday = last - datetime.timedelta(days=last.weekday())
-    first_monday = first - datetime.timedelta(days=first.weekday())
-    count = max(7, min(52, (monday - first_monday).days // 7 + 1))
-    bars = []
-    for back in range(count - 1, -1, -1):
-        start = monday - datetime.timedelta(days=7 * back)
-        end = start + datetime.timedelta(days=6)
-        dates = [
-            date for date in sorted(values)
-            if start.isoformat() <= date <= end.isoformat()
-        ]
-        if not dates:
-            bars.append(_Bar(start, None))
-            continue
-        week = [values[date] for date in dates]
-        a_day = ''
-        if combine == 'mean':
-            value = sum(week) / len(week)
-            a_day = ' a day'
-        elif combine == 'sum':
-            value = sum(week)
-        else:
-            value = week[-1]
-        since, until = max(start, first), min(end, last)
-        days = _long_date(until.isoformat())
-        if since < until:
-            days = f'{_short_date(since)} to {days}'
-        so_far = ', so far' if until < end else ''
-        parts = _parts(split, dates)
-        bars.append(_Bar(
-            start, value,
-            (f'{days}{so_far}: {_average([value])}{a_day}',
-             *(f'{name}: {_average([mean])}' for name, mean in parts)),
-            since == start and until == end or split is not None,
-            tuple((split.colours[name], mean) for name, mean in parts),
-        ))
-    return bars
-
-
-def _scale(top):
-    """The values of a chart's horizontal lines: at most five even steps of
-    1, 2 or 5 times a power of ten, from 0 to the first at or above [top]."""
-    unit = 1
-    while True:
-        for step in (unit, 2 * unit, 5 * unit):
-            if 5 * step >= top:
-                steps = max(1, math.ceil(top / step))
-                return [index * step for index in range(steps + 1)]
-        unit *= 10
-
-
-def _paint(colour):
-    """The attribute that fills a bar in [colour]. A pattern is named in the
-    page itself, as a style sheet's url() may be looked up in its own file."""
-    if colour.endswith('-dev'):
-        return f'style="fill:url(#{colour})"'
-    return f'class="{colour}"'
-
-
-def _patterns():
-    """The stripes for builds between releases, in each version's colour.
-    Hidden by its size, as patterns in an SVG that isn't displayed don't
-    show."""
-    return (
-        '<svg class="patterns" width="0" height="0" aria-hidden="true"><defs>'
-        + ''.join(
-            f'<pattern id="part{index}-dev" width="5" height="5" '
-            f'patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
-            f'<rect class="part{index}" width="5" height="5"/>'
-            f'<rect class="stripe" width="2" height="5"/></pattern>'
-            for index in range(1, 7)
-        )
-        + '</defs></svg>'
-    )
-
-
-def _draw_bars(bars, label, width, by_week):
-    """An SVG of [bars]. A bar's dates and number show above it while it's
-    pointed at, and stay after a click or tap, which focuses it, so that
-    works without a script."""
-    lines = _scale(max(bar.value for bar in bars if bar.value is not None))
-    # As wide as its panel is on a desktop, so the text keeps its size.
-    left = 42
-    above = 26
-    plot = 110
-    base = above + plot
-    height = base + 20
-    slot = (width - left) / len(bars)
-    thick = max(min(slot - 2, 22), 1)
-    parts = [
-        f'<svg class="chart" viewBox="0 0 {width} {height}" role="img" '
-        f'aria-label="{html.escape(label)}">',
-    ]
-    if not by_week:
-        recent = 7 * slot
-        parts.append(
-            f'<rect class="recent" x="{width - recent:.1f}" y="0" '
-            f'width="{recent:.1f}" height="{base}"/>'
-            f'<text x="{width - recent / 2:.1f}" y="14" '
-            f'text-anchor="middle">last 7 days</text>'
-        )
-    for line in lines:
-        y = base - plot * line / lines[-1]
-        parts.append(
-            f'<line class="{"grid" if line else "axis"}" x1="{left}" '
-            f'x2="{width}" y1="{y:.1f}" y2="{y:.1f}"/>'
-            f'<text x="{left - 8}" y="{y + 4:.1f}" text-anchor="end">'
-            f'{_number(line)}</text>'
-        )
-    # Dates stand under Mondays, or under every few weeks' bar, counted back
-    # from the last so the newest always has one.
-    every = max(1, math.ceil(52 / slot))
-    tips = []
-    for index, (start, value, tip, strong, split) in enumerate(bars):
-        middle = left + (index + 0.5) * slot
-        back = len(bars) - 1 - index
-        if back % every == 0 if by_week else start.weekday() == 0:
-            parts.append(
-                f'<text x="{min(middle, width - 20):.1f}" y="{height - 4}" '
-                f'text-anchor="middle">{_short_date(start)}</text>'
-            )
-        if value is None:
-            continue
-        tall = plot * value / lines[-1]
-        x = middle - thick / 2
-        colours = split or (('now' if strong else 'earlier', value),)
-        foot = float(base)
-        for place, (colour, number) in enumerate(colours, start=1):
-            piece = plot * number / lines[-1]
-            on_top = place == len(colours)
-            round_ = min(3, thick / 2, piece) if on_top else 0
-            # A gap to the next piece, where there's room for one.
-            drawn = piece if on_top or piece < 3 else piece - 1
-            parts.append(
-                f'<path {_paint(colour)} '
-                f'd="M{x:.1f} {foot:.1f}v{-(drawn - round_):.1f}'
-                f'q0 {-round_:.1f} {round_:.1f} {-round_:.1f}'
-                f'h{thick - 2 * round_:.1f}'
-                f'q{round_:.1f} 0 {round_:.1f} {round_:.1f}'
-                f'v{drawn - round_:.1f}z"/>'
-            )
-            foot -= piece
-        # A slot's full height takes the pointer, as a short bar is hard to
-        # hit. Focused by clicks only: the table below serves the keyboard.
-        wide = 6.6 * max(map(len, tip)) + 14
-        high = 16 * len(tip) + 5
-        centre = min(max(middle, wide / 2 + 1), width - wide / 2 - 1)
-        y = max(base - tall - high - 5, 1)
-        says = ''.join(
-            f'<text x="{centre:.1f}" y="{y + 15 + 16 * line:.1f}" '
-            f'text-anchor="middle">{html.escape(text)}</text>'
-            for line, text in enumerate(tip)
-        )
-        tips.append(
-            f'<g class="bar" tabindex="-1"><rect class="hit" '
-            f'x="{middle - slot / 2:.1f}" y="{above}" '
-            f'width="{slot:.1f}" height="{plot}"/>'
-            f'<g class="tip"><rect x="{centre - wide / 2:.1f}" y="{y:.1f}" '
-            f'width="{wide:.1f}" height="{high}" rx="4"/>{says}</g></g>'
-        )
-    # After all the bars, so none covers another's number.
-    return ''.join([*parts, *tips, '</svg>'])
-
-
-def bar_chart(values, label, combine, width=400, split=None):
-    """[values] (date to number) as two charts, by day and by week, of which
-    the page's switch shows one."""
-    if not values:
-        return ''
-    days = _draw_bars(_day_bars(values, split), f'{label}, by day', width, False)
-    weeks = _draw_bars(
-        _week_bars(values, combine, split), f'{label}, by week', width, True
-    )
-    legend = ''
-    if split:
-        legend = '<ul class="legend">' + ''.join(
-            f'<li><svg class="chart" viewBox="0 0 12 12" aria-hidden="true">'
-            f'<path {_paint(colour)} d="M0 0h12v12h-12z"/></svg>'
-            f'{html.escape(name)}</li>'
-            for name, colour in split.colours.items()
-        ) + '</ul>'
-    return (
-        f'<div class="charts"><div class="by-day">{days}</div>'
-        f'<div class="by-week">{weeks}</div>{legend}</div>'
-    )
-
-
-_OLDER = 'Older'
-_FIRST = '1.0.0/1.0.1'
-
-
-def _by_version(days):
-    """The copies of each day by version, for the five newest, and older ones
-    together. A version's builds between releases, as in 1.0.2-dev, have its
-    colour, striped."""
-    def release(version):
-        base = version[:-4] if version.endswith('-dev') else version
-        # These two can't be told apart once released, so they're one here.
-        return _FIRST if base in _FIRST.split('/') else base
-
-    def number(version):
-        return [int(digits) for digits in re.findall(r'\d+', version)[:3]]
-
-    seen = {version for day in days.values() for version in day['versions']}
-    releases = sorted({release(version) for version in seen}, key=number)
-    shown = releases[-5:]
-    # By its place among all releases, so a version keeps its colour when
-    # newer ones come; five neighbours never share one.
-    colours = {_OLDER: 'rest'}
-    for index, version in enumerate(releases):
-        if version not in shown:
-            continue
-        colour = f'part{index % 6 + 1}'
-        if version in seen:
-            colours[version] = colour
-        for build in sorted(seen):
-            if build.endswith('-dev') and release(build) == version:
-                colours[build] = f'{colour}-dev'
-    split = {}
-    for date, day in days.items():
-        groups = split[date] = {}
-        for version, count in day['versions'].items():
-            name = version if version in colours else _OLDER
-            groups[name] = groups.get(name, 0) + count
-    if len(shown) == len(releases):
-        del colours[_OLDER]
-    return _Split(colours, split)
-
-
-def _by_platform(days):
-    order = {
-        'Unknown': 'rest', 'Windows': 'part1', 'Linux': 'part2',
-        'macOS': 'part3', 'Other': 'other',
-    }
-    names = {'unknown': 'Unknown', 'other': 'Other'}
-    split = {
-        date: {names.get(n, n): c for n, c in day['platforms'].items()}
-        for date, day in days.items()
-    }
-    named = {name for groups in split.values() for name in groups}
-    return _Split({n: c for n, c in order.items() if n in named}, split)
-
-
-def _copies_charts(days):
-    """The copies running, whole, by version and by platform, with the
-    switch that shows one of the three."""
-    if not days:
-        return ''
-    values = {date: day['desktop'] for date, day in days.items()}
-    # The chart by version shows the developer's builds too, striped, so
-    # its bars are as tall as all of them.
-    with_dev = {
-        date: day['desktop'] + day.get('dev', 0) for date, day in days.items()
-    }
-    kinds = (
-        ('total', 'Total', None, values),
-        ('versions', 'Versions', _by_version(days), with_dev),
-        ('platforms', 'Platforms', _by_platform(days), values),
-    )
-    choices = ''.join(
-        f'<label><input type="radio" name="split" id="by-{kind}"'
-        f'{"" if split else " checked"}> {name}</label>'
-        for kind, name, split, _ in kinds
-    )
-    charts = ''.join(
-        f'<div class="by-{kind}">'
-        + bar_chart(
-            numbers, f'Copies of ChemKova running a day, {name.lower()}',
-            'mean', width=600, split=split,
-        )
-        + '</div>'
-        for kind, name, split, numbers in kinds
-    )
-    return (
-        '<div class="copies"><fieldset class="span"><legend>Show</legend>'
-        f'{choices}</fieldset>{_patterns()}{charts}</div>'
-    )
-
-
-def _rows(counts, percent):
-    """A table of names with a bar each for their share of the whole, and
-    the share in percent or the number itself."""
-    total = sum(counts.values())
-    rows = []
-    for name, count in sorted(counts.items(), key=lambda item: -item[1]):
-        share = 100 * count / total if total else 0
-        shown = f'{share:.0f} %' if percent else _number(count)
-        rows.append(
-            f'<tr><th scope="row">{html.escape(name)}</th>'
-            f'<td class="track"><span style="width:{share:.1f}%"></span></td>'
-            f'<td>{shown}</td></tr>'
-        )
-    return f'<table class="rows"><tbody>{"".join(rows)}</tbody></table>'
-
-
-def _sum_of(days, key):
-    total = {}
-    for day in days:
-        for name, count in day.get(key, {}).items():
-            total[name] = total.get(name, 0) + count
-    return total
+def _monday(date):
+    return date - datetime.timedelta(days=date.weekday())
 
 
 def _new_since(readings, total):
@@ -816,99 +438,6 @@ def _views(reading):
     )
 
 
-def _at_day_end(readings, count):
-    """What [count] says of each reading, under the day before it, which
-    had just ended when it was taken. The first reading is left out, as
-    for what's new each day: it was taken when counting was set up, at any
-    time of day. So are readings [count] has no number for."""
-    totals = {}
-    for date, reading in sorted(readings.items())[1:]:
-        number = count(reading)
-        if number is not None:
-            day = _date(date) - datetime.timedelta(days=1)
-            totals[day.isoformat()] = number
-    return totals
-
-
-def _gained(new):
-    """How much came in the last seven days, from what's new each day."""
-    if not new:
-        return ''
-    return f'+{_number(sum(_recent(new).values()))} in the last 7 days'
-
-
-def _changed(totals):
-    """How much a total changed over the last seven days."""
-    if len(totals) < 2:
-        return ''
-    last = max(totals)
-    week_ago = (_date(last) - datetime.timedelta(days=7)).isoformat()
-    before = totals[max(
-        (date for date in totals if date <= week_ago), default=min(totals)
-    )]
-    change = totals[last] - before
-    if change == 0:
-        return 'no change in the last 7 days'
-    sign = '+' if change > 0 else '−'
-    return f'{sign}{_number(abs(change))} in the last 7 days'
-
-
-def _youtube_panel(youtube, latest=None):
-    heading = (
-        '<h2>Videos on <a href="https://www.youtube.com/@chemkova">YouTube</a>'
-        '</h2>'
-    )
-    if not youtube:
-        return f'<div>{heading}<p class="none">No numbers yet.</p></div>'
-    reading = latest or youtube[max(youtube)]
-
-    totals = ''
-    for noun, count in (
-        ('subscriber', lambda reading: reading.get('subscribers')),
-        ('video', lambda reading: len(reading.get('videos', ()))),
-    ):
-        number = count(reading)
-        if number is None:
-            continue
-        history = _at_day_end(youtube, count)
-        name = f'{noun.capitalize()}s'
-        totals += (
-            f'<div><h3>{name}</h3>'
-            + _headline(
-                _number(number), noun if number == 1 else f'{noun}s',
-                _changed(history),
-            )
-            + bar_chart(history, f'{name} on YouTube', 'last')
-            + '</div>'
-        )
-    rows = ''.join(
-        f'<tr><td><a href="https://www.youtube.com/watch?v='
-        f'{html.escape(video["id"])}">{html.escape(video["title"])}</a></td>'
-        f'<td>{_long_date(video["published"]) if video["published"] else ""}'
-        f'</td><td>{_number(video["views"])}</td>'
-        f'<td>{_number(video["likes"]) if "likes" in video else "–"}</td>'
-        f'<td>{_number(video["comments"]) if "comments" in video else "–"}'
-        '</td></tr>'
-        for video in reading['videos']
-    )
-    table = (
-        '<div class="videos"><table class="days"><thead><tr><th>Video</th>'
-        '<th>Published</th><th>Views</th><th>Likes</th><th>Comments</th></tr>'
-        f'</thead><tbody>{rows}</tbody></table></div>'
-        if rows
-        else ''
-    )
-    new = _new_since(youtube, _views)
-    return (
-        f'<div>{heading}'
-        + _headline(_number(_views(reading)), 'views so far', _gained(new))
-        + '</div>'
-        + bar_chart(new, 'New views on YouTube', 'sum', width=600)
-        + f'<div class="splits">{totals}</div>'
-        + table
-    )
-
-
 def _clicks(days, key='clicks'):
     """Clicks on the download buttons each day, from the first there was, as
     before that the buttons led straight to GitHub. With 'updates' as [key],
@@ -922,179 +451,584 @@ def _clicks(days, key='clicks'):
     return {date: count for date, count in counts.items() if date >= first}
 
 
-def _clicks_section(days):
-    clicks = _clicks(days)
-    if not clicks:
-        return '<p class="none">No numbers yet.</p>'
-    recent = _recent(clicks)
-    systems = _sum_of([days[date] for date in recent], 'clicks')
-    return (
-        _headline(
-            _number(sum(recent.values())), 'in the last 7 days',
-            ', '.join(
-                f'{_number(systems[name])} {name}'
-                for name in PLATFORMS if name in systems
-            ),
-        )
-        + bar_chart(clicks, 'Downloads from the website', 'sum')
-        + _updates(days)
+# The charts go back this many weeks; the table of every day keeps the rest.
+_CHART_WEEKS = 26
+_OLDER = 'Older'
+_FIRST = '1.0.0/1.0.1'
+_FIRST_NAME = '1.0.1 and 1.0.0'
+# It came out before notices.json listed versions.
+_BEFORE_NOTICES = {'1.0.0': '2026-12-08'}
+_PLATFORM_ORDER = ('Windows', 'macOS', 'Linux')
+_LONG_MONTHS = (
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December',
+)
+
+
+class _Part(typing.NamedTuple):
+    """One of the parts a chart's bars are split into: its key in a day's
+    numbers, its name, its colour's class, and what the legend adds to the
+    name."""
+    key: str
+    name: str
+    colour: str
+    note: str = ''
+
+
+def read_released(path):
+    """The day each version came out, from the notices copies of ChemKova
+    read, or None if the file can't be read."""
+    try:
+        with open(path, encoding='utf-8') as file:
+            notices = json.load(file).get('notices', ())
+    except (OSError, ValueError, AttributeError):
+        return None
+    released = dict(_BEFORE_NOTICES)
+    for notice in notices:
+        version = str(notice.get('id', ''))
+        date = str(notice.get('date', ''))
+        if re.fullmatch(r'[0-9.]{1,24}', version) and re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}', date
+        ):
+            released[version] = date
+    return released
+
+
+def _by_version(days):
+    """Each day's copies by release, without the developer's own builds: the
+    three newest releases, the newest darkest, and older ones together.
+    1.0.0 and 1.0.1 can't be told apart, so they're one."""
+    def number(version):
+        return [int(digits) for digits in re.findall(r'\d+', version)[:3]]
+
+    seen = sorted(
+        {
+            version
+            for day in days.values()
+            for version in day.get('versions', {})
+            if not _is_dev(version)
+        },
+        key=number, reverse=True,
     )
+    shown = seen[:3]
+    parts = [
+        _Part(version, _FIRST_NAME if version == _FIRST else version,
+              f'p{place}')
+        for place, version in enumerate(shown, start=1)
+    ]
+    if len(seen) > len(shown):
+        parts.append(_Part(_OLDER, _OLDER, 'rest'))
+    values = {}
+    for date, day in days.items():
+        split = values[date] = {}
+        for version, count in day.get('versions', {}).items():
+            if _is_dev(version):
+                continue
+            key = version if version in shown else _OLDER
+            split[key] = split.get(key, 0) + count
+    return parts, values
 
 
-def _updates(days):
-    updates = _recent(_clicks(days, 'updates'))
-    if not updates:
-        return ''
-    systems = _sum_of([days[date] for date in updates], 'updates')
-    return _headline(
-        _number(sum(updates.values())), 'updates in the last 7 days',
-        ', '.join(
-            f'{_number(systems[name])} {name}'
-            for name in PLATFORMS if name in systems
-        ),
-    )
-
-
-def _every_day(days, downloads, youtube):
-    """A table a month, the newest open, with what each day counted."""
-    columns = (
-        ('Copies running', {d: day['desktop'] for d, day in days.items()}),
-        ('Website visitors', {d: day['visits'] for d, day in days.items()}),
-        ('Website downloads', _clicks(days)),
-        ('Updates', _clicks(days, 'updates')),
-        ('GitHub downloads', _new_since(
-            downloads, lambda reading: reading.get('total', 0))),
-        ('New video views', _new_since(youtube, _views)),
-        ('Subscribers', _at_day_end(
-            youtube, lambda reading: reading.get('subscribers'))),
-    )
-    months = {}
-    for date in sorted(set().union(*(c for _, c in columns)), reverse=True):
-        months.setdefault(date[:7], []).append(date)
-    head = ''.join(f'<th>{name}</th>' for name, _ in columns)
-    parts = []
-    for month, dates in months.items():
-        rows = ''.join(
-            f'<tr><td>{_weekday(_date(date))}, {_long_date(date)}</td>'
-            + ''.join(
-                f'<td>{_number(c[date]) if date in c else "–"}</td>'
-                for _, c in columns
-            )
-            + '</tr>'
-            for date in dates
-        )
+def _by_platform(days):
+    parts = [
+        _Part(name, name, f'p{place}')
+        for place, name in enumerate(_PLATFORM_ORDER, start=1)
+    ]
+    values = {
+        date: dict(day.get('platforms', {})) for date, day in days.items()
+    }
+    seen = {name for split in values.values() for name in split}
+    if 'unknown' in seen:
         parts.append(
-            f'<details{"" if parts else " open"}>'
-            f'<summary>{_MONTH_NAMES[int(month[5:]) - 1]} {month[:4]}</summary>'
-            f'<div class="scroll"><table class="days"><thead><tr><th>Day</th>'
-            f'{head}</tr></thead><tbody>{rows}</tbody></table></div></details>'
+            _Part('unknown', 'Not stated', 'rest', f' ({_FIRST_NAME})')
+        )
+    if 'other' in seen:
+        parts.append(_Part('other', 'Other', 'other'))
+    return parts, values
+
+
+_SOURCES = [
+    _Part('website', 'Through website', 'p1'),
+    _Part('bell', 'Through bell', 'p3'),
+]
+
+
+def _downloads(days):
+    """Each day's clicks on the download buttons, from the first day there
+    was one: by where they were clicked, and by platform."""
+    counted = {**_clicks(days), **_clicks(days, 'updates')}
+    by_source = {}
+    by_platform = {}
+    for date in counted:
+        day = days[date]
+        by_source[date] = {
+            'website': sum(day.get('clicks', {}).values()),
+            'bell': sum(day.get('updates', {}).values()),
+        }
+        split = by_platform[date] = {}
+        for key in ('clicks', 'updates'):
+            for name, count in day.get(key, {}).items():
+                split[name] = split.get(name, 0) + count
+    return by_source, by_platform
+
+
+def _github(readings):
+    """How often the releases' files were downloaded each day as GitHub
+    counts them, by platform: how far each reading's counts grew since the
+    one before, which came on the day before it, as for _new_since."""
+    new = {}
+    before = None
+    for date, counts in sorted(readings.items()):
+        platforms = {
+            name: count
+            for name, count in counts.items()
+            if name not in ('total', 'versions')
+        }
+        if before is not None:
+            day = _date(date) - datetime.timedelta(days=1)
+            new[day.isoformat()] = {
+                name: max(count - before.get(name, 0), 0)
+                for name, count in platforms.items()
+            }
+        before = platforms
+    return new
+
+
+def _chart_dates(last, first):
+    """The days the charts show, the newest first, as the tables list them:
+    back to [first], or to the Monday _CHART_WEEKS weeks ago."""
+    start = max(
+        first, _monday(last) - datetime.timedelta(weeks=_CHART_WEEKS - 1)
+    )
+    return [
+        last - datetime.timedelta(days=back)
+        for back in range((last - start).days + 1)
+    ]
+
+
+def _change(values, week, since):
+    """How a week's days differ from the same weekdays of the week before,
+    as text and a class, or None if nothing was counted then or the page
+    doesn't reach back that far. A day not counted yet is none."""
+    def total(date):
+        value = values.get(date.isoformat(), 0)
+        return sum(value.values()) if isinstance(value, dict) else value
+
+    before = [date - datetime.timedelta(days=7) for date in week]
+    if max(before) < since:
+        return None
+    change = sum(map(total, week)) - sum(map(total, before))
+    if change > 0:
+        return f'▲ +{_number(change)}', 'up'
+    if change < 0:
+        return f'▼ −{_number(-change)}', 'down'
+    return '±0', 'same'
+
+
+def _chart(values, noun, dates, marks, since, parts=None, plot=150):
+    """A bar for each of [dates], the newest on the left, with its number
+    above it and, above a week's first bar shown, the week's sum. [values]
+    has a number for each day counted, or with [parts] a number for each
+    part, drawn from the baseline up in their order: the bar shows their
+    shares, and pointing at it or clicking it shows its day and their
+    numbers, through CSS alone. [marks] has the releases and how many
+    Shorts came out on a day."""
+    def total(date):
+        value = values.get(date.isoformat())
+        if value is None:
+            return None
+        return value if parts is None else sum(value.values())
+
+    totals = {date: total(date) for date in dates}
+    peak = max((count for count in totals.values() if count), default=0)
+    unit = min(24, (plot - 24) / peak) if peak else 0
+    weeks = {}
+    for date in dates:
+        weeks.setdefault(_monday(date), []).append(date)
+    newest = _monday(dates[0])
+
+    out = []
+    for index, date in enumerate(dates):
+        week = weeks[_monday(date)]
+        count = totals[date]
+        heading = ''
+        if date == week[0]:
+            counted = [totals[day] for day in week if totals[day] is not None]
+            name = f'Week {date.isocalendar()[1]}'
+            change = ''
+            if _monday(date) == newest:
+                if date.weekday() != 6:
+                    name += ', so far'
+                changed = _change(values, week, since) if counted else None
+                if changed:
+                    change = f' <i class="{changed[1]}">{changed[0]}</i>'
+            heading = (
+                f'<span><small>{name}</small>'
+                f'<b>{_number(sum(counted)) if counted else "–"}{change}</b>'
+                '</span>'
+            )
+
+        pieces = []
+        if parts and count:
+            split = values[date.isoformat()]
+            pieces = [
+                (part, split[part.key])
+                for part in parts
+                if split.get(part.key)
+            ]
+        if not count:
+            bars = ''
+        elif parts is not None:
+            bars = ''.join(
+                f'<i class="{part.colour}" '
+                f'style="height:{max(round(number * unit), 2)}px"></i>'
+                for part, number in reversed(pieces)
+            )
+        else:
+            colour = 'this' if _monday(date) == newest else 'then'
+            height = max(round(count * unit), 2)
+            bars = f'<i class="{colour}" style="height:{height}px"></i>'
+
+        tip = ''.join(
+            f'<span><span><i class="{part.colour}"></i>'
+            f'{html.escape(part.name)}</span><b>{_number(number)}</b></span>'
+            for part, number in reversed(pieces)
+        )
+        if count is None:
+            tip += '<span>Not counted yet</span>'
+            label = 'not counted yet'
+        else:
+            tip += (
+                f'<span><span>{noun if parts is None else "All"}</span>'
+                f'<b>{_number(count)}</b></span>'
+            )
+            label = f'{noun} {_number(count)}'
+
+        releases, shorts = marks.get(date.isoformat(), ((), 0))
+        marked = (
+            f'<b>{html.escape(", ".join(releases))}</b>' if releases else ''
+        )
+        if shorts:
+            dots = '●' * shorts if shorts <= 4 else f'● {shorts}'
+            marked += f'<br><i>{dots}</i>'
+        classes = 'day first' if date == week[0] and index else 'day'
+        # A week with few days is still as wide as its heading, so the
+        # next week's heading never runs into it.
+        style = (
+            f' style="margin-right:{9.5 - 2.375 * len(week):g}rem"'
+            if date == week[-1] and len(week) < 4
+            else ''
+        )
+        side = ' left' if index and index >= len(dates) - 4 else ''
+        out.append(
+            f'<div class="{classes}" tabindex="0" role="img" '
+            f'aria-label="{_day_name(date)}: {label}"{style}>'
+            f'<span class="week">{heading}</span>'
+            f'<span class="plot" style="height:{plot}px">'
+            f'<b>{"–" if count is None else _number(count)}</b>{bars}</span>'
+            f'<span class="date">{_weekday(date)[0]}<br>{date.day}</span>'
+            f'<span class="marks">{marked}</span>'
+            f'<span class="tip{side}"><b>{_day_name(date)}</b>{tip}</span>'
+            '</div>'
+        )
+    return f'<div class="scroll"><div class="chart">{"".join(out)}</div></div>'
+
+
+def _legend(parts=None):
+    """What a chart's colours stand for: its parts, or this week and the
+    weeks before it."""
+    entries = (
+        [('this', 'This week'), ('then', 'Earlier weeks')]
+        if parts is None
+        else [(part.colour, part.name + part.note) for part in parts]
+    )
+    return '<ul class="legend">' + ''.join(
+        f'<li><i class="{colour}"></i>{html.escape(name)}</li>'
+        for colour, name in entries
+    ) + '</ul>'
+
+
+def _pick(name, label, views):
+    """A switch between [views], each a name and what it shows, which works
+    without a script: the first is shown until another is chosen."""
+    radios = ''.join(
+        f'<input type="radio" name="{name}" id="{name}-{number}"'
+        f'{" checked" if number == 1 else ""}>'
+        f'<label for="{name}-{number}">{text}</label>'
+        for number, (text, _) in enumerate(views, start=1)
+    )
+    shown = ''.join(f'<div>{view}</div>' for _, view in views)
+    return (
+        f'<div class="pick"><span class="by">{label}</span>{radios}'
+        f'<div class="views">{shown}</div></div>'
+    )
+
+
+def _shorts(youtube, reading):
+    """Every Short at the same age: its views by the end of the day it went
+    up, by the end of the two days after, and now, with its likes and
+    comments. The highest of a column is highlighted, and the middle value
+    stands below as what's typical."""
+    videos = reading.get('videos', ())
+    if not videos:
+        return ''
+
+    def after(video, days):
+        if not video.get('published'):
+            return None
+        night = _date(video['published']) + datetime.timedelta(days=days)
+        for other in youtube.get(night.isoformat(), {}).get('videos', ()):
+            if other.get('id') == video.get('id'):
+                return other.get('views')
+        return None
+
+    rows = [
+        (video, [after(video, 1), after(video, 3), video.get('views'),
+                 video.get('likes'), video.get('comments')])
+        for video in videos
+    ]
+    columns = [
+        [numbers[column] for _, numbers in rows if numbers[column] is not None]
+        for column in range(5)
+    ]
+    year = max(video.get('published', '') for video in videos)[:4]
+
+    def cell(number, column):
+        if number is None:
+            return '<td>–</td>'
+        if number and number == max(columns[column]):
+            return f'<td><span class="fill">{_number(number)}</span></td>'
+        return f'<td>{_number(number)}</td>'
+
+    def published(video):
+        if not video.get('published'):
+            return ''
+        date = _date(video['published'])
+        other_year = '' if str(date.year) == year else f' {date.year}'
+        return _day_name(date) + other_year
+
+    def middle(numbers):
+        if not numbers:
+            return '–'
+        ordered = sorted(numbers)
+        half = len(ordered) // 2
+        if len(ordered) % 2:
+            return _number(ordered[half])
+        return _number((ordered[half - 1] + ordered[half] + 1) // 2)
+
+    body = ''.join(
+        '<tr><th scope="row"><a href="https://www.youtube.com/watch?v='
+        f'{html.escape(video.get("id", ""))}">'
+        f'{html.escape(video.get("title", ""))}</a></th>'
+        f'<td>{published(video)}</td>'
+        + ''.join(
+            cell(number, column) for column, number in enumerate(numbers)
+        )
+        + '</tr>'
+        for video, numbers in rows
+    )
+    typical = (
+        '<tfoot><tr><th scope="row">A typical Short<small>The middle value '
+        f'of the {len(videos)} Shorts</small></th><td></td>'
+        + ''.join(f'<td>{middle(numbers)}</td>' for numbers in columns)
+        + '</tr></tfoot>'
+        if len(videos) > 1
+        else ''
+    )
+    return (
+        '<h3>Every Short at the same age</h3>'
+        '<div class="scroll"><table class="shorts"><thead><tr>'
+        '<th scope="col">Short</th><th scope="col">Published</th>'
+        '<th scope="col">Upload day</th><th scope="col">First 3 days</th>'
+        '<th scope="col">Now</th><th scope="col">Likes</th>'
+        '<th scope="col">Comments</th></tr></thead>'
+        f'<tbody>{body}</tbody>{typical}</table></div>'
+    )
+
+
+def _every_day(columns, last, released, shorts):
+    """A table a month, closed until opened, with what each day counted and,
+    above a week's days, the week's sums. [released] and [shorts] say which
+    versions and Shorts came out on a day."""
+    dates = sorted(
+        set().union(*(values for _, values in columns)), reverse=True
+    )
+
+    def sums(monday):
+        week = [
+            (monday + datetime.timedelta(days=offset)).isoformat()
+            for offset in range(7)
+        ]
+        cells = ''
+        for _, values in columns:
+            counted = [values[date] for date in week if date in values]
+            cells += f'<td>{_number(sum(counted)) if counted else "–"}</td>'
+        return cells
+
+    def that_day(date):
+        lines = [
+            f'<b>{html.escape(version)}</b> came out'
+            for version in released.get(date, ())
+        ]
+        lines += [
+            f'<i>●</i> {html.escape(title)}' for title in shorts.get(date, ())
+        ]
+        return '<br>'.join(lines)
+
+    months = {}
+    for date in dates:
+        months.setdefault(date[:7], []).append(date)
+    head = ''.join(f'<th scope="col">{name}</th>' for name, _ in columns)
+    parts = []
+    for month, days in months.items():
+        rows = ''
+        week = None
+        for date in days:
+            day = _date(date)
+            if _monday(day) != week:
+                week = _monday(day)
+                now = week == _monday(last)
+                so_far = ', so far' if now and last.weekday() != 6 else ''
+                rows += (
+                    f'<tr class="week{" now" if now else ""}"><th scope="row">'
+                    f'Week {day.isocalendar()[1]}{so_far}</th>{sums(week)}'
+                    '<td></td></tr>'
+                )
+            rows += (
+                f'<tr><th scope="row">{_day_name(day)}</th>'
+                + ''.join(
+                    '<td>'
+                    f'{_number(values[date]) if date in values else "–"}</td>'
+                    for _, values in columns
+                )
+                + f'<td>{that_day(date)}</td></tr>'
+            )
+        parts.append(
+            f'<details><summary>{_LONG_MONTHS[int(month[5:]) - 1]} '
+            f'{month[:4]}</summary><div class="scroll"><table class="days">'
+            f'<thead><tr><th scope="col">Day</th>{head}'
+            '<th scope="col">That day</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table></div></details>'
         )
     return ''.join(parts)
 
 
-def _headline(number, unit, below):
-    return (
-        f'<p class="headline"><b>{number}</b> {html.escape(unit)}</p>'
-        f'<p class="sub">{html.escape(below)}</p>'
-    )
+_NONE = '<p class="none">No numbers yet.</p>'
+# The outgoing-link icon after a link that opens another website.
+_EXT = (
+    '<svg class="ext" viewBox="0 0 16 16" width="16" height="16" '
+    'aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 '
+    '0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" fill="none" '
+    'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" '
+    'stroke-linejoin="round"/></svg>'
+)
 
 
 def render_page(stats):
     days = stats.get('days', {})
-    downloads = stats.get('downloads', {})
-    week = list(_recent(days).values())
-    latest = stats.get('latest', {})
+    youtube = stats.get('youtube', {})
+    reading = stats.get('latest', {}).get('youtube') or (
+        youtube[max(youtube)] if youtube else {}
+    )
+    views = _new_since(youtube, _views)
+    subscribers = _new_since(
+        {date: counts for date, counts in youtube.items()
+         if 'subscribers' in counts},
+        lambda counts: counts['subscribers'],
+    )
+    copies = {date: day['desktop'] for date, day in days.items()}
+    visitors = {date: day['visits'] for date, day in days.items()}
+    by_source, by_platform = _downloads(days)
+    github = _github(stats.get('downloads', {}))
+
+    released = {}
+    for version, date in sorted(stats.get('released', {}).items()):
+        released.setdefault(date, []).append(version)
+    shorts = {}
+    for video in reversed(reading.get('videos', ())):
+        if video.get('published'):
+            shorts.setdefault(video['published'], []).append(
+                video.get('title', '')
+            )
+    marks = {
+        date: (released.get(date, ()), len(shorts.get(date, ())))
+        for date in set(released) | set(shorts)
+    }
+
+    counted = set(days) | set(views) | set(subscribers) | set(github)
     warning = (
         f'<p class="lead"><strong>{html.escape(stats["warning"])}</strong></p>'
         if stats.get('warning')
         else ''
     )
-    reading = latest.get('downloads') or (
-        downloads[max(downloads)] if downloads else None
-    )
-    over = (
-        'on average over the '
-        + ('last 7 days' if len(week) == 7 else 'days counted so far')
-    )
-
-    if week:
-        copies = _headline(
-            _average([day['desktop'] for day in week]), 'a day', over
+    up_to = ''
+    copies_section = downloads_section = visitors_section = _NONE
+    every_day = _NONE
+    shown = []
+    if counted:
+        last = _date(max(counted))
+        since = _date(min(counted))
+        dates = _chart_dates(last, since)
+        up_to = (
+            f'<p class="upto">Counted up to <b>{_day_name(last)} '
+            f'{last.year}</b>.</p>'
         )
-        visitors = _headline(
-            _average([day['visits'] for day in week]), 'a day', over
-        )
-    else:
-        copies = visitors = '<p class="none">No numbers yet.</p>'
 
-    splits = ''
-    if any(day['desktop'] for day in week):
-        old = any('1.0.0/1.0.1' in day['versions'] for day in days.values())
-        splits = (
-            '<div class="splits"><div><h3>Versions, last 7 days</h3>'
-            + _rows(
-                {
-                    name: count
-                    for name, count in _sum_of(week, 'versions').items()
-                    if not _is_dev(name)
-                },
-                percent=True,
+        def chart(values, noun, parts=None, plot=150):
+            return _chart(values, noun, dates, marks, since, parts, plot) + (
+                _legend(parts)
             )
-            + '</div><div><h3>Platforms, last 7 days</h3>'
-            + _rows(_sum_of(week, 'platforms'), percent=True)
-            + '</div></div>'
-        )
-        note = (
-            ' Versions 1.0.0 and 1.0.1 don\'t say which of the two they '
-            'are, nor their platform.'
-            if old
-            else ''
-        )
-    else:
-        note = ''
 
-    if reading:
-        by_platform = {
-            name: count
-            for name, count in reading.items()
-            if name not in ('total', 'versions')
-        }
-        columns = [
-            name for name in (*PLATFORMS, 'other') if name in by_platform
+        if days:
+            versions, by_version = _by_version(days)
+            platforms, by_system = _by_platform(days)
+            copies_section = _pick('copies', 'Split by', [
+                ('Nothing', chart(copies, 'Copies running')),
+                ('Version', chart(by_version, 'Copies running', versions)),
+                ('Platform', chart(by_system, 'Copies running', platforms)),
+            ])
+            visitors_section = chart(visitors, 'Visitors')
+        systems = [
+            _Part(name, name, f'p{place}')
+            for place, name in enumerate(_PLATFORM_ORDER, start=1)
         ]
-        by_version = ''
-        if reading.get('versions'):
-            by_version = (
-                '<table class="days"><thead><tr><th>Version</th>'
-                + ''.join(f'<th>{name}</th>' for name in columns)
-                + '<th>All</th></tr></thead><tbody>'
-                + ''.join(
-                    f'<tr><td>{html.escape(version)}</td>'
-                    + ''.join(
-                        f'<td>{_number(counts.get(name, 0))}</td>'
-                        for name in columns
-                    )
-                    + f'<td>{_number(sum(counts.values()))}</td></tr>'
-                    for version, counts in reading['versions'].items()
-                )
-                + '</tbody></table>'
+        downloads = []
+        if by_source:
+            downloads += [
+                ('Website or bell',
+                 chart(by_source, 'Downloads', _SOURCES, plot=80)),
+                ('Platform',
+                 chart(by_platform, 'Downloads', systems, plot=80)),
+            ]
+        if github:
+            if any('other' in split for split in github.values()):
+                systems = [*systems, _Part('other', 'Other', 'other')]
+            downloads.append(
+                ('GitHub', chart(github, 'Downloads', systems, plot=80))
             )
-        new = _new_since(
-            downloads, lambda reading: reading.get('total', 0)
-        )
-        github = (
-            _headline(
-                _number(reading['total']), 'so far',
-                _gained(new) or 'all releases together',
+        if downloads:
+            downloads_section = _pick('downloads', 'Split by', downloads)
+        if views:
+            shown.append(('Views', chart(views, 'Views')))
+        if subscribers:
+            shown.append(
+                ('New subscribers', chart(subscribers, 'New subscribers'))
             )
-            + bar_chart(new, 'New downloads from GitHub', 'sum')
-            + _rows(by_platform, percent=False)
-            + by_version
+        every_day = _every_day(
+            (
+                ('Copies running', copies),
+                ('Downloads through website', _clicks(days)),
+                ('Downloads through bell', _clicks(days, 'updates')),
+                ('Website visitors', visitors),
+                ('Views', views),
+                ('New subscribers', subscribers),
+            ),
+            last, released, shorts,
         )
-    else:
-        github = '<p class="none">No numbers yet.</p>'
 
-    every_day = _every_day(days, downloads, stats.get('youtube', {}))
+    youtube_section = (
+        _pick('youtube', 'Show', shown) if shown else ''
+    ) + _shorts(youtube, reading) or _NONE
 
     return f'''<!-- SPDX-FileCopyrightText: 2026 M. Pauline Peters -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
@@ -1115,55 +1049,55 @@ def render_page(stats):
   <header class="top">
     <div class="wrap">
       <a class="brand" href="../index.html"><img src="../assets/icon.svg" alt="" width="28" height="28">ChemKova</a>
+      <nav class="main" aria-label="Main">
+        <a href="../index.html#start">Get started</a>
+        <a href="../roadmap">Roadmap</a>
+        <a href="https://www.youtube.com/@chemkova">Videos{_EXT}<span class="visually-hidden"> (YouTube)</span></a>
+      </nav>
+      <nav class="top" aria-label="More links">
+        <a href="https://github.com/emXXina/ChemKova">GitHub{_EXT}</a>
+      </nav>
     </div>
   </header>
 
   <main class="wrap stats">
     <h1>ChemKova in numbers</h1>
-    <p class="lead">Daily totals and nothing else, counted each night from the web server's logs, from GitHub and from YouTube. No cookies, no scripts, and nobody is tracked; the <a href="../datenschutz.html">privacy notice</a> (in German) says how it's counted. Updated on {_long_date(stats['updated'])}.</p>{warning}
+    <p class="lead">Totals per day and per week, counted each night from the web server's logs, from GitHub and from YouTube. No cookies, no scripts, and nobody is tracked; the <a href="../datenschutz.html">privacy notice</a> (in German) says how it's counted.</p>{warning}
+    {up_to}
 
-    <fieldset class="span">
-      <legend>Charts</legend>
-      <label><input type="radio" name="span" id="by-day" checked> By day, last 4 weeks</label>
-      <label><input type="radio" name="span" id="by-week"> By week, last year</label>
-    </fieldset>
+    <section id="copies">
+      <h2>Copies running</h2>
+      {copies_section}
+    </section>
 
-    <div class="panels">
-      <section class="panel wide">
-        <div>
-          <h2>Copies of ChemKova running</h2>
-          {copies}
-        </div>
-        {_copies_charts(days)}
-        {splits}
-        <p class="how">Each copy asks this server for news of new versions once a day, and every request counts, so a day's number is how many did. From version 1.0.4 on, that's once every calendar day instead of every 24 hours, which skipped days, so the numbers rise as people update. Copies with the check turned off, or offline, aren't in it. Builds between releases are the developer's own: the chart by version shows them striped, and nothing else counts them.{note}</p>
-      </section>
+    <section id="downloads">
+      <h2>Downloads</h2>
+      {downloads_section}
+    </section>
 
-      <section class="panel">
-        <h2>Website visitors</h2>
-        {visitors}
-        {bar_chart({date: day['visits'] for date, day in days.items()}, 'Website visitors a day', 'mean')}
-        <p class="how">Browsers that loaded a page's style sheet that day, which leaves out most crawlers.</p>
-        <h2 class="second">Downloads from the website</h2>
-        {_clicks_section(days)}
-        <p class="how">Clicks on the website's download buttons without crawlers, each visitor once a day for each file. A download cancelled when choosing where to save it counts too.</p>
-      </section>
+    <section id="visitors">
+      <h2>Website visitors</h2>
+      {visitors_section}
+    </section>
 
-      <section class="panel">
-        <h2>Downloads from GitHub</h2>
-        {github}
-        <p class="how">As GitHub counts them, crawlers and repeated downloads included, so they only show a rough trend.</p>
-      </section>
+    <section id="youtube">
+      <h2>YouTube</h2>
+      {youtube_section}
+    </section>
 
-      <section class="panel wide">
-        {_youtube_panel(stats.get('youtube', {}), latest.get('youtube'))}
-        <p class="how">As YouTube counts them and shows them publicly, read each night, so they lag YouTube Studio by a day or so.</p>
-      </section>
-    </div>
-
-    <details>
-      <summary>Every day as a table</summary>
+    <section id="every-day">
+      <h2>Every day</h2>
+      <p class="note">All of the above, a line per day, with each week's sum above its days</p>
       {every_day}
+    </section>
+
+    <details class="how">
+      <summary>How this is counted</summary>
+      <p><b>Weeks</b> run from Monday to Sunday, German time. A finished week never changes; only the running week grows, and ▲ and ▼ compare it with the same weekdays of the week before.</p>
+      <p><b>Copies running.</b> Each copy asks this server for news of new versions once a day, and every request counts. From 1.0.4 on a copy asks once every calendar day; older copies can skip a day, so the numbers rise as people update. Copies with the check turned off, or offline, aren't in it, and neither are the developer's own builds between releases.</p>
+      <p><b>Downloads.</b> Every click on the website's download buttons, and on those of the update page that the bell in ChemKova leads to, without crawlers. A download cancelled when choosing where to save it counts too. GitHub shows what GitHub itself counts for the releases' files, crawlers and repeated downloads included, so it only shows a rough trend; the clicks above are in it too.</p>
+      <p><b>Visitors.</b> Browsers that loaded a page's style sheet that day, each address once, which leaves out most crawlers.</p>
+      <p><b>YouTube.</b> As YouTube shows it publicly, read each night. A view counts whenever a Short starts, replays too. The upload day ends at midnight; the first 3 days are the upload day and the two after it. What was already there at the first reading belongs to no day.</p>
     </details>
   </main>
 
@@ -1188,12 +1122,16 @@ def _write(path, text):
     os.replace(temporary, path)
 
 
-def update(stats, lines, today, releases=None, youtube=None, zone=None):
+def update(
+    stats, lines, today, releases=None, youtube=None, zone=None, released=None
+):
     """[stats] with the days in [lines] before [today] added, and today's
     reading of GitHub's download counts if [releases] were fetched, and of
     YouTube's if [youtube], the channel and its videos, was. [zone] is the
     server's own time zone now, as in '+0100'; a 'warning' says when it or
-    the lines' isn't German time, until a run that finds them right."""
+    the lines' isn't German time, until a run that finds them right.
+    [released] is the day each version came out, kept from the run before
+    when it isn't given."""
     other_zones = {}
     days = merge_days(
         stats.get('days', {}), count_logs(lines or (), other_zones), today
@@ -1222,6 +1160,9 @@ def update(stats, lines, today, releases=None, youtube=None, zone=None):
         'version': 1,
         'updated': stats.get('updated', today) if lines is None else today,
         **({'warning': warning} if warning else {}),
+        'released': dict(
+            sorted((released or stats.get('released', {})).items())
+        ),
         'days': days,
         'downloads': dict(sorted(downloads.items())),
         'youtube': dict(sorted(readings.items())),
@@ -1275,6 +1216,7 @@ def main():
         releases,
         youtube,
         time.strftime('%z'),
+        read_released(os.path.join(here, '..', 'public', 'notices.json')),
     )
     if stats.get('warning'):
         print(stats['warning'], file=sys.stderr)

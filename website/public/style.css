@@ -5,14 +5,10 @@
   --green: #2a6b3f;
   --green-soft: #d5edb5;
   --green-earlier: #6f9c7d;
-  --part-1: #257de0;
-  --part-2: #f47230;
-  --part-3: #00b894;
-  --part-4: #f2a600;
-  --part-5: #ee7fac;
-  --part-6: #008a17;
+  --green-faint: #c5dccb;
+  --part-none: #d6d6d6;
   --part-rest: #8a8a8a;
-  --part-other: #4a4a4a;
+  --down: #a8553f;
   --text: #222222;
   --muted: #5c5c5c;
   --background: #ffffff;
@@ -30,14 +26,10 @@
     --green: #8fcf7a;
     --green-soft: #2a3d24;
     --green-earlier: #557a4a;
-    --part-1: #338ced;
-    --part-2: #e76624;
-    --part-3: #00a888;
-    --part-4: #d28e05;
-    --part-5: #e24d8b;
-    --part-6: #0aac23;
+    --green-faint: #33492d;
+    --part-none: #4a4a4a;
     --part-rest: #7c7c7c;
-    --part-other: #c4c4c4;
+    --down: #e0907a;
     --text: #ececec;
     --muted: #a8a8a8;
     --background: #161816;
@@ -713,142 +705,290 @@ h2 {
 }
 
 .stats .lead {
-  margin: 0 0 2rem;
+  margin: 0;
   max-width: 44rem;
   color: var(--muted);
 }
 
-.panels {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-}
-
-.panel {
-  min-width: 0;
-  padding: 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  background: var(--surface);
-}
-
-@media (min-width: 48rem) {
-  .panels {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .panel.wide {
-    display: grid;
-    grid-template-columns: 15rem 1fr;
-    column-gap: 2rem;
-    align-items: center;
-    grid-column: 1 / -1;
-  }
-
-  .panel.wide .splits,
-  .panel.wide .videos,
-  .panel.wide .how {
-    grid-column: 1 / -1;
-  }
-}
-
-.panel h2 {
-  margin: 0;
-  color: var(--muted);
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.panel h2.second {
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--border);
-}
-
-.panel .headline {
-  margin: 0.25rem 0 0;
-  font-size: 1.125rem;
-}
-
-.panel .headline b {
-  margin-right: 0.25rem;
-  font-size: 2.75rem;
-  line-height: 1.15;
-}
-
-.panel .sub,
-.panel .none {
-  margin: 0 0 1rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.panel .how {
+.stats .upto {
+  display: inline-block;
   margin: 1rem 0 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-
-/* The switch above the charts, which works without a script. */
-.span {
-  display: none;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
-  margin: 0 0 1rem;
-  padding: 0;
-  border: 0;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--tint);
   font-size: 0.9375rem;
 }
 
-.span legend {
-  float: left;
-  padding: 0;
+.stats section {
+  margin-top: 4.5rem;
+  padding-top: 1.5rem;
+  border-top: 2px solid var(--text);
+}
+
+.stats h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+.stats h3 {
+  margin: 2.5rem 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.stats .note,
+.stats .none {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* A switch between views of a chart, which works without a script: each
+   radio button shows the view at its place. */
+.pick > .by,
+.pick > label {
+  margin-right: 1.25rem;
+  font-size: 0.9375rem;
+  line-height: 2.75rem;
+}
+
+.pick > .by {
   color: var(--muted);
 }
 
-.span input {
+.pick > label {
+  cursor: pointer;
+}
+
+.pick > input {
+  margin: 0 0.375rem 0 0;
   accent-color: var(--green);
+  cursor: pointer;
 }
 
-@supports selector(:has(a)) {
-  .span {
-    display: flex;
-  }
-}
-
-.by-week,
-.by-versions,
-.by-platforms,
-.stats:has(#by-week:checked) .by-day,
-.copies:has(#by-versions:checked) .by-total,
-.copies:has(#by-platforms:checked) .by-total {
+.pick > .views > div {
   display: none;
 }
 
-.stats:has(#by-week:checked) .by-week,
-.copies:has(#by-versions:checked) .by-versions,
-.copies:has(#by-platforms:checked) .by-platforms {
+.pick > input:nth-of-type(1):checked ~ .views > div:nth-child(1),
+.pick > input:nth-of-type(2):checked ~ .views > div:nth-child(2),
+.pick > input:nth-of-type(3):checked ~ .views > div:nth-child(3) {
   display: block;
 }
 
-.copies {
-  min-width: 0;
+/* Tables and charts wider than the page scroll sideways, the newest first. */
+.scroll {
+  overflow-x: auto;
 }
 
-.copies .span {
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.125rem;
+  padding-right: 0.5rem;
+}
+
+/* A day: its week's heading if it's the week's first shown, its bar, its
+   date, and what came out on it. */
+.day {
+  position: relative;
+  flex: 1 0 2.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  outline: none;
+  cursor: pointer;
+}
+
+.day.first {
+  margin-left: 0.5rem;
+  padding-left: 0.5rem;
+  border-left: 1px dashed var(--part-rest);
+}
+
+.day:hover,
+.day:focus-visible {
+  z-index: 3;
+  background: var(--surface);
+}
+
+.day .week {
+  position: relative;
+  align-self: stretch;
+  height: 3.5rem;
+}
+
+.day .week > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  white-space: nowrap;
+}
+
+.day .week small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.day .week b {
+  display: block;
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+
+.day .week i {
+  margin-left: 0.375rem;
   font-size: 0.875rem;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.day .week .up {
+  color: var(--green);
+}
+
+.day .week .down {
+  color: var(--down);
+}
+
+.day .week .same {
+  color: var(--muted);
+}
+
+.day .plot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+}
+
+.day .plot > b {
+  margin-bottom: 0.125rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.day .plot > i {
+  width: 70%;
+  max-width: 1.625rem;
+}
+
+.day .plot > i:first-of-type {
+  border-radius: 3px 3px 0 0;
+}
+
+.day .date {
+  align-self: stretch;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--text);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.day .marks {
+  height: 2.125rem;
+  padding-top: 0.125rem;
+  font-size: 0.6875rem;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.stats .marks i,
+.stats .days td i {
+  color: var(--link);
+  font-style: normal;
+}
+
+/* A day's numbers, shown beside its bar while it's pointed at and after a
+   click or tap. */
+.day .tip {
+  display: none;
+  position: absolute;
+  top: 3.75rem;
+  left: 100%;
+  z-index: 2;
+  min-width: 7.75rem;
+  padding: 0.375rem 0.5625rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.day .tip.left {
+  right: 100%;
+  left: auto;
+}
+
+.day:hover .tip,
+.day:focus .tip {
+  display: block;
+}
+
+.day .tip > b {
+  display: block;
+}
+
+.day .tip > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.875rem;
+}
+
+.day .tip i {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+  border-radius: 2px;
+}
+
+/* A chart's colours: this week and the ones before, or the parts its bars
+   are split into, the first the darkest. */
+.stats .this,
+.stats .p1 {
+  background: var(--green);
+}
+
+.stats .then,
+.stats .p2 {
+  background: var(--green-earlier);
+}
+
+.stats .p3 {
+  background: var(--green-faint);
+}
+
+.stats .rest {
+  background: var(--part-none);
+}
+
+.stats .other {
+  background: var(--part-rest);
 }
 
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0.5rem 0 0;
+  gap: 0.125rem 1.125rem;
+  margin: 0.25rem 0 0;
   padding: 0;
   list-style: none;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
 .legend li {
@@ -857,206 +997,140 @@ h2 {
   gap: 0.375rem;
 }
 
-.legend .chart {
+.legend i {
   width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
 }
 
-.charts {
-  min-width: 0;
-  margin-bottom: 1rem;
-}
-
-.videos,
-.scroll {
-  overflow-x: auto;
-}
-
-.chart {
-  display: block;
+.shorts,
+.days {
   width: 100%;
-  height: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.chart path {
-  fill: var(--green);
+.shorts {
+  min-width: 45rem;
 }
 
-.chart .earlier {
-  fill: var(--green-earlier);
+.days {
+  min-width: 47.5rem;
 }
 
-.copies .part1 { fill: var(--part-1); }
-.copies .part2 { fill: var(--part-2); }
-.copies .part3 { fill: var(--part-3); }
-.copies .part4 { fill: var(--part-4); }
-.copies .part5 { fill: var(--part-5); }
-.copies .part6 { fill: var(--part-6); }
-.copies .rest { fill: var(--part-rest); }
-.copies .other { fill: var(--part-other); }
-
-/* Stripes over a version's colour, for its builds between releases. */
-.patterns {
-  position: absolute;
+.shorts th,
+.shorts td,
+.days th,
+.days td {
+  padding: 0.625rem;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: top;
 }
 
-.patterns .stripe {
-  fill: var(--surface);
-  fill-opacity: 0.75;
+.shorts thead th,
+.days thead th {
+  border-bottom-color: var(--text);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  vertical-align: bottom;
 }
 
-.chart .recent {
-  fill: var(--green-soft);
-  fill-opacity: 0.4;
+/* The first column stays in place while the others scroll. */
+.shorts th:first-child,
+.days th:first-child {
+  position: sticky;
+  left: 0;
+  padding-left: 0;
+  background: var(--background);
+  text-align: left;
 }
 
-.chart .hit {
-  fill: transparent;
+.days th:first-child {
+  white-space: nowrap;
 }
 
-.chart .bar {
-  outline: none;
-  cursor: pointer;
+.days thead th:last-child {
+  width: 28%;
 }
 
-.chart .bar:hover .hit,
-.chart .bar:focus .hit {
-  fill: var(--text);
-  fill-opacity: 0.12;
+.shorts td:nth-child(2),
+.shorts th:nth-child(2),
+.days td:last-child,
+.days th:last-child {
+  text-align: left;
 }
 
-.chart .grid {
-  stroke: var(--muted);
-  stroke-opacity: 0.25;
+.shorts td:nth-child(2) {
+  white-space: nowrap;
 }
 
-.chart .axis {
-  stroke: var(--muted);
-}
-
-.chart text {
-  fill: var(--muted);
-  font-size: 12px;
-}
-
-.chart .tip {
-  display: none;
-  pointer-events: none;
-}
-
-.chart .bar:hover .tip,
-.chart .bar:focus .tip {
-  display: block;
-}
-
-.chart .tip rect {
-  fill: var(--text);
-}
-
-.chart .tip text {
-  fill: var(--background);
+.shorts tfoot th,
+.shorts tfoot td {
+  border-top: 1px solid var(--text);
+  border-bottom: 0;
   font-weight: 600;
 }
 
-.splits {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
-  gap: 1rem 2rem;
-  margin-top: 1.25rem;
+.shorts tfoot small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.shorts .fill {
+  margin-right: -0.375rem;
+  padding: 0.0625rem 0.375rem;
+}
+
+.days .week th,
+.days .week td {
+  background: var(--surface);
+  font-weight: 700;
+}
+
+.days .week th {
+  padding-left: 0.625rem;
+}
+
+.days .week.now th,
+.days .week.now td {
+  background: var(--tint);
+}
+
+.stats details {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.stats summary {
+  padding: 0.375rem 0;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stats details table {
+  color: var(--text);
+}
+
+.stats .how {
+  margin-top: 3.5rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--border);
 }
 
-.splits h3 {
-  margin: 0 0 0.375rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 600;
+.stats .how p {
+  margin: 0.5rem 0 0;
+  max-width: 44rem;
 }
 
-.rows {
-  width: 100%;
-  margin-bottom: 1rem;
-  border-collapse: collapse;
-  font-size: 0.9375rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.splits .rows {
-  margin-bottom: 0;
-}
-
-.rows th {
-  width: 1%;
-  padding: 0.2rem 0.75rem 0.2rem 0;
-  font-weight: 400;
-  text-align: left;
-  white-space: nowrap;
-}
-
-.rows td:last-child {
-  width: 1%;
-  padding-left: 0.75rem;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.rows .track span {
-  display: block;
-  min-width: 2px;
-  height: 0.625rem;
-  border-radius: 0 4px 4px 0;
-  background: var(--green);
-}
-
-.stats details {
-  margin-top: 2rem;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
-.stats details details {
-  margin-top: 0.75rem;
-}
-
-.stats summary {
-  cursor: pointer;
-}
-
-.days {
-  margin-top: 0.75rem;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-
-.days th,
-.days td {
-  padding: 0.25rem 2rem 0.25rem 0;
-  border-bottom: 1px solid var(--border);
-  text-align: right;
-}
-
-.panel .days {
-  width: 100%;
-  margin: 0 0 1rem;
-  font-size: 0.9375rem;
-}
-
-.panel .days th,
-.panel .days td {
-  padding-right: 0;
-  padding-left: 0.75rem;
-}
-
-.panel .days th {
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.days th:first-child,
-.days td:first-child {
-  padding-left: 0;
-  text-align: left;
+.stats .how b {
+  color: var(--text);
 }
 
 .fill {
