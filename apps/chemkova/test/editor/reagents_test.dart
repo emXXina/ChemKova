@@ -425,6 +425,25 @@ void main() {
     expect(editor.drawing.whereType<BondHighlightOp>(), hasLength(1));
   });
 
+  test('hovering a reagent\'s bond highlights its arrow too', () {
+    final editor = editorWithArrow();
+    dragEthane(editor, const Point2(24, -10));
+    final bond = editor.document.molecule.bonds.keys.single;
+
+    expect(
+      editor.highlighting(bondId: bond).whereType<BondHighlightOp>(),
+      hasLength(2),
+    );
+    expect(
+      editor.highlighting(chargeAtomId: 0).whereType<BondHighlightOp>(),
+      hasLength(1),
+    );
+    expect(
+      editor.highlighting(ring: const [0, 1]).whereType<BondHighlightOp>(),
+      hasLength(1),
+    );
+  });
+
   test('copied with its arrow, a reagent stays on it; without it, it is '
       'free', () {
     final editor = editorWithArrow();

@@ -735,6 +735,15 @@ final class Editor {
         pending,
         {?textId, ...draggedSelection.texts, ...joins.pluses},
         highlighted: {?atomId, ...draggedSelection.atoms},
+        alsoOf: {
+          ?chargeAtomId,
+          ?electronMark?.atomId,
+          ...?ring,
+          if (_molecule.bonds[bondId] case final bond?) ...[
+            bond.begin,
+            bond.end,
+          ],
+        },
         highlightedArrows: {
           ?arrowId,
           ...draggedSelection.arrows,
@@ -1197,11 +1206,14 @@ final class Editor {
   /// reagent a sign stands before, and the structures and texts the
   /// arrows [highlightedArrows] join, and the arrow a structure among the
   /// atoms [highlighted] is written on, leaving out those atoms and arrows
-  /// [highlightedArrows] themselves.
+  /// [highlightedArrows] themselves. The atoms [alsoOf] are those of other
+  /// highlighted parts, such as a bond's, whose structure shows its arrow
+  /// too.
   List<DrawOp> _attachmentLinks(
     Document document,
     Set<int> textIds, {
     Set<int> highlighted = const {},
+    Set<int> alsoOf = const {},
     Set<int> highlightedArrows = const {},
   }) {
     final molecule = document.molecule;
@@ -1256,7 +1268,10 @@ final class Editor {
             arrow.reagents.any(
               (id) =>
                   molecule.atoms.containsKey(id) &&
-                  _structureOf(molecule, id).any(highlighted.contains),
+                  _structureOf(
+                    molecule,
+                    id,
+                  ).any((atom) => highlighted.contains(atom) || alsoOf.contains(atom)),
             ))
           ...arrowHighlight(arrow),
       for (final MapEntry(key: id, value: bond) in molecule.bonds.entries)
