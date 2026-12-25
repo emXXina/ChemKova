@@ -1895,6 +1895,96 @@ void main() {
       }
     });
 
+    test('an atom dragged to where its bond mirrors another lengthens that '
+        'one too, and a bond gives back what it got when the bond it '
+        'mirrored is deleted or dragged away', () {
+      const upLeft = Point2(-1.299, 0.75);
+      const downLeft = Point2(-1.299, -0.75);
+      Editor palladium(List<Point2> ends) {
+        final editor = Editor()
+          ..spanWidth = arialWidth
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(ChemicalElement.parse('C'), alias: 'Pd^{(II)}'),
+                },
+              ),
+            ),
+          );
+        for (final (i, end) in ends.indexed) {
+          final metal = positionOf(editor, 0);
+          drag(editor, metal, metal + end);
+          editor.setAtomLabel(i + 1, 'O');
+        }
+        return editor;
+      }
+
+      double lengthOf(Editor editor, int id) =>
+          (positionOf(editor, id) - positionOf(editor, 0)).length;
+
+      final editor = palladium(const [upLeft, downLeft, Point2(1.5, 0)]);
+      final alone = lengthOf(editor, 1);
+      expect(lengthOf(editor, 2), closeTo(alone, 1e-6));
+
+      // To the upper right, past the state, where it mirrors both.
+      editor.select(atoms: {3});
+      drag(
+        editor,
+        positionOf(editor, 3),
+        positionOf(editor, 0) + const Point2(1.299, 0.75) * 1.3,
+      );
+      final mirrored = lengthOf(editor, 3);
+      expect(mirrored, greaterThan(alone + 0.3));
+      expect(lengthOf(editor, 1), closeTo(mirrored, 1e-6));
+      expect(lengthOf(editor, 2), closeTo(mirrored, 1e-6));
+      expect(
+        (positionOf(editor, 1) - positionOf(editor, 0)).cross(upLeft),
+        closeTo(0, 1e-3),
+      );
+
+      editor.undo();
+      expect(lengthOf(editor, 1), closeTo(alone, 1e-6));
+      editor.redo();
+      expect(lengthOf(editor, 1), closeTo(mirrored, 1e-6));
+
+      // With bonds to the left only, the P sits on the atom, and they
+      // need no more than the ACS length.
+      editor.deleteAtom(3);
+      final leftOnly = lengthOf(palladium(const [upLeft, downLeft]), 1);
+      expect(lengthOf(editor, 1), closeTo(leftOnly, 1e-6));
+      expect(lengthOf(editor, 2), closeTo(leftOnly, 1e-6));
+
+      // A bond drawn longer by hand keeps what it has beyond that.
+      final byHand = palladium(const [upLeft, Point2(1.299, 0.75)]);
+      final both = lengthOf(byHand, 1);
+      byHand.load(
+        Document(
+          molecule: byHand.molecule.replaceAtoms({
+            1: byHand.molecule.atoms[1]!.movedTo(
+              positionOf(byHand, 0) + upLeft * 3,
+            ),
+          }),
+        ),
+      );
+      byHand.deleteAtom(2);
+      final single = lengthOf(palladium(const [upLeft]), 1);
+      expect(lengthOf(byHand, 1), closeTo(4.5 - (both - single), 1e-3));
+
+      // With Shift held nothing else moves.
+      final held = palladium(const [upLeft, downLeft, Point2(1.5, 0)]);
+      final kept = positionOf(held, 1);
+      held
+        ..select(atoms: {3})
+        ..snaps = false;
+      drag(
+        held,
+        positionOf(held, 3),
+        positionOf(held, 0) + const Point2(1.299, 0.75) * 1.3,
+      );
+      expectPoint(positionOf(held, 1), kept);
+    });
+
     test('mirrored bonds between labels get the same room, though one passes '
         'a descender, as the g of Hg', () {
       final editor = Editor()

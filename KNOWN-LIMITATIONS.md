@@ -28,8 +28,6 @@ Things in ChemKova that work differently from what you might expect, or not at a
 - Where a bond stops short of a letter is worked out from Arial's usual widths, not the letter's outline, so a bond at 30° comes 0.2 pt nearer than the margin to the leg of an R or the arms of a K.
 - A bond in a ring isn't lengthened where labels hide most of it, as beside R¹² or between two Se atoms in a ring.
 - A hashed wedge that starts at a label begins about 2 pt further from it than other bonds do.
-- An atom dragged to where its bond mirrors another bond of a label gets the length both need, but the bond that was there keeps its own, so the two differ: with O atoms on the left of Pd⁽ᴵᴵ⁾, an O dragged to the upper right ends 4 pt further out than they are.
-- Bonds lengthened to match a bond they mirror stay that long after that bond is deleted, until the label is typed again.
 - Bonds between two labels in drawings saved before 1.0.3, or read from molfiles, such as Os=O drawn sideways in OsO₄, keep showing next to nothing until a label at either end is typed again.
 - Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.

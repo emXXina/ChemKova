@@ -356,7 +356,15 @@ final class Editor {
   /// where a paste has chosen the arrow already.
   void _settleChangeFrom(Document before, {bool attaches = true}) {
     _molecule = withValidDelocalisation(
-      withRingChargesPlaced(_withRoomForNewBonds(before.molecule, _molecule)),
+      withRingChargesPlaced(
+        // Not with Shift held, which places things as the user says.
+        snaps
+            ? _withRoomForMirrors(
+                before.molecule,
+                _withRoomForNewBonds(before.molecule, _molecule),
+              )
+            : _withRoomForNewBonds(before.molecule, _molecule),
+      ),
     );
     // New items, such as an atom placed with a click or a pasted
     // structure, are written on an arrow they're beside as structures
@@ -5280,6 +5288,104 @@ final class Editor {
             )) {
           result = _movedBy(result, side, Point2(-offset, 0));
         }
+      }
+    }
+    return result;
+  }
+
+  /// [after] with the bonds that stayed as they were given the room they
+  /// need now that a bond beside them was moved, deleted or dragged there:
+  /// bonds of a label that mirror each other are lengthened equally
+  /// ([crowdedRoom]), so a bond gets longer when an atom is dragged to
+  /// where its bond mirrors it, as when a bond is drawn there, and gives
+  /// back what it got when the bond it mirrored goes. Only room a bond
+  /// shows is taken away, so one drawn longer by hand isn't shortened
+  /// further.
+  Molecule _withRoomForMirrors(Molecule before, Molecule after) {
+    if (identical(before, after)) return after;
+    Point2? wayOf(Molecule molecule, Bond bond) {
+      final begin = molecule.atoms[bond.begin];
+      final end = molecule.atoms[bond.end];
+      return begin == null || end == null
+          ? null
+          : end.position - begin.position;
+    }
+
+    String lettersOf(Molecule molecule, int id) {
+      final letters = [
+        for (final span in fullLabel(molecule, id).spans) ...span.text.split(''),
+      ]..sort();
+      return letters.join();
+    }
+
+    // A label that changed has made its own room ([_withRoomForLabel]).
+    bool sameLabel(int id) {
+      final was = before.atoms[id];
+      final now = after.atoms[id]!;
+      if (was == null) return false;
+      if (identical(was, now)) return true;
+      return was.alias == now.alias &&
+          was.element == now.element &&
+          was.charge == now.charge &&
+          lettersOf(before, id) == lettersOf(after, id);
+    }
+
+    bool makesRoom(Atom atom) =>
+        atom.alias != null || atom.element.symbol != 'C';
+    final changed = <int, bool>{};
+    bool changedAround(int id) => changed.putIfAbsent(id, () {
+      final was = before.bondIdsOf(id);
+      final now = after.bondIdsOf(id);
+      if (was.length != now.length) return true;
+      for (final bondId in now) {
+        if (!before.bonds.containsKey(bondId)) return true;
+        final from = wayOf(before, before.bonds[bondId]!);
+        final to = wayOf(after, after.bonds[bondId]!);
+        if (from == null || to == null || from.distanceTo(to) > 1e-9) {
+          return true;
+        }
+      }
+      return false;
+    });
+
+    var result = after;
+    for (final MapEntry(key: bondId, value: bond) in after.bonds.entries) {
+      final old = before.bonds[bondId];
+      if (old == null || old.begin != bond.begin || old.end != bond.end) {
+        continue;
+      }
+      // Bonds between bare carbons need no room, and a drag asks this with
+      // every frame.
+      if (!makesRoom(after.atoms[bond.begin]!) &&
+          !makesRoom(after.atoms[bond.end]!)) {
+        continue;
+      }
+      final from = wayOf(before, old);
+      final to = wayOf(after, bond);
+      if (from == null || to == null || from.distanceTo(to) > 1e-9) continue;
+      if (!changedAround(bond.begin) && !changedAround(bond.end)) continue;
+      if (!sameLabel(bond.begin) || !sameLabel(bond.end)) continue;
+      final along =
+          modelToPage(result.atoms[bond.end]!.position) -
+          modelToPage(result.atoms[bond.begin]!.position);
+      if (along.length == 0) continue;
+      final needed = crowdedRoom(result, bondId, bond.begin, along, spanWidth);
+      final more =
+          needed - crowdedRoom(before, bondId, bond.begin, along, spanWidth);
+      final by = more > 0
+          ? more
+          : -math.min(
+              -more,
+              math.max(0.0, along.length - AcsStyle.bondLength - needed),
+            );
+      if (by.abs() < 1e-6) continue;
+      // The smaller side moves, as for a typed label.
+      final far = _beyond(result, bond.begin, bond.end);
+      final near = _beyond(result, bond.end, bond.begin);
+      if (near.isNotEmpty && (far.isEmpty || near.length < far.length)) {
+        result = _movedBy(result, near, along.unit * -by);
+      } else if (far.isNotEmpty) {
+        result = _movedBy(result, far, along.unit * by);
       }
     }
     return result;
