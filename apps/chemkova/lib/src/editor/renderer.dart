@@ -675,8 +675,8 @@ bool goesPastFarLetter(Point2 at, Point2 other, double offset) =>
 /// digits of R¹² nearly all of a bond to a bare atom.
 const minShownBond = AcsStyle.bondLength - 2 * _labelClearance;
 
-/// How near a bond must come to the top-to-bottom mirror image of another
-/// to count as mirroring it: half a step of the angles bonds snap to.
+/// How near a bond must come to the mirror image of another to count as
+/// mirroring it: half a step of the angles bonds snap to.
 final _mirrorTolerance = math.cos(7.5 * math.pi / 180);
 
 /// How much longer than the ACS length bond [bondId] must be, leaving

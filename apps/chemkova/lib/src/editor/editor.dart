@@ -5187,9 +5187,9 @@ final class Editor {
   /// from COOH, starts at the label's far letter, as it would had it been
   /// there when the label was typed, so its new atom moves along and the
   /// bond keeps its length. Any other bond gets only what's missing for
-  /// enough of it to show ([crowdedRoom]), and gives a bond it mirrors top
-  /// to bottom the same, so the pair comes out alike whichever was drawn
-  /// first.
+  /// enough of it to show ([crowdedRoom]), and gives the bonds it mirrors,
+  /// top to bottom or left to right, the same, so they come out alike
+  /// whichever was drawn first.
   ///
   /// A bond drawn out the other way, off to the left of HOOC, turns the
   /// label round to COOH, as typed, which makes the bond it had its far
@@ -5237,9 +5237,8 @@ final class Editor {
             towards.unit * crowded,
           );
         }
-        // A bond the new one mirrors top to bottom gets the length both
-        // need, as the new one does, so the pair comes out alike whichever
-        // was drawn first.
+        // A bond the new one mirrors gets the length both need, as the new
+        // one does, so they come out alike whichever was drawn first.
         for (final partner in before.bondIdsOf(atomId)) {
           if (partner == bondId || !result.bonds.containsKey(partner)) continue;
           final end = result.bonds[partner]!.otherAtom(atomId);
@@ -9604,11 +9603,9 @@ final class Editor {
       final angle =
           reference +
           ((pointing.angle - reference) / _angleStep).round() * _angleStep;
-      // A metal's ligands or state at either end have the bond start where
-      // it leaves the label, so it's as long from there, and any other
-      // label gets what's missing for enough of the bond to show. Judged
-      // where the selection is now, as a label is written the way its
-      // bonds lean.
+      // A label at either end gets what's missing for enough of the bond
+      // to show. Judged where the selection is now, as a label is written
+      // the way its bonds lean.
       final along = modelToPage(unitAt(angle)) - modelToPage(const Point2(0, 0));
       final room = pageToModel(
         Point2(
