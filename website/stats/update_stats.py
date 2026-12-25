@@ -80,7 +80,7 @@ _LINE = re.compile(
 _MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
 _MONTHS = {name: number for number, name in enumerate(_MONTH_NAMES, start=1)}
 _DOWNLOAD = re.compile(
-    r'^/download/chemkova-[0-9.]{1,24}-(windows|macos|linux)-[a-z0-9.]+$'
+    r'^/(download|update)/chemkova-[0-9.]{1,24}-(windows|macos|linux)-[a-z0-9.]+$'
 )
 _OWN_PAGE = re.compile(r'^https://(?:www\.)?chemkova\.com/')
 _APP = re.compile(r'^ChemKova/([0-9A-Za-z.+-]{1,24}) \(([^)]*)\)')
@@ -200,7 +200,7 @@ def count_logs(lines, other_zones=None):
                 and _OWN_PAGE.match(referrer or '')
             ):
                 # By its address, so trying again after cancelling is one.
-                clicks.setdefault(date, set()).add((address, path, file[1]))
+                clicks.setdefault(date, set()).add((address, path, *file.groups()))
         elif status == '302':
             continue
         elif path == '/notices.json':
@@ -216,10 +216,10 @@ def count_logs(lines, other_zones=None):
     for date in sorted(set(copies) | set(visitors) | set(clicks)):
         versions = {}
         platforms = {}
-        clicked = {}
-        for _, _, system in clicks.get(date, ()):
+        clicked = {'download': {}, 'update': {}}
+        for _, _, kind, system in clicks.get(date, ()):
             name = next(p for p in PLATFORMS if p.lower() == system)
-            clicked[name] = clicked.get(name, 0) + 1
+            clicked[kind][name] = clicked[kind].get(name, 0) + 1
         for version, platform in copies.get(date, ()):
             versions[version] = versions.get(version, 0) + 1
             if not _is_dev(version):
@@ -231,7 +231,8 @@ def count_logs(lines, other_zones=None):
             'versions': dict(sorted(versions.items())),
             'platforms': dict(sorted(platforms.items())),
             'visits': len(visitors.get(date, ())),
-            'clicks': dict(sorted(clicked.items())),
+            'clicks': dict(sorted(clicked['download'].items())),
+            'updates': dict(sorted(clicked['update'].items())),
         }
     return days
 
@@ -908,11 +909,12 @@ def _youtube_panel(youtube, latest=None):
     )
 
 
-def _clicks(days):
+def _clicks(days, key='clicks'):
     """Clicks on the download buttons each day, from the first there was, as
-    before that the buttons led straight to GitHub."""
+    before that the buttons led straight to GitHub. With 'updates' as [key],
+    those on update.html, where the bell in ChemKova leads."""
     counts = {
-        date: sum(day.get('clicks', {}).values()) for date, day in days.items()
+        date: sum(day.get(key, {}).values()) for date, day in days.items()
     }
     first = min((date for date, count in counts.items() if count), default=None)
     if first is None:
@@ -935,6 +937,21 @@ def _clicks_section(days):
             ),
         )
         + bar_chart(clicks, 'Downloads from the website', 'sum')
+        + _updates(days)
+    )
+
+
+def _updates(days):
+    updates = _recent(_clicks(days, 'updates'))
+    if not updates:
+        return ''
+    systems = _sum_of([days[date] for date in updates], 'updates')
+    return _headline(
+        _number(sum(updates.values())), 'updates in the last 7 days',
+        ', '.join(
+            f'{_number(systems[name])} {name}'
+            for name in PLATFORMS if name in systems
+        ),
     )
 
 
@@ -944,6 +961,7 @@ def _every_day(days, downloads, youtube):
         ('Copies running', {d: day['desktop'] for d, day in days.items()}),
         ('Website visitors', {d: day['visits'] for d, day in days.items()}),
         ('Website downloads', _clicks(days)),
+        ('Updates', _clicks(days, 'updates')),
         ('GitHub downloads', _new_since(
             downloads, lambda reading: reading.get('total', 0))),
         ('New video views', _new_since(youtube, _views)),

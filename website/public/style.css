@@ -406,9 +406,19 @@ nav.top a[aria-current="true"] {
   border-top: 1px solid var(--border-soft);
 }
 
+.start h1,
 .start h2 {
   margin: 0 0 0.5rem;
   font-size: 1.75rem;
+}
+
+/* update.html, where the bell's link leads: the cards alone, under the header. */
+.start.update {
+  border-top: 0;
+}
+
+.start.update .wrap > p.first {
+  margin: 2rem 0 0;
 }
 
 .start .wrap > p.release {

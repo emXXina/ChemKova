@@ -127,7 +127,8 @@ Future<void> _release(List<String> arguments) async {
           if (textEn.isNotEmpty) 'en': textEn,
           if (textDe.isNotEmpty) 'de': textDe,
         },
-      'link': 'https://github.com/emXXina/ChemKova/releases/tag/v$name',
+      // Where the buttons count as updates, apart from new downloads.
+      'link': 'https://chemkova.com/update.html',
     });
     // The Windows console may hand over umlauts in another code page.
     stdout.writeln(

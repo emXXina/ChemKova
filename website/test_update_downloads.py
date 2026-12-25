@@ -12,9 +12,12 @@ class UpdateDownloadsTest(unittest.TestCase):
     def test_every_link_and_the_version_line_follow_the_release(self):
         for page in PAGES:
             html = update(page.read_text(encoding='utf-8'), '1.1.0')
-            self.assertIn('chemkova.com/download/chemkova-1.1.0-windows-x64.zip', html)
-            self.assertIn('chemkova.com/download/chemkova-1.1.0-macos-universal.zip', html)
-            self.assertIn('chemkova.com/download/chemkova-1.1.0-linux-x64.tar.gz', html)
+            kind = 'update' if page.name == 'update.html' else 'download'
+            self.assertIn(f'chemkova.com/{kind}/chemkova-1.1.0-windows-x64.zip', html)
+            self.assertIn(f'chemkova.com/{kind}/chemkova-1.1.0-macos-universal.zip', html)
+            self.assertIn(f'chemkova.com/{kind}/chemkova-1.1.0-linux-x64.tar.gz', html)
+            other = 'download' if kind == 'update' else 'update'
+            self.assertNotIn(f'chemkova.com/{other}/', html)
             self.assertIn('<span class="version">Version 1.1.0</span>', html)
             self.assertNotIn('1.0.2', html.split('<footer>')[0].split('<main>')[1])
 

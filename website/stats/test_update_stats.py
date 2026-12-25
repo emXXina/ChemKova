@@ -40,6 +40,7 @@ class CountLogs(unittest.TestCase):
             'platforms': {'Linux': 1, 'Windows': 2, 'unknown': 1},
             'visits': 0,
             'clicks': {},
+            'updates': {},
         })
         self.assertEqual(days['2026-12-13']['platforms'], {'other': 1})
 
@@ -85,9 +86,16 @@ class CountLogs(unittest.TestCase):
             _line('4.4.4.4', 12, windows, _FIREFOX, status=302),
             _line('5.5.5.5', 12, windows, _FIREFOX, page, status=404),
             _line('6.6.6.6', 12, '/style.css', _FIREFOX, status=302),
+            # From update.html, where the bell leads: an update, not a new
+            # download.
+            _line('7.7.7.7', 12, '/update/chemkova-1.0.3-windows-x64.zip',
+                  _FIREFOX, 'https://chemkova.com/update.html', status=302),
         ])
         self.assertEqual(days['2026-12-12']['clicks'],
                          {'Linux': 1, 'Windows': 2})
+        self.assertEqual(days['2026-12-12']['updates'], {'Windows': 1})
+        self.assertEqual(update_stats._clicks(days, 'updates'),
+                         {'2026-12-12': 1})
         self.assertEqual(days['2026-12-12']['visits'], 0)
 
     def test_charts_clicks_from_the_first_on(self):

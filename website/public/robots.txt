@@ -4,3 +4,4 @@
 # The downloads are for people: a crawler following them only adds to GitHub's download counts.
 User-agent: *
 Disallow: /download/
+Disallow: /update/

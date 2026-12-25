@@ -15,7 +15,7 @@
         "en": "New: atom labels read reagents, salts and formulas such as RMgX or NaCl, and bonds between labels get more room. Labels and texts are typed in a plain field in their popup, Settings are cleaned up, Ctrl+G groups the selection, and Report a Problem and Suggest an Idea open forms on chemkova.com that need no GitHub account. Improved: large schemes stay fast, bonds are easier to select, and charges and electron pairs move round the whole label. Fixed: signs on arrows, arrows between rows of pluses, and popups that covered what they belonged to.",
         "de": "Neu: Beschriftungen lesen Reagenzien, Salze und Formeln wie RMgX oder NaCl, und Bindungen zwischen Beschriftungen bekommen mehr Platz. Beschriftungen und Texte werden in einem einfachen Feld in ihrem Popup getippt, die Einstellungen sind aufgeräumt, Strg+G gruppiert die Auswahl, und „Report a Problem“ und „Suggest an Idea“ öffnen Formulare auf chemkova.com, die kein GitHub-Konto brauchen. Verbessert: große Schemata bleiben flüssig, Bindungen lassen sich leichter auswählen, und Ladungen und Elektronenpaare wandern um die ganze Beschriftung. Behoben: Vorzeichen an Pfeilen, Pfeile zwischen Zeilen mit Pluszeichen und Popups, die verdeckten, wozu sie gehörten."
       },
-      "link": "https://github.com/emXXina/ChemKova/releases/tag/v1.0.3"
+      "link": "https://chemkova.com/update.html"
     },
     {
       "id": "1.0.2",
@@ -29,7 +29,7 @@
         "en": "New: mechanism arrows that take better curves and land neatly on atoms, bonds, lone pairs and charges, frames to lay drawings out on pages, video recordings of the window for teaching, isotopes such as CDCl3 or 13C in labels, dashed bonds for transition states and dotted hydrogen bonds, charges on brackets, and R, X, Ar and metals inside labels and formulas.",
         "de": "Neu: Mechanismuspfeile, die bessere Bögen nehmen und sauber an Atomen, Bindungen, freien Elektronenpaaren und Ladungen enden, Rahmen, um Zeichnungen auf Seiten anzuordnen, Videoaufnahmen des Fensters für die Lehre, Isotope wie CDCl3 oder 13C in Beschriftungen, gestrichelte Bindungen für Übergangszustände und gepunktete Wasserstoffbrücken, Ladungen an Klammern sowie R, X, Ar und Metalle in Beschriftungen und Formeln."
       },
-      "link": "https://github.com/emXXina/ChemKova/releases/tag/v1.0.2"
+      "link": "https://chemkova.com/update.html"
     },
     {
       "id": "1.0.1",
@@ -43,7 +43,7 @@
         "en": "ChemKova now runs on macOS too. New: a presentation mode for lectures that shows keys and clicks, coefficients such as the 2 of 2 H₂O, and arrows joining several items at one end. Fixed: lone labels such as CO2 count as molecules, bonds into a narrow I stop at the right distance, and reagents no longer jump.",
         "de": "ChemKova läuft jetzt auch unter macOS. Neu: ein Präsentationsmodus für Vorlesungen, der Tasten und Klicks zeigt, Koeffizienten wie die 2 in 2 H₂O und Pfeile, die an einem Ende mehrere Teile verbinden. Behoben: einzelne Beschriftungen wie CO2 gelten als Moleküle, Bindungen zu einem schmalen I enden im richtigen Abstand, und Reagenzien springen nicht mehr."
       },
-      "link": "https://github.com/emXXina/ChemKova/releases/tag/v1.0.1"
+      "link": "https://chemkova.com/update.html"
     }
   ]
 }

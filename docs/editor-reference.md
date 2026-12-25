@@ -1233,13 +1233,14 @@ ChemKova has no mailing list, so it learns of new versions and other news from `
         "before": "0.2.0",
         "title": {"en": "ChemKova 0.2.0 is out", "de": "ChemKova 0.2.0 ist da"},
         "text": {"en": "…", "de": "…"},
-        "link": "https://github.com/emXXina/ChemKova/releases/tag/v0.2.0"
+        "link": "https://chemkova.com/update.html"
       }
     ]
   }
   ```
   - A notice is for the versions from its `from` on and below its `before`, either left out for no limit, so copies that have 0.2.0 never see that it's out. Versions are compared number by number, so 0.10 comes after 0.9, and 1.2 is 1.2.0 (`Version`).
   - Its `id` must never change, as the settings remember it was read; a new version's notice is best named after it.
+  - A new version's notice links to `https://chemkova.com/update.html`, not to the release on GitHub: its buttons download through `chemkova.com/update/`, which the stats count as updates, apart from new downloads (`docs/website.md`). Every released copy accepts the link, as `isSafeLink` always allowed chemkova.com.
   - Notices are shown newest first by `date`. A notice without an id, a date or a title is left out, so one mistake doesn't hide the rest; a file of a newer `version` is refused as a whole. Copies already released read the file, so it can only grow: new fields are fine, and a change older copies would misread needs a new `version`.
   - The UI takes `en` until the German translation comes, which will take `de`.
 - **The check** (`NoticeChecker` in `lib/src/ui/notice_check.dart`):
