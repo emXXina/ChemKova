@@ -1699,7 +1699,7 @@ _End _beyondAtom(
     return (at: centre + out * AnchoredArrowLayout.bareAtomGap, way: null);
   }
   final widths = [for (final span in label.spans) metrics.widthOf(span)];
-  final lefts = spanLefts(label, widths);
+  final lefts = spanLefts(label, widths, widthOf: metrics.widthOf);
   // A label centred as a whole has no symbol on the atom, so the arrow
   // ends at the label's box.
   final left = label.centred ? lefts.first : lefts[label.leadIndex];

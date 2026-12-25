@@ -110,7 +110,7 @@ final class ExportLayout {
         );
       case LabelOp(:final anchor, :final spans) && final label:
         final widths = [for (final span in spans) widthOf(span)];
-        final lefts = spanLefts(label, widths);
+        final lefts = spanLefts(label, widths, widthOf: widthOf);
         final drop = spans.any((span) => span.subscript)
             ? AcsStyle.fontSize * LabelLayout.subscriptDrop
             : 0.0;

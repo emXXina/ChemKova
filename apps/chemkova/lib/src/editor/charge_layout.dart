@@ -263,7 +263,7 @@ List<LabelBox> labelBoxes(LabelOp? label, Point2 anchor, SpanWidth widthOf) {
     return [(left: anchor.x, top: anchor.y, right: anchor.x, bottom: anchor.y)];
   }
   final widths = [for (final span in label.spans) widthOf(span)];
-  final lefts = spanLefts(label, widths);
+  final lefts = spanLefts(label, widths, widthOf: widthOf);
   final halfCap = AcsStyle.fontSize * LabelLayout.capHeight / 2;
   final full = [
     for (final (i, span) in label.spans.indexed)

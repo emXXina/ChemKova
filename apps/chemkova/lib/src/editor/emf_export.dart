@@ -209,7 +209,7 @@ Uint8List writeEmf(
           for (var i = 0; i < points.length; i++) ...[xs[i], ys[i]],
         ]);
       case LabelOp(:final spans):
-        final lefts = spanLefts(op, [for (final span in spans) widthOf(span)]);
+        final lefts = spanLefts(op, [for (final span in spans) widthOf(span)], widthOf: widthOf);
         for (final (i, span) in spans.indexed) {
           final size = length(spanFontSize(span));
           final baseline = spanBaseline(op, span);

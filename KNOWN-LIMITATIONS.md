@@ -23,6 +23,11 @@ Things in ChemKova that work differently from what you might expect, or not at a
 - Expanding a link in a chain that's part of a ring, by Expand or in molfile exports, stretches its onward bond, as the ring can't move apart.
 - A link's onward bond starts at its label's far letter as measured letter by letter, without kerning, so it can sit a little off that letter's middle.
 - Drawings saved before links made room for their labels keep their short onward bonds until the label is typed again.
+- Bonds from R groups and other free text in drawings saved before 1.0.4, lengthened past a raised number or a count, as from R² at the left end of a chain or in the middle of one, stay longer than the other bonds until the atom is dragged and snaps beside its neighbour again.
+- In drawings saved before 1.0.4, a link ending in a count, such as CO₂ or C₆H₄, has its onward bond start after the count, so it shows shorter than the other bonds until the label is typed again; bonds from a metal written with its ligands or state, such as LₙPd⁽ᴵᴵ⁾, stay longer than the others until their atoms are dragged and snap again; and symbols of two letters, such as Cl or Br, sit half a letter further from their bonds than before.
+- Where a bond stops short of a letter is worked out from Arial's usual widths, not the letter's outline, so a bond at 30° comes 0.2 pt nearer than the margin to the leg of an R or the arms of a K.
+- A bond in a ring isn't lengthened where labels hide most of it, as beside R¹² or between two Se atoms in a ring.
+- A hashed wedge that starts at a label begins about 2 pt further from it than other bonds do.
 - Bonds between two labels in drawings saved before 1.0.3, or read from molfiles, such as Os=O drawn sideways in OsO₄, keep showing next to nothing until a label at either end is typed again.
 - Hydrogens go on the side away from the bonds, but a bond at a steep angle on their side, such as in the middle of a chain, can still come close to them.
 - Charges placed automatically keep clear of their own atom's label and bonds, but not of neighbouring atoms, their labels or other charges. A charge that was dragged keeps its direction when bonds are added later, even if one runs into it.

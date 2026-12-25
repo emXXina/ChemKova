@@ -632,11 +632,15 @@ final _movedEnds = StructureCache<(int, SpanWidth), (Point2?, Point2?)>(
     // right stops at the raised state, and its mirror image going down runs
     // on to the symbol.
     if (farBond(molecule, atomId) == bondId) {
-      final (:offset, :letter, :width) = _farLetter(molecule, atomId, widthOf);
+      final (:offset, :letter, :width, :span) = _farLetter(
+        molecule,
+        atomId,
+        widthOf,
+      );
       if (goesPastFarLetter(at, other, offset)) {
         final start = Point2(at.x + offset, at.y);
-        ends[atomId] = _brackets.contains(letter)
-            ? _fromBracket(start, other, width)
+        ends[atomId] = _brackets.contains(letter) || (span?.small ?? false)
+            ? _fromBracket(start, other, width, span)
             : start;
         continue;
       }
@@ -660,73 +664,38 @@ final _movedEnds = StructureCache<(int, SpanWidth), (Point2?, Point2?)>(
 bool goesPastFarLetter(Point2 at, Point2 other, double offset) =>
     (other.x - at.x - offset) * offset.sign > _labelClearance;
 
-/// How far from [at] towards [other] the label of [atomId], a metal or
-/// other free text, reaches along a bond or along its mirror image top to
-/// bottom, whichever
-/// is further ([_labelExit]): the room both get, so two bonds that mirror
-/// each other, such as to R¹ above and R² below, end at mirrored atoms,
-/// though only the upper one passes the raised state and the lower one is
-/// drawn on to the symbol.
-double _mirroredExit(
-  Molecule molecule,
-  int atomId,
-  Point2 at,
-  Point2 other,
-  SpanWidth widthOf,
-) => math.max(
-  _labelExit(molecule, atomId, at, other, widthOf),
-  _labelExit(
-    molecule,
-    atomId,
-    at,
-    Point2(other.x, 2 * at.y - other.y),
-    widthOf,
-  ),
-);
-
-/// How much further, in points, the free text of [atomId] reaches along a
-/// bond leaving it in [direction] on the page than a single letter would
-/// ([_labelClearance]): the room a bond drawn from it gets, so as much of
-/// it shows as of a bond from any other label, rather than it being hidden
-/// under a metal's ligands or state, or under the raised number of R¹ when
-/// the bond goes off to the right. A bond that only passes the letter on
-/// the atom gets none, and neither do elements, whose bonds keep the ACS
-/// length whatever their labels, nor [bondId] where it's the label's
-/// [farBond], which starts at the far letter and has its own room
-/// ([farLabelOffset]).
-double labelRoom(
-  Molecule molecule,
-  int atomId,
-  Point2 direction,
-  SpanWidth widthOf, {
-  int? bondId,
-}) {
-  final atom = molecule.atoms[atomId];
-  if (atom == null || atom.alias == null || direction.length == 0) return 0;
-  if (bondId != null && farBond(molecule, atomId) == bondId) return 0;
-  final at = modelToPage(atom.position);
-  // Far enough out that the bond's own length doesn't cut the room short.
-  final other = at + direction.unit * (100 * AcsStyle.bondLength);
-  return math.max(
-    0,
-    _mirroredExit(molecule, atomId, at, other, widthOf) - _labelClearance,
-  );
-}
-
-/// What a bond straight up or down between two single letters shows, such
-/// as between the O atoms of O=O, and so the least a bond between labels
-/// shows: sideways, the second letter of Os, Mn or Rh hid all of a bond of
-/// the ACS length to an O or Cl.
+/// The least any bond shows beside its labels: what a bond straight up or
+/// down between two single letters shows, such as between the O atoms of
+/// O=O. IUPAC's 2008 recommendations ask that a bond is clearly visible
+/// between two atom labels and that atoms are no nearer than twice a
+/// label's height (GR-1.1), which the ACS bond length is, so what shows of
+/// a bond of that length between two letters, each with its margin, is the
+/// least they take for clearly visible. Sideways, the second letter of Os,
+/// Mn or Rh hid all of a bond of the ACS length to an O or Cl, and the two
+/// digits of R¹² nearly all of a bond to a bare atom.
 const minShownBond = AcsStyle.bondLength - 2 * _labelClearance;
 
-/// How much longer than the ACS length and both ends' [labelRoom] bond
-/// [bondId] must be, leaving [atomId] in [direction] on the page, for
-/// [minShownBond] of it to show between its labels. None where either end
-/// is bare, which leaves plenty, and none for a label's [farBond], which
-/// starts at its far letter. Measured along the bond and along its mirror
-/// image top to bottom, whichever hides more, as [labelRoom] is, so two
-/// bonds that mirror each other end at mirrored atoms, though only the lower
-/// one passes a descender, as the g of Hg.
+/// How near a bond must come to the top-to-bottom mirror image of another
+/// to count as mirroring it: half a step of the angles bonds snap to.
+final _mirrorTolerance = math.cos(7.5 * math.pi / 180);
+
+/// How much longer than the ACS length bond [bondId] must be, leaving
+/// [atomId] in [direction] on the page, for [minShownBond] of it to show.
+/// A label stays where its bond would have ended without it, so less of
+/// the bond shows (GR-2.1.5 of IUPAC's 2008 recommendations), but it never
+/// hides a bond completely (GR-2.1.6), and a bond is lengthened no further
+/// than needed (GR-4.3.7). None for a label's [farBond], which starts at
+/// its far letter.
+///
+/// Measured along the bond itself. Only where a labelled end has another
+/// bond that mirrors this one, top to bottom, left to right or both, as
+/// the two bonds of Hg(OAc)₂ at ±30° or the four of Pd⁽ᴵᴵ⁾(OH)₄ drawn as
+/// an X, is that end measured along the mirror image too, whichever hides
+/// more, so they get the same length though only one passes the g's
+/// descender or the state: parts that mirror each other are lengthened
+/// equally (GR-4.3.7). Until 24 December 2026 elements and
+/// labels with several bonds were always measured both ways, so a lone
+/// bond from Os to O going up was 3 pt longer than it needed.
 double crowdedRoom(
   Molecule molecule,
   int bondId,
@@ -737,9 +706,11 @@ double crowdedRoom(
   final bond = molecule.bonds[bondId];
   if (bond == null || direction.length == 0) return 0;
   final other = bond.otherAtom(atomId);
-  if (!_needsLabel(molecule, atomId) || !_needsLabel(molecule, other)) {
-    return 0;
-  }
+  final labelled = [
+    for (final id in [atomId, other])
+      if (_needsLabel(molecule, id)) id,
+  ];
+  if (labelled.isEmpty) return 0;
   if (farBond(molecule, atomId) == bondId ||
       farBond(molecule, other) == bondId) {
     return 0;
@@ -747,25 +718,81 @@ double crowdedRoom(
   // Measured with the other end far out along the bond, as a bond shorter
   // than what its labels hide is cut off at its length.
   const length = 100 * AcsStyle.bondLength;
-  final at = modelToPage(molecule.atoms[atomId]!.position);
-  double hiddenAlong(Point2 way) {
-    final apart = molecule.replaceAtom(
-      other,
-      molecule.atoms[other]!.movedTo(pageToModel(at + way.unit * length)),
-    );
-    final (from, to) = _bandOf(apart, bondId, widthOf, _labelClearance);
-    return length - from.distanceTo(to);
+  // What the labels at [from] and at the other end of bond [id] hide of
+  // it, leaving [from] along [way].
+  (double, double) hiddenOf(int id, int from, Point2 way) {
+    final measured = molecule.bonds[id]!;
+    final to = measured.otherAtom(from);
+    final at = modelToPage(molecule.atoms[from]!.position);
+    // Along the bond as it is, and long enough for both labels, it's
+    // what's drawn, which costs no copy of the molecule: turning a
+    // structure asks this of every bond with every frame.
+    final end = modelToPage(molecule.atoms[to]!.position);
+    final drawn = end - at;
+    if (drawn.length > 0 && drawn.unit.distanceTo(way.unit) < 1e-9) {
+      final (begin, last) = visibleBondEnds(molecule, id, widthOf);
+      final (here, there) = measured.begin == from
+          ? (begin, last)
+          : (last, begin);
+      final hidden = (here.distanceTo(at), there.distanceTo(end));
+      if (hidden.$1 + hidden.$2 < drawn.length - 1e-6) return hidden;
+    }
+    final far = at + way.unit * length;
+    // The other end's neighbours go with it, so its other bonds leave it
+    // as they do, and its label is written and sits on its atom as it is.
+    final shift = pageToModel(far) - molecule.atoms[to]!.position;
+    Iterable<int> beside(int atom) => [
+      for (final bondId in molecule.bondIdsOf(atom))
+        molecule.bonds[bondId]!.otherAtom(atom),
+    ];
+    final own = {from, ...beside(from)};
+    final apart = molecule.replaceAtoms({
+      for (final atom in {to, ...beside(to)})
+        if (atom == to || !own.contains(atom))
+          atom: molecule.atoms[atom]!.movedTo(
+            molecule.atoms[atom]!.position + shift,
+          ),
+    });
+    final (begin, last) = _bandOf(apart, id, widthOf, _labelClearance);
+    final (here, there) = measured.begin == from
+        ? (begin, last)
+        : (last, begin);
+    return (here.distanceTo(at), there.distanceTo(far));
   }
 
-  final hidden = math.max(
-    hiddenAlong(direction),
-    hiddenAlong(Point2(direction.x, -direction.y)),
-  );
-  final usual =
-      AcsStyle.bondLength +
-      labelRoom(molecule, atomId, direction, widthOf, bondId: bondId) +
-      labelRoom(molecule, other, direction * -1, widthOf, bondId: bondId);
-  return math.max(0, hidden + minShownBond - usual);
+  // What the label of [id] hides of another of its bonds that leaves it
+  // along [image], a mirror image of the way this one does, or nothing.
+  // Measured along that bond as it's drawn: with this bond moved there,
+  // the label might be written the other way round.
+  double mirrored(int id, Point2 image) {
+    if (!labelled.contains(id)) return 0;
+    final from = modelToPage(molecule.atoms[id]!.position);
+    var most = 0.0;
+    for (final partner in molecule.bondIdsOf(id)) {
+      if (partner == bondId || farBond(molecule, id) == partner) continue;
+      final end = molecule.bonds[partner]!.otherAtom(id);
+      final along = modelToPage(molecule.atoms[end]!.position) - from;
+      if (along.length == 0) continue;
+      final unit = along.unit;
+      if (unit.x * image.x + unit.y * image.y < _mirrorTolerance) continue;
+      most = math.max(most, hiddenOf(partner, id, along).$1);
+    }
+    return most;
+  }
+
+  var (here, there) = hiddenOf(bondId, atomId, direction);
+  final unit = direction.unit;
+  // Top to bottom, left to right, and both.
+  for (final image in [
+    Point2(unit.x, -unit.y),
+    Point2(-unit.x, unit.y),
+    Point2(-unit.x, -unit.y),
+  ]) {
+    if (image.distanceTo(unit) < 1e-9) continue;
+    here = math.max(here, mirrored(atomId, image));
+    there = math.max(there, mirrored(other, image * -1));
+  }
+  return math.max(0, here + there + minShownBond - AcsStyle.bondLength);
 }
 
 const _brackets = '()[]{}';
@@ -774,18 +801,36 @@ const _brackets = '()[]{}';
 /// the ] of [Pdᴵᴵ], starts before it stops [_labelClearance] short, so it
 /// keeps the ACS margin from the bracket's own outline: a bracket is tall
 /// and narrow, so the round clearance around a letter left a wide gap
-/// beside it, where a bond drawn by hand reaches its corner.
-Point2 _fromBracket(Point2 start, Point2 other, double width) {
+/// beside it, where a bond drawn by hand reaches its corner. So does a
+/// bond leaving a count or another small character, [span], as the 2 of
+/// CO₂, which is narrow: the bond starts at the margin beside the digit,
+/// as the bonds after CH₃COOCH₂ and NO₂ do in IUPAC's 2008
+/// recommendations (GR-2.1.6, GR-2.3.3), never over or under it.
+Point2 _fromBracket(Point2 start, Point2 other, double width, LabelSpan? span) {
   const fontSize = AcsStyle.fontSize;
   final baseline = start.y + LabelLayout.capHeight * fontSize / 2;
   final length = start.distanceTo(other);
   if (length == 0) return start;
   final direction = (other - start) * (1 / length);
+  final small = span?.small ?? false;
+  final line = !small
+      ? baseline
+      : span!.subscript
+      ? baseline + LabelLayout.subscriptDrop * fontSize
+      : baseline - LabelLayout.superscriptRise * fontSize;
+  // A count's column is as tall as the letters before it too, so the bond
+  // starts beside the count, going up as going down, rather than over it.
+  final capTop = baseline - LabelLayout.capHeight * fontSize;
   final exit = _farExit(start, direction, length, (
     start.x - width / 2,
-    baseline - LabelLayout.capHeight * fontSize,
+    small
+        ? math.min(
+            capTop,
+            line - LabelLayout.capHeight * fontSize * LabelLayout.subscriptScale,
+          )
+        : capTop,
     start.x + width / 2,
-    baseline + _descent * fontSize,
+    small ? math.max(line, baseline) : baseline + _descent * fontSize,
   ));
   return start + direction * (exit - _labelClearance);
 }
@@ -794,7 +839,8 @@ Point2 _fromBracket(Point2 start, Point2 other, double width) {
 /// keep the ACS margin from its label's letters: [_labelClearance] around a
 /// single letter on the atom, which is about round, or the margin from
 /// its box if that's nearer, so a bond comes in to a narrow I or l as
-/// close as to any other letter, and the margin around each other
+/// close as to any other letter, but no nearer than the margin from the
+/// letter's ink where it has corners, as N, and the margin around each other
 /// letter's box, such as the l of Cl, which a slanted bond would otherwise
 /// nearly touch. Small letters without ascenders are only as tall as an
 /// x.
@@ -814,9 +860,16 @@ double _labelExit(
   final direction = (other - at) * (1 / length);
   var exit = 0.0;
   var leadExit = _labelClearance;
+  var inkExit = 0.0;
   var x = spanLefts(
-    LabelOp(at, label.spans, leadIndex: label.leadIndex),
+    LabelOp(
+      at,
+      label.spans,
+      leadIndex: label.leadIndex,
+      letterOnAtom: label.letterOnAtom,
+    ),
     [for (final span in label.spans) widthOf(span)],
+    widthOf: widthOf,
   ).first;
   var spanStart = x;
   var reach = x;
@@ -829,23 +882,46 @@ double _labelExit(
         : span.small
         ? baseline - LabelLayout.superscriptRise * fontSize
         : baseline;
-    double letterExit(String character, double width) {
+    double letterExit(String character, double width, {double inset = 0}) {
       final height = _xHeightLetters.contains(character)
           ? _xHeight
           : LabelLayout.capHeight;
       final depth = _descenders.contains(character) ? _descent : 0.0;
       return _farExit(at, direction, length, (
-        x,
+        x + inset,
         line - height * scale * fontSize,
-        x + width,
+        x + width - inset,
         line + depth * scale * fontSize,
       ));
     }
 
-    if (index == label.leadIndex && span.text.length == 1) {
-      final width = widthOf(span);
-      leadExit = math.min(leadExit, letterExit(span.text, width));
-      reach = math.max(reach, x + width);
+    // The letter on the atom is about round; the symbol's other letter,
+    // as the l of Cl, is passed as any other is.
+    if (index == label.leadIndex &&
+        (span.text.length == 1 || label.letterOnAtom != null)) {
+      final onAtom = label.letterOnAtom ?? 0;
+      for (final (i, character) in span.text.split('').indexed) {
+        final width = widthOf(span.withText(character));
+        if (i == onAtom) {
+          leadExit = math.min(leadExit, letterExit(character, width));
+          // A letter with ink in its corners, as N or H, isn't round: a
+          // bond at 45° came within half a point of the corner.
+          if (!_roundLetters.contains(character)) {
+            final bearing = _edgeLetters.contains(character)
+                ? _edgeBearing
+                : _sideBearing;
+            inkExit = letterExit(
+              character,
+              width,
+              inset: bearing * scale * fontSize,
+            );
+          }
+        } else {
+          exit = math.max(exit, letterExit(character, width));
+        }
+        x += width;
+      }
+      reach = math.max(reach, x);
       continue;
     }
     for (final character in span.text.split('')) {
@@ -855,7 +931,7 @@ double _labelExit(
     }
     reach = math.max(reach, x);
   }
-  return math.min(math.max(leadExit, exit), length);
+  return math.min(math.max(math.max(leadExit, inkExit), exit), length);
 }
 
 /// Arial's x-height and descent, as fractions of the font size, and the
@@ -864,6 +940,17 @@ const _xHeight = 0.52;
 const _descent = 0.21;
 const _xHeightLetters = 'acegmnopqrsuvwxyz';
 const _descenders = 'gjpqy';
+
+/// Capitals without ink in the corners of their box, which a bond comes as
+/// close to all round, and the white Arial leaves beside a letter's ink, as
+/// a fraction of the font size: next to none beside letters whose strokes
+/// reach both sides, as A, T or X. The editor has no font to measure, so
+/// these stand for it; the leg of R and the arms of K reach further than
+/// they say, where a bond at 30° comes 0.2 pt nearer than the margin.
+const _roundLetters = 'CGOQS';
+const _edgeLetters = 'ATVWXYZvwxyz';
+const _sideBearing = 0.075;
+const _edgeBearing = 0.02;
 
 /// The furthest point along a line from [at] in [direction], up to
 /// [length], that's within the ACS margin of [box] (left, top, right,
@@ -930,13 +1017,14 @@ double farLabelOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
 /// other free text, such as COOH drawn with a second bond, the one that
 /// goes off furthest past the label's end, unless it's so steep that it
 /// clears the text anyway. Null for atoms without free text, and for
-/// metals, whose bonds all go to the symbol ([_labelExit]). A link's onward
+/// metals, R groups and the other placeholders that are one symbol, whose
+/// bonds all go to the symbol ([_labelExit]). A link's onward
 /// bond that goes back the way its label came, as when both bonds of CO₂
 /// go to the left, is none either: it goes to the symbol as a metal's
 /// bonds do, so it shows as much as the other one.
 int? farBond(Molecule molecule, int atomId) {
   final atom = molecule.atoms[atomId]!;
-  if (atom.alias == null || _isMetal(atom)) return null;
+  if (atom.alias == null || _isOneSymbol(atom)) return null;
   final backwards = labelWrittenBackwards(molecule, atomId);
   double along(int bondId) {
     final other = molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!;
@@ -959,10 +1047,16 @@ int? farBond(Molecule molecule, int atomId) {
   return far;
 }
 
-/// Whether [atom] is a metal written with its brackets, ligands or state,
-/// such as [Pdᴵᴵ] or LₙPd⁽⁰⁾, whose symbol stays on the atom, with the rest
-/// beside it.
-bool _isMetal(Atom atom) => placeholderOf(atom)?.kind == PlaceholderKind.metal;
+/// Whether [atom]'s label is one symbol with at most a number, a count or
+/// a state beside it, as R², X, Ar, L or a metal, rather than several
+/// atoms written out, as COOH, or text of the user's own, as Pol. Its
+/// bonds all point at the symbol, as IUPAC's 2008 recommendations ask of
+/// atom labels (GR-2.1.5); a bond from each of the first and last
+/// characters is for contracted labels (GR-2.3.2).
+bool _isOneSymbol(Atom atom) {
+  final kind = placeholderOf(atom)?.kind;
+  return kind != null && kind != PlaceholderKind.unknown;
+}
 
 /// Whether the metal [atomId]'s ligands are written after it, as PdLₙ for
 /// LₙPd: on the side away from its bonds, as hydrogens are, so a bond
@@ -994,12 +1088,12 @@ double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
 
 /// [_farLetterOffset] with the far letter and its width, or an empty
 /// letter when the atom's own letter is the far one.
-({double offset, String letter, double width}) _farLetter(
+({double offset, String letter, double width, LabelSpan? span}) _farLetter(
   Molecule molecule,
   int atomId,
   SpanWidth widthOf,
 ) {
-  const none = (offset: 0.0, letter: '', width: 0.0);
+  const none = (offset: 0.0, letter: '', width: 0.0, span: null);
   final label = fullLabel(molecule, atomId);
   // Each character with its span's index, its left and its width, where a
   // stacked span starts over the one before it.
@@ -1017,21 +1111,34 @@ double _farLetterOffset(Molecule molecule, int atomId, SpanWidth widthOf) =>
     }
     reach = math.max(reach, x);
   }
-  bool onLine((int, double, double) character) {
-    final span = label.spans[character.$1];
-    return !span.subscript && !span.stacked;
-  }
-
+  // The last character, a count after the last letter included, as the 2
+  // of CO₂: IUPAC's 2008 recommendations have a label's two bonds leave
+  // from its first and last characters (GR-2.3.2). Until 24 December 2026
+  // it was the last letter on the line, so a bond going on from CO₂ ran
+  // over the 2.
+  bool unstacked((int, double, double) character) =>
+      !label.spans[character.$1].stacked;
   final far = labelWrittenBackwards(molecule, atomId)
-      ? characters.indexWhere(onLine)
-      : characters.lastIndexWhere(onLine);
+      ? characters.indexWhere(unstacked)
+      : characters.lastIndexWhere(unstacked);
   if (far < 0 || characters[far].$1 == label.leadIndex) return none;
-  final (_, farLeft, farWidth) = characters[far];
-  final leadCentre = spanStarts[label.leadIndex] + widthOf(label.lead) / 2;
+  final (farSpan, farLeft, farWidth) = characters[far];
+  final lead = label.lead;
+  final leadCentre =
+      spanStarts[label.leadIndex] +
+      switch (label.letterOnAtom) {
+        null => widthOf(lead) / 2,
+        final letter =>
+          (letter == 0
+                  ? 0
+                  : widthOf(lead.withText(lead.text.substring(0, letter)))) +
+              widthOf(lead.withText(lead.text[letter])) / 2,
+      };
   return (
     offset: farLeft + farWidth / 2 - leadCentre,
     letter: [for (final span in label.spans) span.text].join()[far],
     width: farWidth,
+    span: label.spans[farSpan],
   );
 }
 
@@ -1052,7 +1159,11 @@ LabelOp drawnLabel(Molecule molecule, int atomId) {
   final label = fullLabel(molecule, atomId);
   if (_hydrogensBelow(molecule, atomId) == null) return label;
   final symbol = _symbolSpans(molecule.atoms[atomId]!);
-  return LabelOp(label.anchor, symbol, leadIndex: symbol.length - 1);
+  return _onLetter(
+    LabelOp(label.anchor, symbol, leadIndex: symbol.length - 1),
+    molecule,
+    atomId,
+  );
 }
 
 /// The element symbol of [atom] as drawn, last, as the span centred on
@@ -1136,17 +1247,69 @@ LabelOp fullLabel(Molecule molecule, int atomId) {
     if (count > 0) const LabelSpan('H'),
     if (count > 1) LabelSpan('$count', subscript: true),
   ];
-  return _hydrogensOnLeft(molecule, atomId)
-      ? LabelOp(
-          anchor,
-          [...hydrogens, ...symbol],
-          leadIndex: hydrogens.length + symbol.length - 1,
-        )
-      : LabelOp(
-          anchor,
-          [...symbol, ...hydrogens],
-          leadIndex: symbol.length - 1,
-        );
+  return _onLetter(
+    _hydrogensOnLeft(molecule, atomId)
+        ? LabelOp(
+            anchor,
+            [...hydrogens, ...symbol],
+            leadIndex: hydrogens.length + symbol.length - 1,
+          )
+        : LabelOp(
+            anchor,
+            [...symbol, ...hydrogens],
+            leadIndex: symbol.length - 1,
+          ),
+    molecule,
+    atomId,
+  );
+}
+
+/// [label] with the letter of its symbol that the bonds point at on the
+/// atom, where the symbol has more than one, as Cl: the first, or the last
+/// for a label at the left end of its bonds, as IUPAC's 2008
+/// recommendations ask (GR-2.1.5), and the whole symbol where bonds go
+/// off to both sides, as the four of a Se drawn as a cross, which they
+/// call highly symmetric, or where there are none. Bonds to both sides
+/// that aren't balanced count as that too: with the first letter on the
+/// atom, a bond to the right would pass all of the second. Until 24 December 2026 the whole symbol was
+/// centred on the atom whatever its bonds, so less showed of a bond to Cl
+/// or Br than of one to O, and Cl–Cl needed a longer bond to show at all.
+LabelOp _onLetter(LabelOp label, Molecule molecule, int atomId) {
+  final lead = label.lead;
+  if (label.centred || lead.small || lead.text.length < 2) return label;
+  final last = _lastLetterOnAtom(molecule, atomId);
+  if (last == null) return label;
+  return LabelOp(
+    label.anchor,
+    label.spans,
+    leadIndex: label.leadIndex,
+    letterOnAtom: last ? lead.text.length - 1 : 0,
+  );
+}
+
+/// Whether the last letter of [atomId]'s symbol sits on the atom rather
+/// than the first: where bonds go off to the right and none to the left.
+/// Null where the whole symbol does: without bonds, with bonds to both
+/// sides, or with several that all go straight up or down.
+bool? _lastLetterOnAtom(Molecule molecule, int atomId) {
+  final at = molecule.atoms[atomId]!.position;
+  var left = false;
+  var right = false;
+  var bonds = 0;
+  for (final bondId in molecule.bondIdsOf(atomId)) {
+    final offset =
+        molecule.atoms[molecule.bonds[bondId]!.otherAtom(atomId)]!.position -
+        at;
+    if (offset.length == 0) continue;
+    final unit = offset.unit;
+    bonds++;
+    // Steeper bonds count for neither side, as for stacked hydrogens.
+    if (unit.x < -0.3) left = true;
+    if (unit.x > 0.3) right = true;
+  }
+  if (bonds == 0 || left && right) return null;
+  if (right) return true;
+  return left || bonds == 1 ? false : null;
 }
 
 /// Without bonds, or with bonds straight up or down or balanced on both
@@ -1251,12 +1414,16 @@ LabelOp _aliasLabel(
   if (findPlaceholders(alias) case (:final placeholder, :final count)?) {
     final metal = placeholder.kind == PlaceholderKind.metal;
     final ligandsAfter = metal && _ligandsAfter(molecule, atomId);
-    return LabelOp(
-      anchor,
-      placeholderSpans(placeholder, count: count, ligandsAfter: ligandsAfter),
-      leadIndex: metal
-          ? _metalSymbolIndex(placeholder, ligandsAfter: ligandsAfter)
-          : 0,
+    return _onLetter(
+      LabelOp(
+        anchor,
+        placeholderSpans(placeholder, count: count, ligandsAfter: ligandsAfter),
+        leadIndex: metal
+            ? _metalSymbolIndex(placeholder, ligandsAfter: ligandsAfter)
+            : 0,
+      ),
+      molecule,
+      atomId,
     );
   }
   final atEnd = labelWrittenBackwards(molecule, atomId);
@@ -1309,10 +1476,13 @@ LabelOp _aliasLabel(
             characters.lastIndexWhere((span) => !span.small)
       : characters.indexWhere((span) => !span.small);
   if (lead < 0) return LabelOp(anchor, spans);
-  // An element symbol, such as the Si of SiMe3, sits on the atom as a
-  // whole. Other text has its first or last letter there, as in ChemDraw,
-  // so a slanted bond leaves from that letter rather than passing over the
-  // e of a centred Me. Ac, Pr, Ts and Ar are groups here, not elements.
+  // Its first or last letter sits on the atom, also of an element symbol,
+  // as the S of SiMe₃ or the i of Me₃Si, as bonds point at the first letter
+  // of a label, or the last of one at the left end of its bond (GR-2.1.5
+  // of IUPAC's 2008 recommendations), so a slanted bond leaves from that
+  // letter rather than passing over the e of a centred Me. An element
+  // symbol stays one part all the same. Ac, Pr, Ts and Ar are groups
+  // here, not elements.
   bool isLower(int i) =>
       i >= 0 &&
       i < characters.length &&
@@ -1350,7 +1520,7 @@ LabelOp _aliasLabel(
     ...before,
     LabelSpan([for (final c in characters.sublist(start, end)) c.text].join()),
     ...after,
-  ], leadIndex: before.length);
+  ], leadIndex: before.length, letterOnAtom: end - start > 1 ? lead - start : null);
 }
 
 /// Whether no end of [atomId]'s label can face its bonds: they all go
@@ -1455,7 +1625,10 @@ List<LabelSpan> placeholderSpans(
   bool ligandsAfter = false,
 }) => [
   ...switch (placeholder.kind) {
-    PlaceholderKind.rGroup => [LabelSpan('R${'′' * placeholder.primes}')],
+    PlaceholderKind.rGroup => [
+      const LabelSpan('R'),
+      if (placeholder.primes > 0) LabelSpan('′' * placeholder.primes),
+    ],
     PlaceholderKind.halogen => const [LabelSpan('X')],
     PlaceholderKind.aryl => const [LabelSpan('Ar')],
     PlaceholderKind.metal => () {

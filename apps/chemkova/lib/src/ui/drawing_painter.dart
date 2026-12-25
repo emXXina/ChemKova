@@ -445,7 +445,7 @@ class DrawingPainter extends CustomPainter {
   /// field for typing a label.
   static Rect _labelBox(LabelOp label) {
     final widths = [for (final span in label.spans) spanWidth(span)];
-    final lefts = spanLefts(label, widths);
+    final lefts = spanLefts(label, widths, widthOf: spanWidth);
     return Rect.fromLTRB(
       lefts.first,
       label.anchor.y - AcsStyle.fontSize / 2,
@@ -650,7 +650,7 @@ class DrawingPainter extends CustomPainter {
     ];
     final lefts = spanLefts(label, [
       for (final span in label.spans) spanWidth(span),
-    ]);
+    ], widthOf: spanWidth);
     for (final (i, painter) in painters.indexed) {
       painter.paint(
         canvas,

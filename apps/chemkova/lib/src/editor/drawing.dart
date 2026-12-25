@@ -53,6 +53,7 @@ final class LabelOp extends DrawOp {
     this.spans, {
     this.leadIndex = 0,
     this.centred = false,
+    this.letterOnAtom,
   });
 
   /// Where the centre of the lead span goes. That span holds the element
@@ -66,6 +67,12 @@ final class LabelOp extends DrawOp {
   /// Whether the label as a whole is centred on [anchor], as free text
   /// without bonds is, where no letter is the one a bond would meet.
   final bool centred;
+
+  /// Which character of the lead span is centred on [anchor], where that
+  /// isn't the span as a whole: the C or the l of Cl, as bonds point at
+  /// the first letter of a symbol, or at the last where the label is at
+  /// the left end of its bonds. Null for the whole span.
+  final int? letterOnAtom;
 
   LabelSpan get lead => spans[leadIndex];
 
@@ -1009,9 +1016,13 @@ abstract final class LabelLayout {
 }
 
 /// Where each span of [label] starts, given their [widths], so that the lead
-/// span is centred on the anchor, or the whole label when it's
-/// [LabelOp.centred].
-List<double> spanLefts(LabelOp label, List<double> widths) {
+/// span is centred on the anchor, or its [LabelOp.letterOnAtom], measured
+/// with [widthOf], or the whole label when it's [LabelOp.centred].
+List<double> spanLefts(
+  LabelOp label,
+  List<double> widths, {
+  SpanWidth? widthOf,
+}) {
   final offsets = spanOffsets(label.spans, widths);
   final double left;
   if (label.centred) {
@@ -1021,8 +1032,19 @@ List<double> spanLefts(LabelOp label, List<double> widths) {
     }
     left = label.anchor.x - width / 2;
   } else {
-    left =
-        label.anchor.x - offsets[label.leadIndex] - widths[label.leadIndex] / 2;
+    var centre = widths[label.leadIndex] / 2;
+    if (label.letterOnAtom case final letter?) {
+      assert(widthOf != null, 'a letter on the atom needs its width');
+      if (widthOf != null) {
+        final lead = label.lead;
+        centre =
+            (letter == 0
+                ? 0
+                : widthOf(lead.withText(lead.text.substring(0, letter)))) +
+            widthOf(lead.withText(lead.text[letter])) / 2;
+      }
+    }
+    left = label.anchor.x - offsets[label.leadIndex] - centre;
   }
   return [for (final offset in offsets) left + offset];
 }
@@ -1089,7 +1111,7 @@ double estimateSpanWidth(LabelSpan span) =>
 /// [widthOf].
 (Point2, Point2) labelBounds(LabelOp label, SpanWidth widthOf) {
   final widths = [for (final span in label.spans) widthOf(span)];
-  final lefts = spanLefts(label, widths);
+  final lefts = spanLefts(label, widths, widthOf: widthOf);
   final left = lefts.first;
   final halfCap = LabelLayout.capHeight * AcsStyle.fontSize / 2;
   final drop = label.spans.any((span) => span.subscript)

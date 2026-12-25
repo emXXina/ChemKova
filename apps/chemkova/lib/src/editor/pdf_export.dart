@@ -237,7 +237,7 @@ String _pageContent(
   for (final label in layout.ops.whereType<LabelOp>()) {
     final lefts = spanLefts(label, [
       for (final span in label.spans) widthOf(span),
-    ]);
+    ], widthOf: widthOf);
     for (final (i, span) in label.spans.indexed) {
       final size = formatPoints(spanFontSize(span));
       final baseline = y(spanBaseline(label, span));

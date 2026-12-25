@@ -15,10 +15,13 @@ import 'package:chemkova/src/editor/joined_arrows.dart' show branchEnd;
 import 'package:chemkova/src/editor/renderer.dart'
     show
         bondEndLabels,
+        bondEnds,
         dashedLineSide,
         drawnDoubleBondSide,
+        farBond,
+        farLabelOffset,
         fullLabel,
-        labelRoom,
+        crowdedRoom,
         minShownBond,
         placeholderSpans,
         visibleBondEnds;
@@ -41,6 +44,22 @@ void drag(Editor editor, Point2 from, Point2 to) {
     ..move(modelToPage(to))
     ..release(modelToPage(to));
 }
+
+/// Arial's widths, in thousandths of the font size, for the tests that
+/// say how much of a bond shows: [estimateSpanWidth] makes every character
+/// as wide as the widest, which hides more than the app's labels do.
+const _arial = {
+  'A': 667, 'B': 667, 'C': 722, 'D': 722, 'E': 667, 'F': 611, 'G': 778,
+  'H': 722, 'I': 278, 'L': 556, 'M': 833, 'N': 722, 'O': 778, 'P': 667,
+  'R': 722, 'S': 667, 'T': 611, 'X': 667, 'a': 556, 'c': 500, 'd': 556,
+  'e': 556, 'g': 556, 'l': 222, 'n': 556, 'r': 333, 's': 500, '(': 333,
+  ')': 333, '′': 191,
+};
+
+double arialWidth(LabelSpan span) => [
+  for (final character in span.text.split(''))
+    (_arial[character] ?? 556) * spanFontSize(span) / 1000,
+].fold(0, (sum, width) => sum + width);
 
 void expectPoint(Point2 actual, Point2 expected) {
   expect(actual.x, closeTo(expected.x, 1e-9));
@@ -731,7 +750,7 @@ void main() {
       double leftOf(LabelOp label, String letter) {
         final lefts = spanLefts(label, [
           for (final span in label.spans) editor.spanWidth(span),
-        ]);
+        ], widthOf: editor.spanWidth);
         final at = label.spans.indexWhere((span) => span.text.contains(letter));
         final span = label.spans[at];
         return lefts[at] +
@@ -1118,6 +1137,59 @@ void main() {
       expect(editor.molecule.atoms[2]!.position.x, closeTo(1.299, 1e-9));
     });
 
+    test('a bond drawn off to the left of HOOC turns it to COOH and moves '
+        'it back with the new atom, as if drawn from there on', () {
+      final carbon = ChemicalElement.parse('C');
+      for (final label in ['COOH', 'CO2Me', 'OMe', 'CO2']) {
+        for (final to in const [Point2(-1.299, -0.75), Point2(-1.299, 0.75)]) {
+          final editor = Editor()
+            ..load(
+              Document(
+                molecule: Molecule(
+                  atoms: {
+                    0: Atom(carbon, alias: label),
+                    1: Atom(carbon, position: const Point2(1.299, -0.75)),
+                    2: Atom(carbon, position: const Point2(2.598, 0)),
+                  },
+                  bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+                ),
+              ),
+            );
+          final lead = editor.labelLead(0);
+          drag(editor, origin, to);
+
+          final reason = '$label $to';
+          // Read as typed now, from the atom on, up to the bond it had.
+          expect(
+            fullLabel(editor.molecule, 0).spans.map((s) => s.text).join(),
+            startsWith(lead),
+            reason: '$label $to',
+          );
+          expect(farBond(editor.molecule, 0), 0, reason: reason);
+          final offset = pageShiftToModel(
+            Point2(farLabelOffset(editor.molecule, 0, editor.spanWidth), 0),
+          ).x;
+          expect(offset, greaterThan(0.5), reason: reason);
+          final at = positionOf(editor, 0);
+          expect(at.x, closeTo(-offset, 1e-9), reason: reason);
+          expect(at.y, closeTo(0, 1e-9), reason: reason);
+          final drawn = positionOf(editor, 3) - at;
+          expect(drawn.x, closeTo(to.x, 1e-3), reason: reason);
+          expect(drawn.y, closeTo(to.y, 1e-3), reason: reason);
+          // What was there stays, a bond's length from the far letter.
+          expectPoint(positionOf(editor, 1), const Point2(1.299, -0.75));
+          expectPoint(positionOf(editor, 2), const Point2(2.598, 0));
+          // At the far letter, or as near a count such as the 2 of CO₂ as
+          // the margin from the digit itself allows.
+          final (from, _) = bondEnds(editor.molecule, 0, editor.spanWidth);
+          expect(from.x, closeTo(0, 1), reason: reason);
+
+          editor.undo();
+          expectPoint(positionOf(editor, 0), origin);
+        }
+      }
+    });
+
     test('a link with both bonds on one side, as CH(CO2Na) or CO2, moves '
         'nothing and shows both alike', () {
       final carbon = ChemicalElement.parse('C');
@@ -1316,18 +1388,22 @@ void main() {
 
       for (final label in ['CO2', 'COOH', 'CH(CO2Na)']) {
         // As unturned, where a far bond from the ) of CH(CO2Na) keeps the
-        // bracket's margin.
+        // bracket's margin, and one from the 2 of CO₂ the digit's: going
+        // up, away from the low digit, more of it shows than going down
+        // past it.
         final unturned = zigzag(label);
         final usual = [shown(unturned, 0), shown(unturned, 1)];
+        final least = usual.reduce(math.min) - 0.7;
+        final most = usual.reduce(math.max) + 0.7;
         for (final angle in [math.pi / 3, math.pi / 2, math.pi]) {
           final editor = zigzag(label)..selectAll();
           turn(editor, angle);
           for (final bondId in [0, 1]) {
             final length = shown(editor, bondId);
             expect(
-              usual.any((other) => (length - other).abs() < 0.5),
-              isTrue,
-              reason: '$label turned by $angle, bond $bondId: $length',
+              length,
+              inInclusiveRange(least, most),
+              reason: '$label turned by $angle, bond $bondId',
             );
           }
         }
@@ -1490,33 +1566,45 @@ void main() {
         ]);
       });
 
-      test('gives a bond drawn from it the room its label takes along it, so '
-          'mirrored bonds end at mirrored atoms', () {
-        final editor = metal('L_nPd^{(II)}', const []);
-        drag(editor, origin, const Point2(1.299, 0.75));
-        drag(editor, origin, const Point2(1.299, -0.75));
-        final up = positionOf(editor, 1);
-        final down = positionOf(editor, 2);
+      test('gives a bond drawn from it only what is missing for it to show, '
+          'and bonds that mirror each other the same, whichever is drawn '
+          'first', () {
+        double shown(Editor editor, int bondId) {
+          final (from, to) = visibleBondEnds(
+            editor.molecule,
+            bondId,
+            editor.spanWidth,
+          );
+          return to.distanceTo(from);
+        }
 
-        expect(up.x, closeTo(down.x, 1e-9));
-        expect(up.y, closeTo(-down.y, 1e-9));
-        // Still at 30°, further out than a bond length by the label's room.
-        expect(up.y / up.x, closeTo(0.75 / 1.299, 1e-3));
-        final room = labelRoom(
-          editor.molecule,
-          0,
-          modelToPage(up) - modelToPage(origin),
-          editor.spanWidth,
-        );
-        expect(room, greaterThan(3));
-        expect(
-          modelToPage(up).distanceTo(modelToPage(origin)),
-          closeTo(AcsStyle.bondLength + room, 1e-6),
-        );
+        for (final first in const [0.75, -0.75]) {
+          final editor = metal('L_nPd^{(II)}', const []);
+          drag(editor, origin, Point2(1.299, first));
+          final alone = positionOf(editor, 1);
+          // Alone, a bond is as long as it needs itself: past the raised
+          // state more than below it.
+          expect(shown(editor, 0), greaterThan(minShownBond - 1e-6));
+          drag(editor, origin, Point2(1.299, -first));
+          final one = positionOf(editor, 1);
+          final other = positionOf(editor, 2);
+
+          expect(one.x, closeTo(other.x, 1e-6));
+          expect(one.y, closeTo(-other.y, 1e-6));
+          expect(one.y / one.x, closeTo(first / 1.299, 1e-3));
+          expect(one.length, greaterThanOrEqualTo(alone.length - 1e-9));
+          // The one past the state shows the least a bond does, and no
+          // more.
+          final past = first > 0 ? 0 : 1;
+          expect(shown(editor, past), closeTo(minShownBond, 0.01));
+          expect(shown(editor, 1 - past), greaterThan(minShownBond));
+        }
+
+        final editor = metal('L_nPd^{(II)}', const []);
 
         // Straight up it only passes the symbol, as from any other label.
         drag(editor, origin, const Point2(0, 1.5));
-        expectPoint(positionOf(editor, 3), const Point2(0, 1.5));
+        expectPoint(positionOf(editor, 1), const Point2(0, 1.5));
       });
 
       test('shows a bond dragged from it, or from COOH or CO₂, as it is '
@@ -1568,7 +1656,7 @@ void main() {
         expect(editor.labelLead(0), 'Pd');
         final up = positionOf(editor, 1);
         final down = positionOf(editor, 2);
-        expect(up.x, greaterThan(1.299 + 0.3));
+        expect(up.x, greaterThan(1.299));
         expect(up.y / up.x, closeTo(0.75 / 1.299, 1e-3));
         expect(down.x, closeTo(up.x, 1e-9));
         expect(down.y, closeTo(-up.y, 1e-9));
@@ -1580,21 +1668,23 @@ void main() {
         expect(positionOf(editor, 2).y, closeTo(-0.75, 1e-9));
       });
 
-      test('snaps an atom moved beside it to a bond length from where the '
-          'bond leaves its label', () {
+      test('snaps an atom moved beside it to the length a bond drawn there '
+          'gets', () {
         final editor = metal('L_nPd^{(II)}', const [Point2(3, 0.2)]);
         editor.select(atoms: {1});
-        drag(editor, positionOf(editor, 1), const Point2(2.2, 1.2));
+        drag(editor, positionOf(editor, 1), const Point2(1.6, 0.85));
 
         final at = positionOf(editor, 1);
         // The nearest 15° step, 30°.
         expect(at.y / at.x, closeTo(math.tan(math.pi / 6), 1e-6));
-        final room = labelRoom(
+        final room = crowdedRoom(
           editor.molecule,
+          0,
           0,
           modelToPage(at) - modelToPage(origin),
           editor.spanWidth,
         );
+        expect(room, greaterThan(1));
         expect(
           modelToPage(at).distanceTo(modelToPage(origin)),
           closeTo(AcsStyle.bondLength + room, 1e-6),
@@ -1718,8 +1808,10 @@ void main() {
         expectPoint(positionOf(editor, 1), const Point2(1.5, 0));
       }
 
-      // Cl moved beside Rh snaps as far out as a typed one goes.
-      final snapped = Editor()
+      final carbon = ChemicalElement.parse('C');
+      // Cl moved beside Rh snaps as far out as a typed one goes, past the
+      // h of an Rh that's written between its bonds.
+      Editor beside(bool between) => Editor()
         ..load(
           Document(
             molecule: Molecule(
@@ -1729,15 +1821,78 @@ void main() {
                   ChemicalElement.parse('Cl'),
                   position: const Point2(4, 1),
                 ),
+                if (between) 2: Atom(carbon, position: const Point2(-1.5, 0)),
               },
-              bonds: {0: const Bond(0, 1)},
+              bonds: {
+                0: const Bond(0, 1),
+                if (between) 1: const Bond(0, 2),
+              },
             ),
           ),
         )
         ..select(atoms: {1});
+      final snapped = beside(true);
       drag(snapped, const Point2(4, 1), const Point2(1.9, 0.1));
       expect(positionOf(snapped, 1).y, closeTo(0, 1e-9));
       expect(shown(snapped, 0), closeTo(minShownBond, 1e-6));
+
+      // With that bond alone, the h is on the atom and the C of Cl on
+      // its own, so the bond shows enough at the ACS length.
+      final alone = beside(false);
+      drag(alone, const Point2(4, 1), const Point2(1.6, 0.1));
+      expectPoint(positionOf(alone, 1), const Point2(1.5, 0));
+      expect(shown(alone, 0), greaterThan(minShownBond));
+    });
+
+    test('bonds that mirror each other left to right get the same room too, '
+        'so four O atoms round a metal with its state make an even X, '
+        'whichever is drawn first', () {
+      const ends = [
+        Point2(1.299, 0.75),
+        Point2(-1.299, 0.75),
+        Point2(-1.299, -0.75),
+        Point2(1.299, -0.75),
+      ];
+      for (final label in ['Pd^{(II)}', 'L_nPd^{(II)}']) {
+        for (final order in const [
+          [0, 1, 2, 3],
+          [2, 0, 3, 1],
+        ]) {
+          final editor = Editor()
+            ..spanWidth = arialWidth
+            ..load(
+              Document(
+                molecule: Molecule(
+                  atoms: {
+                    0: Atom(ChemicalElement.parse('C'), alias: label),
+                  },
+                ),
+              ),
+            );
+          // The first O typed moves the metal rather than itself.
+          for (final (i, index) in order.indexed) {
+            final metal = positionOf(editor, 0);
+            drag(editor, metal, metal + ends[index]);
+            editor.setAtomLabel(i + 1, 'O');
+          }
+          final metal = positionOf(editor, 0);
+          final lengths = [
+            for (var i = 1; i <= 4; i++)
+              (positionOf(editor, i) - metal).length,
+          ];
+          final reason = '$label $order $lengths';
+          for (final length in lengths) {
+            expect(length, closeTo(lengths.first, 1e-6), reason: reason);
+          }
+          // Longer than the ACS length, as the state hides the bond past
+          // it, and at the angles drawn.
+          expect(lengths.first, greaterThan(1.5 + 0.3), reason: reason);
+          for (final (i, index) in order.indexed) {
+            final at = positionOf(editor, i + 1) - metal;
+            expect(at.cross(ends[index]), closeTo(0, 1e-3), reason: reason);
+          }
+        }
+      }
     });
 
     test('mirrored bonds between labels get the same room, though one passes '
@@ -1760,33 +1915,91 @@ void main() {
       expect(lower.y, closeTo(-upper.y, 1e-9));
     });
 
-    test('a bond past the raised number of R¹ gets the room the number '
-        'takes, drawn or snapped, and one off to the left none', () {
+    test('a bond from an R group keeps its length past the raised number '
+        'or the count, and gets longer only where next to nothing would '
+        'show', () {
       final carbon = ChemicalElement.parse('C');
-      Editor lone() => Editor()
+      Editor lone(String label) => Editor()
+        ..spanWidth = arialWidth
         ..load(
           Document(
-            molecule: Molecule(atoms: {0: Atom(carbon, alias: 'R^1')}),
+            molecule: Molecule(atoms: {0: Atom(carbon, alias: label)}),
           ),
         );
+      double length(Editor editor) =>
+          modelToPage(positionOf(editor, 1)).distanceTo(modelToPage(origin));
+      double shown(Editor editor) {
+        final (from, to) = visibleBondEnds(editor.molecule, 0, editor.spanWidth);
+        return to.distanceTo(from);
+      }
 
-      final right = lone();
-      drag(right, origin, const Point2(1.5, 0));
-      final (from, to) = visibleBondEnds(right.molecule, 0, right.spanWidth);
-      // As much shows as of a bond from a single letter to a bare atom.
-      expect(
-        to.distanceTo(from),
-        closeTo(AcsStyle.bondLength - 5.2, 0.05),
-      );
-      expect(positionOf(right, 1).x, greaterThan(1.5 + 0.3));
-      expect(positionOf(right, 1).y, closeTo(0, 1e-9));
+      // Level, past the number or the count on a slant, and past nothing.
+      for (final (label, to) in const [
+        ('R^2', Point2(1.5, 0)),
+        ('R^2', Point2(1.299, 0.75)),
+        ('R^2', Point2(1.299, -0.75)),
+        ('R_2', Point2(1.5, 0)),
+        ('R_2', Point2(1.299, 0.75)),
+        ('R_2', Point2(1.299, -0.75)),
+        ('R^12', Point2(1.299, -0.75)),
+        ('R^12', Point2(-1.5, 0)),
+      ]) {
+        final editor = lone(label);
+        drag(editor, origin, to);
+        final reason = '$label $to';
+        // In Arial a bond past the 2 at 30° shows a tenth of a point less
+        // than the least, and is that much longer, which nobody sees.
+        expect(length(editor), closeTo(AcsStyle.bondLength, 0.15), reason: reason);
+        expect(
+          shown(editor),
+          greaterThanOrEqualTo(minShownBond - 1e-6),
+          reason: reason,
+        );
+      }
 
-      final left = lone();
-      drag(left, origin, const Point2(-1.5, 0));
-      expectPoint(positionOf(left, 1), const Point2(-1.5, 0));
+      // Under R¹²'s number most of a level bond would hide, and of one
+      // going up past it: they get what's missing, and no more.
+      for (final to in const [Point2(1.5, 0), Point2(1.299, 0.75)]) {
+        final editor = lone('R^12');
+        drag(editor, origin, to);
+        final reason = 'R^12 $to';
+        expect(length(editor), greaterThan(AcsStyle.bondLength + 1), reason: reason);
+        expect(shown(editor), closeTo(minShownBond, 0.01), reason: reason);
+        final at = positionOf(editor, 1);
+        expect(at.y / at.x, closeTo(to.y / to.x, 1e-3), reason: reason);
+      }
 
-      // R² moved to the right of R¹ snaps as far out as a bond drawn there.
+      // Typed over CO₂ at the end of a zigzag, nothing moves, so the labels
+      // at both ends stay on one line.
+      for (final y in const [0.75, -0.75]) {
+        for (final label in ['R^2', 'R_2']) {
+          final editor = Editor()
+            ..spanWidth = arialWidth
+            ..load(
+              Document(
+                molecule: Molecule(
+                  atoms: {
+                    0: Atom(carbon, alias: 'CO2', position: Point2(-1.299, y)),
+                    1: Atom(carbon),
+                    2: Atom(carbon, alias: 'R^2', position: Point2(1.299, y)),
+                  },
+                  bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+                ),
+              ),
+            );
+          editor.setAtomLabel(0, label);
+          expect(
+            positionOf(editor, 0).distanceTo(Point2(-1.299, y)),
+            lessThan(0.02),
+          );
+          expectPoint(positionOf(editor, 1), origin);
+          expectPoint(positionOf(editor, 2), Point2(1.299, y));
+        }
+      }
+
+      // Between two labels, as R¹–R², a bond shows what any other does.
       final snapped = Editor()
+        ..spanWidth = arialWidth
         ..load(
           Document(
             molecule: Molecule(
@@ -1800,8 +2013,88 @@ void main() {
         )
         ..select(atoms: {1});
       drag(snapped, const Point2(4, 1), const Point2(2, 0.1));
-      expect(positionOf(snapped, 1).x, closeTo(positionOf(right, 1).x, 1e-6));
       expect(positionOf(snapped, 1).y, closeTo(0, 1e-9));
+      expect(shown(snapped), closeTo(minShownBond, 1e-6));
+
+      // To an element, a bond going down from R² passes nothing and keeps
+      // its length; its mirror image, past the number, gets what's missing.
+      for (final (to, lengthened) in const [
+        (Point2(-1.299, 0.75), false),
+        (Point2(-1.299, -0.75), true),
+      ]) {
+        final editor = lone('O');
+        drag(editor, origin, to);
+        editor.setAtomLabel(1, 'R^2');
+        final long = modelToPage(positionOf(editor, 1))
+            .distanceTo(modelToPage(positionOf(editor, 0)));
+        if (lengthened) {
+          expect(long, greaterThan(AcsStyle.bondLength + 1));
+          expect(shown(editor), closeTo(minShownBond, 0.01));
+        } else {
+          expect(long, closeTo(AcsStyle.bondLength, 1e-3));
+        }
+      }
+    });
+
+    test('an R group, X or Ar in the middle of a chain has both bonds at '
+        'its symbol, as at the chain\'s end, and moves nothing', () {
+      final carbon = ChemicalElement.parse('C');
+      const places = [
+        Point2(-2.598, 0),
+        Point2(-1.299, 0.75),
+        Point2(0, 0),
+        Point2(1.299, 0.75),
+        Point2(2.598, 0),
+      ];
+      for (final label in ['R^2', 'R_2', "R'", 'X', 'Ar']) {
+        final editor = Editor()
+          ..spanWidth = arialWidth
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  for (final (id, at) in places.indexed)
+                    id: Atom(carbon, position: at),
+                },
+                bonds: {for (var id = 0; id < 4; id++) id: Bond(id, id + 1)},
+              ),
+            ),
+          );
+        editor.setAtomLabel(2, label);
+        // Nothing one could see: past the 2 of R², a bond is a thirtieth
+        // of a point longer.
+        for (final (id, at) in places.indexed) {
+          expect(
+            positionOf(editor, id).distanceTo(at),
+            lessThan(0.02),
+            reason: '$label $id',
+          );
+        }
+        expect(farBond(editor.molecule, 2), isNull, reason: label);
+        expect(farLabelOffset(editor.molecule, 2, editor.spanWidth), 0);
+
+        // A bond drawn on from it at the chain's end is as long as the
+        // one that was there.
+        final end = Editor()
+          ..spanWidth = arialWidth
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(carbon, position: places[1]),
+                  1: Atom(carbon, alias: label, position: places[2]),
+                },
+                bonds: {0: const Bond(0, 1)},
+              ),
+            ),
+          );
+        drag(end, places[2], places[3]);
+        expect(positionOf(end, 2).distanceTo(places[3]), lessThan(0.02));
+        // The bond before it mirrors the new one, so it gets the same
+        // thirtieth of a point.
+        expect(positionOf(end, 0).distanceTo(places[1]), lessThan(0.02));
+        expect(farBond(end.molecule, 1), isNull, reason: label);
+      }
     });
 
     group('Mirror switches the side a label is written to', () {
@@ -1814,6 +2107,47 @@ void main() {
       Editor alone(Atom atom) => Editor()
         ..load(Document(molecule: Molecule(atoms: {0: atom})))
         ..selectAll();
+
+      test('and gives bonds the room they need that way round', () {
+        // A bond going up to the left from R¹² passes nothing; mirrored, it
+        // goes up to the right, past the number.
+        final editor = Editor()
+          ..spanWidth = arialWidth
+          ..load(
+            Document(
+              molecule: Molecule(
+                atoms: {
+                  0: Atom(carbon, position: const Point2(-1.299, -0.75)),
+                  1: Atom(carbon),
+                  2: Atom(carbon, position: const Point2(1.299, -0.75)),
+                },
+                bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+              ),
+            ),
+          );
+        editor.setAtomLabel(2, 'R^12');
+        double shown() {
+          final (from, to) = visibleBondEnds(
+            editor.molecule,
+            1,
+            editor.spanWidth,
+          );
+          return from.distanceTo(to);
+        }
+
+        double length() => modelToPage(
+          positionOf(editor, 1),
+        ).distanceTo(modelToPage(positionOf(editor, 2)));
+        expect(length(), closeTo(AcsStyle.bondLength, 1e-2));
+
+        editor.selectAll();
+        expect(editor.reflectSelection(), isTrue);
+        expect(shown(), closeTo(minShownBond, 0.01));
+        expect(length(), greaterThan(AcsStyle.bondLength + 1));
+
+        expect(editor.reflectSelection(), isTrue);
+        expect(length(), closeTo(AcsStyle.bondLength, 1e-2));
+      });
 
       test('for hydrogens without bonds, as H₂O for OH₂', () {
         final editor = alone(Atom(ChemicalElement.parse('O')));

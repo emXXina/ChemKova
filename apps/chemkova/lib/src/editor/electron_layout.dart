@@ -378,7 +378,7 @@ Point2? labelOutlineAim(
   if (label == null || label.spans.isEmpty) return null;
   final lefts = spanLefts(label, [
     for (final span in label.spans) widthOf(span),
-  ]);
+  ], widthOf: widthOf);
   final letters = <double>[];
   final leadLetters = <double>[];
   for (final (i, span) in label.spans.indexed) {

@@ -31,7 +31,7 @@ String writeSvg(
   final polygons = layout.ops.whereType<PolygonOp>().toList();
   final labels = [
     for (final label in layout.ops.whereType<LabelOp>())
-      (label, spanLefts(label, [for (final s in label.spans) widthOf(s)])),
+      (label, spanLefts(label, [for (final s in label.spans) widthOf(s)], widthOf: widthOf)),
   ];
   final width = formatPoints(layout.width);
   final height = formatPoints(layout.height);

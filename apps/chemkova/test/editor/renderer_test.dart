@@ -381,9 +381,10 @@ void main() {
     expect(bond.to.x, lessThan(AcsStyle.bondLength - AcsStyle.marginWidth));
   });
 
-  test('a slanted bond clears the last letter of a wide symbol', () {
-    // Cl at the end of a bond rising to the right at 30°, which a bond
-    // stopping a fixed distance from the atom would nearly touch at the l.
+  test('a slanted bond leaves the last letter of a symbol at its left end '
+      'as it leaves a single letter', () {
+    // Cl at the left end of a bond rising to the right at 30°: its l is on
+    // the atom, and the bond starts as far from it as from an O there.
     final molecule = Molecule(
       atoms: {
         0: Atom(ChemicalElement.parse('Cl')),
@@ -394,20 +395,50 @@ void main() {
 
     final drawing = renderMolecule(molecule);
 
-    expect(drawing.whereType<LabelOp>().single.lead.text, 'Cl');
+    final label = drawing.whereType<LabelOp>().single;
+    expect(label.lead.text, 'Cl');
+    expect(label.letterOnAtom, 1);
     final bond = drawing.whereType<LineOp>().single;
     final atom = modelToPage(const Point2(0, 0));
-    final start = bond.from - atom;
-    final c = estimateSpanWidth(const LabelSpan('C'));
-    final l = estimateSpanWidth(const LabelSpan('l'));
-    final left = -(c + l) / 2 + c;
-    const top = -LabelLayout.capHeight * AcsStyle.fontSize / 2;
-    final dx = math.max(0.0, math.max(left - start.x, start.x - (left + l)));
-    final dy = math.max(0.0, top - start.y);
     expect(
-      math.sqrt(dx * dx + dy * dy),
-      closeTo(AcsStyle.marginWidth, 1e-6),
+      bond.from.distanceTo(atom),
+      closeTo(
+        AcsStyle.marginWidth + LabelLayout.capHeight * AcsStyle.fontSize / 2,
+        1e-6,
+      ),
     );
+  });
+
+  test('a bond keeps the margin from the corner of a letter with ink '
+      'there, as N, and comes as close to a round O as from any side', () {
+    // At 45° a bond 5.2 pt from an N's middle came within half a point of
+    // its corner.
+    Point2 startAt45(String element) {
+      final bond = renderMolecule(
+        Molecule(
+          atoms: {
+            0: Atom(ChemicalElement.parse(element)),
+            1: Atom(carbon, position: const Point2(1.0607, 1.0607)),
+          },
+          bonds: {0: const Bond(0, 1)},
+        ),
+      ).whereType<LineOp>().single;
+      return bond.from - modelToPage(const Point2(0, 0));
+    }
+
+    const clearance =
+        AcsStyle.marginWidth + LabelLayout.capHeight * AcsStyle.fontSize / 2;
+    final fromO = startAt45('O');
+    expect(fromO.length, closeTo(clearance, 1e-6));
+
+    final fromN = startAt45('N');
+    final width = estimateSpanWidth(const LabelSpan('N'));
+    final corner = Point2(
+      width / 2 - 0.075 * AcsStyle.fontSize,
+      -LabelLayout.capHeight * AcsStyle.fontSize / 2,
+    );
+    expect(fromN.distanceTo(corner), closeTo(AcsStyle.marginWidth, 1e-3));
+    expect(fromN.length, greaterThan(clearance + 0.5));
   });
 
   test('a bond to a single letter stops the usual distance from it', () {
@@ -741,6 +772,58 @@ void main() {
     ]);
   });
 
+  test('a symbol of two letters has its first letter on its atom, its last '
+      'at the left end of its bonds, and all of it between bonds to both '
+      'sides or without any', () {
+    // GR-2.1.5 of IUPAC's 2008 recommendations.
+    LabelOp symbol(String element, List<Point2> neighbours) => renderMolecule(
+      Molecule(
+        atoms: {
+          0: Atom(ChemicalElement.parse(element)),
+          for (final (i, at) in neighbours.indexed)
+            i + 1: Atom(carbon, position: at),
+        },
+        bonds: {
+          for (var i = 0; i < neighbours.length; i++) i: Bond(0, i + 1),
+        },
+      ),
+    ).whereType<LabelOp>().firstWhere((label) => label.lead.text == element);
+    const left = Point2(-1.5, 0);
+    const right = Point2(1.5, 0);
+    const up = Point2(0, 1.5);
+
+    expect(symbol('Br', const [left]).letterOnAtom, 0);
+    expect(symbol('Br', const [right]).letterOnAtom, 1);
+    expect(symbol('Br', const [Point2(1.299, 0.75)]).letterOnAtom, 1);
+    expect(symbol('Br', const [up]).letterOnAtom, 0);
+    expect(
+      symbol('Si', const [
+        Point2(-1.299, 0.75),
+        Point2(-1.299, -0.75),
+      ]).letterOnAtom,
+      0,
+    );
+    expect(symbol('Si', const [left, right]).letterOnAtom, isNull);
+    expect(symbol('Se', const [left, right, up]).letterOnAtom, isNull);
+    expect(symbol('Se', const [up, Point2(0, -1.5)]).letterOnAtom, isNull);
+
+    // The letter is where the atom is, and the bond stops short of it as
+    // of a single letter.
+    for (final (to, letter) in const [(left, 'B'), (right, 'r')]) {
+      final label = symbol('Br', [to]);
+      final widths = [for (final span in label.spans) estimateSpanWidth(span)];
+      final lefts = spanLefts(label, widths, widthOf: estimateSpanWidth);
+      final width = estimateSpanWidth(LabelSpan(letter));
+      final before = letter == 'B'
+          ? 0.0
+          : estimateSpanWidth(const LabelSpan('B'));
+      expect(
+        lefts[label.leadIndex] + before + width / 2,
+        closeTo(label.anchor.x, 1e-9),
+      );
+    }
+  });
+
   group('free text', () {
     // A carbon with free text, bonded to a carbon on its left or right.
     LabelOp labelWithBondTo(double x, String alias) => renderMolecule(
@@ -927,9 +1010,53 @@ void main() {
       expect(boc.lead.text, 'N');
     });
 
-    test('an element symbol sits on its atom as a whole', () {
-      expect(labelWithBondTo(-modelBondLength, 'SiMe3').lead.text, 'Si');
-      expect(labelWithBondTo(modelBondLength, 'SiMe3').lead.text, 'Si');
+    test('an element symbol stays one part, with its first or last letter '
+        'on its atom', () {
+      final left = labelWithBondTo(-modelBondLength, 'SiMe3');
+      expect(left.lead.text, 'Si');
+      expect(left.letterOnAtom, 0);
+      final right = labelWithBondTo(modelBondLength, 'SiMe3');
+      expect(right.lead.text, 'Si');
+      expect(right.letterOnAtom, 1);
+    });
+
+    test('a bond on past a count starts beside the count, going up as '
+        'going down', () {
+      // CO₂ in a chain, as in IUPAC's CH₂CH₂OCH₂CH₂– (GR-2.3.2) and, on a
+      // slant, CH₃COOCH₂– (GR-2.3.3).
+      double startOf(double y) {
+        final drawing = renderMolecule(
+          Molecule(
+            atoms: {
+              0: Atom(carbon, position: const Point2(-modelBondLength, 0)),
+              1: Atom(carbon, alias: 'CO2'),
+              2: Atom(carbon, position: Point2(4, y)),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+          ),
+        );
+        final label = drawing.whereType<LabelOp>().single;
+        expect(spansOf(label).last, ('2', true));
+        final lefts = spanLefts(label, [
+          for (final span in label.spans) estimateSpanWidth(span),
+        ], widthOf: estimateSpanWidth);
+        final right = lefts.last + estimateSpanWidth(label.spans.last);
+        final onward = drawing.whereType<LineOp>().reduce(
+          (a, b) =>
+              math.min(a.from.x, a.to.x) > math.min(b.from.x, b.to.x) ? a : b,
+        );
+        final start = math.min(onward.from.x, onward.to.x);
+        expect(start, greaterThan(right), reason: '$y');
+        expect(
+          start,
+          lessThan(right + AcsStyle.marginWidth + 1e-6),
+          reason: '$y',
+        );
+        return start;
+      }
+
+      startOf(0);
+      expect(startOf(1), closeTo(startOf(-1), 1e-6));
     });
 
     test('a second bond starts after the label it would cross', () {

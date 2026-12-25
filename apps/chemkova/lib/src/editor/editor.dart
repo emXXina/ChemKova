@@ -987,7 +987,7 @@ final class Editor {
       );
       final lefts = spanLefts(label, [
         for (final span in label.spans) spanWidth(span),
-      ]);
+      ], widthOf: spanWidth);
       return lefts[index] + (before.text.isEmpty ? 0 : spanWidth(before));
     }
 
@@ -997,6 +997,7 @@ final class Editor {
       label.spans,
       leadIndex: label.leadIndex,
       centred: label.centred,
+      letterOnAtom: label.letterOnAtom,
     );
   }
 
@@ -5115,12 +5116,11 @@ final class Editor {
   /// and angle. A ring through the label can't move apart, so there the
   /// bond changes instead.
   ///
-  /// Other bonds of free text start where they leave the label, and where
-  /// that's past more than the letter on the atom, as for a metal written
-  /// with its ligands or state, such as LₙPd⁽ᴵᴵ⁾, or R¹ with a bond off to
-  /// the right, past its raised number ([labelRoom]), what's beyond the bond
-  /// moves out or in along it by as much as the label reaches further or
-  /// less far that way than before.
+  /// Other bonds keep their atoms where they are. Only where too little of
+  /// a bond would show, as level past the raised number of R¹² or the state
+  /// of LₙPd⁽ᴵᴵ⁾ ([crowdedRoom]), what's beyond the bond moves out or in
+  /// along it by as much as the label needs more or less that way than
+  /// before.
   Molecule _withRoomForLabel(Molecule before, Molecule after, int atomId) {
     var result = after;
     final at = modelToPage(after.atoms[atomId]!.position);
@@ -5163,12 +5163,6 @@ final class Editor {
       final other = after.bonds[bondId]!.otherAtom(atomId);
       final towards = modelToPage(after.atoms[other]!.position) - at;
       if (towards.length == 0) continue;
-      final room =
-          labelRoom(after, atomId, towards, spanWidth, bondId: bondId) -
-          labelRoom(before, atomId, towards, spanWidth, bondId: bondId);
-      if (room.abs() >= 1e-6) {
-        moves.add((_beyond(after, atomId, other), towards.unit * room));
-      }
       final crowded =
           crowdedRoom(after, bondId, atomId, towards, spanWidth) -
           crowdedRoom(before, bondId, atomId, towards, spanWidth);
@@ -5192,12 +5186,15 @@ final class Editor {
   /// A bond drawn out from a label past its end, such as a second bond
   /// from COOH, starts at the label's far letter, as it would had it been
   /// there when the label was typed, so its new atom moves along and the
-  /// bond keeps its length. Another bond drawn out past more of the free
-  /// text than the letter on the atom, as from a metal written with its
-  /// ligands or state, or from R¹ to the right, starts where it leaves the
-  /// label, so its new atom moves out along the bond by as far as the
-  /// label reaches that way ([labelRoom]), and the bond is as long from
-  /// there as any other rather than hidden under the label.
+  /// bond keeps its length. Any other bond gets only what's missing for
+  /// enough of it to show ([crowdedRoom]), and gives a bond it mirrors top
+  /// to bottom the same, so the pair comes out alike whichever was drawn
+  /// first.
+  ///
+  /// A bond drawn out the other way, off to the left of HOOC, turns the
+  /// label round to COOH, as typed, which makes the bond it had its far
+  /// bond: the label moves back by its far letter's offset with the new
+  /// atom, so it reads on up to that bond instead of lying over it.
   Molecule _withRoomForNewBonds(Molecule before, Molecule after) {
     var result = after;
     for (final MapEntry(key: bondId, value: bond) in after.bonds.entries) {
@@ -5211,35 +5208,20 @@ final class Editor {
         final towards =
             modelToPage(result.atoms[other]!.position) -
             modelToPage(result.atoms[atomId]!.position);
-        final room = labelRoom(
-          result,
-          atomId,
-          towards,
-          spanWidth,
-          bondId: bondId,
-        );
-        if (room > 0) {
+        final shift = farBond(result, atomId) == bondId
+            ? farLabelOffset(result, atomId, spanWidth)
+            : 0.0;
+        if (shift != 0 &&
+            goesPastFarLetter(
+              modelToPage(result.atoms[atomId]!.position),
+              modelToPage(result.atoms[other]!.position) + Point2(shift, 0),
+              shift,
+            )) {
           result = _movedBy(
             result,
             _beyond(result, atomId, other),
-            towards.unit * room,
+            Point2(shift, 0),
           );
-        } else {
-          final shift = farBond(result, atomId) == bondId
-              ? farLabelOffset(result, atomId, spanWidth)
-              : 0.0;
-          if (shift != 0 &&
-              goesPastFarLetter(
-                modelToPage(result.atoms[atomId]!.position),
-                modelToPage(result.atoms[other]!.position) + Point2(shift, 0),
-                shift,
-              )) {
-            result = _movedBy(
-              result,
-              _beyond(result, atomId, other),
-              Point2(shift, 0),
-            );
-          }
         }
         final crowded = crowdedRoom(
           result,
@@ -5255,6 +5237,50 @@ final class Editor {
             towards.unit * crowded,
           );
         }
+        // A bond the new one mirrors top to bottom gets the length both
+        // need, as the new one does, so the pair comes out alike whichever
+        // was drawn first.
+        for (final partner in before.bondIdsOf(atomId)) {
+          if (partner == bondId || !result.bonds.containsKey(partner)) continue;
+          final end = result.bonds[partner]!.otherAtom(atomId);
+          final way =
+              modelToPage(result.atoms[end]!.position) -
+              modelToPage(result.atoms[atomId]!.position);
+          if (way.length == 0) continue;
+          final more =
+              crowdedRoom(result, partner, atomId, way, spanWidth) -
+              crowdedRoom(before, partner, atomId, way, spanWidth);
+          if (more < 1e-6) continue;
+          result = _movedBy(
+            result,
+            _beyond(result, atomId, end),
+            way.unit * more,
+          );
+        }
+        // The new bond can turn the label round to read as typed, as HOOC
+        // with a bond drawn off to its left turns to COOH, over the bond it
+        // had. That bond now starts at the far letter, so the label moves
+        // back with the new atom, as if drawn from the new atom on, and
+        // what was beyond the old bond stays.
+        final far = farBond(result, atomId);
+        if (far == null ||
+            far == bondId ||
+            !before.bonds.containsKey(far) ||
+            farBond(before, atomId) == far) {
+          continue;
+        }
+        final onward = result.bonds[far]!.otherAtom(atomId);
+        final offset = farLabelOffset(result, atomId, spanWidth);
+        final side = _beyond(result, onward, atomId);
+        if (offset != 0 &&
+            side.isNotEmpty &&
+            goesPastFarLetter(
+              modelToPage(result.atoms[atomId]!.position),
+              modelToPage(result.atoms[onward]!.position) + Point2(offset, 0),
+              offset,
+            )) {
+          result = _movedBy(result, side, Point2(-offset, 0));
+        }
       }
     }
     return result;
@@ -5265,7 +5291,7 @@ final class Editor {
   /// for the bonds' new directions, live while it's turned, so what's
   /// dropped is what was seen: a bond that starts at a label's far letter,
   /// as CO₂'s onward bond, starts there only while it goes on past it, and
-  /// a bond past R¹'s raised number or a metal's state gets the room it
+  /// a bond past a metal's state or R¹²'s raised number gets the room it
   /// needs that way. Only the room a bond showed is taken away, so one drawn
   /// before labels made room isn't shortened.
   Molecule _withLabelRoomTurned(
@@ -5314,7 +5340,7 @@ final class Editor {
   /// The room labels make along bond [bondId], from its begin to its end on
   /// the page: what it shows, or what it [needed] at its direction. A bond
   /// starting at a label's far letter has that letter's offset across, and
-  /// any other the room [labelRoom] and [crowdedRoom] give it, of which it
+  /// any other the room [crowdedRoom] gives it, of which it
   /// shows what it's longer than the ACS length.
   Point2 _labelRoomOf(Molecule molecule, int bondId, {bool needed = false}) {
     final bond = molecule.bonds[bondId]!;
@@ -5334,10 +5360,7 @@ final class Editor {
     }
     final rest = needed ? to - from : to - from - room;
     if (rest.length == 0) return room;
-    final along =
-        labelRoom(molecule, bond.begin, rest, spanWidth, bondId: bondId) +
-        labelRoom(molecule, bond.end, rest * -1, spanWidth, bondId: bondId) +
-        crowdedRoom(molecule, bondId, bond.begin, rest, spanWidth);
+    final along = crowdedRoom(molecule, bondId, bond.begin, rest, spanWidth);
     final shown = needed
         ? along
         : math.min(along, math.max(0.0, rest.length - AcsStyle.bondLength));
@@ -9581,17 +9604,15 @@ final class Editor {
       final angle =
           reference +
           ((pointing.angle - reference) / _angleStep).round() * _angleStep;
-      // Free text at either end that the bond passes more of than a single
-      // letter, such as a metal's ligands or the raised number of R¹, has
-      // the bond start where it leaves the label, so it's as long from
-      // there. Judged where the selection is now, as a label is written
-      // the way its bonds lean.
+      // A metal's ligands or state at either end have the bond start where
+      // it leaves the label, so it's as long from there, and any other
+      // label gets what's missing for enough of the bond to show. Judged
+      // where the selection is now, as a label is written the way its
+      // bonds lean.
       final along = modelToPage(unitAt(angle)) - modelToPage(const Point2(0, 0));
       final room = pageToModel(
         Point2(
-          labelRoom(here(), outside, along, spanWidth, bondId: bondId) +
-              labelRoom(here(), inside, along * -1, spanWidth, bondId: bondId) +
-              crowdedRoom(here(), bondId, outside, along, spanWidth),
+          crowdedRoom(here(), bondId, outside, along, spanWidth),
           0,
         ),
       ).x;
@@ -9803,7 +9824,8 @@ final class Editor {
   /// Reflects the selection left to right across the middle of its box, in
   /// one undo step, keeping it on the page in view. Wedges and hashes stay
   /// as they are, so stereocentres invert and it becomes its mirror image,
-  /// as reflecting it in a mirror would. A single atom is reflected where it
+  /// as reflecting it in a mirror would, and labels make the room their
+  /// bonds need that way round. A single atom is reflected where it
   /// is rather than across its label's box, so its bonds stay as they are
   /// and only its label switches sides. Returns whether it reflected.
   bool reflectSelection() {
@@ -9832,8 +9854,25 @@ final class Editor {
       arrows: selected.arrows,
     );
     final before = _document;
+    // Labels make room along their bonds for the bonds' new directions, as
+    // when the selection is turned: mirrored, a bond that went down from R¹²
+    // goes past its raised number.
+    final reflected = _transformed(
+      _document,
+      parts,
+      placement.move,
+      0,
+      reflects: true,
+    );
     _document = _withReagentsMirrored(
-      _transformed(_document, parts, placement.move, 0, reflects: true),
+      reflected.withMolecule(
+        _withLabelRoomTurned(
+          before.molecule,
+          reflected.molecule,
+          parts.atoms,
+          placement.move,
+        ),
+      ),
       selected.arrows,
       placement.move,
       parts.atoms,
