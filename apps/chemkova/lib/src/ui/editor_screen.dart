@@ -327,10 +327,6 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     if (widget.noticeChecker != null) {
       _checkNotices();
-      _noticeTimer = Timer.periodic(
-        _noticeCheckInterval,
-        (_) => _checkNotices(),
-      );
     }
   }
 
@@ -946,7 +942,7 @@ class _EditorScreenState extends State<EditorScreen> {
   /// the templates while this window wasn't the active one.
   Future<void> _onResume() async {
     await _reloadSettings();
-    await _scanLibrary();
+    await Future.wait([_scanLibrary(), _checkNotices()]);
   }
 
   Directory? get _libraryFolder => switch (_settings.libraryFolder) {
@@ -1625,22 +1621,32 @@ class _EditorScreenState extends State<EditorScreen> {
     return _changeSettings(_settings.copyWith(closedTemplateSections: closed));
   }
 
-  /// Hourly, so a window left open for days still hears of a new version,
-  /// and one that failed tries again; [NoticeChecker] asks the server at
-  /// most once a day.
-  static const _noticeCheckInterval = Duration(hours: 1);
-
+  /// On start, when the window gets the focus, and by [_noticeTimer], which
+  /// every check sets anew: sooner after one that failed. [NoticeChecker]
+  /// asks the server only once a calendar day.
   Future<void> _checkNotices() async {
     final checker = widget.noticeChecker;
     if (checker == null) return;
-    await _reloadSettings();
-    if (!mounted || !_settings.checkForNewVersions) return;
-    final check = await checker.check();
-    if (!mounted || !_settings.checkForNewVersions) return;
-    setState(() {
-      _notices = check.notices ?? _notices;
-      _noticeFailure = check.failure;
-    });
+    var failed = false;
+    try {
+      await _reloadSettings();
+      if (!mounted || !_settings.checkForNewVersions) return;
+      final check = await checker.check();
+      if (!mounted || !_settings.checkForNewVersions) return;
+      failed = check.failure != null;
+      setState(() {
+        _notices = check.notices ?? _notices;
+        _noticeFailure = check.failure;
+      });
+    } finally {
+      if (mounted) {
+        _noticeTimer?.cancel();
+        _noticeTimer = Timer(
+          failed ? NoticeChecker.retryDelay : NoticeChecker.recheckDelay,
+          _checkNotices,
+        );
+      }
+    }
   }
 
   List<Notice> get _noticesForThisVersion =>
