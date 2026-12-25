@@ -18,6 +18,10 @@ Debian and Ubuntu, a member of the group adm) and write into the clone:
 The logs go back two weeks, and every run counts all the whole days in
 them, so nights it didn't run are filled in by the next one that does.
 
+Every run checks that the server and its logs are on German time, by which
+ChemKova asks once a day; if not, it says so on the page and in its output,
+which cron mails.
+
 It can be run by hand at any time as well, to try a change: GitHub's and
 YouTube's totals on the page are then the newest, while each day's first
 reading, the night's, stays the one the charts of new downloads and views
@@ -57,6 +61,7 @@ import math
 import os
 import re
 import sys
+import time
 import typing
 import urllib.parse
 import urllib.request
@@ -68,7 +73,8 @@ PLATFORMS = ('Windows', 'Linux', 'macOS')
 
 # Apache's combined format, with the host in front in vhost_combined.
 _LINE = re.compile(
-    r'^(?:\S+:\d+ )?(\S+) \S+ \S+ \[(\d{2})/(\w{3})/(\d{4}):[^\]]*\] '
+    r'^(?:\S+:\d+ )?(\S+) \S+ \S+ '
+    r'\[(\d{2})/(\w{3})/(\d{4}):[^\] ]*(?: ([+-]\d{4}))?[^\]]*\] '
     r'"(\S+) (\S+)[^"]*" (\d{3}) \S+(?: "([^"]*)" "([^"]*)")?'
 )
 _MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split()
@@ -111,28 +117,79 @@ def _who(address):
         return address
 
 
-def count_logs(lines):
-    """Per day, as 'YYYY-MM-DD': who asked for notices.json from ChemKova,
+def _last_sunday(year, month):
+    """Of March or October, which both have 31 days."""
+    end = datetime.date(year, month, 31)
+    return end - datetime.timedelta(days=(end.weekday() + 1) % 7)
+
+
+def german_offsets(date):
+    """What a log in German time says after the time on [date]: summer time
+    runs from March's last Sunday to October's, and those two days have
+    both."""
+    start, end = _last_sunday(date.year, 3), _last_sunday(date.year, 10)
+    if date in (start, end):
+        return ('+0100', '+0200')
+    return ('+0200',) if start < date < end else ('+0100',)
+
+
+def time_zone_warning(other_zones):
+    """What's wrong when [other_zones], from count_logs, isn't empty, or
+    None. ChemKova asks once a day by German time, and a log in another
+    time zone would put what happens around midnight on the wrong day."""
+    if not other_zones:
+        return None
+    found = ', '.join(
+        f'{zone} (first on {_long_date(date)})'
+        for zone, date in sorted(other_zones.items(), key=lambda item: item[1])
+    )
+    return (
+        f'The server isn\'t on German time: {found}. Copies of ChemKova ask '
+        'once a day by German time, so the days here are off around '
+        'midnight until the server\'s time zone is Europe/Berlin again '
+        '(timedatectl set-timezone Europe/Berlin, then restart Apache).'
+    )
+
+
+def count_logs(lines, other_zones=None):
+    """Per day, as 'YYYY-MM-DD': how often ChemKova asked for notices.json,
     who loaded the pages' style sheet, which crawlers leave alone, and who
     clicked a download button, which apache-downloads.conf forwards. A
     browser names the page a click came from, while a crawler that passes
-    for one mostly doesn't."""
+    for one mostly doesn't.
+
+    A copy asks once a day, so every request is a copy, whatever address it
+    comes from: comparing addresses made a whole university one copy. Builds
+    between releases are the developer's own, counted apart as 'dev'.
+
+    Into [other_zones], if given, goes every time zone the lines name that
+    isn't German time on their day, with the first such day."""
     copies = {}
+    german = {}
     visitors = {}
     clicks = {}
     for line in lines:
         match = _LINE.match(line)
         if not match:
             continue
-        address, day, month, year, method, target, status, referrer, agent = (
-            match.groups()
-        )
+        (
+            address, day, month, year, zone, method, target, status, referrer,
+            agent,
+        ) = match.groups()
         if method != 'GET' or status not in ('200', '302', '304'):
             continue
         if month not in _MONTHS:
             continue
         address = _who(address)
         date = f'{year}-{_MONTHS[month]:02d}-{day}'
+        if zone and other_zones is not None:
+            if date not in german:
+                try:
+                    german[date] = german_offsets(_date(date))
+                except ValueError:
+                    german[date] = (zone,)
+            if zone not in german[date]:
+                other_zones[zone] = min(date, other_zones.get(zone, date))
         path = target.split('?', 1)[0]
         agent = agent or ''
         file = _DOWNLOAD.match(path)
@@ -149,7 +206,7 @@ def count_logs(lines):
         elif path == '/notices.json':
             app = read_app(agent)
             if app:
-                copies.setdefault(date, set()).add((address, *app))
+                copies.setdefault(date, []).append(app)
         elif path == '/style.css':
             # Looking at the stats isn't a visit worth counting.
             if not _BOT.search(agent) and '/stats' not in (referrer or ''):
@@ -163,11 +220,14 @@ def count_logs(lines):
         for _, _, system in clicks.get(date, ()):
             name = next(p for p in PLATFORMS if p.lower() == system)
             clicked[name] = clicked.get(name, 0) + 1
-        for _, version, platform in copies.get(date, ()):
+        for version, platform in copies.get(date, ()):
             versions[version] = versions.get(version, 0) + 1
-            platforms[platform] = platforms.get(platform, 0) + 1
+            if not _is_dev(version):
+                platforms[platform] = platforms.get(platform, 0) + 1
+        dev = _dev_builds(versions)
         days[date] = {
-            'desktop': len(copies.get(date, ())),
+            'desktop': len(copies.get(date, ())) - dev,
+            'dev': dev,
             'versions': dict(sorted(versions.items())),
             'platforms': dict(sorted(platforms.items())),
             'visits': len(visitors.get(date, ())),
@@ -176,19 +236,37 @@ def count_logs(lines):
     return days
 
 
+def _is_dev(version):
+    return version.endswith('-dev')
+
+
+def _dev_builds(versions):
+    return sum(count for name, count in versions.items() if _is_dev(name))
+
+
+def _dev_apart(day):
+    """A day stored before builds between releases were counted apart, with
+    them taken out of its copies. Its platforms still include them, as
+    nothing kept says which they ran on."""
+    if 'dev' in day or 'desktop' not in day:
+        return day
+    dev = min(_dev_builds(day.get('versions', {})), day['desktop'])
+    return {**day, 'desktop': day['desktop'] - dev, 'dev': dev}
+
+
 def merge_days(known, counted, today):
     """Adds the whole days in [counted] to [known]. Today isn't over yet,
     and the oldest day in the logs has lost its start to rotation, so a day
     already known only changes when more was counted for it."""
-    merged = dict(known)
+    def size(day):
+        return day.get('desktop', 0) + day.get('dev', 0) + day.get('visits', 0)
+
+    merged = {date: _dev_apart(day) for date, day in known.items()}
     for date, day in counted.items():
         if date >= today:
             continue
         old = merged.get(date)
-        if old is None or (
-            day['desktop'] + day['visits']
-            >= old.get('desktop', 0) + old.get('visits', 0)
-        ):
+        if old is None or size(day) >= size(old):
             merged[date] = day
     return dict(sorted(merged.items()))
 
@@ -660,24 +738,29 @@ def _copies_charts(days):
     if not days:
         return ''
     values = {date: day['desktop'] for date, day in days.items()}
+    # The chart by version shows the developer's builds too, striped, so
+    # its bars are as tall as all of them.
+    with_dev = {
+        date: day['desktop'] + day.get('dev', 0) for date, day in days.items()
+    }
     kinds = (
-        ('total', 'Total', None),
-        ('versions', 'Versions', _by_version(days)),
-        ('platforms', 'Platforms', _by_platform(days)),
+        ('total', 'Total', None, values),
+        ('versions', 'Versions', _by_version(days), with_dev),
+        ('platforms', 'Platforms', _by_platform(days), values),
     )
     choices = ''.join(
         f'<label><input type="radio" name="split" id="by-{kind}"'
         f'{"" if split else " checked"}> {name}</label>'
-        for kind, name, split in kinds
+        for kind, name, split, _ in kinds
     )
     charts = ''.join(
         f'<div class="by-{kind}">'
         + bar_chart(
-            values, f'Copies of ChemKova running a day, {name.lower()}',
+            numbers, f'Copies of ChemKova running a day, {name.lower()}',
             'mean', width=600, split=split,
         )
         + '</div>'
-        for kind, name, split in kinds
+        for kind, name, split, numbers in kinds
     )
     return (
         '<div class="copies"><fieldset class="span"><legend>Show</legend>'
@@ -903,6 +986,11 @@ def render_page(stats):
     downloads = stats.get('downloads', {})
     week = list(_recent(days).values())
     latest = stats.get('latest', {})
+    warning = (
+        f'<p class="lead"><strong>{html.escape(stats["warning"])}</strong></p>'
+        if stats.get('warning')
+        else ''
+    )
     reading = latest.get('downloads') or (
         downloads[max(downloads)] if downloads else None
     )
@@ -926,7 +1014,14 @@ def render_page(stats):
         old = any('1.0.0/1.0.1' in day['versions'] for day in days.values())
         splits = (
             '<div class="splits"><div><h3>Versions, last 7 days</h3>'
-            + _rows(_sum_of(week, 'versions'), percent=True)
+            + _rows(
+                {
+                    name: count
+                    for name, count in _sum_of(week, 'versions').items()
+                    if not _is_dev(name)
+                },
+                percent=True,
+            )
             + '</div><div><h3>Platforms, last 7 days</h3>'
             + _rows(_sum_of(week, 'platforms'), percent=True)
             + '</div></div>'
@@ -1007,7 +1102,7 @@ def render_page(stats):
 
   <main class="wrap stats">
     <h1>ChemKova in numbers</h1>
-    <p class="lead">Daily totals and nothing else, counted each night from the web server's logs, from GitHub and from YouTube. No cookies, no scripts, and nobody is tracked; the <a href="../datenschutz.html">privacy notice</a> (in German) says how it's counted. Updated on {_long_date(stats['updated'])}.</p>
+    <p class="lead">Daily totals and nothing else, counted each night from the web server's logs, from GitHub and from YouTube. No cookies, no scripts, and nobody is tracked; the <a href="../datenschutz.html">privacy notice</a> (in German) says how it's counted. Updated on {_long_date(stats['updated'])}.</p>{warning}
 
     <fieldset class="span">
       <legend>Charts</legend>
@@ -1023,7 +1118,7 @@ def render_page(stats):
         </div>
         {_copies_charts(days)}
         {splits}
-        <p class="how">Each copy asks this server for news of new versions at most once a day, so a day's number is how many did. From version 1.0.4 on, that's once every calendar day instead of every 24 hours, which skipped days, so the numbers rise as people update. Copies with the check turned off, or offline, aren't in it, and several of the same version behind one internet connection, as at a university, count as one.{note}</p>
+        <p class="how">Each copy asks this server for news of new versions once a day, and every request counts, so a day's number is how many did. From version 1.0.4 on, that's once every calendar day instead of every 24 hours, which skipped days, so the numbers rise as people update. Copies with the check turned off, or offline, aren't in it. Builds between releases are the developer's own: the chart by version shows them striped, and nothing else counts them.{note}</p>
       </section>
 
       <section class="panel">
@@ -1075,10 +1170,22 @@ def _write(path, text):
     os.replace(temporary, path)
 
 
-def update(stats, lines, today, releases=None, youtube=None):
+def update(stats, lines, today, releases=None, youtube=None, zone=None):
     """[stats] with the days in [lines] before [today] added, and today's
     reading of GitHub's download counts if [releases] were fetched, and of
-    YouTube's if [youtube], the channel and its videos, was."""
+    YouTube's if [youtube], the channel and its videos, was. [zone] is the
+    server's own time zone now, as in '+0100'; a 'warning' says when it or
+    the lines' isn't German time, until a run that finds them right."""
+    other_zones = {}
+    days = merge_days(
+        stats.get('days', {}), count_logs(lines or (), other_zones), today
+    )
+    if zone and zone not in german_offsets(_date(today)):
+        other_zones.setdefault(zone, today)
+    warning = (
+        stats.get('warning') if lines is None
+        else time_zone_warning(other_zones)
+    )
     # A day keeps its first reading, the night's, so a run during the day
     # doesn't move what's charted as new each day; 'latest' holds the
     # newest for the totals.
@@ -1096,9 +1203,8 @@ def update(stats, lines, today, releases=None, youtube=None):
         'format': 'chemkova-stats',
         'version': 1,
         'updated': stats.get('updated', today) if lines is None else today,
-        'days': merge_days(
-            stats.get('days', {}), count_logs(lines or ()), today
-        ),
+        **({'warning': warning} if warning else {}),
+        'days': days,
         'downloads': dict(sorted(downloads.items())),
         'youtube': dict(sorted(readings.items())),
     }
@@ -1150,7 +1256,10 @@ def main():
         datetime.date.today().isoformat(),
         releases,
         youtube,
+        time.strftime('%z'),
     )
+    if stats.get('warning'):
+        print(stats['warning'], file=sys.stderr)
     _write(stats_path, json.dumps(stats, indent=1) + '\n')
     _write(os.path.join(arguments.out, 'index.html'), render_page(stats))
 

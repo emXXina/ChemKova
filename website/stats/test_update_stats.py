@@ -19,21 +19,25 @@ def _line(address, day, target, agent, referrer='-', status=200, host=''):
 
 
 class CountLogs(unittest.TestCase):
-    def test_counts_each_copy_once_a_day_by_version_and_platform(self):
+    def test_counts_every_request_of_a_copy_by_version_and_platform(self):
         days = update_stats.count_logs([
             _line('1.1.1.1', 12, '/notices.json', 'ChemKova/1.1.0 (Windows)'),
             _line('1.1.1.1', 12, '/notices.json', 'ChemKova/1.1.0 (Windows)'),
             _line('1.1.1.1', 12, '/notices.json', 'ChemKova/1.1.0 (Linux)'),
             _line('2.2.2.2', 12, '/notices.json', 'Dart/3.12 (dart:io)'),
+            # The developer's own build, counted apart.
+            _line('1.1.1.1', 12, '/notices.json',
+                  'ChemKova/1.1.0-dev (Windows)'),
             _line('3.3.3.3', 12, '/notices.json', 'curl/8.5.0'),
             _line('4.4.4.4', 12, '/notices.json', 'ChemKova/1.1.0 (Windows)',
                   status=404),
             _line('5.5.5.5', 13, '/notices.json', 'ChemKova/1.1.0 (<b>)'),
         ])
         self.assertEqual(days['2026-12-12'], {
-            'desktop': 3,
-            'versions': {'1.0.0/1.0.1': 1, '1.1.0': 2},
-            'platforms': {'Linux': 1, 'Windows': 1, 'unknown': 1},
+            'desktop': 4,
+            'dev': 1,
+            'versions': {'1.0.0/1.0.1': 1, '1.1.0': 3, '1.1.0-dev': 1},
+            'platforms': {'Linux': 1, 'Windows': 2, 'unknown': 1},
             'visits': 0,
             'clicks': {},
         })
@@ -97,6 +101,59 @@ class CountLogs(unittest.TestCase):
         self.assertEqual(update_stats.count_logs(['\n', 'nonsense']), {})
 
 
+class TimeZone(unittest.TestCase):
+    def test_german_time_has_summer_time_between_the_last_sundays(self):
+        offsets = update_stats.german_offsets
+        self.assertEqual(offsets(datetime.date(2026, 12, 25)), ('+0100',))
+        self.assertEqual(offsets(datetime.date(2027, 7, 1)), ('+0200',))
+        self.assertEqual(offsets(datetime.date(2027, 3, 27)), ('+0100',))
+        self.assertEqual(offsets(datetime.date(2027, 3, 28)),
+                         ('+0100', '+0200'))
+        self.assertEqual(offsets(datetime.date(2027, 10, 31)),
+                         ('+0100', '+0200'))
+        self.assertEqual(offsets(datetime.date(2027, 11, 1)), ('+0100',))
+
+    def test_finds_lines_that_are_not_in_german_time(self):
+        german = _line('1.1.1.1', 12, '/style.css', _FIREFOX)
+        other = {}
+        update_stats.count_logs([german], other)
+        self.assertEqual(other, {})
+        self.assertIsNone(update_stats.time_zone_warning(other))
+
+        update_stats.count_logs([
+            german,
+            _line('1.1.1.1', 14, '/style.css', _FIREFOX).replace(
+                '+0100', '+0000'),
+            _line('1.1.1.1', 13, '/style.css', _FIREFOX).replace(
+                '+0100', '+0000'),
+        ], other)
+        self.assertEqual(other, {'+0000': '2026-12-13'})
+        self.assertIn('+0000 (first on 13 Dec 2026)',
+                      update_stats.time_zone_warning(other))
+
+    def test_warns_on_the_page_until_a_run_finds_german_time(self):
+        utc = _line('1.1.1.1', 12, '/style.css', _FIREFOX).replace(
+            '+0100', '+0000')
+        stats = update_stats.update({}, [utc], '2026-12-25', zone='+0000')
+        self.assertIn('isn\'t on German time', stats['warning'])
+        self.assertIn('isn&#x27;t on German time',
+                      update_stats.render_page(stats))
+
+        kept = update_stats.update(stats, None, '2026-12-25')
+        self.assertEqual(kept['warning'], stats['warning'])
+
+        right = update_stats.update(
+            stats, [_line('1.1.1.1', 12, '/style.css', _FIREFOX)],
+            '2026-12-25', zone='+0100',
+        )
+        self.assertNotIn('warning', right)
+        self.assertNotIn('German time', update_stats.render_page(right))
+
+    def test_warns_when_only_the_server_changed_its_time_zone(self):
+        stats = update_stats.update({}, [], '2026-12-25', zone='+0000')
+        self.assertIn('+0000 (first on 25 Dec 2026)', stats['warning'])
+
+
 class MergeDays(unittest.TestCase):
     def _day(self, desktop, visits=0):
         return {'desktop': desktop, 'versions': {}, 'platforms': {},
@@ -119,6 +176,25 @@ class MergeDays(unittest.TestCase):
             '2026-12-12',
         )
         self.assertEqual(merged['2026-11-28']['desktop'], 9)
+
+    def test_the_chart_by_version_is_as_tall_as_its_striped_builds(self):
+        day = {'desktop': 0, 'dev': 2, 'versions': {'1.0.4-dev': 2},
+               'platforms': {}, 'visits': 0}
+        page = update_stats._copies_charts({'2026-12-24': day})
+        versions = page.split('class="by-versions"')[1]
+        versions = versions.split('class="by-platforms"')[0]
+        self.assertIn('24 Dec 2026: 2</text>', versions)
+
+    def test_takes_builds_between_releases_out_of_days_stored_before(self):
+        stored = {'desktop': 5, 'versions': {'1.0.3': 3, '1.0.3-dev': 2},
+                  'platforms': {'Windows': 5}, 'visits': 1}
+        merged = update_stats.merge_days(
+            {'2026-12-20': stored}, {}, '2026-12-25'
+        )
+        self.assertEqual(merged['2026-12-20']['desktop'], 3)
+        self.assertEqual(merged['2026-12-20']['dev'], 2)
+        again = update_stats.merge_days(merged, {}, '2026-12-25')
+        self.assertEqual(again['2026-12-20']['desktop'], 3)
 
 
 class Downloads(unittest.TestCase):
