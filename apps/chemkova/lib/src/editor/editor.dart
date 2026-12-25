@@ -5573,6 +5573,7 @@ final class Editor {
     }
     final before = _document;
     _applyLabel(atomId, text);
+    _molecule = _severalDrawnOutAt(_molecule, atomId);
     _molecule = expandAbbreviation(
       _molecule,
       atomId,
@@ -5581,6 +5582,23 @@ final class Editor {
     _clearHover();
     _recordChangeFrom(before);
     return true;
+  }
+
+  /// [molecule] with several of a placeholder bonded to [atomId], as the
+  /// R_2 on CO2, drawn out as an atom each, so the group is read with a
+  /// bond for each, as exports read it: there CO2 is the ester's link.
+  static Molecule _severalDrawnOutAt(Molecule molecule, int atomId) {
+    final beside = {
+      for (final bondId in molecule.bondIdsOf(atomId))
+        molecule.bonds[bondId]!.otherAtom(atomId),
+    };
+    return drawOutSeveral(
+      molecule,
+      except: {
+        for (final id in molecule.atoms.keys)
+          if (!beside.contains(id)) id,
+      },
+    );
   }
 
   /// Draws every atom labelled with [group]'s label, either way round, out
@@ -5593,7 +5611,12 @@ final class Editor {
     var molecule = _molecule;
     for (final MapEntry(key: id, value: atom) in _molecule.atoms.entries) {
       if (atom.charge != 0 || !labels.contains(atom.alias)) continue;
-      molecule = expandAbbreviation(molecule, id, as: group) ?? molecule;
+      molecule = expandAbbreviation(
+            _severalDrawnOutAt(molecule, id),
+            id,
+            as: group,
+          ) ??
+          molecule;
     }
     if (identical(molecule, _molecule)) return false;
     _molecule = molecule;
@@ -5631,19 +5654,13 @@ final class Editor {
       _placeholderTyped(atomId, text) != null;
 
   /// What the placeholder [text] typed on [atomId] can be expanded to, in
-  /// the legend's order, or none. Several of it, as in R_2, expand only to
-  /// labels, such as Me₂ for R = Me, as one bond can't take two fragments.
+  /// the legend's order, or none. Several of it, as in R_2, have none, as
+  /// one bond can't take two of them: [expandSeveral] draws them out first.
   List<DefinitionOption> definitionOptions(int atomId, String text) {
     final typed = _placeholderTyped(atomId, text);
-    if (typed == null) return const [];
+    if (typed == null || typed.count > 1) return const [];
     final bonds = _molecule.bondIdsOf(atomId).length;
-    return [
-      for (final option in legend.optionsFor(
-        typed.label,
-        bonds: math.max(1, bonds),
-      ))
-        if (typed.count == 1 || option is LabelOption) option,
-    ];
+    return legend.optionsFor(typed.label, bonds: math.max(1, bonds));
   }
 
   /// A button's name for [option], such as Me or C₆H₅.
@@ -5651,30 +5668,17 @@ final class Editor {
       optionName(_molecule, option, spanWidth);
 
   /// Applies [text] as the label of [atomId] and puts [option] of its
-  /// definition in for it, in one undo step: a label as if typed, with the
-  /// count of several of the placeholder, as Me₂ for R_2, or a fragment
-  /// with its attachment bond laid onto the atom's bond. Once no
+  /// definition in for it, in one undo step: a label as if typed, or a
+  /// fragment with its attachment bond laid onto the atom's bond. Once no
   /// atom outside the legend has the placeholder any more, its definitions
   /// go too. Returns false, changing nothing, unless it could.
   bool expandPlaceholder(int atomId, String text, DefinitionOption option) {
     final typed = _placeholderTyped(atomId, text);
-    if (typed == null) return false;
-    if (typed.count > 1 && option is! LabelOption) return false;
+    if (typed == null || typed.count > 1) return false;
     final before = _document;
     final legendBefore = legend;
     _applyLabel(atomId, text);
     switch (option) {
-      case LabelOption(label: final written) when typed.count > 1:
-        final (:rest, :charge) = readLabel(written);
-        final single =
-            _oneSymbol.hasMatch(rest) || findPlaceholder(rest) != null;
-        _applyLabel(
-          atomId,
-          withCharge(
-            '${single ? rest : '($rest)'}_${typed.count}',
-            charge,
-          ),
-        );
       case LabelOption(label: final written):
         _applyLabel(atomId, written);
       case FragmentOption():
@@ -5691,9 +5695,54 @@ final class Editor {
     return true;
   }
 
-  /// A label that takes a count without parentheses, as in Me₂, where
-  /// (CH₃)₂ and (OMe)₂ need them.
-  static final _oneSymbol = RegExp(r'^[A-Z][a-z]*$');
+  /// Whether [text], typed on [atomId], names several of a placeholder at
+  /// the end of one bond, as R_2, which [expandSeveral] draws out, as the
+  /// core's `severalAt` counts them.
+  bool canExpandSeveral(int atomId, String text) {
+    final typed = _placeholderTyped(atomId, text);
+    return typed != null &&
+        typed.count > 1 &&
+        typed.count <= mostSeveral &&
+        _molecule.bondIdsOf(atomId).length == 1;
+  }
+
+  /// Applies [text] as the label of [atomId] and draws the several of a
+  /// placeholder it names as that many atoms, each on a bond of its own
+  /// like the one it had, as two R for R_2, in one undo step. They share
+  /// the room between the bonds beside it evenly, or lie 120° apart at an
+  /// atom with no other bond. Its definitions stay, as each still has the
+  /// placeholder, and a charge stays on the first, so the drawing's charge
+  /// is the same. Returns false, changing nothing, unless
+  /// [canExpandSeveral].
+  bool expandSeveral(int atomId, String text) {
+    if (!canExpandSeveral(atomId, text)) return false;
+    final typed = _placeholderTyped(atomId, text)!;
+    final before = _document;
+    _applyLabel(atomId, text);
+    final charge = _molecule.atoms[atomId]!.charge;
+    // As a carbon it gives back the room its label took, and each atom
+    // takes its own once it's in place, as the room depends on the angle.
+    _applyLabel(atomId, 'C', keepCharge: true);
+    final bond = _molecule.bonds[_molecule.bondIdsOf(atomId).single]!;
+    final centreId = bond.otherAtom(atomId);
+    final places = severalPlaces(_molecule, atomId, typed.count);
+    final carbon = _molecule.atoms[atomId]!;
+    final ids = [atomId];
+    _molecule = _molecule.replaceAtom(atomId, carbon.movedTo(places.first));
+    for (final place in places.skip(1)) {
+      final (withAtom, id) = _molecule.addAtom(
+        Atom(carbon.element, position: place),
+      );
+      _molecule = withAtom.addBond(bond.between(centreId, id, from: atomId)).$1;
+      ids.add(id);
+    }
+    for (final id in ids) {
+      _applyLabel(id, withCharge(typed.label, id == atomId ? charge : 0));
+    }
+    _clearHover();
+    _recordChangeFrom(before);
+    return true;
+  }
 
   /// Takes out the definitions of [legend] whose placeholders no atom
   /// outside the legend's fragments has any more, with their fragments.

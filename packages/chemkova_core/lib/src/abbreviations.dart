@@ -492,8 +492,9 @@ const _table = [
 
 /// [molecule] with every atom labelled with a known group replaced by the
 /// group's atoms, for exports that hold structures rather than drawings,
-/// such as SMILES. Other labels stay as they are. [onwardOffset] is passed
-/// on to [expandAbbreviation] for each atom.
+/// such as SMILES, and several of a placeholder on one bond, as R_2, with
+/// an atom for each ([drawOutSeveral]). Other labels stay as they are.
+/// [onwardOffset] is passed on to [expandAbbreviation] for each atom.
 Molecule expandAbbreviations(
   Molecule molecule, {
   double Function(int atomId)? onwardOffset,
@@ -515,6 +516,9 @@ final class Superatom {
   Molecule molecule, {
   double Function(int atomId)? onwardOffset,
 }) {
+  // Several of a placeholder are drawn out first, so the group beside
+  // them is read with all its bonds.
+  molecule = drawOutSeveral(molecule);
   var result = molecule;
   final superatoms = <Superatom>[];
   for (final id in molecule.atoms.keys) {

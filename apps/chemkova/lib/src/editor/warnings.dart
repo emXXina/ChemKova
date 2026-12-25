@@ -564,7 +564,15 @@ AtomWarning? _atomWarning(
   }
   if (atom.alias case final alias?) {
     final typed = withCharge(alias, atom.charge);
-    final count = molecule.bondIdsOf(atomId).length;
+    // Several of a placeholder on one bond count each, as exports read
+    // the group once they're drawn out.
+    final count = molecule
+        .bondIdsOf(atomId)
+        .fold(
+          0,
+          (sum, id) =>
+              sum + severalAt(molecule, molecule.bonds[id]!.otherAtom(atomId)),
+        );
     // Anything else would be a placeholder or a drawing's own group.
     final group = findAbbreviation(alias, charge: atom.charge, bonds: count);
     if (group == null) return null;
@@ -586,7 +594,9 @@ AtomWarning? _atomWarning(
     }
     // A link in a chain, such as CO2, passes one bond on to its last atom,
     // which a double bond can't share.
-    if (bonds > count) {
+    if (molecule
+        .bondIdsOf(atomId)
+        .any((id) => molecule.bonds[id]!.solidLines > 1)) {
       return AtomWarning(atomId, '$typed can only form single bonds.');
     }
     if (count < group.bonds) {

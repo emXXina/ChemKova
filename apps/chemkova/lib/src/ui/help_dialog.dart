@@ -156,7 +156,9 @@ const List<HelpSection> helpSections = [
             'line are counts, as in CH3, so R2 is R₂, two R groups, while '
             'R^2 is R², the second R group, and R^2_2 or R2^2 two R² '
             'groups, the ² over the ₂. Both still have Add Definition, and '
-            'Expand to a label, such as Me₂.',
+            'at the end of a bond, Expand draws them out as two R groups, '
+            'each on its own bond. They count as two bonds there, as in '
+            'warnings and exports.',
       ),
       (
         'A metal in square brackets, such as [Pd^0] or [Pd^{II}]',

@@ -20,6 +20,121 @@ Molecule chainWith(List<String> aliases) {
 }
 
 void main() {
+  group('several of a placeholder on one bond', () {
+    final nitrogen = ChemicalElement.parse('N');
+    final oxygen = ChemicalElement.parse('O');
+
+    /// [element] with a bond to an atom labelled [alias] on its right.
+    Molecule with_(ChemicalElement element, String alias) => Molecule(
+      atoms: {
+        0: Atom(element),
+        1: Atom(_carbon, alias: alias, position: const Point2(1.5, 0)),
+      },
+      bonds: {0: const Bond(0, 1)},
+    );
+
+    test('count as a bond each for the atom they\'re drawn on', () {
+      expect(placeholderCount('R_2'), 2);
+      expect(placeholderCount('R^2_3'), 3);
+      expect(placeholderCount('R^2'), 1);
+      expect(placeholderCount('CH3'), 1);
+      expect(placeholderCount(null), 1);
+
+      final amine = with_(nitrogen, 'R_2');
+      expect(severalAt(amine, 1), 2);
+      expect(severalAt(amine, 0), 1);
+      expect(amine.bondOrderSum(0), 2);
+      expect(amine.hydrogenCount(0), 1);
+      expect(with_(nitrogen, 'R').hydrogenCount(0), 2);
+      expect(with_(nitrogen, 'R^2').hydrogenCount(0), 2);
+      expect(with_(nitrogen, 'X_3').hydrogenCount(0), 0);
+      expect(with_(oxygen, 'R_3').hasValenceProblem(0), isTrue);
+      expect(with_(oxygen, 'R_2').hasValenceProblem(0), isFalse);
+    });
+
+    test('share no bond without one, or with two', () {
+      final lone = Molecule(atoms: {0: Atom(_carbon, alias: 'R_2')});
+      expect(severalAt(lone, 0), 1);
+      final between = Molecule(
+        atoms: {
+          0: Atom(nitrogen, position: const Point2(-1.5, 0)),
+          1: Atom(_carbon, alias: 'R_2'),
+          2: Atom(nitrogen, position: const Point2(1.5, 0)),
+        },
+        bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+      );
+      expect(severalAt(between, 1), 1);
+      expect(between.hydrogenCount(0), 2);
+      expect(drawOutSeveral(between), same(between));
+    });
+
+    test('are drawn out as an atom each, which exports write', () {
+      final amine = with_(nitrogen, 'R^1_2');
+      final drawn = drawOutSeveral(amine);
+      expect(drawn.atoms, hasLength(3));
+      expect(drawn.bonds, hasLength(2));
+      expect([
+        for (final id in [1, 2]) drawn.atoms[id]!.alias,
+      ], ['R^1', 'R^1']);
+      expect(drawn.hydrogenCount(0), 1);
+      for (final id in [1, 2]) {
+        final at = drawn.atoms[id]!.position;
+        expect(at.x, closeTo(0.75, 1e-9));
+        expect(at.y.abs(), closeTo(1.299, 1e-3));
+      }
+      expect(drawOutSeveral(amine, except: {1}), same(amine));
+      expect(drawOutSeveral(with_(nitrogen, 'R^1')).atoms, hasLength(2));
+
+      expect(writeSmiles(expandAbbreviations(amine)), writeSmiles(drawn));
+      expect(writeSmiles(drawn), contains('[*:1]'));
+      expect(
+        '[*:1]'.allMatches(writeSmiles(expandAbbreviations(amine))),
+        hasLength(2),
+      );
+      final formula = molecularFormula(amine, amine.atoms.keys);
+      final drawnFormula = molecularFormula(drawn, drawn.atoms.keys);
+      expect(formula.toString(), drawnFormula.toString());
+      expect(formula.otherLabels, drawnFormula.otherLabels);
+    });
+
+    test('past the most an atom takes count once, and a charge stays on '
+        'the first', () {
+      expect(severalAt(with_(nitrogen, 'R_$mostSeveral'), 1), mostSeveral);
+      final many = with_(nitrogen, 'R_9999');
+      expect(severalAt(many, 1), 1);
+      expect(many.hydrogenCount(0), 2);
+      expect(drawOutSeveral(many), same(many));
+
+      final charged = Molecule(
+        atoms: {
+          0: Atom(nitrogen),
+          1: Atom(
+            _carbon,
+            alias: 'R_2',
+            charge: -1,
+            position: const Point2(1.5, 0),
+          ),
+        },
+        bonds: {0: const Bond(0, 1)},
+      );
+      expect(
+        drawOutSeveral(charged).atoms.values.map((atom) => atom.charge),
+        [0, -1, 0],
+      );
+    });
+
+    test('keep a wedge\'s narrow end where it was', () {
+      final wedged = Molecule(
+        atoms: with_(_carbon, 'X_3').atoms,
+        bonds: {0: const Bond(1, 0, stereo: BondStereo.wedge)},
+      );
+      final bonds = drawOutSeveral(wedged).bonds.values;
+      expect(bonds, hasLength(3));
+      expect(bonds.map((bond) => bond.end), everyElement(0));
+      expect(bonds.map((bond) => bond.stereo), everyElement(BondStereo.wedge));
+    });
+  });
+
   group('findPlaceholder', () {
     test('reads R groups with numbers and primes', () {
       expect(findPlaceholder('R')?.kind, PlaceholderKind.rGroup);

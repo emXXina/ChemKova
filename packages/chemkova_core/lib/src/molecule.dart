@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'chemical_element.dart';
+import 'placeholders.dart';
 import 'valence.dart';
 
 final class Point2 {
@@ -254,6 +255,18 @@ final class Bond {
   );
 
   int otherAtom(int atomId) => atomId == begin ? end : begin;
+
+  /// A bond like this one between [atomId] and [added], which takes the
+  /// place [from] has in this one, so a wedge keeps its narrow end.
+  Bond between(int atomId, int added, {required int from}) => Bond(
+    begin == from ? added : atomId,
+    begin == from ? atomId : added,
+    order: order,
+    stereo: stereo,
+    doubleBondSide: doubleBondSide,
+    delocalised: delocalised,
+    dashedLines: dashedLines,
+  );
 }
 
 /// Immutable, so an editor can implement undo by keeping earlier versions.
@@ -343,10 +356,25 @@ final class Molecule {
       (throw ArgumentError.value(atomId, 'atomId', 'No such atom'));
 
   /// Counts solid lines only, so neither transition-state bonds nor the
-  /// dashed lines of double and triple bonds add to it.
-  int bondOrderSum(int atomId) => _requireBonds(
-    atomId,
-  ).fold(0, (sum, bondId) => sum + bonds[bondId]!.solidLines);
+  /// dashed lines of double and triple bonds add to it. A bond to several
+  /// of a placeholder, as to R_2, counts once for each ([severalAt]), as
+  /// the nitrogen of N–R₂ has two bonds.
+  int bondOrderSum(int atomId) {
+    var sum = 0;
+    for (final bondId in _requireBonds(atomId)) {
+      final bond = bonds[bondId]!;
+      sum += _holdsSeveral
+          ? bond.solidLines * severalAt(this, bond.otherAtom(atomId))
+          : bond.solidLines;
+    }
+    return sum;
+  }
+
+  /// Whether any atom names several of a placeholder, as R_2. Few drawings
+  /// have one, and this is asked once rather than for every bond.
+  late final bool _holdsSeveral = atoms.values.any(
+    (atom) => placeholderCount(atom.alias) > 1,
+  );
 
   /// The whole bonds an atom's transition-state bonds and the dashed lines
   /// of its double and triple bonds stand for when hydrogens fill it up.

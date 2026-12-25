@@ -3249,6 +3249,8 @@ class DrawingCanvasState extends State<DrawingCanvas> {
   /// Expand while the typed label is a group ChemKova knows or a placeholder
   /// with a definition, one for each of its options when it has several,
   /// and Add Definition for any placeholder, greyed out for the element.
+  /// Several of a placeholder on one bond, as R_2, have Expand for drawing
+  /// each on its own bond instead, where its definitions then apply.
   Widget _atomActions(int atomId) {
     final position = _editor.shownPagePositionOf(atomId);
     final typed = _typedLabel(atomId);
@@ -3260,6 +3262,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     final options = isPlaceholder
         ? _editor.definitionOptions(atomId, typed)
         : const <DefinitionOption>[];
+    final several = isPlaceholder && _editor.canExpandSeveral(atomId, typed);
     Widget inField(Widget child) =>
         TapRegion(groupId: _labelTapGroup, child: child);
     return _actionBar(
@@ -3319,7 +3322,9 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           if (_editor.isGroupLabel(typed, atomId: atomId))
             inField(_action('Expand', () => _expandLabel(atomId)))
           else if (isPlaceholder) ...[
-            if (options.length == 1)
+            if (several)
+              inField(_action('Expand', () => _expandSeveral(atomId)))
+            else if (options.length == 1)
               inField(
                 _action(
                   'Expand',
@@ -3417,6 +3422,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
 
   void _expandDefinition(int atomId, DefinitionOption option) {
     _editor.expandPlaceholder(atomId, _typedLabel(atomId), option);
+    _stopEditing();
+    widget.onChanged();
+  }
+
+  void _expandSeveral(int atomId) {
+    _editor.expandSeveral(atomId, _typedLabel(atomId));
     _stopEditing();
     widget.onChanged();
   }

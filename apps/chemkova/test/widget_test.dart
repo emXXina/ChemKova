@@ -884,6 +884,31 @@ void main() {
       );
     });
 
+    testWidgets('Expand draws R_2 at a bond\'s end as two R atoms', (
+      tester,
+    ) async {
+      final atom = await placeAtom(tester);
+      await click(tester, atom);
+      await tester.pump();
+      await holdOn(tester, atom + toEnd);
+      await tester.enterText(find.byType(TextField), 'R_2');
+      await tester.pump();
+      await tester.tap(find.text('Expand'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsNothing);
+      final molecule = tester
+          .widget<DrawingCanvas>(find.byType(DrawingCanvas))
+          .editor
+          .molecule;
+      expect(molecule.bonds, hasLength(2));
+      expect(
+        molecule.atoms.values.map((atom) => atom.alias).toList()
+          ..sort((a, b) => (a ?? '').compareTo(b ?? '')),
+        [null, 'R', 'R'],
+      );
+    });
+
     testWidgets('Enter on an emptied label leaves the atom as it was', (
       tester,
     ) async {

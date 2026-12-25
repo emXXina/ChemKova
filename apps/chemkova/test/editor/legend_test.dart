@@ -186,17 +186,198 @@ void main() {
       expect(editor.document.texts, isEmpty);
     });
 
-    test('two R groups expand only to labels, with their count', () {
-      Editor twoRGroups() =>
-          editorWith(drawing(written: 'Me, CH2OH'))..setAtomLabel(1, 'R^1_2');
-      final options = twoRGroups().definitionOptions(1, '');
+    test('two R groups have no definition to expand to until drawn out', () {
+      final editor = editorWith(drawing(written: 'Me, CH2OH'));
+      final options = editor.definitionOptions(1, '');
       expect(options, hasLength(2));
-      expect(options, everyElement(isA<LabelOption>()));
-      for (final (i, alias) in ['Me2', '(CH2OH)2'].indexed) {
-        final editor = twoRGroups();
-        expect(editor.expandPlaceholder(1, '', options[i]), isTrue);
-        expect(editor.molecule.atoms[1]!.alias, alias);
+      editor.setAtomLabel(1, 'R^1_2');
+      expect(editor.definitionOptions(1, ''), isEmpty);
+      expect(editor.expandPlaceholder(1, '', options.first), isFalse);
+      expect(editor.molecule.atoms[1]!.alias, 'R^1_2');
+    });
+
+    test('two R groups on one bond are drawn out as two atoms', () {
+      final editor = editorWith(
+        Document(molecule: drawing(fragment: false).molecule),
+      );
+      expect(editor.canExpandSeveral(1, 'R^1'), isFalse);
+      expect(editor.expandSeveral(1, 'R^1'), isFalse);
+      expect(editor.canExpandSeveral(1, 'R_2'), isTrue);
+      expect(editor.expandSeveral(1, 'R_2'), isTrue);
+
+      final molecule = editor.molecule;
+      expect(molecule.atoms, hasLength(3));
+      expect(molecule.bonds, hasLength(2));
+      final ends = [
+        for (final bond in molecule.bonds.values) molecule.atoms[bond.end]!,
+      ];
+      expect(ends.map((atom) => atom.alias), ['R', 'R']);
+      // 120° apart, as a carbon's two bonds are.
+      expect(
+        ends.map((atom) => atom.position.angle * 180 / math.pi).toList()
+          ..sort(),
+        [closeTo(-60, 1e-6), closeTo(60, 1e-6)],
+      );
+      for (final atom in ends) {
+        expect(atom.position.length, closeTo(1.5, 0.05));
       }
+
+      editor.undo();
+      expect(editor.molecule.atoms, hasLength(2));
+      expect(editor.molecule.atoms[1]!.alias, 'R^1');
+    });
+
+    test('several of a placeholder share the room beside the other bonds, '
+        'and keep their definition', () {
+      final editor = editorWith(
+        drawing(written: 'Me', fragment: false, rGroups: 2),
+      )..setAtomLabel(1, 'R^1_2');
+      expect(editor.expandSeveral(1, ''), isTrue);
+
+      final molecule = editor.molecule;
+      final ends = [
+        for (final MapEntry(key: id, value: atom) in molecule.atoms.entries)
+          if (id != 0 && id != 2) atom,
+      ];
+      expect(ends.map((atom) => atom.alias), ['R^1', 'R^1']);
+      // The other bond leaves at 150°, so these go 120° from it and from
+      // each other.
+      expect(
+        ends.map((atom) => atom.position.angle * 180 / math.pi).toList()
+          ..sort(),
+        [closeTo(-90, 0.05), closeTo(30, 0.05)],
+      );
+      expect(editor.document.texts, hasLength(1));
+      for (final id in molecule.atoms.keys.where((id) => id != 0)) {
+        expect(editor.definitionOptions(id, ''), hasLength(1));
+      }
+    });
+
+    test('exports draw several of a placeholder out and fill each in', () {
+      final open = editorWith(
+        Document(molecule: drawing(fragment: false).molecule),
+      )..setAtomLabel(1, 'R^1_2');
+      expect(writeSmiles(open.expandedMolecule), 'C([*:1])[*:1]');
+
+      final label = editorWith(drawing(written: 'Me', fragment: false))
+        ..setAtomLabel(1, 'R^1_2');
+      expect(writeSmiles(label.expandedMolecule), 'C(C)C');
+      expect(label.exportWarnings, isEmpty);
+
+      final fragment = editorWith(drawing())..setAtomLabel(1, 'R^1_2');
+      expect(writeSmiles(fragment.expandedMolecule), 'C(OC)OC');
+    });
+
+    test('an atom counts a bond for each of several of a placeholder', () {
+      final editor = editorWith(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: Atom(carbon, position: const Point2(-1.5, 0)),
+              1: Atom(oxygen),
+              2: Atom(carbon, alias: 'R_2', position: const Point2(1.5, 0)),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+          ),
+        ),
+      );
+      final warning = editor.warnings.single;
+      expect(warning.atomId, 1);
+      expect(warning.message, startsWith('O has 3 bonds'));
+      // Drawn out it's the same, once it no longer waits as just drawn.
+      expect(editor.expandSeveral(2, ''), isTrue);
+      expect(
+        editorWith(editor.document).warnings.single.message,
+        warning.message,
+      );
+    });
+
+    test('a group counts several of a placeholder as exports read it', () {
+      Editor ester({required bool chain}) => editorWith(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              if (chain) 0: Atom(carbon, position: const Point2(-1.5, 0)),
+              1: Atom(carbon, alias: 'CO2'),
+              2: Atom(carbon, alias: 'R_2', position: const Point2(1.5, 0)),
+            },
+            bonds: {if (chain) 0: const Bond(0, 1), 1: const Bond(1, 2)},
+          ),
+        ),
+      );
+      // The link between two R groups, as drawn out.
+      expect(ester(chain: false).warnings, isEmpty);
+      expect(
+        writeSmiles(ester(chain: false).expandedMolecule),
+        'C([*:1])(=O)O[*:1]',
+      );
+      // Expand reads it the same way.
+      final expanded = ester(chain: false);
+      expect(expanded.expandLabel(1, 'CO2'), isTrue);
+      expect(writeSmiles(expanded.molecule), 'C([*:1])(=O)O[*:1]');
+      expanded.undo();
+      expect(expanded.molecule.atoms, hasLength(2));
+      expect(
+        ester(chain: true).warnings.single.message,
+        'CO2 has 3 bonds, but can form only 2 bonds.',
+      );
+    });
+
+    test('too many of a placeholder to draw out have no Expand', () {
+      final editor = editorWith(
+        Document(molecule: drawing(fragment: false).molecule),
+      );
+      expect(editor.canExpandSeveral(1, 'R_20'), isTrue);
+      expect(editor.canExpandSeveral(1, 'R_21'), isFalse);
+      expect(editor.expandSeveral(1, 'R_9999'), isFalse);
+    });
+
+    test('several of a placeholder aren\'t drawn out without a bond, or '
+        'with more than one', () {
+      final lone = editorWith(
+        Document(molecule: Molecule(atoms: {0: Atom(carbon, alias: 'R_3')})),
+      );
+      expect(lone.canExpandSeveral(0, ''), isFalse);
+
+      final between = editorWith(
+        Document(
+          molecule: Molecule(
+            atoms: {
+              0: Atom(carbon, position: const Point2(-1.5, 0)),
+              1: Atom(carbon, alias: 'R_2'),
+              2: Atom(carbon, position: const Point2(1.5, 0)),
+            },
+            bonds: {0: const Bond(0, 1), 1: const Bond(1, 2)},
+          ),
+        ),
+      );
+      expect(between.expandSeveral(1, ''), isFalse);
+      expect(between.molecule.atoms, hasLength(3));
+    });
+
+    test('three of a placeholder take a wedge each', () {
+      final document = drawing(fragment: false);
+      final editor = editorWith(
+        Document(
+          molecule: Molecule(
+            atoms: document.molecule.atoms,
+            bonds: {0: const Bond(0, 1, stereo: BondStereo.wedge)},
+          ),
+        ),
+      );
+      expect(editor.expandSeveral(1, 'X_3'), isTrue);
+      final bonds = editor.molecule.bonds.values;
+      expect(bonds, hasLength(3));
+      expect(bonds.map((bond) => bond.begin), everyElement(0));
+      expect(bonds.map((bond) => bond.stereo), everyElement(BondStereo.wedge));
+      expect(
+        [
+          for (final bond in bonds)
+            (editor.molecule.atoms[bond.end]!.position.angle * 180 / math.pi)
+                .round(),
+        ]..sort(),
+        [-90, 0, 90],
+      );
     });
 
     test('the definition stays while another R group uses it', () {

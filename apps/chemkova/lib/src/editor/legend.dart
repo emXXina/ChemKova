@@ -1051,8 +1051,8 @@ Molecule withoutLegend(Document document, SpanWidth widthOf) {
 /// definition that uses another placeholder, as R¹ = CH₂R², is filled in
 /// turn. Placeholders defined more than one way, as in R¹ = Me, Et, stand
 /// for several compounds, which one SMILES or molfile can't hold, so they
-/// stay open and are in [leftOpen], by label; so do several of one, as
-/// R_2, which a single bond can't take.
+/// stay open and are in [leftOpen], by label. Several of one on one bond,
+/// as R_2, are drawn out first ([drawOutSeveral]), so each is filled in.
 ({Molecule molecule, Set<String> leftOpen}) fillInDefinitions(
   Document document,
   SpanWidth widthOf,
@@ -1065,6 +1065,7 @@ Molecule withoutLegend(Document document, SpanWidth widthOf) {
   for (var pass = 0; pass < 8 && legend.definitions.isNotEmpty; pass++) {
     var changed = false;
     leftOpen.clear();
+    molecule = drawOutSeveral(molecule, except: inFragments);
     for (final id in molecule.atoms.keys.toList()) {
       if (inFragments.contains(id)) continue;
       final atom = molecule.atoms[id];
